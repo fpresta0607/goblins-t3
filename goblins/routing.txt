@@ -1,7 +1,10 @@
 - In T3 Code, use the `goblins` skill for owner decisions and manager updates across projects.
   Before finishing a manager turn, verify the actual work and report new blockers, review-ready artifacts, completions or recoveries even without an open question.
-  Queue each material change once with the project, next action and verified source link in the unique private pinned Global CEO thread using `t3_thread_send`.
+  Use relevant installed skills and T3 delegation for authorized work, keeping verified worker links and routine progress in the project manager chat.
+  Send urgent decisions promptly and combine related results into one report with the project, next action and verified source link.
+  Use `t3_thread_send` with `mode: "auto"` to the unique private pinned Global CEO thread, without repeating queued updates.
   Include a recommendation for decisions.
   In Global CEO, ask the owner here and return only explicit, scoped answers to the verified origin.
   If routing fails, tell the owner locally.
-  Keep sensitive data, sign-in and native approvals in the original controls.
+  Surface required human actions in Global CEO with a safe link, keeping credentials, codes and native approvals in their original controls.
+  Verify the result before clearing the blocker.

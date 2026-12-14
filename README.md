@@ -52,6 +52,7 @@ Ask for the changes you want, then have the agent verify what took effect.
 | Goal | Settings to check |
 | --- | --- |
 | See active work | Use the standard sidebar with **Working section** enabled. The Labs option **Boring sidebar (group by project)** hides that section. |
+| Keep messages moving | Check **Chat → Follow-up behavior** for your own messages. Goblins uses T3's automatic delivery for manager reports. Scheduled runs can still wait for a busy chat. |
 | Follow a thread | Show **Lineage**, **Agent tasks**, **Usage limits** and **Context window** in thread details. Enable proactive panels if you want them to open automatically. |
 | Keep changes separate | Consider starting new project threads in worktrees from the remote base. Select the correct local base for dependent work. Specify isolation separately for delegated writers. |
 | Review changes | Open PRs in T3 and follow repository templates. Check the current commit, CI results and independent review separately. A review guide alone provides no approval. |
@@ -71,16 +72,35 @@ Installing the skill alone changes no T3 settings and starts no schedules.
 If nothing arrives, check that the project loaded the skill and rule, can message threads, and can find exactly one active pinned Global CEO in this environment.
 Agents should report routing failures in the originating thread.
 
+## Choose a skill for the job
+
+During setup, ask **“Which planning and review skills do I already have, and which T3 settings would help me manage parallel work?”**
+Goblins can use [Matt Pocock's skills](https://github.com/mattpocock/skills) when installed.
+It follows local project rules and uses the relevant steps for the job.
+
+| Need | Skill to use when available |
+| --- | --- |
+| Choose a process or resolve a design question | `ask-matt` or `grill-with-docs` |
+| Define an agreed outcome or split independent tasks | `to-spec` or `to-tickets` |
+| Implement an approved plan or check review evidence | `implement-spec` or `pr` |
+| Transfer context or capture a lesson | `handoff` or `retro` |
+
 ## How parallel work fits together
 
 Suppose one agent is building a catalog and another is working on checkout.
 While the catalog agent waits for your layout decision in Global CEO, the checkout agent can keep working.
+Ask the manager **“Split catalog and checkout into independent T3 workers in separate worktrees. Link both here. Review the combined result against the latest commit.”**
+The manager checks for existing work, names the files and checks each worker owns, and waits for dependencies before integration.
 
 - **Project manager.** Choose a project thread to divide work, track dependencies, and verify results.
   Ask for an independent review against the latest commit when needed.
 - **Subagents and swarms.** A swarm is a group of agents working in parallel.
   A provider can start its own subagents, or T3 can delegate to a child thread with a specific model or provider.
   Open **Agents** in the parent thread to [follow their work](https://t3.codes/docs/subagents).
+  Provider-native workers have read-only timelines in T3.
+  T3-delegated workers have their own composer and can run in separate worktrees.
+  Keep worker links and progress in the project manager chat.
+  Send time-sensitive decisions to Global CEO immediately and combine related results in one update.
   Installing Goblins starts no workers.
 - **Workflows.** A [T3 workflow](https://t3.codes/docs/workflows) can define build, review, retry, and approval steps with its own model and workspace choices.
   On desktop or web, choose **Open workflows** in the command palette, then **All runs**, the run and its agent step.
@@ -120,6 +140,12 @@ A harness such as Codex or Claude Code runs the agent using the selected model.
 Global CEO can relay your exact answer to an ordinary open question.
 Permissions, sign-ins, and workflow approvals stay in their original controls.
 Keep private project details in the source thread and share only a short summary and verified link.
+
+**When you need to act**, the manager reports what is blocked, where to act and how it will verify the result.
+For example, Global CEO might ask you to finish sender verification in the email provider.
+Enter credentials and one-time codes only in the service or a secure prompt.
+The agent checks the result using authorized access and reports what remains before launch.
+Saying “done” does not authorize a release.
 
 To uninstall, remove the routing paragraph and skill folder from each provider and disable any Goblins schedules you created.
 
