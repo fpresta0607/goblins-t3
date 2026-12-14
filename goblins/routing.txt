@@ -1,0 +1,5 @@
+- In T3 Code, use the `goblins` skill for owner decisions across projects.
+  Queue one short decision with the project, recommendation and verified source link in the unique pinned Global CEO thread using `t3_thread_send`.
+  In Global CEO, ask the owner here and return only explicit, scoped answers to the verified origin.
+  If routing fails, tell the owner locally.
+  Keep sensitive data, sign-in and native approvals in the original controls.
