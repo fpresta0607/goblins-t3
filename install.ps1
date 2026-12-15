@@ -5,9 +5,22 @@ if ($args.Count -or $Action -cnotin 'install', 'update') {
 }
 
 $python = $null
-$PSModuleAutoLoadingPreference = 'None'
+# Stay on PATH even when a launcher is missing. PowerShell can otherwise
+# search registered applications and modules outside the selected environment.
 foreach ($candidate in 'python', 'py', 'python3') {
-    $command = $ExecutionContext.InvokeCommand.GetCommand($candidate, 'Application')
+    $command = $null
+    foreach ($entry in $env:PATH.Split(';')) {
+        $folder = $entry.Trim('"')
+        if (-not [IO.Path]::IsPathRooted($folder)) { continue }
+        foreach ($suffix in '.exe', '.bat', '.cmd') {
+            $file = [IO.Path]::Combine($folder, $candidate + $suffix)
+            if ([IO.File]::Exists($file)) {
+                $command = $file
+                break
+            }
+        }
+        if ($command) { break }
+    }
     if (-not $command) { continue }
     $options = @()
     if ($candidate -eq 'py') { $options = @('-3') }
@@ -15,7 +28,7 @@ foreach ($candidate in 'python', 'py', 'python3') {
     # in one line and keep non-ASCII paths intact across PowerShell versions.
     $encodedPath = $null
     try {
-        $encodedPath = & $command.Source @options -I -B -c 'import base64, sys; sys.version_info >= (3, 10) and print(base64.b64encode(sys.executable.encode()).decode())' 2>$null
+        $encodedPath = & $command @options -I -B -c 'import base64, sys; sys.version_info >= (3, 10) and print(base64.b64encode(sys.executable.encode()).decode())' 2>$null
     } catch [System.Management.Automation.RemoteException], [System.Management.Automation.ApplicationFailedException] {
         continue
     }
