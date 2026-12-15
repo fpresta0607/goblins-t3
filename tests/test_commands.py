@@ -198,6 +198,9 @@ try {{
                 "-NonInteractive",
                 "-Command",
                 "$ErrorActionPreference = 'Stop'; "
+                # Load iex and Get-Variable without scanning modules in a fresh profile.
+                "$PSModuleAutoLoadingPreference = 'None'; "
+                r"Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1'); "
                 "$env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME; " + invocation,
             ]
             if cut:
