@@ -420,6 +420,28 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(first_action(route, events), expected)
         self.assertEqual(first_action(route, {"Routine direct task input"}), "Local")
 
+    def test_manager_and_inbox_close_the_reporting_gap_after_a_worker_wake(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        wake = {"Child wake with green PR awaiting owner choice"}
+        for events, outcome in (
+            (wake, "Inbox"),
+            (wake | {"Inbox refused while waiting for owner"}, "Queue"),
+            (wake | {"Report already delivered or queued"}, "Skip"),
+            (wake | {"No inbox configured"}, "Local"),
+            (wake | {"Missing or unsafe inbox"}, "Hold"),
+            (wake | {"Secret, access, sign-in or approval"}, "Source"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(route, events), outcome)
+        self.assertNotIn("leave ordinary completion to native notifications", skill)
+        self.assertRegex(skill, r"Before ending every manager turn.*t3_thread_send")
+        self.assertRegex(skill, r"confirm.*delivered or queued")
+        inbox = skill.split("## In Global CEO\n")[1]
+        self.assertRegex(inbox, r"every turn.*t3_thread_list.*once")
+        self.assertRegex(inbox, r"finished since.*last report.*unreported")
+        self.assertRegex(inbox, r"green PR.*ask.*without waiting")
+
     def test_inbox_uses_selectable_questions_before_plain_text(self):
         skill = SKILL.read_text(encoding="utf-8")
         policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
@@ -507,6 +529,12 @@ class PackageTests(unittest.TestCase):
         ambiguous = "Unclear or mixed authority"
         ended = "Source turn ends"
         batches = [
+            # Recover a silent manager's verified PR choice on the next inbox turn.
+            [
+                ("App/merge/5", [ended, new], "Ask"),
+                ("Store/merge/9", [ended, new, repeated], "Keep"),
+                ("Docs/merge/3", [ended, new, hold], "Hold"),
+            ],
             # Two projects can ask the same question and receive replies out of order.
             [("Store/design/7", [new], "Ask"), ("App/design/7", [new], "Ask")],
             [("App/design/7", [answer], "Return"), ("Store/design/7", [ended], "Keep")],

@@ -557,7 +557,10 @@ Consolidate changes without duplicating child logs or promising a persistent das
 Use the verified inbox for every manager question requiring the owner, requested reports, cross-project blockers or missed material failures and their recovery.
 When dispatching a tracked cross-project prerequisite, request a single completion or failure report with revision, evidence and verified source.
 The owning thread sends that report even when no decision is pending.
-Escalate urgent qualifying blockers promptly and leave ordinary completion to native notifications.
+Escalate urgent blockers promptly.
+Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, ready outcome or blocker to the verified private Global CEO via `t3_thread_send`.
+Use the routing rules below and confirm the report was delivered or queued.
+A local summary or finished turn does not notify the inbox.
 For blockers, review-ready work, completion or recovery, give status, revision, checks, outstanding decision, next owner and action with verified links.
 Claim completion only when the requested outcome and required checks are verified.
 Combine a decision and its related update.
@@ -576,7 +579,7 @@ Report unavailable watch controls or unresolved failures without adding a pollin
 On wake, re-read the PR and inspect failures with `ci_logs` before considering an authorized `ci_rerun`.
 Use `unwatch_pull_request` when handing back the PR.
 Surface the PR link, migration impact, rollback plan, outstanding gates and a merge recommendation.
-Use the owner decision route for an explicit merge choice and recheck the revision and native gates before acting.
+Send any outstanding merge choice to Global CEO before ending the turn and recheck the revision and native gates before acting.
 Neither a wake nor a passing review authorizes publication, migration, merge or deployment.
 
 ## Provider recovery
@@ -612,7 +615,8 @@ Continue independent authorized work during a hold and report only changed statu
 
 Check instructions, decisions, work in progress and docs before asking for input.
 Resolve choices within delegated authority and apply the first matching row to every decision the owner must make.
-Never ask the owner in a manager thread or open a local question while waiting for the inbox.
+Never ask in a manager thread while a private inbox is configured.
+Without a configured inbox, report locally and use the native selector in the originating thread when the owner is available.
 Even while the owner is away, managers route decisions once as usual and continue unrelated authorized work.
 
 | Situation | Action | Where to handle it |
@@ -621,7 +625,11 @@ Even while the owner is away, managers route decisions once as usual and continu
 | Managed child | Parent | Pass the choice to the manager through the owning parent. |
 | Routine direct task input | Local | Use native questions in the independent task thread. |
 | Direct task with routing disabled | Local | Ask in that direct thread. |
+| Report already delivered or queued | Skip | Keep the decision open without repeating the report. |
+| No inbox configured | Local | Use the native selector here unless the owner is away. |
 | Missing or unsafe inbox | Hold | Pause only dependent work and report a routing gap locally. |
+| Inbox refused while waiting for owner | Queue | Queue the full report once and verify its status. |
+| Child wake with green PR awaiting owner choice | Inbox | Verify the head and outstanding gates, then send the decision before ending the turn. |
 | Routine manager decision | Inbox | Send even a small owner choice to the verified private Global CEO. |
 | Consequential owner decision | Inbox | Send the scoped choice to the same verified inbox. |
 
@@ -689,6 +697,14 @@ Once authorized, confirm a non-sensitive outcome in the source environment and r
 Keep launch gates closed until every required check and explicit approval is satisfied.
 
 ## In Global CEO
+
+On every turn, use `t3_thread_list` once across authorized projects, following pagination and reusing that inventory for routing.
+Check managers that finished since their last report for unreported decisions, ready work or blockers against inbox and queue evidence.
+Read only the relevant manager outcomes, never consume child results.
+Act on missed decisions immediately, respecting away mode, prior answers and newer holds.
+If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
+While away, add it to the same private list instead.
+Keep approvals at source and never treat green checks as authority to merge.
 
 ### Away mode
 

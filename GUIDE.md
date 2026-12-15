@@ -731,8 +731,11 @@ Without a signed-in writer, check for duplicates manually if needed and use the 
 
 For direct project work, routine questions stay in that task thread.
 Managers send every owner decision, routine or consequential, once to the verified private Global CEO via `t3_thread_send` with `mode: "auto"`.
-They never ask in the manager thread.
-If the inbox is missing, shared, ambiguous or unverified, the manager reports only a routing gap and pauses the affected step without disclosing the question.
+Before ending a turn, including a worker wake, a manager confirms any new owner action, decision, ready outcome or blocker was delivered or queued.
+If no inbox is configured, the manager reports locally and uses the native selector there when the owner is available.
+If a configured inbox is missing, shared, ambiguous or unverified, the manager reports only a routing gap and pauses the affected step without disclosing the question.
+On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
+This includes a current PR that passed its checks and still needs a merge decision.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
