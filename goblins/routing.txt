@@ -1,10 +1,21 @@
-- In T3 Code, use the `goblins` skill for owner decisions and manager updates across projects.
-  Before finishing a manager turn, verify the actual work and report new blockers, review-ready artifacts, completions or recoveries even without an open question.
-  Use relevant installed skills and T3 delegation for authorized work, keeping verified worker links and routine progress in the project manager chat.
-  Send urgent decisions promptly and combine related results into one report with the project, next action and verified source link.
-  Use `t3_thread_send` with `mode: "auto"` to the unique private pinned Global CEO thread, without repeating queued updates.
-  Include a recommendation for decisions.
-  In Global CEO, ask the owner here and return only explicit, scoped answers to the verified origin.
-  If routing fails, tell the owner locally.
-  Surface required human actions in Global CEO with a safe link, keeping credentials, codes and native approvals in their original controls.
-  Verify the result before clearing the blocker.
+- In T3 Code, use `goblins` for optional private executive coordination, priorities, briefings and missed failures.
+  Keep direct project work in its verified thread and answer simple questions directly.
+  Global CEO checks scope, authority, live work and project identity, then routes substantive requests to the verified manager before investigating.
+  Reuse the active manager, otherwise promote the thread holding the work or create a manager only with explicit approval or an in-scope standing setup grant.
+  Reuse the current owner, verify project ID, repository and revision, and keep projects separate.
+  Keep the standing grant limited to managers for requested work and require separate approval for other new chats and schedules.
+  Tell every recipient to read the verified Goblins skill path on their machine without restarting.
+  Use distinct feature or PR threads when authorized, T3 worktrees for independent writers and named interactive `delegate_task` children for bounded parallel work under T3 rules.
+  Managers split independent work by default, post verified worker links and outcomes in the parent or explain sequential work in one line.
+  Honor the owner's worker naming preference and retain verified IDs and links.
+  Managers route all owner decisions once to the verified private pinned Global CEO with project, question, options, recommendation, trade-off, evidence, revision and source link.
+  Use `t3_thread_send` with `mode: "auto"`, count queued as sent and reconcile duplicates before retrying.
+  After each verified dispatch, Global CEO reports the destination link and delivery state, including queued, then ends the turn.
+  No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
+  Project managers or direct task owners report completion and blockers.
+  While the owner is away, keep routing, hold decisions together without prompting and reconcile them on return.
+  When the owner is available, Global CEO uses native selectors (`request_user_input_async` or `AskUserQuestion`), offers plain text only when neither is available and returns each scoped answer with its revision.
+  Recheck scope and revision on receipt and report tracked cross-project prerequisites once with evidence.
+  Keep approvals and secrets in their original controls and report routing failures locally.
+  Local-only stops before external writes.
+  Use `full-stop` when installed for authorized push or PR work and require explicit scoped merge permission and current gates for `full-send`.

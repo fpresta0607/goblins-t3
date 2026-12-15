@@ -1,0 +1,78 @@
+param([string]$Action)
+
+if ($args.Count -or $Action -cnotin 'install', 'update') {
+    throw 'Usage: install.ps1 install|update'
+}
+
+$python = $null
+foreach ($candidate in 'python', 'py', 'python3') {
+    $command = Get-Command -Name $candidate -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty Source
+    if (-not $command) { continue }
+    $options = @()
+    if ($candidate -eq 'py') { $options = @('-3') }
+    & $command @options -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        $python = $command
+        break
+    }
+}
+if (-not $python) {
+    throw 'Python 3.10+ is required. Install it from https://www.python.org/downloads/ and reopen your terminal.'
+}
+
+$program = @'
+import hashlib
+import io
+import subprocess
+import sys
+import tempfile
+from http.client import HTTPException
+from pathlib import Path
+from urllib.request import urlopen
+from zipfile import BadZipFile, ZipFile, ZIP_STORED
+
+release = 'goblins-0.1.0-rc.4'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0-rc.4/' + release + '.zip'
+# SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
+layout = 'da95e488d52644fd3fb5e275f9e0a934cd010c1f57b8ced65665d067aca00439'
+
+def download(address, limit):
+    try:
+        with urlopen(address, timeout=30) as response:
+            data = response.read(limit + 1)
+    except (HTTPException, OSError) as error:
+        sys.exit(f'Goblins download failed ({type(error).__name__}). Check the release and connection.')
+    if len(data) > limit:
+        sys.exit('Unexpected release size.')
+    return data
+
+print(f'Downloading {release} from GitHub...', flush=True)
+checksum = download(url + '.sha256', 256).strip()
+data = download(url, 64 * 1024 * 1024)
+if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip'.encode():
+    sys.exit('Goblins SHA-256 verification failed.')
+with tempfile.TemporaryDirectory() as folder:
+    try:
+        with ZipFile(io.BytesIO(data)) as archive:
+            names = sorted(entry.orig_filename.encode() for entry in archive.infolist())
+            if hashlib.sha256(b'\0'.join(names)).hexdigest() != layout or any(
+                entry.orig_filename != entry.filename
+                or entry.external_attr >> 16 != 0o100644 or entry.compress_type != ZIP_STORED
+                for entry in archive.infolist()
+            ):
+                sys.exit('Unexpected Goblins ZIP layout.')
+            archive.extractall(folder)
+    except (BadZipFile, OSError, ValueError) as error:
+        sys.exit(f'Cannot extract Goblins ({type(error).__name__}).')
+    print('Verified SHA-256 and release layout.', flush=True)
+    result = subprocess.run(
+        [sys.executable, '-I', '-B', 'install.py', sys.argv[1]],
+        cwd=Path(folder) / release, check=False,
+    )
+    sys.exit(result.returncode)
+'@
+& $python @options -I -B -c $program $Action
+if ($LASTEXITCODE -ne 0) {
+    throw 'Goblins setup stopped. Review the message above.'
+}
