@@ -3,149 +3,209 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Private status snapshot</title>
+<title>Global CEO</title>
 <!--
-Fill this file for one private, point-in-time snapshot.
-1. Delete the entire template element before filling. Only for authorized costs in the verified
-   private inbox, remove just the template tags and repeat their contents per payer following inbox.md.
-   Omit unsupported warnings and savings. Use the estimate row only for labeled projections.
-2. Copy or delete the repeat blocks. Remove empty worker lists and explain gaps in coverage.
-3. Use only is-working, is-waiting, is-failed, is-done or is-unknown for state classes.
-4. Replace all remaining fields once with HTML-escaped text (& < > " '), including the plain
-   text version of the visible facts. Use Unknown for missing evidence and run events for elapsed time.
-5. Omit client details, accounts, paths, IDs and outside links. Remove comments before html_preview and html_render.
+Build one authorized snapshot as described in inbox.md. Keep the installed template untouched.
+Repeat or delete the marked blocks. Use an explicit empty state for a checked empty list and
+Unknown for missing evidence. Order actions by urgency. Use only step, approve or answer for kind,
+and is-working, is-waiting, is-failed, is-done or is-unknown for state classes.
+Remove the entire costs template by default. Only for approved billing in the private inbox,
+unwrap it once per payer. Omit unsupported warnings and estimates. For unreconciled usage keep
+only verified monthly totals and explain the gap in COST_COVERAGE and plain text.
+Fill text fields once with escaped values, including the plain text version of the same facts.
+No accounts, paths, client details or raw IDs. Keep verified links in the private reply.
+Remove comments before preview and rendering. Never put a refresh timer in an attachment.
 -->
 <style>
-@layer fallback { :root { color-scheme: light dark; } }
 :root {
-  --text: var(--foreground, #0b1318);
-  --tile: var(--card, #ffffff);
-  --line: var(--border, #d8e0e3);
-  --green: #00e59b;
-  --blue: #008cff;
-  --shade: 8 24 32;
-  --lift: .09;
+  color-scheme: light dark;
+  --ink: var(--foreground, #162520);
+  --paper: var(--card, #fff);
+  --rule: var(--border, #d9e2df);
+  --soft: color-mix(in oklab, var(--ink) 72%, var(--paper));
+  --pine: #06704c;
+  --blue-ink: #235eb5;
+  --ochre: #8c4a08;
+  --rose: #b13542;
+  --mint: #00df9b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: var(--foreground, #e9f1f3);
-    --tile: var(--card, #0a0f14);
-    --line: var(--border, #1f2a31);
-    --shade: 0 0 0;
-    --lift: .45;
+    --ink: var(--foreground, #e9f4ef);
+    --paper: var(--card, #151d20);
+    --rule: var(--border, #324045);
+    --pine: #5de3b0;
+    --blue-ink: #92baff;
+    --ochre: #ffbf75;
+    --rose: #ff989e;
   }
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  color: var(--text);
+  color: var(--ink);
   overflow-wrap: anywhere;
-  font: 15px/1.5 Geist, "Geist Sans", var(--font-sans, system-ui), system-ui, sans-serif;
+  font: 14px/1.45 var(--font-sans, system-ui), sans-serif;
   font-variant-numeric: tabular-nums;
 }
-h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
-h1 { font-size: 20px; font-weight: 600; }
-h2 { font-size: 15px; font-weight: 600; margin: 28px 0 12px; }
-h3 { font-size: 16px; font-weight: 600; line-height: 1.3; }
-ul { list-style: none; }
-.quiet { color: color-mix(in oklab, var(--text) 72%, transparent); font-size: 13px; }
-.tile {
-  background: var(--tile);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
-  box-shadow: 0 1px 2px rgb(var(--shade) / var(--lift)), 0 10px 24px -10px rgb(var(--shade) / calc(var(--lift) * 2));
+main { max-width: 980px; margin: auto; }
+h1, h2, h3, p, ul, ol, dl, dd, pre { margin: 0; }
+ol, ul { list-style: none; padding: 0; }
+h1, h2 { display: flex; align-items: center; gap: 10px; letter-spacing: -.025em; line-height: 1.2; }
+h1 { font-size: 23px; }
+h2 { font-size: 17px; margin: 26px 0 11px; }
+h3, b, strong { font-size: inherit; font-weight: 610; }
+.quiet, small, dt, .labels { color: var(--soft); font-size: 13px; }
+small { display: block; margin-top: 2px; }
+.top, .spread { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 16px; justify-content: space-between; }
+.top { padding-top: 6px; }
+.top p { font-size: 12px; }
+.mark { display: grid; place-items: center; width: 26px; height: 28px; }
+.mark i {
+  width: 17px; height: 17px; border-radius: 4px;
+  background: var(--mint); transform: scaleY(.62) rotate(45deg);
+  box-shadow: 4px 4px 0 var(--paper), 6px 6px 0 #0ca97f, 10px 10px 0 var(--paper), 12px 12px 0 #067257;
+  margin-top: -9px;
 }
-.totals { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 12px; margin-top: 12px; }
-.totals dt { font-size: 13px; color: color-mix(in oklab, var(--text) 72%, transparent); }
-.totals dd { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
-.totals .note { font-size: 13px; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: color-mix(in oklab, var(--text) 72%, transparent); }
-.totals .first { border-color: color-mix(in oklab, var(--green) 65%, var(--line)); }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; line-height: 1.6; max-width: 50%; flex-shrink: 0; }
-.state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; opacity: .7; }
-.is-working::before { background: var(--green); border-color: var(--green); opacity: 1; }
-.is-waiting::before { border-color: var(--blue); opacity: 1; }
-.is-failed::before { background: var(--destructive, #d92d20); border-color: var(--destructive, #d92d20); border-radius: 1px; opacity: 1; }
-.is-done::before { background: currentColor; }
-.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin-top: 12px; font-size: 14px; }
-.facts dt { color: color-mix(in oklab, var(--text) 72%, transparent); }
-.workers { margin-top: 14px; border-top: 1px solid var(--line); }
-.workers li { padding-top: 12px; }
-.workers b { font-weight: 500; }
-.usage { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+.count, .kind { font-size: 12px; font-weight: 600; letter-spacing: 0; border-radius: 6px; }
+.count { background: color-mix(in oklab, var(--soft) 12%, transparent); color: var(--soft); padding: 3px 7px; }
+.panel, .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius, 14px); }
+.panel { padding: 0 16px; }
+.tile { padding: 14px 16px; }
+.row { display: grid; gap: 6px 14px; align-items: baseline; padding: 12px 0; }
+.row + .row { border-top: 1px solid var(--rule); }
+.action { grid-template-columns: 86px minmax(0, 1fr) minmax(0, 22%); }
+.action .quiet { text-align: right; }
+.kind { width: fit-content; padding: 4px 9px; background: color-mix(in oklab, currentColor 10%, transparent); }
+.step, .is-waiting { color: var(--ochre); }
+.approve, .is-working { color: var(--pine); }
+.answer { color: var(--blue-ink); }
+.is-failed { color: var(--rose); }
+.is-unknown, .is-done { color: var(--soft); }
+.state { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 560; }
+.state::before { content: ""; width: 7px; height: 7px; flex: none; background: currentColor; border-radius: 50%; }
+.is-done::before, .is-unknown::before { background: transparent; box-shadow: inset 0 0 0 1.5px; }
+.manager { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .65fr); }
+.labels { font-weight: 520; padding: 10px 0; }
+.worker + .worker { margin-top: 8px; }
+.worker .state { margin-left: 4px; }
+.manager small:empty { display: none; }
+.mobile { display: none; }
+.diagnostics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.metric { font-weight: 620; margin-bottom: 7px; }
+.metric + p { line-height: 1.5; }
+.diagnostics li + li { margin-top: 9px; }
+.pull { grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr); }
+.coverage { margin: 12px 0; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; }
+.usage { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .usage caption { text-align: left; padding-bottom: 10px; }
 .usage th, .usage td { text-align: right; vertical-align: top; padding: 8px 0 8px 8px; }
-.usage th:first-child { text-align: left; padding-left: 0; width: 38%; }
+.usage th:first-child { text-align: left; padding-left: 0; width: 36%; }
 .usage tbody th { font-weight: 400; }
-.usage tr { border-bottom: 1px solid var(--line); }
+.usage tr { border-bottom: 1px solid var(--rule); }
 .usage tfoot { font-weight: 600; }
-.coverage { margin-top: 20px; }
-details { margin-top: 20px; }
-summary { cursor: pointer; font-size: 14px; padding: 12px 0; }
-summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
-pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--font-mono, ui-monospace), monospace; }
-@media (max-width: 800px) {
-  .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .totals .tile { padding: 12px; }
-  .totals dd:not(.note) { font-size: 24px; }
-}
-@media (max-width: 560px) {
-  .tiles { grid-template-columns: minmax(0, 1fr); }
-  .usage th:first-child { width: 32%; }
-  .costs .facts { grid-template-columns: 1fr; }
-  .costs dt { margin-top: 6px; }
+details { margin-top: 14px; border-top: 1px solid var(--rule); }
+summary { cursor: pointer; padding: 12px 0; font-weight: 550; color: var(--soft); }
+summary:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
+pre { white-space: pre-wrap; font: 13px/1.55 var(--font-mono, monospace); }
+@media (max-width: 620px) {
+  .panel { padding: 0 12px; }
+  h2 { margin-top: 21px; }
+  .action, .manager, .pull { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
+  .action .quiet, .pull .state { grid-area: 1/2; max-width: 44vw; }
+  .action div, .pull div, .manager > div, .manager > ul { grid-column: 1/-1; }
+  .labels { display: none; }
+  .manager h3 { font-size: 15px; }
+  .manager > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; }
+  .manager > div:last-child, .worker { color: var(--soft); font-size: 13px; }
+  .manager > div:last-child small:not(:empty) { display: inline; }
+  .manager > div:last-child small:not(:empty)::before { content: "· "; }
+  .mobile { display: inline; }
+  .diagnostics, .facts { grid-template-columns: minmax(0, 1fr); }
+  .usage { font-size: 13px; }
+  .facts dt { margin-top: 6px; }
 }
 </style>
 </head>
 <body>
 <main>
-  <h1>Status snapshot</h1>
-  <p class="quiet">Captured {{SNAPSHOT_TIME_WITH_ZONE}}. This view does not refresh.</p>
+  <header class="top">
+    <h1><span class="mark" aria-hidden="true"><i></i></span>Global CEO</h1>
+    <p class="quiet">Snapshot · {{SNAPSHOT_TIME_WITH_ZONE}}</p>
+  </header>
 
-  <dl class="totals">
-    <div class="tile first"><dt>Decisions waiting</dt><dd>{{DECISION_COUNT}}</dd><dd class="note">{{DECISION_NOTE}}</dd></div>
-    <div class="tile"><dt>Managers</dt><dd>{{MANAGER_COUNT}}</dd></div>
-    <div class="tile"><dt>Workers</dt><dd>{{WORKER_COUNT}}</dd></div>
-    <div class="tile"><dt>Open PRs</dt><dd>{{OPEN_PR_COUNT}}</dd><dd class="note">{{OPEN_PR_CHECKS}}</dd></div>
-  </dl>
+  <h2>Needs you <span class="count">{{DECISION_COUNT}}</span></h2>
+  <ol class="panel" aria-label="Actions in priority order">
+    <!-- repeat action: start -->
+    <li class="row action">
+      <span class="kind {{ACTION_STATE_CLASS}}">{{ACTION_KIND}}</span>
+      <div><strong>{{ACTION_TITLE}}</strong><small>{{ACTION_CONTEXT}}</small></div>
+      <span class="quiet">{{ACTION_PROJECT}}</span>
+    </li>
+    <!-- repeat action: end -->
+  </ol>
 
-  <h2>Managers and workers</h2>
-  <div class="tiles">
+  <h2>All managers <span class="count">{{MANAGER_COUNT}}</span></h2>
+  <section class="panel" aria-label="Managers and workers">
+    <div class="row labels manager" aria-hidden="true"><span>Manager</span><span>Current work</span><span>Workers · {{WORKER_COUNT}}</span><span>Open PRs</span></div>
     <!-- repeat manager: start -->
-    <section class="tile">
-      <div class="head"><h3>{{MANAGER_NAME}}</h3><span class="state {{MANAGER_STATE_CLASS}}">{{MANAGER_STATE}}</span></div>
-      <dl class="facts">
-        <dt>Run time</dt><dd>{{MANAGER_RUNTIME}}</dd>
-        <dt>Agent</dt><dd>{{MANAGER_AGENT}}</dd>
-        <dt>PRs</dt><dd>{{MANAGER_PRS}}</dd>
-        <dt>Checks</dt><dd>{{MANAGER_PR_CHECKS}}</dd>
-        <dt>Decisions</dt><dd>{{MANAGER_DECISIONS}}</dd>
-      </dl>
-      <ul class="workers" aria-label="Workers">
+    <article class="row manager">
+      <div><h3>{{MANAGER_NAME}}</h3><span class="state {{MANAGER_STATE_CLASS}}">{{MANAGER_STATE}}</span></div>
+      <div>{{MANAGER_WORK}}<small>{{MANAGER_RUNTIME}} · {{MANAGER_AGENT}}</small><small>{{MANAGER_DECISIONS}}</small></div>
+      <ul aria-label="Workers">
         <!-- repeat worker: start -->
-        <li><div class="head"><b>{{WORKER_NAME}}</b><span class="state {{WORKER_STATE_CLASS}}">{{WORKER_STATE}}</span></div><p class="quiet">{{WORKER_TASK}}. {{WORKER_AGENT}}, elapsed {{WORKER_RUNTIME}}.</p></li>
+        <li class="worker"><span class="mobile">Worker · </span><b>{{WORKER_NAME}}</b> <span class="state {{WORKER_STATE_CLASS}}">{{WORKER_STATE}}</span><small>{{WORKER_TASK}} · {{WORKER_AGENT}} · {{WORKER_RUNTIME}}</small></li>
         <!-- repeat worker: end -->
       </ul>
-    </section>
+      <div><span class="mobile">Open PRs · </span>{{MANAGER_PRS}} <small>{{MANAGER_PR_CHECKS}}</small></div>
+    </article>
     <!-- repeat manager: end -->
-  </div>
+  </section>
 
-  <h2>Machines</h2>
-  <div class="tiles">
-    <!-- repeat machine: start -->
+  <h2>Diagnostics</h2>
+  <div class="diagnostics">
     <section class="tile">
-      <div class="head"><h3>{{MACHINE_NAME}}</h3><span class="state {{MACHINE_STATE_CLASS}}">{{MACHINE_PRESSURE}}</span></div>
-      <dl class="facts">
-        <dt>CPU</dt><dd>{{MACHINE_CPU}}</dd>
-        <dt>Memory</dt><dd>{{MACHINE_MEMORY}}</dd>
-        <dt>Disk</dt><dd>{{MACHINE_DISK}}</dd>
-      </dl>
+      <p class="metric">Missed reports</p>
+      <p>{{MISSED_REPORTS}}</p>
+      <small>{{REPORT_EVIDENCE}}</small>
     </section>
-    <!-- repeat machine: end -->
+    <section class="tile">
+      <p class="metric">Schedules</p>
+      <ul>
+        <!-- repeat schedule: start -->
+        <li><div class="spread"><b>{{SCHEDULE_NAME}}</b><span class="state {{SCHEDULE_STATE_CLASS}}">{{SCHEDULE_RESULT}}</span></div><small>{{SCHEDULE_LAST_RUN}}</small></li>
+        <!-- repeat schedule: end -->
+      </ul>
+    </section>
+    <section class="tile">
+      <p class="metric">Machine load</p>
+      <ul>
+        <!-- repeat machine: start -->
+        <li><div class="spread"><b>{{MACHINE_NAME}}</b><span class="state {{MACHINE_STATE_CLASS}}">{{MACHINE_PRESSURE}}</span></div><small>{{MACHINE_CPU}} · {{MACHINE_MEMORY}} · {{MACHINE_DISK}}</small></li>
+        <!-- repeat machine: end -->
+      </ul>
+    </section>
+    <section class="tile">
+      <p class="metric">Versions</p>
+      <ul>
+        <!-- repeat version: start -->
+        <li><div class="spread"><b>{{VERSION_COMPONENT}}</b><span>{{VERSION_VALUE}}</span></div><small>{{VERSION_SCOPE}}</small></li>
+        <!-- repeat version: end -->
+      </ul>
+    </section>
   </div>
 
+  <h2>Open pull requests <span class="count">{{OPEN_PR_COUNT}}</span></h2>
+  <ul class="panel" aria-label="Pull requests by project">
+    <!-- repeat pull: start -->
+    <li class="row pull">
+      <b>{{PR_PROJECT}}</b>
+      <div>{{PR_TITLE}}<small>{{PR_REVISION}}</small></div>
+      <span class="state {{PR_STATE_CLASS}}">{{PR_CHECKS}}</span>
+    </li>
+    <!-- repeat pull: end -->
+  </ul>
   <p class="quiet coverage">{{COVERAGE_NOTE}}</p>
 
   <template>
@@ -162,9 +222,10 @@ pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13p
           <!-- repeat project: end -->
         </tbody>
         <tfoot>
-          <tr><th scope="row">Reported net</th><td>{{COST_NET}}</td><td>{{COST_PRIOR}}</td></tr>
+          <tr><th scope="row">GitHub reported net</th><td>{{COST_NET}}</td><td>{{COST_PRIOR}}</td></tr>
         </tfoot>
       </table>
+      <p class="quiet coverage">{{COST_COVERAGE}} Recent usage may post late.</p>
       <dl class="facts">
         <dt>Same days</dt><dd>{{COST_COMPARISON}}</dd>
         <dt>Month-end estimate</dt><dd>{{COST_RANGE}}</dd>
@@ -172,7 +233,6 @@ pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13p
         <dt>New warning</dt><dd>{{COST_WARNING}}</dd>
         <dt>Possible savings</dt><dd>{{COST_SAVINGS}}</dd>
       </dl>
-      <p class="quiet coverage">{{COST_COVERAGE}} Recent usage may post late.</p>
     </section>
   </template>
 

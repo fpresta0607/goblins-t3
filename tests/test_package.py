@@ -138,7 +138,7 @@ def check_schedules(text):
                 )
             )
     if examples != {
-        "daily": [("bindToCurrentThread", "true"), ("freshSession", "false")],
+        "daily": [("bindToCurrentThread", "false"), ("freshSession", "true")],
         "monitor": [
             ("bindToCurrentThread", "false"),
             ("everyMs", str(15 * 60 * 1000)),
@@ -786,6 +786,110 @@ class PackageTests(unittest.TestCase):
             with self.subTest(events=events):
                 self.assertEqual(first_action(naming, events), expected)
 
+    def test_inbox_limits_lookups_before_opening_raw_content(self):
+        inbox = read_policy().partition("## In Global CEO\n")[2]
+        rules = inbox.partition("### Before the first lookup")[2].split("\n### ")[0]
+        cases = (
+            (
+                "Find a proposal in Mira's email",
+                {"Raw content", "Quick fact"},
+                "Helper",
+            ),
+            (
+                "New message while helper runs",
+                {"Helper running", "Known answer"},
+                "Answer",
+            ),
+            ("Did PR 12 merge?", {"Quick fact"}, "Answer"),
+            (
+                "Fourth metadata call needed",
+                {"Three calls used", "Quick fact"},
+                "Helper",
+            ),
+            ("Long list", {"Over three calls"}, "Helper"),
+            ("Check every morning", {"Repeated check", "Raw content"}, "Schedule"),
+            (
+                "Helper finds a project change",
+                {"Project work", "Raw content"},
+                "Manager",
+            ),
+            (
+                "Look up options and choose",
+                {"Lookup plus decision", "Raw content"},
+                "Split",
+            ),
+        )
+        for request, events, expected in cases:
+            with self.subTest(request=request):
+                self.assertEqual(first_action(rules, events), expected)
+        self.assertRegex(
+            rules, r"Raw content.*mail.*documents.*logs.*pages.*long thread lists"
+        )
+        self.assertRegex(rules, r"delegate_task.*async")
+        self.assertRegex(rules, r"one line.*end the turn.*without waiting")
+        self.assertRegex(
+            rules, r"light model.*decisions.*prices.*customer messages.*code"
+        )
+        self.assertRegex(
+            inbox, r"every turn.*titleContains.*Manager:.*includeSubagents: false"
+        )
+        self.assertRegex(rules, r"sidebar.*visible.*hidden workers")
+
+    def test_helper_returns_only_safe_evidence_even_after_a_stop_hook(self):
+        rules = (
+            read_policy().partition("### Before the first lookup")[2].split("\n### ")[0]
+        )
+        cases = (
+            (
+                "A password in a fictional note",
+                "Sensitive value",
+                "Redact",
+                r"a password was found here.*safe source",
+            ),
+            (
+                "A second question",
+                "Scope expanded",
+                "Stop",
+                r"another question.*manager",
+            ),
+            (
+                "Learning prompt follows the answer",
+                "Stop hook continuation",
+                "Repeat",
+                r"save nothing.*full sanitized report",
+            ),
+            (
+                "Completion is a hook note",
+                "Missing answer",
+                "Recover",
+                r"t3_thread_read.*once.*before.*retry",
+            ),
+        )
+        for case, event, action, protection in cases:
+            with self.subTest(case=case):
+                self.assertEqual(first_action(rules, {event}), action)
+                row = next(
+                    line
+                    for line in rules.splitlines()
+                    if line.startswith(f"| {event} |")
+                )
+                self.assertRegex(row, protection)
+
+    def test_recurring_checks_have_separate_destinations_and_preserve_existing_tasks(
+        self,
+    ):
+        policy = read_policy()
+        check_schedules(policy)
+        self.assertRegex(policy, r"schedule.*own private thread.*never.*subagent")
+        self.assertRegex(policy, r"two real.*current model.*permission")
+        self.assertRegex(policy, r"Keep existing bindings.*migration")
+        with self.assertRaises(ValueError):
+            check_schedules(
+                policy.replace(
+                    "bindToCurrentThread: false", "bindToCurrentThread: true", 1
+                )
+            )
+
     def test_inbox_hands_off_before_investigation_or_placement(self):
         skill = read_policy()
         policy = skill.split("### Optional work requests and steering\n")[1].split(
@@ -858,7 +962,7 @@ class PackageTests(unittest.TestCase):
             owner, r"t3_environment_read.*locally.*authorized.*memory.*disk"
         )
         self.assertRegex(owner, r"provider budget.*reviews.*approvals")
-        self.assertIn("do not wait on routine work, launch workers", inbox)
+        self.assertIn("never launch project workers", inbox)
         self.assertIn("Manual only", guide)
         for token in (
             "t3_environment_links",
