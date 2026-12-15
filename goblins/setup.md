@@ -1,15 +1,14 @@
 ## First request
 
 Treat “Set up Goblins” as a request to this skill in the current T3 thread, with no prefix required.
-The older `$goblins set up` phrasing also works where skill mentions are supported.
 On every run, start read-only.
-Check effective skill discovery, optional routing and overrides, available tools, the current project and existing task owners.
+Check effective skill discovery and overrides, available tools, the current project and existing task owners.
 Preview routing in the inbox and placement in the owning project without launching workers.
 Report each authorized environment, provider and project separately, with the evidence or missing prerequisite for each.
 Check inbox privacy, groups, schedules and provider recovery only where relevant and authorized.
 Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
 Follow the inbox PR checks without linking anything during discovery.
-Offer the private Global CEO inbox, shared routing, a role-specific backup and schedules separately, all opt-in.
+Offer the private Global CEO inbox, optional routing, a role-specific backup and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
@@ -69,49 +68,61 @@ Apply the first matching rule per item, then proceed with independent items.
 
 ## Install and verify
 
-Start with a read-only comparison, including on upgrades.
-Reuse matching files, shared instruction targets, chats, groups and schedules without rewriting them.
-If local edits or conflicting copies exist, report the difference before replacing anything.
-One setup request can cover the owner's chosen providers on this machine.
-Use only a verified release or a reviewed source revision.
-For the full install prompt, resolve and verify the requested repository revision and inspect the files before executing anything.
+For installation or upgrades, verify the requested release or source revision and inspect the files first.
 The public core at `ce0580ef601e` lacks an installer and companions.
 If only core is present, offer an explicit manual core-only choice or a verified local release and wait for that choice.
 If a full package is incomplete, stop before writes.
-For the complete requested bundle preview `--bundle all` for only the selected installed providers, check overrides and confirm routing separately.
-Verify files, repeat the preview and check discovery and “Set up Goblins” before claiming automatic activation.
-Inspect provider discovery, custom locations, imported rules and effective overrides before offering changes.
+
 From the verified extracted release, `python -B install.py install` offers Goblins and 44 companions to detected providers or updates the recorded selection.
 The older `python -B install.py update` command still works.
-Keep edited routing and custom companions, even when several providers share one instructions file.
-Before any routing change name every affected provider and obtain explicit permission.
-In flag-only mode review the catalogs and detect existing skills before offering core, the default essentials or all reviewed companions.
-Report detected commands separately from provider discovery, native tool availability, authentication and owner permission.
-Preserve user versions and never fetch replacements automatically.
-Downloading T3 or extracting a release does not install skills.
-Preview the release installer with the chosen providers and `--activate` only for requested routing.
-Without that rule, invoke Goblins explicitly in the project thread.
-Obtain approval for the exact user-level changes before applying them.
-If the helper or Python is missing, use the manual steps below.
-Do not install dependencies implicitly.
-Read back the skill, its four linked references, routing template, icon, status template and any requested rule, compare again for a no-op repeat and distinguish file verification from activation in an agent session.
-Keep chats, settings, permissions, provider choices and schedules unchanged unless separately authorized.
+Preview the requested providers with `--preview --details`, adding `--bundle all` for the full bundle.
+Preserve custom companions and local edits, show conflicts and obtain approval before applying.
+Install, update, preview, details, verification and rollback handle skills and the receipt without reading or changing user instructions.
+A custom `CODEX_HOME` does not move shared skills.
+With an unsupported custom `CLAUDE_CONFIG_DIR`, skip only Claude Code and preserve its files and records.
+Never install dependencies or change providers implicitly.
 
-1. Inspect the files before installing.
-   Place the goblins folder in the agent's user skills directory, for example `~/.agents/skills/goblins` for Codex or `~/.claude/skills/goblins` for Claude Code.
-   For agents without skill discovery, point their instructions to the installed `SKILL.md`.
-   For each selected provider check its effective entry file and resolve all four links inside the same installed folder.
-   If an older entry is loaded, compare it to the intended release, preserve overrides and offer the verified upgrade.
-   Hold any affected route on stale, missing or conflicting instructions until reconciled.
-   Verify loading separately in every selected provider by asking each idle session which entry file, release, setup reference and routing rule apply.
-   A matching file alone proves neither discovery nor session activation.
-2. For routing, add the adjacent `routing.txt` once per effective user instructions file, replacing only an approved known older Goblins paragraph and preserving other rules.
-   Apply it to each provider that should participate.
-   Check skill visibility for the selected provider, environment and project overrides.
-   If automatic discovery needs refreshing, use **Restart agent session** only in an idle session.
-   A dispatched thread can read the verified file immediately without a restart.
-   Verify skill and thread tool access on the next message.
-3. For executive coordination only, reuse one private, pinned, top-level `Global CEO` chat.
+For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
+Verify the entry, four linked references, routing template, icon and status template in the same installation.
+Repeat the preview and check discovery separately for each provider, environment and project.
+An existing thread can read the verified `SKILL.md` immediately.
+Use **Restart agent session** only if discovery needs refreshing in an idle session.
+Check the loaded release and available tools before claiming success.
+
+### Optional routing in T3
+
+During setup, show the short rule from the adjacent [routing.txt](routing.txt) verbatim.
+Explain that it tells participating agents when to use Goblins, where to send decisions and which actions still need approval.
+Identify the effective user instructions for each selected provider.
+Check for links and shared targets before reading a file and never follow unknown links.
+Check imports, overrides and existing rules before proposing an addition.
+For eligible changes, ask once in the setup preview, naming each provider and exact path with a separate choice to skip.
+Use the first matching row per file.
+
+| Finding | Action | Result |
+| --- | --- | --- |
+| Linked or shared file | Explain | Name the affected paths and known providers, describe the impact and leave the file to the owner. |
+| Edited or ambiguous rule | Explain | Describe the conflict and leave edited files, duplicates, imports, overrides and unreadable or uncertain targets to the owner. |
+| Matching rule | Reuse | Keep it once without prompting or adding a duplicate. |
+| Verified older rule | Offer | Offer a change only if this release requires it, show the difference and wait for approval before replacing that exact paragraph. |
+| No approval | Skip | Make no changes. |
+| Approved new rule | Append | Recheck the path and content, then add the rule once to the approved regular file or create it if absent. |
+
+Verify an older paragraph against its published release before proposing a change.
+Never overwrite personal edits, edit around unknown links or create an alternate file to bypass a conflict.
+Before writing, make a private backup or record that the file was absent.
+Stop if the file, links or permissions changed after the preview.
+Read back the result, verify one effective copy and unchanged surrounding text, and record the exact change and undo steps privately.
+On approved undo, reverse only that unchanged edit after checking the file and links again.
+Preserve later edits and leave uncertain reversals to the owner.
+If declined, unsupported or unsafe, explain the skill-only fallback and its limits.
+Ask for Goblins explicitly or read the verified entry file in each thread that needs it.
+Without routing, other threads may not pick it up.
+Make no other changes without separate approval.
+
+### Check optional coordination
+
+1. For executive coordination only, reuse one private, pinned, top-level `Global CEO` chat.
    Default to **No project** unless the owner chose the verified private local project below.
    If missing, have the owner create and pin it or explicitly authorize those actions.
    Leave other pins alone.
@@ -123,15 +134,18 @@ Keep chats, settings, permissions, provider choices and schedules unchanged unle
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
    Honor corrections immediately.
    New evidence of sharing suspends private reports until the owner reconfirms.
-4. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
+2. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
    Verify project mapping and run the read-only settings check below.
    Offer request routing, a daily briefing and a changes-only monitor as separate choices.
-5. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
+3. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
    Answer there and check the same project received the selection.
    A test changes no project files or permissions.
 
-For rollback, restore the previous verified files and rule without reverting unrelated edits, then restart affected idle sessions and verify again.
-For removal from an installer-managed machine, preview `python -B install.py --uninstall`, then repeat with `--apply` after approval.
+For rollback, restore the verified older skills with `--rollback` and verify again.
+Undo T3 setup changes separately.
+Preview `python -B install.py --uninstall` and repeat with `--apply` only after approval.
+After skill removal, the installer tries to remove intact rules recorded by older releases and restores prior text only when verified.
+Leave edited, unreadable, ambiguous or unsafe rules intact and report the affected file for manual review.
 If no receipt exists, reconcile the manual additions against the original backup instead.
 Preserve unrelated rules, pre-existing skills, user changes, tools, settings and automations.
 Ask before disabling any schedules and leave chat history intact.

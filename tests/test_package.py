@@ -1,5 +1,6 @@
 """Offline checks for the files installers read or copy."""
 
+import json
 import os
 import re
 import shutil
@@ -7,8 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
@@ -359,6 +363,39 @@ class PackageTests(unittest.TestCase):
         self.assertLess(
             intro.index("install.py install"), intro.index("Set up Goblins")
         )
+        overview = OVERVIEW.read_text(encoding="utf-8")
+        for text in (overview, guide, skill):
+            self.assertNotRegex(text, r"--(?:activate|shared-alias)\b")
+            self.assertIn("Set up Goblins", text)
+        self.assertIn("Apply these changes? [yes], [details], [N] cancel ", guide)
+        self.assertIn('Open T3 and say "Set up Goblins"', guide)
+        self.assertIn("Existing Goblins rules were left unchanged.", guide)
+        self.assertRegex(guide, r"CODEX_HOME.*shared skills")
+        self.assertRegex(guide, r"CLAUDE_CONFIG_DIR.*skip.*Claude Code")
+
+    def test_setup_offers_routing_once_and_leaves_unsafe_files_to_the_owner(self):
+        setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")
+        routing = setup.split("### Optional routing in T3\n")[1].split("\n##")[0]
+        self.assertRegex(routing, r"(?is)show.*routing\.txt.*ask once.*provider.*path")
+        for finding, expected in (
+            ("Matching rule", "Reuse"),
+            ("Linked or shared file", "Explain"),
+            ("Edited or ambiguous rule", "Explain"),
+            ("Verified older rule", "Offer"),
+            ("No approval", "Skip"),
+            ("Approved new rule", "Append"),
+        ):
+            with self.subTest(finding=finding):
+                self.assertEqual(
+                    first_action(routing, {finding, "Approved new rule"}), expected
+                )
+        for conflict in ("Linked or shared file", "Edited or ambiguous rule"):
+            self.assertEqual(
+                first_action(routing, {conflict, "Verified older rule"}), "Explain"
+            )
+        self.assertRegex(routing, r"Verified older rule.*only if.*requires.*approval")
+        self.assertRegex(routing, r"(?is)backup.*read back.*undo")
+        self.assertRegex(routing, r"(?is)skill-only.*explicit.*other threads")
 
     def test_core_keeps_provider_specific_steps_optional(self):
         optional = "|".join(re.escape(name) for name in install.companions("all"))
@@ -749,7 +786,10 @@ class PackageTests(unittest.TestCase):
         template = next(
             line for line in dispatch.splitlines() if line.startswith("Load Goblins")
         )
-        for provider, (directory, _) in install.PROVIDERS.items():
+        for provider, directory in (
+            ("codex", ".agents/skills"),
+            ("claude-code", ".claude/skills"),
+        ):
             with self.subTest(receiver=provider):
                 path = f"~/{directory}/goblins/SKILL.md"
                 message = template.replace("<verified skill path>", path)
@@ -1286,6 +1326,38 @@ class PackageTests(unittest.TestCase):
                 check_public_text(example)
 
 
+# Exact historical paragraphs, independent of the candidate template and installer.
+RULE_010 = """- In T3 Code, use `goblins` for optional private executive coordination, priorities, briefings and missed failures.
+  Keep direct project work in its verified thread and answer simple questions directly.
+  Global CEO checks scope, authority, live work and project identity, then routes substantive requests to the verified manager before investigating.
+  Reuse the active manager, otherwise promote the thread holding the work or create a manager only with explicit approval or an in-scope standing setup grant.
+  Reuse the current owner, verify project ID, repository and revision, and keep projects separate.
+  Keep the standing grant limited to managers for requested work and require separate approval for other new chats and schedules.
+  Tell every recipient to read the verified Goblins skill path on their machine without restarting.
+  Use distinct feature or PR threads when authorized, T3 worktrees for independent writers and named interactive `delegate_task` children for bounded parallel work under T3 rules.
+  Managers split independent work by default, post verified worker links and outcomes in the parent or explain sequential work in one line.
+  Honor the owner's worker naming preference and retain verified IDs and links.
+  Managers route all owner decisions once to the verified private pinned Global CEO with project, question, options, recommendation, trade-off, evidence, revision and source link.
+  Use `t3_thread_send` with `mode: "auto"`, count queued as sent and reconcile duplicates before retrying.
+  After each verified dispatch, Global CEO reports the destination link and delivery state, including queued, then ends the turn.
+  No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
+  Project managers or direct task owners report completion and blockers.
+  While the owner is away, keep routing, hold decisions together without prompting and reconcile them on return.
+  When the owner is available, Global CEO uses native selectors (`request_user_input_async` or `AskUserQuestion`), offers plain text only when neither is available and returns each scoped answer with its revision.
+  Recheck scope and revision on receipt and report tracked cross-project prerequisites once with evidence.
+  Keep approvals and secrets in their original controls and report routing failures locally.
+  Local-only stops before external writes.
+  Use `full-stop` when installed for authorized push or PR work and require explicit scoped merge permission and current gates for `full-send`."""
+RULE_022 = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
+  Keep direct tasks in their verified project and let managers split independent work into named T3 children.
+  Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
+  No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
+  Promote or create managers only with approval or a standing setup grant and require explicit approval for other new chats and schedules.
+  Project managers or direct task owners report completion and blockers.
+  Managers send all owner decisions to the configured private inbox, which uses `request_user_input_async` or `AskUserQuestion` unless away.
+  Keep projects separate and leave secrets and approvals at source."""
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -1322,9 +1394,17 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(sorted(archive.namelist()), sorted(expected))
             archive.extractall(self.base)
         self.agents = ("--agent", "codex", "claude-code", "--bundle", "core")
+        self.receipt = self.home / install.RECEIPT
+        self.codex = self.home / ".agents/skills/goblins"
+        self.claude = self.home / ".claude/skills/goblins"
+        self.rules = self.home / ".codex/AGENTS.md"
+        self.link = self.home / ".claude/CLAUDE.md"
 
-    def run_install(self, *args, source=None, overrides=None, success=True):
-        env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": ""}
+    def run_install(
+        self, *args, source=None, home=None, overrides=None, expected_status=0
+    ):
+        home = home or self.home
+        env = {"HOME": str(home), "USERPROFILE": str(home), "PATH": ""}
         if os.name == "nt":
             env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         env.update(overrides or {})
@@ -1332,13 +1412,58 @@ class ReleaseTests(unittest.TestCase):
             [sys.executable, "-I", "-B", "install.py", *args],
             cwd=source or self.package,
             env=env,
+            input="",
             capture_output=True,
             text=True,
             timeout=20,
             check=False,
         )
-        self.assertEqual(result.returncode == 0, success, result.stderr)
+        self.assertEqual(result.returncode, expected_status, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        if expected_status:
+            self.assertIn("Setup stopped:", result.stderr)
         return result
+
+    def install_previous(self, *, is_shared=False, prior=""):
+        previous = self.base / "previous"
+        core = shutil.copytree(self.package / "goblins", previous / "goblins")
+        skill = core / "SKILL.md"
+        skill.write_bytes(skill.read_bytes().replace(b"0.2.3", b"0.2.2"))
+        (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
+        files = {}
+        for folder in (self.codex, self.claude):
+            shutil.copytree(core, folder)
+            for path in folder.iterdir():
+                key = path.relative_to(self.home).as_posix()
+                files[key] = {
+                    "aliases": [key],
+                    "digest": sha256(path.read_bytes()).hexdigest(),
+                    "prior": None,
+                }
+        folders = [
+            path.relative_to(self.home).as_posix()
+            for path in self.home.rglob("*")
+            if path.is_dir() and not (is_shared and path == self.link.parent)
+        ]
+        self.rules.parent.mkdir()
+        if prior is None:
+            folders.append(".codex")
+        head = "" if prior is None else "- Local preference\n\n"
+        self.rules.write_bytes((head + RULE_022 + "\n").encode())
+        aliases = [".codex/AGENTS.md"]
+        if is_shared:
+            self.link.hardlink_to(self.rules)
+            aliases.insert(0, ".claude/CLAUDE.md")
+        files[aliases[0]] = {
+            "aliases": aliases,
+            "rule": RULE_022,
+            "prefix": "\n\n" if prior == "" else "",
+            "suffix": "" if prior else "\n",
+            "prior": prior,
+        }
+        state = {"files": files, "folders": sorted(folders)}
+        self.receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
+        return previous
 
     def test_archive_is_reproducible_and_matches_reviewed_files(self):
         rebuilt = release.build(self.base / "second")
@@ -1368,10 +1493,10 @@ class ReleaseTests(unittest.TestCase):
         )
         self.assertRegex(
             prompt,
-            r"preview install.py with --bundle all.*overrides.*before applying.*routing",
+            r"(?s)preview install.py with --bundle all.*overrides.*before applying",
         )
         self.assertRegex(
-            prompt, r"Verify installed files.*discovery.*\$goblins set up.*read-only"
+            prompt, r"(?s)Verify installed files.*discovery.*Set up Goblins.*read-only"
         )
 
     def test_core_only_source_cannot_start_full_setup_or_claim_companions(self):
@@ -1394,7 +1519,7 @@ class ReleaseTests(unittest.TestCase):
                 "all",
                 *flags,
                 source=core,
-                success=False,
+                expected_status=1,
             )
             self.assertEqual(list(self.home.iterdir()), [])
 
@@ -1407,7 +1532,7 @@ class ReleaseTests(unittest.TestCase):
         rules = self.home / ".codex/AGENTS.md"
         rules.parent.mkdir()
         rules.write_bytes(b"Keep this rule")
-        args = ("--agent", "codex", "--activate")
+        args = ("--agent", "codex")
         self.run_install(*args, "--apply")
         self.run_install(*args, "--verify")
         installed = self.home / ".agents/skills/goblins/SKILL.md"
@@ -1418,6 +1543,7 @@ class ReleaseTests(unittest.TestCase):
             list(self.home.rglob("*.html")), [installed.with_name("status.html")]
         )
         self.assertEqual(untouched.read_bytes(), b"Existing provider override\n")
+        self.assertEqual(rules.read_bytes(), b"Keep this rule")
         self.run_install("--uninstall", "--apply")
         self.assertFalse(installed.exists())
         self.assertEqual(rules.read_bytes(), b"Keep this rule")
@@ -1425,126 +1551,173 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(guide.read_bytes(), original)
 
     def test_approved_install_and_repeat_in_clean_profile(self):
-        args = (*self.agents, "--activate")
-        self.run_install(*args)
+        self.run_install(*self.agents)
         self.assertEqual(list(self.home.iterdir()), [])
-        self.run_install(*args, "--apply")
-        self.run_install(*args, "--verify")
-        for provider in (".agents", ".claude"):
+        self.run_install(*self.agents, "--apply")
+        self.run_install(*self.agents, "--verify")
+        for folder in (self.codex, self.claude):
             for path in (SKILL, ROUTING, ICON, STATUS, *REFERENCES):
-                target = self.home / provider / "skills/goblins" / path.name
                 self.assertEqual(
-                    target.read_bytes(),
+                    (folder / path.name).read_bytes(),
                     (self.package / "goblins" / path.name).read_bytes(),
                 )
-        for relative in (".codex/AGENTS.md", ".claude/CLAUDE.md"):
-            self.assertEqual(
-                (self.home / relative).read_bytes(),
-                (self.package / "goblins/routing.txt").read_bytes(),
-            )
+        self.assertFalse(self.rules.exists())
+        self.assertFalse(self.link.exists())
         files = {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
-        expected_targets = 2 * (4 + len(REFERENCES) + 1)
+        expected_targets = 2 * (4 + len(REFERENCES))
         self.assertEqual(len(files), expected_targets + 1)
-        preview = self.run_install(*args)
+        self.assertEqual(
+            set(json.loads(self.receipt.read_bytes())["files"]),
+            {p.relative_to(self.home).as_posix() for p in files if p != self.receipt},
+        )
+        preview = self.run_install(*self.agents)
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
-        result = self.run_install(*args, "--apply")
-        self.assertEqual(result.stdout.count("unchanged"), expected_targets)
+        self.run_install(*self.agents, "--apply")
+        repeat = self.run_install("install")
+        self.assertEqual(repeat.stdout, "Goblins 0.2.3 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
         )
 
-    def test_default_does_not_activate_or_install_other_providers(self):
+    def test_default_only_installs_selected_skills(self):
         self.run_install("--agent", "codex", "--bundle", "core", "--apply")
         self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.home / ".codex").exists())
         self.assertTrue((self.home / ".agents/skills/goblins/SKILL.md").is_file())
 
-    def test_override_or_conflict_stops_before_writes(self):
-        args = (*self.agents, "--apply", "--activate")
-        for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
-            self.run_install(*args, overrides={variable: str(self.base)}, success=False)
-            self.assertEqual(list(self.home.iterdir()), [])
-        for name, content in (
-            (".codex/AGENTS.override.md", "Local priorities"),
-            (".claude/CLAUDE.md", "@~/.codex/AGENTS.md"),
-            (".claude/CLAUDE.md", "\ufeff@../notes.md"),
-            (".claude/CLAUDE.md", "@C:/shared/AGENTS.md"),
-            (
-                ".claude/CLAUDE.md",
-                "`" * 3 + "\n" + ROUTING.read_text(encoding="utf-8") + "`" * 3,
-            ),
-            (".claude/skills", "file blocking a directory"),
-            (".claude/CLAUDE.md", "Use my own Goblins rule"),
-            (".claude/CLAUDE.md", ROUTING.read_text(encoding="utf-8") * 2),
-            (".claude/skills/goblins/SKILL.md", "Local changes"),
-        ):
+    def test_custom_profiles_only_skip_claude_and_preserve_managed_records(self):
+        previous = self.install_previous()
+        before = json.loads(self.receipt.read_bytes())
+        overrides = {
+            "CODEX_HOME": str(self.base / "other codex"),
+            "CLAUDE_CONFIG_DIR": str(self.base / "other claude"),
+        }
+        result = self.run_install("install", *self.agents, overrides=overrides)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(
+            result.stdout.splitlines()[0],
+            "Skipped Claude Code. Install skills in its custom folder manually.",
+        )
+        after = json.loads(self.receipt.read_bytes())
+        self.assertEqual(before["folders"], after["folders"])
+        for path in (previous / "goblins").iterdir():
+            name = path.name
+            key = f".claude/skills/goblins/{name}"
+            self.assertEqual(after["files"][key], before["files"][key])
+            self.assertEqual((self.claude / name).read_bytes(), path.read_bytes())
+            self.assertEqual(
+                (self.codex / name).read_bytes(),
+                (self.package / "goblins" / name).read_bytes(),
+            )
+        for path in overrides.values():
+            self.assertFalse(Path(path).exists())
+
+    def test_user_overrides_and_imports_do_not_block_skill_operations(self):
+        instructions = {
+            self.home / ".codex/AGENTS.override.md": b"Local priorities",
+            self.rules: b"\xff",
+            self.link: b"@../notes.md\nUse my own Goblins rule\n",
+        }
+        for path, content in instructions.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        for flags in ([], ["--apply"], ["--verify"]):
+            self.run_install(*self.agents, *flags)
+            self.assertEqual({p: p.read_bytes() for p in instructions}, instructions)
+        self.assertEqual(
+            (self.claude / "SKILL.md").read_bytes(),
+            (self.package / "goblins/SKILL.md").read_bytes(),
+        )
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(
+            {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()},
+            instructions,
+        )
+
+    def test_skill_conflicts_stop_before_any_writes(self):
+        for name in (".claude/skills", ".claude/skills/goblins/SKILL.md"):
             with self.subTest(name=name):
                 path = self.home / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content, encoding="utf-8")
-                self.run_install(*args, success=False)
-                self.assertEqual(path.read_text(encoding="utf-8"), content)
+                path.write_bytes(b"Local changes")
+                self.run_install(*self.agents, "--apply", expected_status=1)
+                self.assertEqual(path.read_bytes(), b"Local changes")
                 self.assertEqual(
                     [p for p in self.home.rglob("*") if p.is_file()], [path]
                 )
                 path.unlink()
 
     def test_partial_flags_never_write(self):
-        for flag in ("--act", "--ap"):
-            self.run_install(*self.agents, flag, success=False)
+        for flag in ("--ver", "--ap"):
+            self.run_install(*self.agents, flag, expected_status=2)
             self.assertEqual(list(self.home.iterdir()), [])
 
-    def test_preflight_before_any_writes(self):
-        blocked = self.home / ".claude/CLAUDE.md"
-        blocked.parent.mkdir()
-        blocked.write_bytes(b"Local rule")
+    def test_failed_skill_preflight_leaves_both_providers_and_receipt_unchanged(self):
+        previous = self.install_previous()
+        blocked = self.claude / "SKILL.md"
         blocked.chmod(0o444)
         self.addCleanup(blocked.chmod, 0o600)
-        for flags in ([], ["--apply"]):
-            self.run_install(*self.agents, "--activate", *flags, success=False)
-            self.assertEqual(
-                [p for p in self.home.rglob("*") if p.is_file()], [blocked]
-            )
-
-    def test_upgrade_and_rollback_preserve_surrounding_rules(self):
-        old = self.base / "older"
-        shutil.copytree(self.package, old)
-        for name in ("SKILL.md", "routing.txt"):
-            path = old / "goblins" / name
-            path.write_bytes(path.read_bytes().replace(b"project", b"workspace"))
-        instructions = self.home / ".codex/AGENTS.md"
-        instructions.parent.mkdir()
-        instructions.write_bytes(b"Local rule\r\n")
-        args = ("--agent", "codex", "--activate", "--apply", "--bundle", "core")
-        self.run_install(*args, source=old)
-        original = instructions.read_bytes() + b"\r\n- Later rule\r\n"
-        instructions.write_bytes(original)
-        self.run_install(*args, success=False)
-        self.run_install(*args, "--previous", old)
-        self.assertEqual(
-            instructions.read_bytes(),
-            b"Local rule\r\n\r\n"
-            + (self.package / "goblins/routing.txt")
-            .read_bytes()
-            .replace(b"\n", b"\r\n")
-            + b"\r\n- Later rule\r\n",
+        before = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        result = self.run_install(
+            *self.agents, "--previous", previous, "--apply", expected_status=1
         )
-        self.run_install(*args, "--previous", self.package, source=old)
-        self.assertEqual(instructions.read_bytes(), original)
+        self.assertIn("SKILL.md", result.stderr)
+        self.assertEqual(
+            {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}, before
+        )
+
+    def test_upgrade_and_rollback_preserve_old_routing_and_receipt(self):
+        previous = self.install_previous()
+        rules = self.rules.read_bytes() + b"- Added later\n"
+        self.rules.write_bytes(rules)
+        before = json.loads(self.receipt.read_bytes())["files"]
+        for flags, source in (
+            (("install", "--preview", "--details"), previous),
+            (("install",), self.package),
+            (("update",), self.package),
+            ((*self.agents, "--verify"), self.package),
+            ((*self.agents, "--rollback", previous, "--apply"), previous),
+            ((*self.agents, "--rollback", previous, "--verify"), previous),
+        ):
+            with self.subTest(flags=flags):
+                result = self.run_install(*flags)
+                if flags == ("install",):
+                    self.assertTrue(
+                        result.stdout.endswith(
+                            "Verified the installed files.\n"
+                            "Existing Goblins rules were left unchanged.\n"
+                            'Open T3 and say "Set up Goblins"\n'
+                        ),
+                        result.stdout,
+                    )
+                self.assertNotIn("AGENTS.md", result.stdout)
+                self.assertNotIn(RULE_022.splitlines()[0], result.stdout)
+                self.assertEqual(self.rules.read_bytes(), rules)
+                files = json.loads(self.receipt.read_bytes())["files"]
+                self.assertEqual(files[".codex/AGENTS.md"], before[".codex/AGENTS.md"])
+                for folder in (self.codex, self.claude):
+                    for name in ("SKILL.md", "routing.txt"):
+                        path = folder / name
+                        expected = (source / "goblins" / name).read_bytes()
+                        self.assertEqual(path.read_bytes(), expected)
+                        key = path.relative_to(self.home).as_posix()
+                        self.assertEqual(
+                            files[key]["digest"], sha256(expected).hexdigest()
+                        )
 
     def test_incomplete_package_cannot_start_installation(self):
         (self.package / "goblins/routing.txt").unlink()
-        self.run_install(*self.agents, "--activate", "--apply", success=False)
+        self.run_install(*self.agents, "--apply", expected_status=1)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_bundles_install_repeat_and_remove_offline(self):
         for option in ("essentials", "all"):
-            args = ["--agent", "codex", "claude-code", "--activate"]
+            args = ["--agent", "codex", "claude-code"]
             if option == "all":
                 args.extend(["--bundle", option])
             self.run_install(*args)
-            self.run_install(*args, "--verify", success=False)
+            self.run_install(*args, "--verify", expected_status=1)
             self.assertFalse(any(self.home.rglob("SKILL.md")))
             self.run_install(*args, "--apply")
             self.run_install(*args, "--verify")
@@ -1589,66 +1762,59 @@ class ReleaseTests(unittest.TestCase):
         rules = self.home / ".codex/AGENTS.md"
         rules.parent.mkdir()
         rules.write_bytes(b"Other rules\r\n")
-        args = ("--agent", "codex", "--activate", "--apply")
+        args = ("--agent", "codex", "--apply")
         result = self.run_install(*args, overrides={"PATH": ""})
         self.assertIn("not on PATH", result.stdout)
         self.assertIn("preserve existing companion", result.stdout)
-        rules.write_bytes(rules.read_bytes() + b"\r\nMore personal preferences\r\n")
+        setup_rule = (self.package / "goblins/routing.txt").read_bytes()
+        personal = b"Other rules\r\n\r\n" + setup_rule.replace(b"\n", b"\r\n")
+        rules.write_bytes(personal)
         self.run_install(*args)
+        self.assertNotIn(
+            ".codex/AGENTS.md", json.loads(self.receipt.read_bytes())["files"]
+        )
         missing = self.home / ".agents/skills/grilling/SKILL.md"
         missing.unlink()
         self.run_install("--uninstall", "--apply")
-        self.assertEqual(
-            rules.read_bytes(), b"Other rules\r\n\r\nMore personal preferences\r\n"
-        )
+        self.assertEqual(rules.read_bytes(), personal)
         self.assertEqual(existing.read_bytes(), b"My own instructions")
         self.assertEqual(
             {p for p in self.home.rglob("*") if p.is_file()}, {rules, existing}
         )
 
     def test_removal_stops_for_changed_content_and_unrecognized_receipt(self):
-        self.run_install(*self.agents, "--activate", "--apply")
-        receipt = self.home / install.RECEIPT
-        for path in (
-            self.home / ".agents/skills/goblins/SKILL.md",
-            self.home / ".codex/AGENTS.md",
-            receipt,
+        self.run_install(*self.agents, "--apply")
+        invalid = json.loads(self.receipt.read_bytes())
+        invalid["files"]["../other"] = {"aliases": ["../other"], "prior": None}
+        for path, changed in (
+            (self.codex / "SKILL.md", b"Edited locally"),
+            (self.receipt, json.dumps(invalid).encode()),
         ):
             before = path.read_bytes()
-            path.write_bytes(
-                b'{"../other":{}}' if path == receipt else b"Edited locally"
-            )
+            path.write_bytes(changed)
             snapshot = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
-            self.run_install("--uninstall", "--apply", success=False)
+            self.run_install("--uninstall", "--apply", expected_status=1)
             self.assertEqual(
                 snapshot,
                 {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()},
             )
             path.write_bytes(before)
 
-    def test_hardlinked_rules_remain_shared_after_remove(self):
-        first = self.home / ".codex/AGENTS.md"
-        second = self.home / ".claude/CLAUDE.md"
-        first.parent.mkdir()
-        second.parent.mkdir()
-        first.write_bytes(b"Shared rules\n")
-        second.hardlink_to(first)
-        self.run_install(
-            "--agent",
-            "codex",
-            "--activate",
-            "--apply",
-            "--bundle",
-            "core",
-            success=False,
-        )
-        for _ in range(2):
-            self.run_install(*self.agents, "--activate", "--apply")
-        self.assertTrue(first.samefile(second))
-        self.assertEqual(second.read_bytes().count(b"- In T3 Code"), 1)
+    def test_recorded_hardlinks_survive_restoring_a_verified_prior_rule(self):
+        self.install_previous(is_shared=True, prior=RULE_010)
+        self.rules.write_bytes(self.rules.read_bytes() + b"- Later rule\n")
+        self.run_install("--uninstall")
+        self.assertTrue((self.claude / "SKILL.md").is_file())
+        self.assertIn(RULE_022.encode(), self.rules.read_bytes())
         self.run_install("--uninstall", "--apply")
-        self.assertEqual(first.read_bytes(), b"Shared rules\n")
-        self.assertTrue(first.samefile(second))
+        self.assertEqual(
+            self.rules.read_bytes(),
+            ("- Local preference\n\n" + RULE_010 + "\n- Later rule\n").encode(),
+        )
+        self.assertTrue(self.rules.samefile(self.link))
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.claude.exists())
+        self.assertFalse(self.receipt.exists())
 
     def test_shared_skill_directories_and_missing_dependencies(self):
         first = self.home / ".agents/skills"
@@ -1662,7 +1828,7 @@ class ReleaseTests(unittest.TestCase):
                 self.skipTest("Directory symlinks unavailable")
             raise
         args = ("--agent", "codex", "claude-code", "--apply")
-        self.run_install("--agent", "codex", "--apply", success=False)
+        self.run_install("--agent", "codex", "--apply", expected_status=1)
         self.run_install(*args)
         self.assertEqual(
             len(list(first.rglob("SKILL.md"))),
@@ -1671,7 +1837,7 @@ class ReleaseTests(unittest.TestCase):
         self.run_install("--uninstall", "--apply")
         self.assertTrue(second.is_symlink())
         (self.package / "companions/tstack/council/SKILL.md").unlink()
-        self.run_install(*args, success=False)
+        self.run_install(*args, expected_status=1)
         self.assertFalse(any(p.is_file() for p in self.home.rglob("*")))
 
     def test_legacy_upgrade_without_installer_restores_original_on_removal(self):
@@ -1691,108 +1857,186 @@ class ReleaseTests(unittest.TestCase):
             b"Prior\n\n" + (folder / "routing.txt").read_bytes() + b"\nOther\n"
         )
         original = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
-        self.run_install("--agent", "codex", "--activate", "--apply", "--previous", old)
-        self.assertNotEqual(rules.read_bytes(), original[rules])
+        self.run_install("--agent", "codex", "--apply", "--previous", old)
+        self.assertEqual(rules.read_bytes(), original[rules])
+        self.assertEqual(
+            (folder / "SKILL.md").read_bytes(),
+            (self.package / "goblins/SKILL.md").read_bytes(),
+        )
+        files = json.loads(self.receipt.read_bytes())["files"]
+        self.assertNotIn(".codex/AGENTS.md", files)
+        self.assertEqual(
+            files[".agents/skills/goblins/SKILL.md"]["prior"].encode(),
+            original[folder / "SKILL.md"],
+        )
         self.run_install("--uninstall", "--apply")
         self.assertEqual(
             original, {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
         )
 
-    def test_removal_respects_line_boundaries_and_refuses_continuations(self):
-        target = self.home / ".codex/AGENTS.md"
-        target.parent.mkdir()
-        target.write_bytes(b"- Original rule")
-        self.run_install(*self.agents, "--activate", "--apply")
-        installed = target.read_bytes()
-        target.write_bytes(installed + b"  Added continuation\n")
-        self.run_install("--uninstall", "--apply", success=False)
-        self.assertEqual(target.read_bytes(), installed + b"  Added continuation\n")
-        target.write_bytes(installed + b"- Later rule\n")
+    def test_uninstall_removes_only_the_recorded_rule_between_user_rules(self):
+        self.install_previous()
+        self.rules.write_bytes(self.rules.read_bytes() + b"- Later rule\n")
         self.run_install("--uninstall", "--apply")
-        self.assertEqual(target.read_bytes(), b"- Original rule\n- Later rule\n")
+        self.assertEqual(self.rules.read_bytes(), b"- Local preference\n- Later rule\n")
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.claude.exists())
 
-    def test_split_hardlink_blocks_removal_without_losing_receipt(self):
-        first = self.home / ".codex/AGENTS.md"
-        second = self.home / ".claude/CLAUDE.md"
-        first.parent.mkdir()
-        second.parent.mkdir()
-        first.write_bytes(b"Original\n")
-        second.hardlink_to(first)
-        self.run_install(*self.agents, "--activate", "--apply")
-        second.unlink()
-        second.write_bytes(first.read_bytes())
-        self.run_install("--uninstall", "--apply", success=False)
-        self.assertTrue((self.home / install.RECEIPT).exists())
-        self.assertEqual(first.read_bytes(), second.read_bytes())
+    def test_unreadable_recorded_rule_is_only_opened_after_skill_removal(self):
+        previous = self.install_previous()
+        original = self.rules.read_bytes()
+        attempts = []
+        open_file = Path.open
+        output = StringIO()
+        home = str(self.home)
+        environment = {"HOME": home, "USERPROFILE": home, "PATH": ""}
 
-    def test_additional_hardlinks_require_the_exact_explicit_aliases(self):
-        first = self.home / ".codex/AGENTS.md"
-        second = self.home / ".claude/CLAUDE.md"
-        first.parent.mkdir()
-        second.parent.mkdir()
-        first.write_bytes(b"Shared rules\n")
-        second.hardlink_to(first)
-        aliases = [self.home / f"rules-{i}.md" for i in range(3)]
-        flags = []
-        for alias in aliases:
-            alias.hardlink_to(first)
-            flags.extend(["--shared-alias", alias])
-        args = (*self.agents, "--activate", "--apply")
-        self.run_install(*args, success=False)
-        self.run_install(*args, *flags[:-2], success=False)
-        self.run_install(*args, *flags)
-        self.assertTrue(all(p.samefile(first) for p in [second, *aliases]))
-        self.assertEqual(first.read_bytes().count(b"- In T3 Code"), 1)
-        self.run_install("--uninstall", "--apply", success=False)
-        self.run_install("--uninstall", "--apply", *flags)
+        def deny_rule_access(path, *args, **kwargs):
+            if path == self.rules:
+                attempts.append(
+                    any((p / "SKILL.md").exists() for p in (self.codex, self.claude))
+                )
+                raise PermissionError("Private failure details")
+            return open_file(path, *args, **kwargs)
+
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.object(Path, "open", deny_rule_access),
+            patch.object(sys, "stdin", StringIO()),
+            redirect_stdout(output),
+            redirect_stderr(output),
+        ):
+            for flags in (
+                ("install", "--preview", "--details"),
+                ("install",),
+                ("update",),
+                (*self.agents, "--verify"),
+                (*self.agents, "--previous", str(previous)),
+                (*self.agents, "--rollback", str(previous)),
+            ):
+                with patch.object(sys, "argv", ["install.py", *flags]):
+                    install.main()
+            self.assertEqual(attempts, [])
+            self.assertEqual(
+                (self.codex / "SKILL.md").read_bytes(),
+                (self.package / "goblins/SKILL.md").read_bytes(),
+            )
+            with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
+                install.main()
+        self.assertTrue(attempts)
+        self.assertFalse(any(attempts))
+        self.assertIn("AGENTS.md", output.getvalue())
+        self.assertNotIn("Private", output.getvalue())
+        self.assertEqual(self.rules.read_bytes(), original)
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.claude.exists())
+
+    def test_failed_skill_removal_does_not_start_rule_cleanup(self):
+        self.install_previous(prior=None)
+        skill = self.codex / "SKILL.md"
+        before = skill.read_bytes()
+        skill.write_bytes(before + b"Local change\n")
+        receipt = self.receipt.read_bytes()
+        self.run_install("--uninstall", "--apply", expected_status=1)
+        self.assertEqual(self.rules.read_bytes(), (RULE_022 + "\n").encode())
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+        self.assertTrue((self.claude / "SKILL.md").exists())
+        skill.write_bytes(before)
+        self.run_install("--uninstall", "--apply")
+        self.assertFalse(self.rules.exists())
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.claude.exists())
+
+    def assert_skills_removed_with_warning(self, home, filename="AGENTS.md"):
+        result = self.run_install("--uninstall", "--apply", home=home)
+        output = result.stdout + result.stderr
         self.assertTrue(
-            all(p.read_bytes() == b"Shared rules\n" for p in [first, second, *aliases])
+            any(
+                filename in line
+                and not line.startswith(("remove ", "update ", "unchanged "))
+                for line in output.splitlines()
+            ),
+            output,
         )
+        self.assertNotIn("Private", output)
+        self.assertNotIn(RULE_022.splitlines()[0], output)
+        for root in (".agents", ".claude"):
+            self.assertFalse((home / root / "skills/goblins").exists())
+        receipt = home / install.RECEIPT
+        if receipt.exists():
+            files = json.loads(receipt.read_bytes())["files"]
+            self.assertFalse(any("/skills/" in key for key in files))
 
-    def test_new_activation_does_not_reclaim_deleted_legacy_routing(self):
-        old = self.base / "legacy"
-        shutil.copytree(self.package / "goblins", old / "goblins")
-        rule = old / "goblins/routing.txt"
-        rule.write_bytes(rule.read_bytes().replace(b"project", b"workspace"))
-        target = self.home / ".codex/AGENTS.md"
-        target.parent.mkdir()
-        target.write_bytes(rule.read_bytes())
-        self.run_install(*self.agents, "--activate", "--previous", old, "--apply")
-        target.write_bytes(b"Personal only\n")
-        self.run_install(*self.agents, "--activate", "--apply")
-        self.run_install("--uninstall", "--apply")
-        self.assertEqual(target.read_bytes(), b"Personal only\n")
+    def test_uninstall_preserves_edited_unreadable_and_ambiguous_rules(self):
+        self.install_previous()
+        installed = self.rules.read_bytes()
+        for name, content in (
+            ("modified", installed.replace(b"project", b"Private")),
+            ("removed", b"Private preferences only\n"),
+            ("continued", installed + b"  Private continuation\n"),
+            ("duplicate", installed + RULE_022.encode() + b"\n"),
+            ("example", b"```\n" + installed + b"```\n"),
+            ("invalid", b"\xffPrivate\n" + installed),
+        ):
+            with self.subTest(name=name):
+                home = shutil.copytree(self.home, self.base / name)
+                target = home / ".codex/AGENTS.md"
+                target.write_bytes(content)
+                self.assert_skills_removed_with_warning(home)
+                self.assertEqual(target.read_bytes(), content)
+
+    def test_uninstall_does_not_restore_an_unverified_prior_rule(self):
+        self.install_previous(prior=RULE_010)
+        before = self.rules.read_bytes()
+        receipt = json.loads(self.receipt.read_bytes())
+        receipt["files"][".codex/AGENTS.md"]["prior"] = RULE_010 + "\n  Private change"
+        self.receipt.write_bytes(json.dumps(receipt).encode())
+        self.assert_skills_removed_with_warning(self.home)
+        self.assertEqual(self.rules.read_bytes(), before)
+
+    def test_uninstall_preserves_split_recorded_links(self):
+        self.install_previous(is_shared=True)
+        before = self.rules.read_bytes()
+        self.link.unlink()
+        self.link.write_bytes(before)
+        self.assert_skills_removed_with_warning(self.home, "CLAUDE.md")
+        self.assertFalse(self.link.samefile(self.rules))
+        self.assertEqual(self.rules.read_bytes(), before)
+        self.assertEqual(self.link.read_bytes(), before)
+
+    def test_uninstall_preserves_unknown_hardlinks(self):
+        self.install_previous()
+        unknown = self.base / "Private alias.md"
+        unknown.hardlink_to(self.rules)
+        before = self.rules.read_bytes()
+        self.assert_skills_removed_with_warning(self.home)
+        self.assertTrue(unknown.samefile(self.rules))
+        self.assertEqual(unknown.read_bytes(), before)
+
+    def test_uninstall_leaves_redirected_rule_and_destination_intact(self):
+        self.install_previous()
+        before = self.rules.read_bytes()
+        destination = self.base / "Private destination.md"
+        self.rules.rename(destination)
+        try:
+            self.rules.symlink_to(destination)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("This account cannot create Windows symbolic links")
+            raise
+        self.assert_skills_removed_with_warning(self.home)
+        self.assertTrue(self.rules.is_symlink())
+        self.assertTrue(self.rules.samefile(destination))
+        self.assertEqual(destination.read_bytes(), before)
 
     def test_truncated_companion_stops_before_writes(self):
         file = self.package / "companions/tstack/full-send/SKILL.md"
         for missing in (b"", b"description: Test\n---\n"):
             file.write_bytes(b"---\nname: full-send\n" + missing)
-            self.run_install("--agent", "codex", "--apply", success=False)
+            self.run_install("--agent", "codex", "--apply", expected_status=1)
             self.assertEqual(list(self.home.iterdir()), [])
-
-    def test_shared_user_file_is_updated_once_without_breaking_the_link(self):
-        target = self.home / ".codex/AGENTS.md"
-        link = self.home / ".claude/CLAUDE.md"
-        target.parent.mkdir()
-        link.parent.mkdir()
-        target.write_bytes(b"Shared preferences\n")
-        try:
-            link.symlink_to(target)
-        except OSError as error:
-            if getattr(error, "winerror", None) == 1314:
-                self.skipTest("This account cannot create Windows symbolic links")
-            raise
-        for agent in ("codex", "claude-code"):
-            self.run_install("--agent", agent, "--activate", "--apply", success=False)
-            self.assertEqual(target.read_bytes(), b"Shared preferences\n")
-        for _ in range(2):
-            self.run_install(*self.agents, "--activate", "--apply")
-        self.assertTrue(link.is_symlink())
-        self.assertEqual(
-            link.read_bytes(),
-            b"Shared preferences\n\n"
-            + (self.package / "goblins/routing.txt").read_bytes(),
-        )
 
 
 if __name__ == "__main__":

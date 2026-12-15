@@ -14,8 +14,8 @@ Run the same command to install Goblins or update it.
 A new install offers 44 companion skills, an icon and a status template alongside Goblins.
 
 You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
-On first use, review the detected providers and choose whether to include routing.
-Updates keep your existing selection and custom rules.
+Review the detected providers and choose `yes` to install the skills or `details` to see the files first.
+Install and update leave your personal instructions alone.
 
 **Windows · PowerShell**
 
@@ -30,7 +30,7 @@ curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/in
 ```
 
 These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.sh) installer for **0.2.3**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3) and [install it manually](GUIDE.md#preview-and-activate).
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3) and [install it manually](GUIDE.md#preview-and-install).
 
 ## First request
 
@@ -40,8 +40,9 @@ In a private T3 thread, say
 Set up Goblins
 ```
 
-Setup previews your private inbox, managers, named workers and briefings, then applies only what you approve.
-If the skill is missing, ask your agent to read its installed `goblins/SKILL.md` file or restart that idle agent session.
+No prefix is required.
+Setup starts with a read-only preview and applies only what you approve.
+If the skill is missing, ask the agent to read the installed file below and repeat your request.
 
 Try **“What’s blocking this project? Show me the checks and the decisions that need me.”**
 
@@ -58,7 +59,7 @@ Automatic discovery varies by CLI version, profile and T3 settings.
 | Antigravity | Yes | Use the shared path if the picker misses it |
 | Cursor, OpenCode, fx, Kiro, Muse, Pi | Untested | Use the shared path if supported, otherwise load the file explicitly |
 
-The [setup guide](GUIDE.md#provider-locations) covers discovery and optional routing.
+The [setup guide](GUIDE.md#provider-locations) covers discovery and custom profiles.
 Questions use the session's native controls or plain text.
 
 ## How work moves
@@ -85,14 +86,16 @@ In that inbox, ask **“Show Global CEO”** for your next actions, all managers
 An optional [GitHub usage summary](GUIDE.md#private-github-usage) is available only in that private inbox.
 If you're away, the inbox holds questions together until you return.
 
-The [routing rule](goblins/routing.txt), manager creation and scheduled briefings each need your approval.
-Existing skills and personal preferences stay yours.
+In T3, setup can show you the optional [routing rule](goblins/routing.txt) that tells agents when to use Goblins.
+It asks before adding the rule and leaves [shared, linked or edited instructions](GUIDE.md#optional-routing-in-t3) for you to review.
+Manager creation and scheduled briefings each need separate approval.
 T3 handles execution, worktrees, questions and approvals.
 
 ## Update
 
 Run the [install command](#install) again.
 The older update command still works.
+Remove routing and instruction alias options from older scripts.
 See the [upgrade guide](GUIDE.md#update-and-roll-back) for manual installs or rollback.
 
 ## Remove

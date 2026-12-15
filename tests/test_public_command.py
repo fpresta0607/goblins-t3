@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 import release
 
-VERSION = release.NAME.removeprefix("goblins-")
+VERSION = "0.2.3"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = "irm https://goblins.siqstack.com/install.ps1 | iex"
@@ -27,24 +27,98 @@ POWERSHELL_UPDATE = (
     'catch { throw "Nothing installed. $_" }'
 )
 BASH_UPDATE = f"curl -fsSL {DOWNLOAD}/install.sh | bash -s -- update"
-SKILLS_VERIFIED = "Verified the installed files.\n"
-NEXT_STEP = 'Open T3 and type "Set up Goblins"\n'
-VERIFIED = SKILLS_VERIFIED + NEXT_STEP
-PRESERVED = "Kept your custom Goblins rules. Use --details to compare locally.\n"
+VERIFIED = "Verified the installed files.\n"
+NEXT_STEP = 'Open T3 and say "Set up Goblins"\n'
+PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
+SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
 INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
 UPDATE = f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
 PROMPT_END = "\n" if os.name == "nt" else ""
-ROUTING_PROMPT = (
-    "Install? [yes] skills only, [routing] include routing, [details], [N] cancel "
-    + PROMPT_END
+PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
+INSTRUCTIONS = (
+    ".codex/AGENTS.md",
+    ".claude/CLAUDE.md",
+    ".agents/AGENTS.md",
+    ".pi/agent/AGENTS.md",
+    ".gemini/GEMINI.md",
 )
-INSTALL_PROMPT = (
-    INSTALL
-    + "Optional routing changes user instructions for Codex, Claude Code.\n"
-    + ROUTING_PROMPT
-)
+TOOLS = """Codex (codex) on PATH
+Claude Code (claude) on PATH
+Antigravity (agy) not on PATH
+Cursor (cursor-agent) not on PATH
+fx (fx) not on PATH
+Kiro (kiro-cli) not on PATH
+Muse (muse) not on PATH
+OpenCode (opencode) not on PATH
+Pi (pi) not on PATH
+Git (git) not on PATH
+GitHub CLI (gh) not on PATH
+"""
+
+# The published rule is verbatim. The three other changed texts are abbreviated
+# fixtures for a managed 0.2.2 installation, independent of the installer under test.
+PREVIOUS = {
+    "goblins/SKILL.md": (
+        b"---\nname: goblins\ndescription: Set up Goblins in T3 Code\n---\n\n"
+        b"# Goblins for T3 Code\n\nRelease `0.2.2`.\n"
+    ),
+    "goblins/setup.md": b"## First request\n\nOn every run, start read-only.\n",
+    "goblins/inbox.md": (
+        b"## When a project needs the owner\n\n"
+        b"Check instructions, decisions, work in progress and docs before asking for input.\n"
+    ),
+    "goblins/routing.txt": b"""- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
+  Keep direct tasks in their verified project and let managers split independent work into named T3 children.
+  Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
+  No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
+  Promote or create managers only with approval or a standing setup grant and require explicit approval for other new chats and schedules.
+  Project managers or direct task owners report completion and blockers.
+  Managers send all owner decisions to the configured private inbox, which uses `request_user_input_async` or `AskUserQuestion` unless away.
+  Keep projects separate and leave secrets and approvals at source.
+""",
+}
+
+
+# Isolated Python ignores PYTHONIOENCODING. Exercise the downloaded entry point
+# under a real cp1252 stream or deny instruction opens even on privileged runners.
+PROBE = """
+import builtins
+import io
+import os
+import runpy
+import sys
+from pathlib import Path
+
+marker = Path(os.environ["TMP"]) / "probe"
+if os.environ["INSTALL_TEST_PROBE"] == "cp1252":
+    sys.stdout.reconfigure(encoding="cp1252", errors="strict")
+    sys.stderr.reconfigure(encoding="cp1252", errors="strict")
+    marker.write_text(sys.stdout.encoding, encoding="ascii")
+else:
+    def guard(operation):
+        def checked(path, *args, **kwargs):
+            if not isinstance(path, int) and Path(os.fsdecode(path)).name in (
+                "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md"
+            ):
+                marker.write_text("attempted", encoding="ascii")
+                raise PermissionError("Unreadable instructions")
+            return operation(path, *args, **kwargs)
+        return checked
+
+    builtins.open = guard(builtins.open)
+    io.open = guard(io.open)
+    os.open = guard(os.open)
+    try:
+        (Path.home() / ".codex/AGENTS.md").read_bytes()
+    except PermissionError:
+        marker.write_text("blocked", encoding="ascii")
+    else:
+        raise AssertionError("Instruction reads were not blocked")
+sys.argv.pop(0)
+runpy.run_path("install.py", run_name="__main__")
+"""
 
 
 class PublicCommandTests(unittest.TestCase):
@@ -54,33 +128,16 @@ class PublicCommandTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.base = Path(temporary.name).resolve()
         with ZipFile(release.build(cls.base)) as archive:
-            archive.extractall(cls.base)
-        cls.previous = cls.base / release.NAME
-        cls.skills = {
-            f"goblins/{path.name}": path.read_bytes()
-            for path in (cls.previous / "goblins").iterdir()
-        }
-        cls.skills.update(
-            {
-                f"{path.parent.name}/SKILL.md": path.read_bytes()
-                for path in cls.previous.glob("companions/*/*/SKILL.md")
+            cls.skills = {
+                name.removeprefix(f"{release.NAME}/"): archive.read(name)
+                for name in sorted(archive.namelist())
+                if name.startswith(f"{release.NAME}/goblins/")
             }
-        )
-        # Only the extracted fixture is old. The pipeline downloads the original ZIP.
-        skill = cls.previous / "goblins/SKILL.md"
-        skill.write_bytes(skill.read_bytes().replace(VERSION.encode(), b"0.2.2"))
-        rule = cls.previous / "goblins/routing.txt"
-        rule.write_bytes(
-            rule.read_bytes()
-            .replace(b"any native question control available, such as ", b"")
-            .replace(b", otherwise plain text,", b"")
-        )
-        for name in (
-            "goblins/setup.md",
-            "companions/pocock/pr/SKILL.md",
-        ):
-            path = cls.previous / name
-            path.write_bytes(path.read_bytes() + b"  Earlier release.\n")
+            for name in archive.namelist():
+                if name.startswith(f"{release.NAME}/companions/") and name.endswith(
+                    "/SKILL.md"
+                ):
+                    cls.skills["/".join(name.split("/")[-2:])] = archive.read(name)
 
         script = "install.ps1" if os.name == "nt" else "install.sh"
         source = (ROOT / script).read_text(encoding="utf-8")
@@ -92,7 +149,15 @@ class PublicCommandTests(unittest.TestCase):
     if address not in (expected, expected + '.sha256'):
         raise AssertionError('Unexpected release URL')
     return open(address.split('/')[-1], 'rb')"""
-        (cls.base / script).write_bytes(source.replace(transport, mock).encode())
+        source = source.replace(transport, mock)
+        (cls.base / script).write_bytes(source.encode())
+        launch = "'install.py', *args"
+        if source.count(launch) != 1:
+            raise AssertionError("Cannot isolate the installer process")
+        (cls.base / "probe.py").write_text(PROBE, encoding="utf-8")
+        (cls.base / f"probe-{script}").write_bytes(
+            source.replace(launch, f"Path('probe.py').resolve(), {launch}").encode()
+        )
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(dir=self.base)
@@ -105,15 +170,31 @@ class PublicCommandTests(unittest.TestCase):
         }
         for tool in ("codex", "claude"):
             (self.work / (tool + ".cmd" if os.name == "nt" else tool)).touch(mode=0o755)
+        search_path = [str(self.work)]
+        if os.name == "nt":
+            search_path.append(str(Path(sys.executable).parent))
+        else:
+            for tool in ("bash", "cat"):
+                (self.work / tool).symlink_to(shutil.which(tool))
+            (self.work / "python3").symlink_to(sys.executable)
         self.environment.update(
-            PATH=os.pathsep.join((str(self.work), str(Path(sys.executable).parent))),
+            PATH=os.pathsep.join(search_path),
             TMP=str(self.work),
             TEMP=str(self.work),
             TMPDIR=str(self.work),
         )
 
-    def run_pipeline(self, expected, *, answer="", is_update=False, error=""):
+    def run_pipeline(self, expected, *, answer="", is_update=False, error="", probe=""):
+        instructions = self.snapshot(self.profile, instructions_only=True)
         environment = self.environment.copy()
+        environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
+        script = "install"
+        if probe:
+            script = "probe-install"
+            environment["INSTALL_TEST_PROBE"] = probe
+            marker = self.work / "probe"
+            self.assertFalse(marker.exists())
+        encoding = "cp1252" if probe == "cp1252" else None
         url = DOWNLOAD if is_update else WEBSITE
         if os.name == "nt":
             environment.update(
@@ -134,7 +215,7 @@ Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell
 $env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME
 function Invoke-RestMethod($Uri) {{
     if ($Uri -cne '{url}/install.ps1' -or $args.Count) {{ throw 'Unexpected bootstrap URL' }}
-    [IO.File]::ReadAllText('install.ps1')
+    [IO.File]::ReadAllText('{script}.ps1')
 }}
 if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expected local irm' }}
 {invocation}
@@ -149,16 +230,16 @@ exit $LASTEXITCODE
                 input=answer,
                 capture_output=True,
                 text=True,
+                encoding=encoding,
                 timeout=30,
                 check=False,
             )
         else:
-            environment["PATH"] += os.pathsep + "/bin"
             invocation = BASH_UPDATE if is_update else BASH_INSTALL
             command = f"""
 curl() {{
     [[ $# == 2 && $1 == -fsSL && $2 == '{url}/install.sh' ]] || exit 1
-    cat install.sh
+    cat {script}.sh
 }}
 {invocation}
 """
@@ -199,6 +280,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding=encoding,
                 start_new_session=True,
             ) as process:
                 try:
@@ -209,70 +291,44 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             result = subprocess.CompletedProcess(
                 arguments, process.returncode, stdout, stderr
             )
-        self.assertEqual(result.stderr, error)
-        self.assertEqual(result.stdout, expected)
-        self.assertEqual(result.returncode, 1 if error else 0)
         if os.name == "nt":
             returned = self.base / "returned"
-            self.assertEqual(returned.read_text(), str(result.returncode))
+            self.assertTrue(returned.is_file(), result.stderr)
+            code = returned.read_text()
             returned.unlink()
-
-    def snapshot(self):
-        return {
-            path: (
-                path.stat().st_ino,
-                path.stat().st_mtime_ns,
-                sha256(path.read_bytes()).digest(),
-            )
-            for path in self.home.rglob("*")
-            if path.is_file()
-        }
-
-    def assert_skills(self, custom):
-        receipt = json.loads((self.home / ".goblins-install.json").read_bytes())[
-            "files"
-        ]
-        for folder in self.folders:
-            expected = {folder / name: data for name, data in self.skills.items()}
-            self.assertEqual(
-                {p for p in folder.rglob("*") if p.is_file()}, set(expected)
-            )
-            for path, data in expected.items():
-                self.assertEqual(path.read_bytes(), custom.get(path, data), path)
-                if path not in custom:
-                    key = path.relative_to(self.home).as_posix()
-                    self.assertEqual(
-                        receipt[key]["digest"], sha256(data).hexdigest(), key
-                    )
-
-    def check_clean(self):
-        self.run_pipeline(
-            INSTALL_PROMPT + "Cancelled. No changes made.\n", answer="no\n"
+            self.assertEqual(code, str(result.returncode))
+        if probe:
+            self.assertTrue(marker.is_file(), result.stderr)
+            observed = marker.read_text(encoding="ascii")
+            marker.unlink()
+            self.assertEqual(observed, probe, result.stderr)
+        self.assertEqual(
+            self.snapshot(self.profile, instructions_only=True), instructions
         )
-        self.assertEqual(list(self.home.iterdir()), [])
-        self.run_pipeline(INSTALL_PROMPT + VERIFIED, answer="routing\n")
-        self.assert_skills({})
-        for path in self.links[:2]:
-            self.assertEqual(path.read_bytes(), self.skills["goblins/routing.txt"])
-        installed = self.snapshot()
-        self.run_pipeline(CURRENT)
-        self.assertEqual(self.snapshot(), installed)
+        self.assertEqual(result.returncode, 1 if error else 0, result.stderr)
+        self.assertEqual(result.stderr, error)
+        self.assertEqual(result.stdout, expected)
 
-    def install_previous(self, *flags):
-        selection = ("--agent", "codex", "claude-code", "--bundle", "all")
-        subprocess.run(
-            [sys.executable, "-I", "-B", "install.py", *selection, *flags, "--apply"],
-            cwd=self.previous,
-            env=self.environment,
-            capture_output=True,
-            check=True,
-            timeout=30,
-        )
+    def snapshot(self, root, *, instructions_only=False):
+        paths = set(root.rglob("*"))
+        if instructions_only:
+            names = {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md"}
+            paths = {path for path in paths if path.name in names}
+            # rglob does not necessarily descend into redirected directories.
+            paths.update(path for path in self.links if path.exists())
+        snapshot = {}
+        for path in paths:
+            info = path.lstat()
+            snapshot[path] = (
+                info.st_dev,
+                info.st_ino,
+                info.st_nlink,
+                info.st_mtime_ns,
+                path.read_bytes() if path.is_file() else None,
+            )
+        return snapshot
 
-    def redirect_codex(self):
-        folder = self.links[0].parent
-        target = self.work / (self.home.name + " settings")
-        folder.rename(target)
+    def redirect_folder(self, folder, target):
         if os.name == "nt":
             subprocess.run(
                 [
@@ -293,180 +349,247 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         else:
             folder.symlink_to(target, target_is_directory=True)
             self.addCleanup(folder.unlink)
-        return target / self.links[0].name
+        self.assertTrue(folder.samefile(target))
 
-    def check_manual_routing(self, scenario, is_update):
-        codex, claude = self.links[:2]
-        has_routing = is_update and scenario in ("directory link", "fence", "comment")
-        if has_routing:
-            self.install_previous("--activate")
-        else:
-            codex.parent.mkdir()
-            claude.parent.mkdir()
-        if scenario == "directory link":
-            codex.write_bytes(b"Private notes.\n")
-            source = self.redirect_codex()
-            skipped = "Skipped routing for Codex (redirected folder).\n"
-        elif scenario in ("fence", "comment"):
-            codex.write_bytes(b"```sh\n" if scenario == "fence" else b"<!-- Private\n")
-            skipped = "Skipped routing for Codex (unclosed example).\n"
-        elif scenario == "imports":
-            codex.write_bytes(b"@RTK.md\n")
-            claude.write_bytes(b"Use @types/node for this project.\n")
-            skipped = "Skipped routing for Codex, Claude Code (possible import).\n"
-        elif scenario == "override":
-            codex.write_bytes(b"Keep this file.\n")
-            codex.with_name("AGENTS.override.md").write_bytes(b"Personal rules\n")
-            skipped = "Skipped routing for Codex (AGENTS.override.md).\n"
-        elif scenario == "symlink":
-            source = self.home / "personal.md"
-            source.write_bytes(b"Personal rules\n")
-            try:
-                codex.symlink_to(source)
-            except OSError as error:
-                if getattr(error, "winerror", None) == 1314:
-                    self.skipTest("This account cannot create Windows symbolic links")
-                raise
-            skipped = "Skipped routing for Codex (symbolic link).\n"
-        else:
-            codex.write_bytes(b"Notes: \xff\n")
-            claude.write_bytes("Private".encode("utf-16-le"))
-            skipped = "Skipped routing for Codex, Claude Code (unsupported encoding).\n"
-        before = self.snapshot()
-        has_safe_route = scenario not in ("imports", "encoding") and (
-            not is_update or has_routing
+    def missing_folders(self):
+        return sorted(
+            {
+                parent.relative_to(self.home).as_posix()
+                for folder in (self.shared, self.claude)
+                for name in self.skills
+                for parent in (folder / name).parents
+                if self.home in parent.parents and not parent.exists()
+            }
         )
-        if is_update:
-            if not has_routing:
-                self.install_previous()
-                skipped = ""
-            else:
-                before = {codex: before[codex]} if codex in before else {}
-            self.run_pipeline(
-                UPDATE + SKILLS_VERIFIED + skipped + NEXT_STEP, is_update=True
-            )
-        else:
-            self.run_pipeline(
-                INSTALL_PROMPT + SKILLS_VERIFIED + skipped + NEXT_STEP,
-                answer="routing\n",
-            )
-        self.assert_skills({})
-        after = self.snapshot()
-        for path in before:
-            self.assertEqual(after[path], before[path])
-        if scenario == "symlink":
-            self.assertTrue(codex.is_symlink())
-        if scenario == "directory link":
-            self.assertTrue(codex.samefile(source))
-            self.assertEqual(source.read_bytes(), b"Private notes.\n")
-        if has_safe_route:
-            self.assertEqual(claude.read_bytes(), self.skills["goblins/routing.txt"])
-        files = json.loads((self.home / ".goblins-install.json").read_bytes())["files"]
-        self.assertEqual(".codex/AGENTS.md" in files, has_routing)
-        self.assertEqual(".claude/CLAUDE.md" in files, has_safe_route)
 
-    def check_previous(self, scenario):
+    def seed_previous(self, *, has_custom):
         rules = self.links[0]
+        rule = (
+            PREVIOUS["goblins/routing.txt"].decode().rstrip("\n").replace("\n", "\r\n")
+        )
         rules.parent.mkdir()
-        rules.write_bytes(b"Local preferences\r\n")
+        rules.write_bytes(f"Local preferences\r\n\r\n{rule}\r\n".encode())
         for link in self.links[1:]:
             link.parent.mkdir(parents=True, exist_ok=True)
             link.hardlink_to(rules)
-        existing, edited = [folder / "ask-matt/SKILL.md" for folder in self.folders]
-        existing.parent.mkdir(parents=True)
-        existing.write_bytes(b"Pre-existing companion")
-        flags = ["--activate"]
-        for path in self.links[2:]:
-            flags.extend(["--shared-alias", path])
-        self.install_previous(*flags)
-        edited.write_bytes(b"Edited companion")
-        custom = {existing: b"Pre-existing companion", edited: b"Edited companion"}
-        content = rules.read_bytes() + b"  Keep my local policy.\r\n"
-        if scenario in ("shared fence", "shared comment"):
-            content += b"```\n" if scenario == "shared fence" else b"<!--\n"
-        rules.write_bytes(content)
-        identity = rules.stat().st_ino
-        notice = PRESERVED
-        if scenario == "unknown alias":
-            extra = self.home / "CLAUDE.md"
-            extra.hardlink_to(rules)
-            self.links.append(extra)
-        if scenario == "shared directory link":
-            self.redirect_codex()
-        if scenario in ("unknown alias", "shared directory link"):
-            notice = "Skipped routing for Codex, Claude Code (check file links).\n"
-        elif scenario in ("shared fence", "shared comment"):
-            notice = "Skipped routing for Codex, Claude Code (unclosed example).\n"
-        is_update = scenario == "update" or scenario.startswith("shared ")
-        receipt = self.home / ".goblins-install.json"
-        entry = json.loads(receipt.read_bytes())["files"][".claude/CLAUDE.md"]
+        self.assertEqual(rules.stat().st_nlink, 5)
+        records = {
+            ".claude/CLAUDE.md": {
+                "aliases": sorted(INSTRUCTIONS[:2])
+                + sorted(
+                    sha256(os.fsencode(path)).hexdigest() for path in self.links[2:]
+                ),
+                "rule": rule,
+                "prior": "",
+                "prefix": "\r\n",
+                "suffix": "\r\n",
+            }
+        }
+        if has_custom:
+            existing = self.shared / "ask-matt/SKILL.md"
+            existing.parent.mkdir(parents=True)
+            existing.write_bytes(b"Pre-existing companion")
+            self.custom[existing] = existing.read_bytes()
+        folders = self.missing_folders()
+        for folder in (self.shared, self.claude):
+            for name, content in (self.skills | PREVIOUS).items():
+                path = folder / name
+                if path in self.custom:
+                    continue
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+                key = path.relative_to(self.home).as_posix()
+                records[key] = {
+                    "aliases": [key],
+                    "digest": sha256(content).hexdigest(),
+                    "prior": None,
+                }
+        state = {"files": records, "folders": folders}
+        self.receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
+        if has_custom:
+            edited = self.claude / "ask-matt/SKILL.md"
+            edited.write_bytes(b"Edited companion")
+            self.custom[edited] = edited.read_bytes()
+        return state
+
+    def assert_installed(self, state, *, should_skip_claude=False):
+        for folder in (self.shared, self.claude):
+            if should_skip_claude and folder == self.claude:
+                continue
+            self.assertEqual(
+                {path for path in folder.rglob("*") if path.is_file()},
+                {folder / name for name in self.skills},
+            )
+            for name, content in self.skills.items():
+                path = folder / name
+                self.assertEqual(
+                    path.read_bytes(), self.custom.get(path, content), path
+                )
+                if path not in self.custom:
+                    key = path.relative_to(self.home).as_posix()
+                    state["files"][key] = {
+                        "aliases": [key],
+                        "digest": sha256(content).hexdigest(),
+                        "prior": None,
+                    }
+        self.assertEqual(json.loads(self.receipt.read_bytes()), state)
+
+    def check_fresh(self, *, should_show_details):
+        prompt = INSTALL + PROMPT
+        if should_show_details:
+            for path in self.links:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes("Local rules \u2603 \u65e5\u672c\u8a9e\r\n".encode())
+            self.links[0].with_name("AGENTS.override.md").write_bytes(b"@local.md\n")
+            self.links[1].write_bytes(b"<!-- Personal example\n")
+            self.links[2].write_bytes(b"private \xff\n")
+            custom = self.profile / "custom Codex"
+            custom.mkdir()
+            (custom / "AGENTS.md").write_bytes("Personal \u2603\n".encode())
+            self.environment["CODEX_HOME"] = str(custom)
+            before = self.snapshot(custom)
+            prompt += (
+                TOOLS
+                + "".join(
+                    f"create {folder / name}\n"
+                    for folder in (self.shared, self.claude)
+                    for name in self.skills
+                )
+                + PROMPT
+            )
+        else:
+            empty = self.snapshot(self.profile)
+            self.run_pipeline(prompt + "Cancelled. No changes made.\n", answer="no\n")
+            self.assertEqual(self.snapshot(self.profile), empty)
+        folders = self.missing_folders()
         self.run_pipeline(
-            COMPANIONS + UPDATE + SKILLS_VERIFIED + notice + NEXT_STEP,
-            is_update=is_update,
+            prompt + VERIFIED + NEXT_STEP,
+            answer="details\nyes\n" if should_show_details else "yes\n",
+            probe="cp1252" if should_show_details else "",
         )
-        self.assert_skills(custom)
-        self.assertEqual(
-            json.loads(receipt.read_bytes())["files"][".claude/CLAUDE.md"], entry
+        self.assert_installed({"files": {}, "folders": folders})
+        if should_show_details:
+            self.assertEqual(self.snapshot(custom), before)
+        else:
+            self.assertEqual(
+                set(self.home.iterdir()),
+                {self.shared.parent, self.claude.parent, self.receipt},
+            )
+            installed = self.snapshot(self.profile)
+            self.run_pipeline(CURRENT)
+            self.assertEqual(self.snapshot(self.profile), installed)
+
+    def check_upgrade(self, scenario):
+        should_skip_claude = scenario == "custom Claude"
+        has_custom = scenario not in ("managed", "custom Claude")
+        state = self.seed_previous(has_custom=has_custom)
+        rules = self.links[0]
+        expected = COMPANIONS + UPDATE if has_custom else UPDATE
+        probe = ""
+        if scenario == "edited":
+            rules.write_bytes(
+                rules.read_bytes() + "  Personal policy \u2603\r\n".encode()
+            )
+            probe = "cp1252"
+        elif scenario == "unreadable":
+            probe = "blocked"
+        elif scenario == "redirected Codex":
+            rules.write_bytes(rules.read_bytes() + b"```sh\r\n")
+            target = self.profile / "Codex settings"
+            rules.parent.rename(target)
+            self.redirect_folder(rules.parent, target)
+            self.environment["CODEX_HOME"] = str(target)
+        elif scenario == "unknown alias":
+            (self.home / "CLAUDE.md").hardlink_to(rules)
+            self.assertEqual(rules.stat().st_nlink, 6)
+        elif should_skip_claude:
+            custom = self.profile / "custom Claude"
+            custom.mkdir()
+            (custom / "CLAUDE.md").write_bytes(b"Private Claude instructions\n")
+            self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
+            previous_claude = self.snapshot(self.claude.parent)
+            previous_custom = self.snapshot(custom)
+            expected = (
+                SKIPPED_CLAUDE
+                + f"Update Goblins {VERSION} for Codex (4 skill files and a private receipt).\n"
+            )
+
+        for folder in (self.shared, self.claude):
+            for name, content in PREVIOUS.items():
+                self.assertNotEqual(content, self.skills[name])
+                self.assertEqual((folder / name).read_bytes(), content)
+        self.run_pipeline(
+            expected + VERIFIED + PRESERVED + NEXT_STEP,
+            is_update=scenario in ("edited", "redirected Codex"),
+            probe=probe,
         )
-        installed = self.snapshot()
-        self.run_pipeline(COMPANIONS + CURRENT + notice, is_update=is_update)
-        self.assertEqual(self.snapshot(), installed)
-        self.assertEqual(rules.stat().st_nlink, len(self.links))
-        self.assertEqual(rules.stat().st_ino, identity)
-        for path in self.links:
-            self.assertTrue(path.samefile(rules))
-            self.assertEqual(path.read_bytes(), content)
+        self.assert_installed(state, should_skip_claude=should_skip_claude)
+        if should_skip_claude:
+            self.assertEqual(self.snapshot(self.claude.parent), previous_claude)
+            self.assertEqual(self.snapshot(custom), previous_custom)
+        if scenario == "redirected Codex":
+            self.assertTrue(rules.parent.samefile(target))
+        if scenario in ("managed", "edited"):
+            installed = self.snapshot(self.profile)
+            self.run_pipeline(
+                COMPANIONS + CURRENT if has_custom else CURRENT, is_update=True
+            )
+            self.assertEqual(self.snapshot(self.profile), installed)
+
+    def check_rejected(self, scenario):
+        self.links[0].parent.mkdir()
+        self.links[0].write_bytes(b"Local policy.\n")
+        if scenario == "redirected skills":
+            self.shared.parent.mkdir()
+            target = self.profile / "other skills"
+            target.mkdir()
+            self.redirect_folder(self.shared, target)
+            reason = f"Review redirected destination manually: {self.shared}"
+        else:
+            target = self.profile / "other receipt"
+            target.write_bytes(b'{"files": {}, "folders": []}')
+            self.receipt.hardlink_to(target)
+            reason = "Review redirected setup receipt manually."
+        before = self.snapshot(self.profile)
+        self.run_pipeline("", answer="yes\n", error=f"Setup stopped: {reason}\n")
+        self.assertEqual(self.snapshot(self.profile), before)
 
     def check_profiles(self, shell, version=None):
         self.shell = shutil.which(shell)
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
-        manual = (
-            "imports",
-            "override",
-            "symlink",
-            "encoding",
-            "directory link",
-            "fence",
-            "comment",
-        )
-        cases = [
-            (name, False) for name in ("clean", "upgrade", "update", "unknown alias")
-        ]
-        cases.extend(
-            (name, is_update) for name in manual for is_update in (False, True)
-        )
-        cases.extend(
-            (name, True)
-            for name in ("shared directory link", "shared fence", "shared comment")
-        )
-        for scenario, is_update in cases:
-            with self.subTest(scenario=scenario, is_update=is_update):
-                self.home = (
-                    self.work / f"{scenario}{' update' if is_update else ''} profile"
-                )
-                self.home.mkdir()
-                self.environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
-                self.folders = [
-                    self.home / ".agents/skills",
-                    self.home / ".claude/skills",
-                ]
-                self.links = [
-                    self.home / name
-                    for name in (
-                        ".codex/AGENTS.md",
-                        ".claude/CLAUDE.md",
-                        ".agents/AGENTS.md",
-                        ".pi/agent/AGENTS.md",
-                        ".gemini/GEMINI.md",
-                    )
-                ]
-                if scenario == "clean":
-                    self.check_clean()
-                elif scenario in manual:
-                    self.check_manual_routing(scenario, is_update)
+        self.assertEqual(release.NAME, f"goblins-{VERSION}")
+        self.assertEqual(len(self.skills), 52)
+        self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
+        environment = self.environment
+        for scenario in (
+            "fresh",
+            "details",
+            "managed",
+            "edited",
+            "redirected Codex",
+            "unknown alias",
+            "custom Claude",
+            "unreadable",
+            "redirected skills",
+            "redirected receipt",
+        ):
+            with self.subTest(scenario=scenario):
+                self.profile = self.work / scenario
+                self.home = self.profile / "test home"
+                self.home.mkdir(parents=True)
+                self.environment = environment.copy()
+                self.shared = self.home / ".agents/skills"
+                self.claude = self.home / ".claude/skills"
+                self.receipt = self.home / ".goblins-install.json"
+                self.links = [self.home / name for name in INSTRUCTIONS]
+                self.custom = {}
+                if scenario in ("fresh", "details"):
+                    self.check_fresh(should_show_details=scenario == "details")
+                elif scenario in ("redirected skills", "redirected receipt"):
+                    self.check_rejected(scenario)
                 else:
-                    self.check_previous(scenario)
+                    self.check_upgrade(scenario)
 
     if os.name == "nt":
 
@@ -474,8 +597,6 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.check_profiles("powershell.exe", "5.1")
 
         def test_bootstrap_powershell_7(self):
-            if "TEST_POWERSHELL" not in os.environ and not shutil.which("pwsh.exe"):
-                self.skipTest("Set TEST_POWERSHELL to the PowerShell 7 executable")
             self.check_profiles(os.environ.get("TEST_POWERSHELL", "pwsh.exe"), "7")
     else:
 
