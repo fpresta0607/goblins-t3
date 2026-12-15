@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 import release
 
 ASSETS = ("icon.png", "status.html")
-PUBLISHED_VERSION = "0.2.0"
+PUBLISHED_VERSION = "0.2.1"
 
 
 class CommandTests(unittest.TestCase):

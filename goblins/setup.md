@@ -51,6 +51,10 @@ Apply the first matching rule per item, then proceed with independent items.
    Apply manager mappings and only specifically approved creation or promotion in the right project.
 2. Follow the inbox and settings sections here and [Schedules](schedules.md) for approved actions.
    Offer the bundled [project icon](icon.png) with the private project and [status template](status.html) for on-demand reports or an existing briefing.
+   Offer [GitHub costs](inbox.md#optional-github-costs) separately, off by default.
+   Confirm the payer, project scope and any positive monthly warning limit with its currency only in the private inbox.
+   Allow revocation there and remove any saved preference on undo.
+   Never put these choices in shared rules, release files or a schedule prompt.
    Treat away mode as an owner instruction and offer a scheduled safety check separately.
    Keep the actual time, time zone, model choices, machine approvals and account access personal.
    Show only outstanding clicks for this version and distinguish unverified outcomes from successes.

@@ -138,8 +138,9 @@ Never start a server, dashboard, timer, watch or follow-up job for this request.
 Questions and approvals stay in their native controls.
 
 Offer this optional view on request or as part of an approved briefing.
-Rebuild [the template](status.html) from fresh evidence each time.
-Escape all text, use only verified safe links and leave unavailable values unknown.
+Rebuild [the template](status.html) from fresh evidence each time without editing the installed copy.
+Insert escaped text only, keep verified source links beside the attachment and build the plain text version from the same visible facts.
+Mark unavailable values Unknown and explain missing coverage.
 Show each authorized manager, named workers, states, elapsed time, open PRs with checks, pending decisions and load per accessible machine.
 Label elapsed time from verified start and end events, never from the last message.
 Keep separate clients out of each other's threads.
@@ -156,6 +157,58 @@ An inline attachment cannot refresh itself from T3.
 Subagents, files and diffs show the owning thread's work.
 Keep one verified source link per project.
 Never settle or archive Global CEO on a project event.
+
+### Optional GitHub costs
+
+Costs are off by default.
+Only in the verified private Global CEO inbox, honor a direct owner request once or a separate, revocable opt-in for an existing briefing.
+Recheck destination, payer, project scope and consent before each read and display.
+Apply the first matching rule per figure in both HTML and text.
+
+| Condition | Action | Scope |
+| --- | --- | --- |
+| Outside the verified private inbox | Omit | Skip all billing reads and output. |
+| Missing or revoked authorization | Omit | Skip reads and remove the entire costs template before filling. |
+| Access unavailable or denied | Unknown | Give the reason without changing credentials or trying a broader scope. |
+| Empty, malformed, partial, stale or late data | Unknown | Explain the affected gaps and suppress dependent estimates and warnings. |
+| Detail disagrees with the summary | Unknown | Withhold the breakdown and comparisons, keeping verified totals. |
+| No direct allowance evidence | Unknown | Never infer exhaustion from usage, charges or discounts. |
+| First or unchanged warning condition | Omit | Establish a baseline before warning. |
+| Verified figure | Show | Use safe aliases only, without accounts, repository names or raw responses. |
+
+Use existing read-only access to [GitHub billing usage](https://docs.github.com/en/rest/billing/usage) for each approved payer separately.
+Process the allowed fields locally and return only scoped aggregates under neutral aliases.
+Never print raw responses or put billing details in issues, screenshots, shared artifacts, manager threads or handoffs.
+Never expand access or change billing, budgets, workflows or schedules.
+Use the prefix `users/{username}` for personal usage or `organizations/{org}` for an organization.
+For consent limited to projects, use only summaries filtered by each approved `repository` and verify the returned scope.
+GET `settings/billing/usage/summary` (preview) under that prefix with integer `year` and `month` for this and last UTC month, including January rollover.
+Only with payer-wide authorization, GET matching `settings/billing/usage` detail where enhanced billing is available.
+
+Check the payer, `timePeriod`, currency and metered SKUs.
+For this month to date and last full month, sum summary `usageItems[].netAmount` once at full precision and round only for display.
+Exclude subscriptions and tax.
+Never add detail or subtract discounts again.
+Check each detail `date` and reconcile to the monthly net before using `repositoryName`.
+Group each repository once using verified project mappings.
+Show both months for the top three by current net, grouping the rest as Other and unmapped charges as Unattributed.
+Never treat missing usage as zero.
+
+Give the last verified complete [UTC day](https://docs.github.com/en/billing/reference/billing-reports) and flag possible late postings.
+Compare the same complete UTC days from day one, capped at the shorter month, with both date ranges and the net change.
+Omit the percentage on a zero baseline.
+Show a month-end **estimate** only after seven consecutive verified complete UTC days from day one with coverage through yesterday.
+To yesterday's cumulative net add the remaining calendar days multiplied by each daily average, month to date and the last three complete days.
+Exclude today from both rates, floor each result at reported net and label the ordered range with both assumptions.
+
+Report [Actions allowance](https://docs.github.com/en/billing/concepts/product-billing/github-actions), free minutes or exhaustion only in the units directly evidenced for that payer and billing cycle.
+The owner can set or revoke a positive monthly warning limit for a specific scope and currency.
+Warn once per new crossing since the last comparable private snapshot for that payer, month, currency, scope and unchanged rule.
+Warn when actual net reaches 90% of the agreed limit or a project exceeds half of positive net.
+Use actuals only, including a jump straight past the limit.
+Flag a spike only when the last seven complete days total at least twice the preceding seven and the earlier total was positive.
+Suppress uncertain or repeated warnings, including those already queued.
+Suggest savings only with dated evidence of avoidable paid usage, its SKU and net cost.
 
 ### Show new PRs in the inbox
 

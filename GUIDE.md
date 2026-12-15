@@ -11,12 +11,12 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.1 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.2.0** release folder and Python 3.10 or newer.
+Use the verified **0.2.1** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -68,6 +68,15 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.1** · Optional private usage summary
+
+- Compare net GitHub usage across two months in a [private snapshot](#private-github-usage).
+  Ask once or opt into an existing briefing.
+  Costs are off by default.
+- The tests use synthetic data.
+  Access to a live billing account, the Stop reminder and T3 on a physical Mac remain unverified.
+  No hook ships with this release.
 
 **0.2.0** · Manager handoffs and smaller skill files
 
@@ -225,6 +234,18 @@ No background dashboard is created and approvals stay in T3.
   [Subagents](https://t3.codes/docs/subagents), files, diffs, PR watches and approvals stay in their owning threads.
   Use verified manager links to reach them.
 
+### Private GitHub usage
+
+Only in your verified private inbox, ask **“Show my net GitHub usage this month against last month for the projects I approve.”**
+The [status snapshot](goblins/inbox.md#optional-github-costs) uses existing read access, shows projects under aliases and labels estimates separately.
+Subscriptions and tax are excluded, and recent usage can arrive late.
+Missing access or incomplete data means **Unknown** for affected figures.
+
+To add this to an existing briefing, opt in separately and choose the scope and an optional monthly limit in that inbox.
+After the first comparable snapshot, new warnings cover reaching 90% of that limit, a project responsible for more than half the total or a doubling of weekly spend.
+Revoke the preference there at any time.
+The feature changes no permissions, budgets or schedules.
+
 ### How to review a design
 
 Ask **“Sketch two ways to present the evidence for a design decision. Compare phone and desktop layouts. Keep the result local.”**
@@ -371,7 +392,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For a managed installation of 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.0 folder.
+For a managed installation of 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.1 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -381,8 +402,8 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For rollback to [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.0 folder.
+For rollback to [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.1 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.
