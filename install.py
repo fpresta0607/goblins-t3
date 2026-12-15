@@ -146,7 +146,7 @@ def is_redirect(info):
     )
 
 
-def checked_path(root, path, *, directory=False, linked=False, redirects_only=False):
+def checked_path(root, path, *, directory=False, linked=False):
     # Check each parent before looking up its child, including Windows junctions.
     current = root
     for part in path.relative_to(root).parts:
@@ -157,10 +157,7 @@ def checked_path(root, path, *, directory=False, linked=False, redirects_only=Fa
             return None
         if is_redirect(info):
             raise ValueError(f"Review redirected destination manually: {current}")
-        if redirects_only:
-            if not stat.S_ISDIR(info.st_mode):
-                return None
-        elif current != path or directory:
+        if current != path or directory:
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"Expected a directory at {current}")
         elif not stat.S_ISREG(info.st_mode):
@@ -330,6 +327,24 @@ def release_version(skill):
     return tuple(map(int, match[1].split(b"."))) if match else ()
 
 
+def skill_link_target(path, info):
+    if not stat.S_ISLNK(info.st_mode) and not (
+        os.name == "nt" and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    ):
+        raise ValueError(f"Review redirected destination manually: {path}")
+    target = os.readlink(path)
+    if os.name == "nt":
+        target = target.removeprefix("\\\\?\\")
+    link = Path(target)
+    absolute = Path(os.path.abspath(path.parent / link))
+    # Collapsing an intermediate link followed by ".." can disguise its destination.
+    if link == absolute or (
+        not link.anchor and link == Path(os.path.relpath(absolute, path.parent))
+    ):
+        return absolute
+    raise ValueError(f"Review redirected destination manually: {path}")
+
+
 def shared_skill_root(home):
     for agent, (folder, _) in PROVIDERS.items():
         root = home / folder
@@ -341,18 +356,11 @@ def shared_skill_root(home):
             continue
         if not is_redirect(link):
             continue
-        if not stat.S_ISLNK(link.st_mode) and not (
-            os.name == "nt" and link.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
-        ):
-            raise ValueError(f"Review redirected destination manually: {root}")
         # Only accept a direct link to the other known root. Never resolve its target.
         other = "claude-code" if agent == "codex" else "codex"
-        destination = PROVIDERS[other][0]
-        target = os.readlink(root)
-        if os.name == "nt":
-            target = target.removeprefix("\\\\?\\")
-        if Path(target) in (home / destination, Path("..") / destination):
-            physical = checked_path(home, home / destination, directory=True)
+        destination = home / PROVIDERS[other][0]
+        if skill_link_target(root, link) == destination:
+            physical = checked_path(home, destination, directory=True)
             if physical:
                 return (
                     other,
@@ -362,18 +370,51 @@ def shared_skill_root(home):
         raise ValueError(f"Review redirected destination manually: {root}")
 
 
-def check_skill_destinations(home, shared, paths):
+def skill_redirects(folder, *, include_skills):
+    # Inspect only skills and their direct entries, without opening files or links.
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            if is_redirect(info):
+                yield skill_link_target(Path(entry.path), info)
+            elif include_skills and stat.S_ISDIR(info.st_mode):
+                yield from skill_redirects(entry.path, include_skills=False)
+
+
+def check_skill_destinations(home, shared, paths, custom_claude):
     if shared_skill_root(home) != shared:
         raise ValueError("Shared skill destinations changed during setup.")
-    if shared:
+    if shared or not paths:
         return
-    # An unselected provider can expose the same files through a nested redirect.
-    for folder, _ in PROVIDERS.values():
-        root = home / folder
-        for path in paths:
-            if root != path.parent.parent:
-                sibling = root / path.parent.name / path.name
-                checked_path(home, sibling, redirects_only=True)
+    roots = {home / folder for folder, _ in PROVIDERS.values()}
+    siblings = {
+        root for root in roots if any(path.parent.parent != root for path in paths)
+    }
+    if custom_claude:
+        siblings.add(custom_claude / "skills")
+    affected = {str(item).casefold() for path in paths for item in (path, path.parent)}
+    try:
+        for root in siblings:
+            base = home if root in roots else Path(root.anchor)
+            if not checked_path(base, root, directory=True):
+                continue
+            for target in skill_redirects(root, include_skills=True):
+                # Only direct links into known, unchanged skills can be verified.
+                if str(target).casefold() in affected:
+                    raise ValueError
+                if target.parent in roots:
+                    if checked_path(home, target, directory=True) and any(
+                        skill_redirects(target, include_skills=False)
+                    ):
+                        raise ValueError
+                elif target.parent.parent in roots:
+                    checked_path(home, target, linked=True)
+                else:
+                    raise ValueError
+    except (OSError, ValueError):
+        raise ValueError(
+            "Review redirected destination manually. Cannot verify separate skill folders."
+        ) from None
 
 
 def skill_aliases(key, shared):
@@ -625,7 +666,7 @@ def plan_setup(home, args, records, custom_claude, shared):
         plan[path] = (before, after)
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
-        check_skill_destinations(home, shared, changed)
+        check_skill_destinations(home, shared, changed, custom_claude)
     if args.details or not args.command:
         show_details(plan, preserved)
     if not args.command:
@@ -714,7 +755,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         for path, (before, after) in plan.items():
             if before != after:
                 if verify_roots:
-                    verify_roots(path)
+                    verify_roots()
                 attempted.append(path)
                 write_change(path, before, after, linked_file)
         for path, (_, after) in plan.items():
@@ -857,17 +898,22 @@ def install(home, args):
         f"{folder}/{file}" for folder, _ in PROVIDERS.values() for file in known
     }
     override = os.environ.get("CLAUDE_CONFIG_DIR")
-    custom_claude = bool(override) and Path(override) != home / ".claude"
+    custom_claude = (
+        Path(override).absolute()
+        if override and Path(override) != home / ".claude"
+        else None
+    )
     check_roots = not args.uninstall or bool(
         state["files"].keys() - LEGACY_INSTRUCTIONS
     )
     shared = shared_skill_root(home) if check_roots else None
-    if (
-        check_roots
-        and custom_claude
-        and (shared or Path(os.path.abspath(override)) == home / ".agents")
-    ):
-        raise ValueError("Cannot skip Claude Code when both providers share skills.")
+    if check_roots and custom_claude:
+        profile = Path(os.path.abspath(custom_claude))
+        codex = home / PROVIDERS["codex"][0]
+        if shared or profile == codex.parent or profile.is_relative_to(codex):
+            raise ValueError(
+                "Cannot skip Claude Code when both providers share skills."
+            )
 
     records = {}
     legacy = {}
@@ -909,7 +955,7 @@ def install(home, args):
         return
     plan, changed, is_upgrade = setup
 
-    def verify_roots(path=None, *, recovering=False):
+    def verify_roots(*, recovering=False):
         if recovering:
             # A detached alias is harmless for recovery only while the physical root remains.
             if shared:
@@ -918,8 +964,7 @@ def install(home, args):
                 if not root or (root.st_dev, root.st_ino) != identity:
                     raise ValueError("Physical skill directory changed during setup.")
         elif check_roots:
-            destinations = changed if path is None or path == receipt else (path,)
-            check_skill_destinations(home, shared, destinations)
+            check_skill_destinations(home, shared, changed, custom_claude)
 
     verify_roots()
     new_folders = set()

@@ -26,7 +26,7 @@ irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.p
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.sh | bash
+(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.sh) && bash -c "${script:?Empty Goblins download}")
 ```
 
 These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.sh) installer for **0.2.3**.

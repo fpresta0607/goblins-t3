@@ -433,6 +433,9 @@ Other chats may need the same request.
 Run the [install command](README.md#install) again for a managed upgrade.
 The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.3 folder.
 A download URL that names an older release still downloads that version.
+On macOS and Linux, replace any saved `curl ... | bash` command with the current install command.
+The old pipeline can report success when the first download fails.
+The current command waits for a successful, nonempty download before starting Bash.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
 A clean repeat prints only `Goblins 0.2.3 is already up to date.`
 
@@ -807,7 +810,13 @@ Before publishing, check the exact website install commands and the older public
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
    Confirm the clean repeat prints one line and changes nothing.
    Check that failed PowerShell commands return a failure status without adding an exit command to the pipeline.
+   Run the macOS and Linux command with default shell settings.
+   Simulate a failed first download with no bytes, a partial script and a complete script, then a successful but empty response.
+   Each must return a nonzero status without running the script or changing the profile.
 3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.
+   Check all five links immediately after rollback, before removal.
+   Test an unselected provider with a differently named link to a managed skill and a skipped provider with a linked custom skills folder.
+   Both must stop before changing any shared files.
 4. Verify removal with intact and unsafe older rules, then check optional routing consent and undo separately in a private T3 test session.
 
 Repeat the public commands in isolated profiles after publication and before any personal update.

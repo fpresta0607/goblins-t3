@@ -1,4 +1,4 @@
-"""Run the public pipelines offline, with a real shell and disposable profiles."""
+"""Run the public commands offline, with a real shell and disposable profiles."""
 
 import json
 import os
@@ -21,12 +21,17 @@ VERSION = "0.2.3"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = "irm https://goblins.siqstack.com/install.ps1 | iex"
-BASH_INSTALL = "curl -fsSL https://goblins.siqstack.com/install.sh | bash"
+BASH_INSTALL = (
+    "(script=$(curl -fsSL https://goblins.siqstack.com/install.sh) "
+    '&& bash -c "${script:?Empty Goblins download}")'
+)
+BASH_RELEASE = BASH_INSTALL.replace(WEBSITE, DOWNLOAD)
 POWERSHELL_UPDATE = (
     f"try {{ & ([scriptblock]::Create((irm {DOWNLOAD}/install.ps1))) update }} "
     'catch { throw "Nothing installed. $_" }'
 )
-BASH_UPDATE = f"curl -fsSL {DOWNLOAD}/install.sh | bash -s -- update"
+BASH_UPDATE = BASH_RELEASE.removesuffix(")") + " -- update)"
+LEGACY_BASH_UPDATE = f"curl -fsSL {DOWNLOAD}/install.sh | bash -s -- update"
 VERIFIED = "Verified the installed files.\n"
 NEXT_STEP = 'Open T3 and say "Set up Goblins"\n'
 PRESERVED = "Existing Goblins rules were left unchanged.\n"
@@ -118,6 +123,17 @@ else:
         raise AssertionError("Instruction reads were not blocked")
 sys.argv.pop(0)
 runpy.run_path("install.py", run_name="__main__")
+"""
+
+
+def bash_command(invocation, response):
+    url = WEBSITE if invocation == BASH_INSTALL else DOWNLOAD
+    return f"""
+curl() {{
+    [[ $# == 2 && $1 == -fsSL && $2 == '{url}/install.sh' ]] || exit 64
+    {response}
+}}
+{invocation}
 """
 
 
@@ -245,15 +261,10 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                 self.assertIn("success=False code=1", resumed.stdout.splitlines())
                 self.assertEqual(resumed.stderr, error)
         else:
-            invocation = BASH_UPDATE if is_update else BASH_INSTALL
-            command = f"""
-curl() {{
-    [[ $# == 2 && $1 == -fsSL && $2 == '{url}/install.sh' ]] || exit 1
-    cat {script}.sh
-}}
-{invocation}
-"""
-            # Own the tty inside the timed session. Bash reads the pipe, then /dev/tty.
+            invocation = self.bash_update if is_update else self.bash_install
+            command = bash_command(invocation, f"cat {script}.sh")
+            original_paths = set(self.base.iterdir()) | set(self.work.iterdir())
+            # The terminal supplies stdin and /dev/tty for the legacy pipeline.
             launcher = r"""
 import fcntl
 import os
@@ -277,8 +288,6 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 launcher,
                 answer,
                 self.shell,
-                "-o",
-                "pipefail",
                 "-c",
                 command,
             ]
@@ -306,6 +315,10 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             observed = marker.read_text(encoding="ascii")
             marker.unlink()
             self.assertEqual(observed, probe, result.stderr)
+        if os.name != "nt":
+            self.assertEqual(
+                set(self.base.iterdir()) | set(self.work.iterdir()), original_paths
+            )
         self.assertEqual(
             self.snapshot(self.profile, instructions_only=True), instructions
         )
@@ -570,6 +583,16 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 )
                 self.assertEqual(self.snapshot(self.profile), before)
 
+    def prepare_profile(self, scenario):
+        self.profile = self.work / scenario
+        self.home = self.profile / "test home"
+        self.home.mkdir(parents=True)
+        self.shared = self.home / ".agents/skills"
+        self.claude = self.home / ".claude/skills"
+        self.receipt = self.home / ".goblins-install.json"
+        self.links = [self.home / name for name in INSTRUCTIONS]
+        self.custom = {}
+
     def check_profiles(self, shell, version=None):
         self.shell = shutil.which(shell)
         self.version = version
@@ -593,15 +616,8 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             *failures,
         ):
             with self.subTest(scenario=scenario):
-                self.profile = self.work / scenario
-                self.home = self.profile / "test home"
-                self.home.mkdir(parents=True)
+                self.prepare_profile(scenario)
                 self.environment = environment.copy()
-                self.shared = self.home / ".agents/skills"
-                self.claude = self.home / ".claude/skills"
-                self.receipt = self.home / ".goblins-install.json"
-                self.links = [self.home / name for name in INSTRUCTIONS]
-                self.custom = {}
                 if scenario in ("fresh", "details"):
                     self.check_fresh(should_show_details=scenario == "details")
                 elif scenario in failures:
@@ -619,7 +635,67 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
     else:
 
         def test_bootstrap_bash(self):
+            self.bash_install = BASH_INSTALL
+            self.bash_update = BASH_UPDATE
             self.check_profiles("bash")
+
+        def test_bash_release_install_and_legacy_update(self):
+            self.shell = shutil.which("bash")
+            overview = (ROOT / "README.md").read_text(encoding="utf-8")
+            self.assertIn(BASH_RELEASE, overview.splitlines())
+            self.bash_install = BASH_RELEASE
+            self.bash_update = LEGACY_BASH_UPDATE
+            self.prepare_profile("release")
+            self.check_fresh(should_show_details=False)
+            self.prepare_profile("legacy update")
+            self.check_upgrade("edited")
+
+        def test_bash_rejects_failed_or_empty_script_downloads(self):
+            shell = shutil.which("bash")
+            for scenario, invocation in (
+                ("website", BASH_INSTALL),
+                ("release", BASH_RELEASE),
+                ("update", BASH_UPDATE),
+            ):
+                self.prepare_profile(scenario)
+                if invocation == BASH_UPDATE:
+                    self.seed_previous(has_custom=True)
+                environment = dict(
+                    self.environment, HOME=str(self.home), USERPROFILE=str(self.home)
+                )
+                before = self.snapshot(self.base)
+                for body, status in (
+                    ("return 22", 22),
+                    ('script=$(<install.sh); printf %s "${script%?}"; return 18', 18),
+                    ("cat install.sh; return 22", 22),
+                    ("return 0", 1),
+                ):
+                    with self.subTest(invocation=invocation, body=body):
+                        command = (
+                            'bash() { echo "Unexpected bash launch" >&2; command bash "$@"; }\n'
+                            + bash_command(invocation, body)
+                        )
+                        result = subprocess.run(
+                            [shell, "-c", command],
+                            cwd=self.base,
+                            env=environment,
+                            input="yes\n",
+                            start_new_session=True,
+                            text=True,
+                            capture_output=True,
+                            timeout=30,
+                            check=False,
+                        )
+                        self.assertEqual(result.returncode, status, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        if status == 1:
+                            self.assertRegex(
+                                result.stderr,
+                                r"\A[^\n]+: script: Empty Goblins download\n\Z",
+                            )
+                        else:
+                            self.assertEqual(result.stderr, "")
+                        self.assertEqual(self.snapshot(self.base), before)
 
 
 if __name__ == "__main__":

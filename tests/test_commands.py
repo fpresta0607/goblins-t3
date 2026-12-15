@@ -267,7 +267,10 @@ try {{
             [line for line in overview.splitlines() if base in line],
             [
                 f"irm {base}/install.ps1 | iex",
-                f"curl -fsSL {base}/install.sh | bash",
+                (
+                    f"(script=$(curl -fsSL {base}/install.sh) "
+                    '&& bash -c "${script:?Empty Goblins download}")'
+                ),
             ],
         )
         self.assertIn("independent, unofficial", overview)
@@ -706,27 +709,35 @@ try {{
             path.write_bytes(path.read_bytes() + b"Earlier release.\n")
         companion = previous / "companions/pocock/pr/SKILL.md"
         companion.write_bytes(companion.read_bytes() + b"Earlier release.\n")
-        for provider, sibling, skill, custom in (
-            ("codex", ".claude", "goblins", False),
-            ("claude-code", ".agents", "pr", False),
-            ("codex", ".claude", "pr", True),
-            ("codex", ".claude", "", True),
-        ):
-            with self.subTest(provider=provider, skill=skill, custom=custom):
-                home = self.home / f"{provider}-{skill}-{custom}"
-                home.mkdir()
-                self.environment.update(HOME=str(home), USERPROFILE=str(home))
+        cases = (
+            ("codex", ".agents/skills/goblins", ".claude/skills/goblins", None),
+            ("claude-code", ".claude/skills/pr", ".agents/skills/pr", None),
+            ("codex", ".agents/skills/pr", ".claude/skills/pr", "custom"),
+            ("codex", ".agents/skills", ".claude/skills", "custom"),
+            ("codex", ".agents/skills/goblins", ".claude/skills/team-goblins", None),
+            ("claude-code", ".claude/skills/pr", ".agents/skills/team-pr", None),
+            ("codex", ".agents", "custom", "custom"),
+            ("codex", ".agents/skills", "custom/skills", "custom"),
+            ("codex", ".agents/skills/goblins", "custom/skills/goblins", "custom"),
+            ("codex", ".agents/skills/pr", ".claude/x/skills/team-pr", ".claude/x"),
+            ("codex", ".agents/skills/goblins", ".claude/skills/team/copy", None),
+        )
+        for index, (provider, destination, link, custom) in enumerate(cases):
+            with self.subTest(provider=provider, link=link, custom=custom):
+                self.home = self.base / str(index)
+                self.home.mkdir()
+                self.environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
                 self.environment.pop("CLAUDE_CONFIG_DIR", None)
-                bundle = "essentials" if skill == "pr" else "core"
+                target = self.home / destination
+                bundle = "essentials" if target.name == "pr" else "core"
                 self.run_command(
                     "--agent", provider, "--bundle", bundle, "--apply", source=previous
                 )
-                target = home / install.PROVIDERS[provider][0] / skill
-                alias = home / sibling / "skills" / skill
-                alias.parent.mkdir(parents=True)
+                alias = self.home / link
+                alias.parent.mkdir(parents=True, exist_ok=True)
                 self.link_directory(alias, target)
                 if custom:
-                    self.environment["CLAUDE_CONFIG_DIR"] = str(self.base / "private")
+                    self.environment["CLAUDE_CONFIG_DIR"] = str(self.home / custom)
                 original = self.snapshot()
                 for arguments in (
                     ("install",),
@@ -742,12 +753,37 @@ try {{
                         self.assertEqual(self.snapshot(), original)
                         self.assertTrue(alias.samefile(target))
 
+    def test_custom_claude_renamed_file_alias_blocks_rollback(self):
+        previous = self.make_legacy_core()
+        flags = ("--agent", "codex", "--bundle", "core")
+        self.run_command(*flags, "--apply")
+        custom = self.base / "custom"
+        self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
+        alias = custom / "skills/team/notes.md"
+        alias.parent.mkdir(parents=True)
+        target = self.codex / "goblins/setup.md"
+        self.link_symbolically(alias, target)
+        before = self.snapshot()
+
+        result = self.run_command(
+            *flags, "--rollback", previous, "--apply", success=False
+        )
+
+        self.assertIn("redirected destination", result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(alias.samefile(target))
+
     def test_custom_claude_cannot_share_the_selected_root(self):
         flags = ("--agent", "pi", "claude-code", "--bundle", "core")
-        self.environment["CLAUDE_CONFIG_DIR"] = str(self.codex.parent)
-        result = self.run_command("install", *flags, answers="yes\n", success=False)
-        self.assertIn("Cannot skip Claude Code", result.stderr)
-        self.assertEqual(list(self.home.iterdir()), [])
+        for custom in (self.codex.parent, self.codex, self.codex / "goblins"):
+            with self.subTest(custom=custom.name):
+                self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
+                result = self.run_command(
+                    "install", *flags, answers="yes\n", success=False
+                )
+                self.assertIn("Cannot skip Claude Code", result.stderr)
+                self.assertNotIn("?", result.stdout)
+                self.assertEqual(list(self.home.iterdir()), [])
 
         for provider in (".agents", ".claude"):
             with self.subTest(provider=provider):
@@ -792,6 +828,48 @@ try {{
         self.assertEqual(alias.read_bytes(), b"Custom text")
         self.assertTrue(alias.samefile(private))
 
+    def test_custom_skill_links_only_use_metadata_in_known_folders(self):
+        custom = self.base / "custom"
+        self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
+        alias = custom / "skills/team"
+        alias.parent.mkdir(parents=True)
+        other = self.codex / "other"
+        (other / "assets").mkdir(parents=True)
+        (other / "SKILL.md").write_bytes(b"Private")
+        self.link_directory(alias, other)
+        unknown = self.base / "unknown"
+        unknown.mkdir()
+        flags = ["install.py", "--agent", "codex", "--bundle", "core", "--apply"]
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
+            stack.enter_context(redirect_stdout(StringIO()))
+            attempts = self.guard_paths(
+                stack,
+                {
+                    custom / "CLAUDE.md",
+                    alias / "SKILL.md",
+                    other / "SKILL.md",
+                    other / "assets",
+                    unknown,
+                    unknown / "SKILL.md",
+                },
+            )
+            with patch.object(sys, "argv", flags):
+                install.main()
+            with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
+                install.main()
+            self.link_directory(alias.parent / "unverified", unknown)
+            with (
+                patch.object(sys, "argv", flags),
+                self.assertRaisesRegex(SystemExit, "redirected destination"),
+            ):
+                install.main()
+            self.assertEqual(attempts, [])
+        self.assertTrue(alias.samefile(other))
+        self.assertEqual((other / "SKILL.md").read_bytes(), b"Private")
+        self.assertFalse((self.codex / "goblins").exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+
     def test_custom_claude_never_follows_an_unknown_sibling_redirect(self):
         private = self.base / "private"
         private.mkdir()
@@ -824,17 +902,20 @@ try {{
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_sibling_redirect_added_after_planning_stops_writes(self):
-        for phase in ("consent", "first write"):
-            with self.subTest(phase=phase):
-                self.check_sibling_redirect(phase)
+        for profile, name in ((".claude", "goblins"), ("custom", "team-goblins")):
+            for phase in ("consent", "first write"):
+                with self.subTest(profile=profile, phase=phase):
+                    self.check_sibling_redirect(phase, profile, name)
 
-    def check_sibling_redirect(self, phase):
+    def check_sibling_redirect(self, phase, profile, name):
         write = install.write_change
-        home = self.home / phase
+        home = self.home / profile / phase
         self.environment.update(HOME=str(home), USERPROFILE=str(home))
+        if profile == "custom":
+            self.environment["CLAUDE_CONFIG_DIR"] = str(home / profile)
         folder = home / ".agents/skills/goblins"
         folder.mkdir(parents=True)
-        alias = home / ".claude/skills/goblins"
+        alias = home / profile / "skills" / name
         alias.parent.mkdir(parents=True)
         writes = []
 
