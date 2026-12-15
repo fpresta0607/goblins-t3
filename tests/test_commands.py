@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from base64 import b64decode
 from hashlib import sha256
@@ -68,6 +69,50 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result
 
+    def run_cutoff_phase(self, phase, command, environment, answers=""):
+        start = time.monotonic()
+        try:
+            return subprocess.run(
+                command,
+                cwd=self.base,
+                env=environment,
+                input=answers,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail(f"{phase} exceeded 30 seconds")
+        finally:
+            print(f"{phase}: {time.monotonic() - start:.2f}s", flush=True)
+
+    def check_powershell_prefixes(self, shell, environment, source):
+        (self.base / "original.ps1").write_bytes(source.encode("ascii"))
+        batch_size = 1200
+        for first in range(1, len(source), batch_size):
+            last = min(first + batch_size, len(source))
+            phase = f"{Path(shell).name} prefixes {first}-{last - 1}"
+            parser = f"""
+$ErrorActionPreference = 'Stop'
+$source = [IO.File]::ReadAllText('original.ps1')
+for ($n = {first}; $n -lt {last}; $n++) {{
+    $errors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseInput(
+        $source.Substring(0, $n), [ref]$null, [ref]$errors)
+    if (!$errors.Count) {{ throw "Executable prefix at byte $n" }}
+}}
+[Console]::WriteLine($n - {first})
+"""
+            result = self.run_cutoff_phase(
+                phase,
+                [shell, "-NoProfile", "-NonInteractive", "-Command", parser],
+                environment,
+            )
+            self.assertEqual(result.returncode, 0, phase)
+            self.assertEqual(result.stdout.strip(), str(last - first), phase)
+            self.assertEqual(result.stderr, "", phase)
+
     def run_bootstrap(
         self, action, answers="", *, missing_python=False, success=True, cut=False
     ):
@@ -79,9 +124,10 @@ class CommandTests(unittest.TestCase):
     assert address in (expected, expected + '.sha256')
     return open(address.split('/')[-1], 'rb')"""
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
-        source = source.replace("from urllib.request import urlopen", mock)
-        if cut:
-            source = source[:-1] if windows else source.rstrip()[:-1]
+        if not (windows and cut):
+            source = source.replace("from urllib.request import urlopen", mock)
+            if cut:
+                source = source.rstrip()[:-1]
         environment = self.environment.copy()
         if windows:
             # Restrict cold-start module discovery and caches to this shell and fixture.
@@ -96,13 +142,22 @@ class CommandTests(unittest.TestCase):
                 PSModuleAnalysisCachePath=str(shell_home / "ModuleAnalysisCache"),
                 INSTALL_TEST_HOME=str(self.home),
             )
-            if missing_python:
+            if cut:
+                environment["GOBLINS_MARKER"] = "synthetic-cutoff-marker"
+                environment["PATH"] = str(self.base)
+                # Keep the real script bytes and record any attempt to launch Python.
+                (self.base / "python.cmd").write_bytes(
+                    b"@echo started>python-started\r\n"
+                )
+                self.check_powershell_prefixes(shell, environment, source)
+                source = source[:-1]
+            elif missing_python:
                 (self.base / "python.cmd").write_bytes(
                     b"@echo Launcher unavailable 1>&2\r\n@exit /b 1\r\n"
                 )
                 environment["PATH"] = str(self.base)
-            (self.base / "mock.ps1").write_text(source, encoding="utf-8")
-            script_text = "[IO.File]::ReadAllText((Join-Path $PWD 'mock.ps1'))"
+            (self.base / "mock.ps1").write_bytes(source.encode("utf-8"))
+            script_text = "[IO.File]::ReadAllText('mock.ps1')"
             version = release.NAME.removeprefix("goblins-")
             url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
@@ -113,22 +168,18 @@ class CommandTests(unittest.TestCase):
             ).replace(f"irm {url}", script_text)
             self.assertNotIn("https:", invocation)
             if cut:
-                environment["GOBLINS_MARKER"] = "synthetic-cutoff-marker"
-                original = script.read_text("ascii")
-                (self.base / "original.ps1").write_bytes(original.encode("ascii"))
-                invocation = (
-                    """
-$source = [IO.File]::ReadAllText((Join-Path $PWD 'original.ps1'))
-for ($n = 1; $n -lt $source.Length; $n++) {
-    $errors = $null
-    $null = [System.Management.Automation.Language.Parser]::ParseInput(
-        $source.Substring(0, $n), [ref]$null, [ref]$errors)
-    if (!$errors.Count) { throw "Executable prefix at byte $n" }
-}
-[Console]::WriteLine('Prefixes rejected')
+                # Only the expected parser rejection in the requested shell can pass.
+                invocation = f"""
+try {{
+    {invocation}
+}} catch [System.Management.Automation.ParseException] {{
+    if ($_.Exception.Errors[0].ErrorId -ne 'MissingEndCurlyBrace') {{ throw }}
+    $version = $PSVersionTable.PSVersion
+    if ($version.Major -eq 5 -and $version.Minor -eq 1) {{ exit 51 }}
+    if ($version.Major -eq 7) {{ exit 7 }}
+    throw 'Unexpected PowerShell version'
+}}
 """
-                    + invocation
-                )
             command = [
                 shell,
                 "-NoProfile",
@@ -137,6 +188,13 @@ for ($n = 1; $n -lt $source.Length; $n++) {
                 "$ErrorActionPreference = 'Stop'; "
                 "$env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME; " + invocation,
             ]
+            if cut:
+                version = "7" if Path(shell).name.lower() == "pwsh.exe" else "5.1"
+                phase = f"PowerShell {version} interrupted pipe"
+                result = self.run_cutoff_phase(phase, command, environment, answers)
+                self.assertEqual(result.returncode, 7 if version == "7" else 51, phase)
+                self.assertFalse((self.base / "python-started").exists())
+                return result
         else:
             command = [shutil.which("bash"), "-c", source, "--"]
             if action == "update":
@@ -242,10 +300,8 @@ for ($n = 1; $n -lt $source.Length; $n++) {
         )
         self.assertNotIn("Downloading", result.stdout)
         if os.name == "nt":
-            self.assertEqual(result.stdout.strip(), "Prefixes rejected")
-            self.assertTrue(result.stderr.strip())
-            self.assertFalse("GOBLINS_MARKER" in result.stderr)
-            self.assertFalse("synthetic-cutoff-marker" in result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "")
         else:
             self.assertIn("Nothing installed", result.stderr)
         self.assertEqual(self.snapshot(), {})
