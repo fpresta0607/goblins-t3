@@ -13,14 +13,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python -B -m unittest discover -s tests
+      - name: Test package and both providers' install, update and removal
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m unittest discover -s tests -v
       - name: Verify PowerShell 7 on Windows
         if: runner.os == 'Windows'
         shell: pwsh

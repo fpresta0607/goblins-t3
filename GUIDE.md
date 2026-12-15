@@ -11,12 +11,12 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the same fixed scripts attached to this release.
+The [one-line commands](README.md#install) download the 0.2.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.1.0** release folder and Python 3.10 or newer.
+Use the verified **0.2.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -68,6 +68,30 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.0** · Manager handoffs and smaller skill files
+
+- Managers agree on what will unblock a handoff and who will send the result.
+  They report unclear or unconfirmed waits and continue independent work.
+  During a release, new ideas wait for the next version unless the owner explicitly adds them.
+- The entry skill loads [setup](goblins/setup.md), [placement](goblins/placement.md), [inbox procedures](goblins/inbox.md) and [schedules](goblins/schedules.md) only when needed.
+  Shayan Rais’s [Claude Code Best Practice](https://github.com/shanraisshan/claude-code-best-practice/blob/9d8d16f92459397eede125699e3bf15c2a889055/README.md#L288-L292) inspired this organization ([MIT](https://github.com/shanraisshan/claude-code-best-practice/blob/9d8d16f92459397eede125699e3bf15c2a889055/LICENSE)).
+- For each project, check only required connections using authorized read-only metadata.
+  Remember an explicit **Not needed** choice privately for that project and revisit it only at the owner's request.
+  Use T3 Settings > Tools and native sign-in for fixes, with no automatic permission changes.
+- Inbox PR links are optional and require verified privacy and protection against automatic settlement.
+  For a **No project** icon, setup explains the shared Settings picker and the private project alternative.
+
+**Still unverified**
+
+- The completion reminder stays off and ships in neither the ZIP nor the installer.
+  Both providers need proof that a report was due from this manager and that no send was attempted.
+  A pending line alone can survive a successful or queued send.
+- **Claude Code** needs a live check that the same session and [prompt ID](https://code.claude.com/docs/en/hooks#common-input-fields) connect the manager's tool results to Stop across wakes and continuations.
+- **Codex** needs a live check that [turn IDs and tool results](https://learn.chatgpt.com/docs/hooks) identify the manager's own sends even when workers share its session.
+- File tests do not establish live skill discovery, cross-project delivery, PR panel behavior or project sign-in.
+  GitHub-hosted macOS runners tested the installer with both agent folders.
+  T3 on a real Mac remains untested.
 
 **0.1.0** · Talk to one agent. Ship with the team.
 
@@ -189,13 +213,16 @@ No background dashboard is created and approvals stay in T3.
 
 - **Start with** the pinned private inbox under **No project**, the Working sidebar and a fresh snapshot on request or with an approved briefing.
   Where supported, open the thread title and choose **Auto-settle behavior > Never**.
-  Keep PR links in the inbox as ordinary URLs only.
+  Use plain links unless the private inbox is authorized and demonstrably protected against automatic settlement and archival.
+  With explicit opt-in, the manager links each new PR at source and then to the inbox with `link_pull_requests`, checking both lists.
+  Associated thread titles, project identities and other parts of a PR stack can become visible.
+  Skip the extra link if any of those fall outside the approved scope.
   [Older T3 versions](https://raw.githubusercontent.com/pingdotgg/t3code/v0.1.16/docs/user/thread-sidebar.md) may settle a thread when a linked PR closes.
 - **Offer** [phone alerts](https://t3.codes/docs/mobile-notifications), [thread groups or a pop-out](https://t3.codes/docs/thread-sidebar), an optional private project for a dedicated icon and user-opened browser, PR or diff links.
   A group keeps related threads together without moving them.
   The private project adds a repository to maintain.
-- **Skip** inbox PR associations, watches, background refresh and automatic pop-ups.
-  [Subagents](https://t3.codes/docs/subagents), files, diffs, native PR views and approvals stay in their owning threads.
+- **Skip** inbox watches, background refresh and automatic pop-ups.
+  [Subagents](https://t3.codes/docs/subagents), files, diffs, PR watches and approvals stay in their owning threads.
   Use verified manager links to reach them.
 
 ### How to review a design
@@ -313,7 +340,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 
 ### Verify in T3
 
-1. Confirm the four core files match the release and the effective routing paragraph appears exactly once if selected.
+1. Confirm all core files and referenced instructions match the release and the effective routing paragraph appears exactly once if selected.
 2. Check the participating agents.
    Check [skill visibility](https://t3.codes/docs/tools) for the selected provider, environment and project.
    If discovery needs refreshing, choose [Restart agent session](https://t3.codes/docs/composer) in the affected idle session.
@@ -344,7 +371,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For installer-managed RC2 or RC3, run `python -B install.py update` from the extracted 0.1.0 folder.
+For a managed installation of 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.0 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -354,7 +381,8 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For an RC2 or RC3 rollback, preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.1.0 folder.
+For rollback to [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.0 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.
@@ -407,7 +435,10 @@ Check that both thread links, projects and schedule bindings stayed the same.
 For a dedicated icon, reuse or explicitly request a private, local-only **Goblins CEO** Git project outside the public package and client repositories.
 Verify the folder and Git root, and confirm the repository has no remotes.
 Keep the artwork private and never add a remote or push this project.
-For an image you supply, Goblins can try T3's `faviconPath`, read the setting back and verify the icon where visible.
+For **No project**, the built-in icon can override `faviconPath`.
+Use the Settings icon picker where available, knowing this changes the icon for other No project threads too.
+Choose a private project if the icon should belong only to the inbox workspace.
+For an approved private project, Goblins can try `faviconPath`, read the setting back and verify the displayed icon.
 If your version rejects it, use the [project icon picker](https://t3.codes/docs/project-settings).
 
 To move a chat, record its link, pin, group and schedule binding first.
@@ -458,7 +489,7 @@ Goblins leaves conflicts or incomplete inventories for review.
 | Daily briefing | The private inbox at your chosen time | `fixed_time`, `bindToCurrentThread: true`, `freshSession: false` |
 | Changes-only monitor | One separate private thread in the inbox's chosen location, created on the first run and reused | `interval`, `everyMs: 900000` (15 minutes), `bindToCurrentThread: false`, `freshSession: true` |
 
-The [monitor prompt](goblins/SKILL.md#monitor-prompt) is a fallback for missed reports.
+The [monitor prompt](goblins/schedules.md#monitor-prompt) is a fallback for missed reports.
 It compares verified changes with recent and queued inbox updates and revisits older items whose delivery was uncertain.
 It checks child status through thread metadata and manager reports, leaving final results for the manager.
 It sends one summary only when something material was missed and never retries work or takes over a PR watch.
@@ -577,6 +608,12 @@ Do not infer authority for a later step from an earlier one.
 Managers split independent work into named interactive T3 children by default.
 If work must run sequentially, the manager gives a one-line reason, such as **“Both edits touch the same checkout form, so I’ll verify the first before starting the second.”**
 The manager remains responsible for decisions, dependencies, integration and checks.
+For a handoff, each manager records the same wait directly in their own thread.
+For example, “Wait until the release is shipped” leaves the event undefined.
+Instead, agree that the release manager will notify the waiting manager when the versioned ZIP is publicly downloadable and its checksum matches.
+Both managers confirm the terms and continue unrelated work.
+An unclear event or missing confirmation goes to Global CEO once as a possible stall.
+A peer message never authorizes a release or replaces an owner decision.
 Direct project threads can also coordinate bounded children.
 
 Quick questions and simple skill requests stay in the current thread.
@@ -690,7 +727,9 @@ Use standard GitHub-hosted runners for public PRs and keep untrusted code off [s
 
 From the repository root, run `python -B -m unittest discover -s tests` with Python 3.10 or newer.
 The source checkout's offline tests check installer files, isolated installs, decision rules, worker readiness, placement, duplicate prevention, routing, relative links, schedule examples, status snapshots, archive contents and common signs of private content.
-The source workflow uses the same command on pull requests and pushes to `main`.
+The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and pushes to `main`.
+It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
+The [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) use no included minutes while this repository is public.
 After checks, `python -B release.py` writes a new versioned ZIP and SHA-256 sidecar in `dist` without replacing a previous archive.
 For local edits, also run `git diff --check HEAD` and inspect new files with `git status --short`.
 If available, run `actionlint .github/workflows/validate.yml` and the installed skill validator against `goblins`.
