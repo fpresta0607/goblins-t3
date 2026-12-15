@@ -81,7 +81,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
         source = source.replace("from urllib.request import urlopen", mock)
         if cut:
-            source = source.rstrip()[:-1]
+            source = source[:-1] if windows else source.rstrip()[:-1]
         environment = self.environment.copy()
         if windows:
             # Restrict cold-start module discovery and caches to this shell and fixture.
@@ -112,6 +112,23 @@ class CommandTests(unittest.TestCase):
                 if url in line and (" update " in line) == (action == "update")
             ).replace(f"irm {url}", script_text)
             self.assertNotIn("https:", invocation)
+            if cut:
+                environment["GOBLINS_MARKER"] = "synthetic-cutoff-marker"
+                original = script.read_text("ascii")
+                (self.base / "original.ps1").write_bytes(original.encode("ascii"))
+                invocation = (
+                    """
+$source = [IO.File]::ReadAllText((Join-Path $PWD 'original.ps1'))
+for ($n = 1; $n -lt $source.Length; $n++) {
+    $errors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseInput(
+        $source.Substring(0, $n), [ref]$null, [ref]$errors)
+    if (!$errors.Count) { throw "Executable prefix at byte $n" }
+}
+[Console]::WriteLine('Prefixes rejected')
+"""
+                    + invocation
+                )
             command = [
                 shell,
                 "-NoProfile",
@@ -158,7 +175,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
             [
-                f'try {{ irm {base}/install.ps1 | iex }} catch {{ throw "Nothing installed. $_" }}',
+                f"irm {base}/install.ps1 | iex",
                 f"curl -fsSL {base}/install.sh | bash",
                 f'try {{ & ([scriptblock]::Create((irm {base}/install.ps1))) update }} catch {{ throw "Nothing installed. $_" }}',
                 f"curl -fsSL {base}/install.sh | bash -s -- update",
@@ -224,7 +241,13 @@ class CommandTests(unittest.TestCase):
             "install", "both\nyes\nyes\n", cut=True, success=False
         )
         self.assertNotIn("Downloading", result.stdout)
-        self.assertIn("Nothing installed", result.stderr)
+        if os.name == "nt":
+            self.assertEqual(result.stdout.strip(), "Prefixes rejected")
+            self.assertTrue(result.stderr.strip())
+            self.assertFalse("GOBLINS_MARKER" in result.stderr)
+            self.assertFalse("synthetic-cutoff-marker" in result.stderr)
+        else:
+            self.assertIn("Nothing installed", result.stderr)
         self.assertEqual(self.snapshot(), {})
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher behavior")

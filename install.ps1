@@ -1,7 +1,8 @@
-param([string]$GoblinsAction = 'install')
-
-& { # Incomplete script? Nothing installed.
-if ($GoblinsAction -cnotin 'install', 'update') {
+& {
+# Keep the closing brace as the last byte. The whole download must parse before execution.
+$actions = Get-Variable -Name args -Scope 1 -ValueOnly
+$GoblinsAction = if ($actions.Count) { $actions[0] } else { 'install' }
+if ($actions.Count -gt 1 -or $GoblinsAction -cnotin 'install', 'update') {
     throw 'Usage: install.ps1 install|update'
 }
 

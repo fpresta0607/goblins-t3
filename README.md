@@ -18,7 +18,7 @@ Copy the command for your terminal, review the plan and confirm what to install.
 **Windows · PowerShell**
 
 ```powershell
-try { irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex } catch { throw "Nothing installed. $_" }
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
