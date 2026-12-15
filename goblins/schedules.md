@@ -22,6 +22,12 @@ Keep limits and payer details out of schedule prompts and never add a billing sc
 ## Optional schedules
 
 Configure each only on explicit request from the verified private inbox, normally under **No project**.
+Give each new schedule its own private thread, never an inbox subagent or an inbox turn.
+Keep existing bindings unless the owner approves migration.
+Where supported, compare an approved light model on two real read-only checks alongside the current model without duplicate reports and obtain permission before switching.
+Compare sources, missed alerts, false alarms and privacy.
+Keep the current choice if evidence or native model selection is missing.
+Limit lightweight checks to facts and leave decisions, prices, customer messages and code to the authorized owner.
 Each run uses provider capacity, even when silent.
 Use `list_scheduled_tasks` across relevant projects including **No project** and inspect candidates by `scheduledTaskId` without exposing prompts or webhook URLs.
 Compare purpose, trigger, destination, session mode and enabled state with existing tasks, webhook routes, workflow triggers and PR watches.
@@ -32,9 +38,10 @@ For approved changes update the existing task by ID and re-list after an uncerta
 Distinguish Chat follow-ups, agent delivery and the schedule's own delivery choices where supported.
 Check run status and destination before treating a busy or queued run as missed.
 
-- **Daily briefing.** Use `schedule_task` with `bindToCurrentThread: true`, `freshSession: false` and a `fixed_time` schedule at the owner's chosen time.
+- **Daily briefing.** For a new briefing use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true` and a `fixed_time` schedule at the owner's chosen time.
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
-  Include the read-only briefing instructions above in the prompt and report here.
+  Include the read-only instructions above and send one short summary to the verified private inbox under the reporting rules.
+  Keep billing reads and display in the inbox only.
 - **15-minute changes-only monitor.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new monitor, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.
@@ -49,8 +56,8 @@ Check run status and destination before treating a busy or queued run as missed.
 
 Read back the task list to verify uniqueness, project, cadence, enabled state, session mode, binding and `nextRunAt`.
 Check `blockedByPolicy` and `lastRunStatus` where available before reporting that an enabled task runs successfully.
-Confirm the briefing targets the inbox and the new or migrated monitor starts unbound.
-After the first scheduled run, read the task again and use `t3_thread_read` on its `boundThreadId` to verify a distinct private monitor thread in the intended location.
+Confirm each new schedule starts unbound.
+After its first run, read the task again and use `t3_thread_read` on its `boundThreadId` to verify a distinct private thread for that purpose in the intended location.
 Report that check as pending until observed.
 
 ### Monitor prompt

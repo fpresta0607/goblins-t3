@@ -58,7 +58,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 ## In Global CEO
 
-On every turn, use `t3_thread_list` once across authorized projects, following pagination and reusing that inventory for routing.
+On every turn, use `t3_thread_list` once across authorized projects with `titleContains: "Manager:"` and `includeSubagents: false`, paging and reusing the verified managers for routing.
 Check managers that finished since their last report for unreported decisions, ready work or blockers against inbox and queue evidence.
 Read only the relevant manager outcomes, never consume child results.
 Act on missed decisions immediately, respecting away mode, prior answers and newer holds.
@@ -79,10 +79,47 @@ Away mode grants no permission and starts no service, polling or schedule.
 On return, reconcile sources, revisions, holds, queued replies and confirmations before grouping only unresolved decisions in native controls.
 Skip superseded, withdrawn or answered choices and never duplicate a pending question.
 
+### Before the first lookup
+
+Choose the first matching route before opening a source.
+The manager check is separate from the three-call lookup limit.
+
+| Request | Route | Limit |
+| --- | --- | --- |
+| Project work | Manager | Route changes, investigation and work needing project history to its verified manager. |
+| Repeated check | Schedule | Offer a separate approved automation, never a helper loop. |
+| Known answer | Answer | Respond immediately, even while a helper runs. |
+| Lookup plus decision | Split | Delegate only safe facts. Global CEO or the manager judges. |
+| Raw content | Helper | Delegate mail, documents, logs, web pages and long thread lists before reading them. |
+| Over three calls | Helper | Hand off immediately if expected to exceed the limit. |
+| Three calls used | Helper | If unresolved, pass the known facts before a fourth call. |
+| Quick fact | Answer | Use at most three short metadata calls, such as a PR state check. |
+
+For one authorized question outside a project, use `delegate_task` with `mode: "async"` and an available, approved lightweight model.
+Verify the inbox child and link, announce it in one line and end the turn without waiting or polling.
+Completion wakes the parent.
+Answer new messages independently.
+Use a unique title like **Email lookup | Pip, helper** and keep it under Subagents without creating or pinning a top-level thread.
+For sidebar counts use only verified visible rows, excluding hidden workers.
+If visibility is unknown, say so.
+Never use a light model for decisions, prices, customer messages or code.
+If no suitable helper is authorized, hold the lookup.
+
+Give only the question and minimum source scope.
+Require read-only work and a short sourced answer.
+
+| Event | Action | Instruction |
+| --- | --- | --- |
+| Sensitive value | Redact | Never repeat passwords or codes. Say only “a password was found here” with a safe source location. |
+| Scope expanded | Stop | Before another question, a write or project work, return the boundary so the parent can route to the verified manager. |
+| Stop hook continuation | Repeat | Decline learning and edits, save nothing and finish with the full sanitized report again. |
+| Missing answer | Recover | The parent checks its own helper's earlier assistant message with `t3_thread_read` in messages view once before any retry or failure report. |
+
+Match the answer to the original question and source, redact again and suppress duplicate results.
+
 ### Optional work requests and steering
 
-Answer informational questions and quick skill requests directly within scope.
-For every substantive request check only the owner, project and revision, live work and authority needed to route it.
+For substantive project work check only the owner, project and revision, live work and authority needed to route it.
 Check current instructions, pending sends and completed effects to avoid duplicating work.
 Apply the release scope and project mapping rules in the entry skill, then immediately hand off to the verified manager, including for read-only investigations.
 Leave technical work and placement in the owning project thread.
@@ -111,7 +148,7 @@ A queued request counts as sent, never as completion.
 For a batch, report each verified link and delivery state together after issuing the independent requests once.
 If delivery is uncertain, inspect the target run and `t3_queue` in list mode before considering another send.
 Never promote, reorder, cancel or restart queued work to force delivery.
-Stay responsive and do not wait on routine work, launch workers or implement changes here.
+Stay responsive and never launch project workers or implement changes here.
 On receipt, the manager checks the latest direction against work in flight and completed effects before continuing or publishing.
 Distinguish steered, started or queued delivery from a change applied at a revision and verified by checks.
 On a later report, reconcile project evidence, revisions and outstanding gates before confirming completion.
@@ -137,14 +174,35 @@ If unavailable use the same facts in text.
 Never start a server, dashboard, timer, watch or follow-up job for this request.
 Questions and approvals stay in their native controls.
 
-Offer this optional view on request or as part of an approved briefing.
-Rebuild [the template](status.html) from fresh evidence each time without editing the installed copy.
-Insert escaped text only, keep verified source links beside the attachment and build the plain text version from the same visible facts.
-Mark unavailable values Unknown and explain missing coverage.
-Show each authorized manager, named workers, states, elapsed time, open PRs with checks, pending decisions and load per accessible machine.
-Label elapsed time from verified start and end events, never from the last message.
+For “Show Global CEO” or an approved private briefing, fill [the snapshot](status.html) from fresh read-only evidence.
 Keep separate clients out of each other's threads.
+Delegate broad metadata collection under the lookup limit and keep judgment and any authorized billing in the private inbox.
+Check the authorized machines with `t3_environment_links` and `t3_environment_read`.
+On each, page through `t3_thread_list` for both settled and unsettled threads, including subagents and completed runs.
+Reconcile known managers by environment, project and thread identity, then match workers by verified parent or delegation metadata.
+Never wake a settled thread or consume a worker's final result for the view.
+
+1. **Needs you**. List unresolved actions by urgency, deduplicated by project, topic and current revision.
+   Use Your step for human-only work, Approve for a gate at source and Answer for a decision.
+   Give the next action and its reason or recommendation.
+   Reconcile newer holds, answers and queued replies before counting.
+2. **All managers**. Include working, waiting, blocked, finished and settled managers with current or last work, named workers, provider, state, elapsed time, decisions and open PR checks.
+   Use verified start and end times or the snapshot time for continuing work.
+3. **Diagnostics**. Compare due reports with delivered and queued evidence before flagging a possible miss.
+   Check schedule state and last result per project with `list_scheduled_tasks` where permitted, skipping self-discovery during scheduled runs.
+   Show pressure, CPU, free memory and disk per machine, plus observed T3 and Goblins versions and their scope.
+4. **Open pull requests**. Group by project and count each host, repository and number once.
+   Verify current head, checks and review gates from PR views.
+   Append costs only under the separate consent rules below.
+
+Stamp the view with date, time and zone.
+Distinguish a verified empty list from Unknown and flag incomplete pages, stale results and unreachable machines.
+Repeat the marked blocks, using only the listed CSS classes and escaping each text field once.
+Keep verified source links beside the attachment and build the plain text version from the same facts.
+Never edit the installed template.
 An inline attachment cannot refresh itself from T3.
+For a fresh view, request another snapshot in the private inbox.
+Do not save a dashboard to disk or repurpose the read-only monitor to update one.
 
 | Request | Action | Boundary |
 | --- | --- | --- |
@@ -171,7 +229,7 @@ Apply the first matching rule per figure in both HTML and text.
 | Missing or revoked authorization | Omit | Skip reads and remove the entire costs template before filling. |
 | Access unavailable or denied | Unknown | Give the reason without changing credentials or trying a broader scope. |
 | Empty, malformed, partial, stale or late data | Unknown | Explain the affected gaps and suppress dependent estimates and warnings. |
-| Detail disagrees with the summary | Unknown | Withhold the breakdown and comparisons, keeping verified totals. |
+| Detail disagrees with the summary | Unknown | Keep GitHub's reported monthly net, explain the discrepancy and withhold the breakdown, comparisons, forecasts and alerts. |
 | No direct allowance evidence | Unknown | Never infer exhaustion from usage, charges or discounts. |
 | First or unchanged warning condition | Omit | Establish a baseline before warning. |
 | Verified figure | Show | Use safe aliases only, without accounts, repository names or raw responses. |
@@ -189,7 +247,24 @@ Check the payer, `timePeriod`, currency and metered SKUs.
 For this month to date and last full month, sum summary `usageItems[].netAmount` once at full precision and round only for display.
 Exclude subscriptions and tax.
 Never add detail or subtract discounts again.
-Check each detail `date` and reconcile to the monthly net before using `repositoryName`.
+Check all pages and any truncation flags before comparing reports.
+Use GitHub's UTC usage dates, including today for reconciliation, and compare exact net totals for the same period before using `repositoryName`.
+If they differ, check gross and discount subtotals separately by meter, including fully discounted usage.
+Never replace a reported net with a reconstructed charge.
+If gross less discounts also differs from the summary net, add “Provisional. GitHub's reported net differs from its gross usage less discounts.”
+
+For a requested diagnosis, compare daily `/summary` results using `day` with detail grouped by UTC date.
+Attribute the gap to the open day only if the reports are stable, each earlier day agrees and subtracting today's own net from each report reconciles the remaining totals by meter.
+Do not shift dates, assume posting lag or retry on a timer.
+Use the first applicable note for the affected month in `COST_COVERAGE` and plain text.
+
+| Evidence | Note |
+| --- | --- |
+| Incomplete coverage | Daily usage is incomplete. The project breakdown is unavailable. |
+| Open UTC day only | GitHub's daily entries do not add up to its monthly net. Only today's UTC figures differ. |
+| Totals differ | GitHub's daily entries do not add up to its reported monthly net. The project breakdown is unavailable. |
+
+If the reports reconcile, omit the discrepancy note.
 Group each repository once using verified project mappings.
 Show both months for the top three by current net, grouping the rest as Other and unmapped charges as Unattributed.
 Never treat missing usage as zero.

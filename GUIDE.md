@@ -11,12 +11,12 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.1 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.2 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.2.1** release folder and Python 3.10 or newer.
+Use the verified **0.2.2** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -59,7 +59,7 @@ Unsupported features are skipped and reported so independent steps can continue.
 | --- | --- |
 | Install | Skill files, [icon](goblins/icon.png) and [status template](goblins/status.html) for selected agents, plus the [routing rule](goblins/routing.txt) only by consent. |
 | Guided setup | Reuse or approve a pinned private inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
-| Guided setup with T3 tools | Approve a daily briefing or a separate missed-failure check in the inbox, a supported thread group or a private local project with the icon. |
+| Guided setup with T3 tools | Approve separate briefing and monitor threads that report to the inbox, a supported thread group or a private local project with the icon. |
 | You click in T3 | Confirm guest sharing is off, check thread visibility and auto-settle, and choose device preferences, Labs, alerts, project moves or a manual icon where needed. |
 | Personal, never shipped | Actual providers, model choices, credentials, accounts, projects, schedules, linked machines, permissions and private reports. |
 
@@ -68,6 +68,17 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.2** · Global CEO on request
+
+- Ask **“Show Global CEO”** in your private inbox for one timestamped view of next actions, managers, diagnostics and open pull requests.
+  Request a fresh view when needed.
+- Short lookups can use an approved read-only helper while the inbox stays available.
+- If daily GitHub usage differs from its monthly summary, the optional cost view preserves the verified monthly net and explains the discrepancy.
+  Costs stay off by default.
+- There is no automatic refresh or completion hook.
+  Hosted macOS checks exercise the files only.
+  T3 on a physical Mac remains unverified.
 
 **0.2.1** · Optional private usage summary
 
@@ -215,7 +226,11 @@ When you ask Global CEO to dispatch work, it reports the verified manager link a
 The manager reports completion or blockers.
 Only an explicit request for synchronous follow-through changes that behavior.
 
-For a one-time status check ask **“Show a read-only snapshot of active projects now, with local time, bottlenecks, evidence links, gaps and my next actions.”**
+In your private inbox, ask **“Show Global CEO.”**
+Start with the actions that need you, then check all managers, including finished and settled ones.
+Diagnostics show possible missed reports, schedule results, machine load and versions.
+Open pull requests follow, grouped by project.
+The timestamp and coverage note tell you how current and complete the evidence is.
 Goblins previews the inline report with `html_preview` and attaches it with `html_render`, falling back to text.
 The attached view cannot fetch fresh T3 data by itself.
 No background dashboard is created and approvals stay in T3.
@@ -240,6 +255,8 @@ Only in your verified private inbox, ask **“Show my net GitHub usage this mont
 The [status snapshot](goblins/inbox.md#optional-github-costs) uses existing read access, shows projects under aliases and labels estimates separately.
 Subscriptions and tax are excluded, and recent usage can arrive late.
 Missing access or incomplete data means **Unknown** for affected figures.
+If daily usage differs from GitHub's monthly total, keep the verified monthly net and explain the gap.
+Withhold the breakdown and projections until the figures agree.
 
 To add this to an existing briefing, opt in separately and choose the scope and an optional monthly limit in that inbox.
 After the first comparable snapshot, new warnings cover reaching 90% of that limit, a project responsible for more than half the total or a doubling of weekly spend.
@@ -392,7 +409,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For a managed installation of 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.1 folder.
+For a managed installation of 0.2.1, 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.2 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -402,8 +419,8 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For rollback to [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.1 folder.
+For rollback to [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.2 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.
@@ -444,8 +461,8 @@ An interrupted process may leave partial changes, so compare against the preview
 ### Keep the inbox and monitor together
 
 If you use the monitor, we recommend **Settings > Labs > Thread groups** on the machine running T3.
-After the first monitor run, select the existing inbox and monitor on desktop and choose **Add to group**.
-Reuse **Goblins CEO** or create it once for just those two threads.
+After the first runs, select the inbox and its separate automation threads on desktop and choose **Add to group**.
+Reuse **Goblins CEO** or create it once for just those threads.
 If T3 tools omit group details, confirm membership on desktop before changing anything.
 Keep only the inbox pinned using its individual menu.
 The same group can have separate headings in **Pinned** and **Active**.
@@ -472,8 +489,10 @@ Stop on unexpected changes and avoid creating replacement chats, schedules or ma
 
 Name the project, outcome and limits of each request.
 For example, **“Tell the Storefront manager to keep the current filter layout and continue the approved work.”**
-Global CEO handles quick questions and simple skill requests directly.
-For substantive requests it checks only the owner, project and revision, live work and authority needed to route the request.
+Global CEO answers known facts and quick checks like “Did PR 12 merge?” directly.
+For raw material or a lookup outside a project that needs more than three calls, one approved read-only helper returns a short answer with sources.
+You can keep talking while it works.
+For substantive project requests Global CEO checks only the owner, project and revision, live work and authority needed to route the request.
 It leaves diagnosis, audits, capacity checks, worker placement and cleanup planning to the manager.
 
 1. Reuse the verified active `Manager: <project>`, even if a task thread already has work in progress.
@@ -507,9 +526,12 @@ Goblins leaves conflicts or incomplete inventories for review.
 
 | Choice | Where it runs | Native schedule settings |
 | --- | --- | --- |
-| Daily briefing | The private inbox at your chosen time | `fixed_time`, `bindToCurrentThread: true`, `freshSession: false` |
+| Daily briefing | A separate private thread that sends the summary to the inbox | `fixed_time`, `bindToCurrentThread: false`, `freshSession: true` |
 | Changes-only monitor | One separate private thread in the inbox's chosen location, created on the first run and reused | `interval`, `everyMs: 900000` (15 minutes), `bindToCurrentThread: false`, `freshSession: true` |
 
+These defaults apply to new schedules only.
+Keep existing bindings unless you approve a move.
+Compare a lighter model on two real checks before changing either task.
 The [monitor prompt](goblins/schedules.md#monitor-prompt) is a fallback for missed reports.
 It compares verified changes with recent and queued inbox updates and revisits older items whose delivery was uncertain.
 It checks child status through thread metadata and manager reports, leaving final results for the manager.

@@ -5,7 +5,7 @@ description: Set up Goblins in T3 Code, place approved parallel work across loca
 
 # Goblins for T3 Code
 
-Release `0.2.1`.
+Release `0.2.2`.
 
 Use native T3 tools and existing events.
 Goblins does not intercept system dialogs or monitor conversations while agents are idle.
@@ -44,7 +44,7 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Simple inbox question | Answer | Handle informational questions and quick skill requests here. |
+| Simple inbox question | Answer | Follow the inbox lookup limit before reading anything. |
 | No owner request | Stop | Never promote or create a manager from a status report or setup scan. |
 | Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch. |
 | Direct project work | Direct | Reuse the verified task thread for that feature or PR, including small tasks. |

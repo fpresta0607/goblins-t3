@@ -135,7 +135,7 @@ Ask before disabling any schedules and leave chat history intact.
 ## Organize the private inbox
 
 Inspect all pages of projects and threads before proposing changes.
-Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing monitor by role, project, exact link, pin and task binding.
+Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing monitor and briefing by role, project, exact link, pin and task binding.
 Reuse them and stop on ambiguous matches.
 Never create a monitor just to populate a group.
 
@@ -146,8 +146,8 @@ Never create a monitor just to populate a group.
 - **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
   If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
   If the group tool is unavailable, offer the desktop menu and leave membership unverified until checked.
-  With permission, use `t3_thread_group` to group only the inbox and its separate monitor as **Goblins CEO**.
-  Reuse the verified group ID or create one UUID for both if absent.
+  With permission, use `t3_thread_group` to group only the inbox and its verified separate monitor and briefing threads as **Goblins CEO**.
+  Reuse the verified group ID or create one UUID if absent.
   Stop if there are unrelated members or conflicting groups.
   Keep only the inbox pinned and use individual thread controls for authorized pin changes.
   The same group can appear in both **Pinned** and **Active**.
