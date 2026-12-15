@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 from base64 import b64decode, b64encode
+from contextlib import ExitStack
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
@@ -19,6 +20,7 @@ PROVIDERS = {
     "codex": (".agents/skills", ".codex/AGENTS.md"),
     "claude-code": (".claude/skills", ".claude/CLAUDE.md"),
 }
+INSTRUCTIONS = {file: agent for agent, (_, file) in PROVIDERS.items()}
 PROVIDER_TOOLS = {
     "codex": ("Codex", "codex"),
     "claude-code": ("Claude Code", "claude"),
@@ -127,13 +129,23 @@ class InstallerParser(argparse.ArgumentParser):
         self.exit(2, f"Setup stopped: {message.rstrip('.')}. See --help.\n")
 
 
-def ask(prompt):
+class SkipRouting(ValueError):
+    """A user-facing reason for leaving one set of instructions alone."""
+
+
+class SetupFailure(ValueError):
+    """A receipt or recovery failure that cannot be treated as optional."""
+
+
+def ask(prompt, *, routing=False):
     try:
         answer = input(prompt).strip().lower()
         if not sys.stdin.isatty():
             print()
         return answer
     except (EOFError, KeyboardInterrupt):
+        if routing:
+            return "no"
         sys.exit("Cancelled. No changes made.")
 
 
@@ -268,13 +280,23 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
         for folder, _ in PROVIDERS.values():
             locations[home / folder / file] = file
     instruction_links = {}
-    for _, instructions in PROVIDERS.values():
-        target = home / instructions
-        if interactive and target.is_symlink():
-            # A skipped link can still point to another provider's routing target.
-            instruction_links[target] = Path(os.path.realpath(target))
-        else:
-            locations[target] = None
+    if None in requested.values():
+        for instructions in (*INSTRUCTIONS, *SHARED_INSTRUCTIONS):
+            target = home / instructions
+            if interactive:
+                # realpath also covers junctions and tolerates cyclic links.
+                source = Path(os.path.realpath(target))
+                if (
+                    target.parent.is_symlink()
+                    or Path(os.path.realpath(target.parent)) != target.parent
+                ):
+                    instruction_links[target] = (source, "redirected folder")
+                    continue
+                if target.is_symlink() or source != target:
+                    instruction_links[target] = (source, "symbolic link")
+                    continue
+            if instructions in INSTRUCTIONS:
+                locations[target] = None
     extra = {path.resolve(strict=True) for path in shared_aliases}
     if any(
         path.is_symlink() or not path.is_file() for path in shared_aliases
@@ -284,11 +306,17 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
     if None in requested.values():
         for name in SHARED_INSTRUCTIONS:
             path = home / name
-            if path not in locations and path.is_file() and path.resolve() == path:
+            if (
+                path not in instruction_links
+                and path.is_file()
+                and path.resolve() == path
+            ):
                 known.add(path)
     verified = set()
     resolved = {}
     for target, name in requested.items():
+        if target in instruction_links:
+            raise SkipRouting(instruction_links[target][1])
         path = target.resolve()
         if (
             path not in requested
@@ -323,6 +351,8 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
                     or len(linked) + len(additional) != path.stat().st_nlink
                     or (not interactive and not linked <= requested.keys())
                 ):
+                    if interactive:
+                        raise SkipRouting("check file links")
                     raise ValueError(
                         f"Review every hardlink to {path} before continuing."
                     )
@@ -331,12 +361,9 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
                 verified.update(additional)
                 info = path.stat()
                 linked_file = (info.st_dev, info.st_ino, info.st_nlink)
-        if name is None:
-            aliases.update(
-                link
-                for link, source in instruction_links.items()
-                if source in aliases or source in additional
-            )
+        for source, reason in instruction_links.values():
+            if source in aliases or source in additional:
+                raise SkipRouting(reason)
         identity = sorted(other.relative_to(home).as_posix() for other in aliases)
         identity.extend(
             sorted(sha256(os.fsencode(other)).hexdigest() for other in additional)
@@ -391,15 +418,21 @@ def write_change(path, before, after, linked_file=None):
                 file.write(after)
                 file.truncate()
                 file.flush()
-            except OSError:
+            except Exception:
                 file.seek(0)
                 file.write(before)
                 file.truncate()
+                file.flush()
                 raise
     elif before is None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as file:
-            file.write(after)
+        file = path.open("xb")
+        try:
+            with file:
+                file.write(after)
+        except Exception:
+            path.unlink()
+            raise
     elif path.stat().st_nlink != 1:
         raise ValueError(f"Review new hardlinks to {path} before retrying.")
     elif after is None:
@@ -477,11 +510,19 @@ def select_scope(home, args, records):
 
     args.clients = args.agent
     if not args.clients:
+
+        def has_profile(client):
+            root = home / CLIENT_ROOTS[client]
+            if args.command and client == "codex":
+                # The profile may redirect independently of the shared skills.
+                return root in home.iterdir()
+            return root.is_dir()
+
         detected = [
             client
             for client, (_, tool) in PROVIDER_TOOLS.items()
             if shutil.which(tool)
-            or (home / CLIENT_ROOTS[client]).is_dir()
+            or has_profile(client)
             or (client == "antigravity" and (home / ".gemini/config/skills").is_dir())
         ]
         existing = recorded or installed
@@ -530,7 +571,7 @@ def routing_block(text):
     return match[0] if match else ""
 
 
-def show_details(plan, preserved, custom, rule, optional):
+def show_details(plan, preserved, rule):
     for label, tool in (*PROVIDER_TOOLS.values(), ("Git", "git"), ("GitHub CLI", "gh")):
         print(f"{label} ({tool})", "on PATH" if shutil.which(tool) else "not on PATH")
     for path in preserved:
@@ -545,64 +586,89 @@ def show_details(plan, preserved, custom, rule, optional):
             if before is None
             else "update"
         )
-        print(f"optional {action}" if path in optional else action, path)
+        print(action, path)
     if rule:
         print("Goblins routing policy:")
         print(rule.rstrip())
-    for path, block in custom.items():
-        if block:
-            print(
-                "\n".join(
-                    unified_diff(
-                        block.splitlines(),
-                        rule.splitlines(),
-                        fromfile=f"{path} (local rule)",
-                        tofile="Goblins routing policy",
-                        lineterm="",
-                    )
-                )
+
+
+def provider_labels(files):
+    return [
+        PROVIDER_TOOLS[agent][0]
+        for file, agent in INSTRUCTIONS.items()
+        if file in files
+    ]
+
+
+def validate_entry(key, entry):
+    is_rule = key in INSTRUCTIONS
+    if (
+        not isinstance(entry, dict)
+        or "prior" not in entry
+        or not isinstance(entry.get("aliases"), list)
+        or key not in entry["aliases"]
+        or not all(isinstance(alias, str) for alias in entry["aliases"])
+        or ("rule" in entry) != is_rule
+        or (
+            is_rule
+            and (
+                not isinstance(entry["rule"], str)
+                or not entry["rule"].startswith("- In T3 Code, use ")
             )
+        )
+    ):
+        raise ValueError("Invalid receipt entry. Review it manually.")
+
+
+def instruction_text(home, aliases, before):
+    if ".codex/AGENTS.md" in aliases and (home / ".codex/AGENTS.override.md").exists():
+        raise SkipRouting("AGENTS.override.md")
+    try:
+        text = (before or b"").decode("utf-8")
+    except UnicodeDecodeError:
+        raise SkipRouting("unsupported encoding") from None
+    if "\x00" in text:
+        raise SkipRouting("unsupported encoding")
+    if re.search(r"(?:^|\s|\ufeff)@(?:[.~\\/]|[\w-]+[.:\\/])", text):
+        raise SkipRouting("possible import")
+    return text
+
+
+def rule_entry(before, entry, recorded):
+    if before is None:
+        entry["prior"] = None
+    elif recorded and entry["prior"]:
+        if recorded["rule"] != entry["prior"]:
+            raise ValueError("Routing differs from the recorded version.")
+        entry = {**recorded, "rule": entry["rule"]}
+    return entry
 
 
 def plan_setup(home, args, records):
-    rule_paths = {home / instructions for _, instructions in PROVIDERS.values()}
     known = {f"goblins/{name}" for name in CORE_FILES} | {
         f"{name}/SKILL.md" for name in companions("all")
     }
     permitted = {
         home / folder / file: file for folder, _ in PROVIDERS.values() for file in known
     }
-    permitted.update(dict.fromkeys(rule_paths))
-    if not isinstance(records, dict) or not records.keys() <= {
-        p.relative_to(home).as_posix() for p in permitted
-    }:
+    if not args.command:
+        permitted.update(dict.fromkeys(home / name for name in INSTRUCTIONS))
+    if not records.keys() <= {p.relative_to(home).as_posix() for p in permitted}:
         raise ValueError("Unexpected setup receipt. Review it manually.")
     for key, entry in records.items():
-        is_rule = home / key in rule_paths
-        if (
-            not isinstance(entry, dict)
-            or "prior" not in entry
-            or not isinstance(entry.get("aliases"), list)
-            or key not in entry["aliases"]
-            or not all(isinstance(alias, str) for alias in entry["aliases"])
-            or ("rule" in entry) != is_rule
-            or (
-                is_rule
-                and (
-                    not isinstance(entry["rule"], str)
-                    or not entry["rule"].startswith("- In T3 Code, use ")
-                )
-            )
-        ):
-            raise ValueError("Invalid receipt entry. Review it manually.")
+        validate_entry(key, entry)
     preserved = []
-    skipped = {}
     if not args.uninstall:
         bundles, fresh, managed = select_scope(home, args, records)
     for agent, (variable, default) in PROVIDER_OVERRIDES.items():
         if (
             (args.uninstall or agent in args.agent)
             and os.environ.get(variable)
+            and not (
+                args.command
+                and agent == "codex"
+                and Path(os.environ[variable]) == home / default
+            )
             and Path(os.environ[variable]).resolve() != home / default
         ):
             raise ValueError(
@@ -659,30 +725,17 @@ def plan_setup(home, args, records):
                 for name in CORE_FILES:
                     file = f"goblins/{name}"
                     requested[home / folder / file] = file
-            if (args.activate or args.command) and (
-                agent in args.clients or instructions in records
-            ):
-                path = home / instructions
-                if args.command and path.is_symlink():
-                    skipped[instructions] = "symbolic link"
-                else:
-                    requested[path] = None
+            if args.activate and (agent in args.clients or instructions in records):
+                requested[home / instructions] = None
 
     plan = {}
-    custom = {}
-    routing = {}
-    approved_aliases = {path.resolve(strict=True) for path in args.shared_alias}
-    targets = checked_targets(
-        home, requested, args.shared_alias, interactive=bool(args.command)
-    )
+    shared = [] if args.command else args.shared_alias
+    approved_aliases = {path.resolve(strict=True) for path in shared}
+    targets = checked_targets(home, requested, shared)
     for path, (name, aliases, additional, _) in targets.items():
         before = path.read_bytes() if path.exists() else None
         key = path.relative_to(home).as_posix()
-        if (
-            key in records
-            and records[key]["aliases"] != aliases
-            and (name or not args.command)
-        ):
+        if key in records and records[key]["aliases"] != aliases:
             raise ValueError(
                 f"Shared destinations changed at {path}. Review before continuing."
             )
@@ -703,93 +756,26 @@ def plan_setup(home, args, records):
             continue
         if name is None:
             try:
-                text = (before or b"").decode("utf-8")
-            except UnicodeDecodeError:
-                text = None
-            reason = None
-            if args.command and any(
-                (home / file).is_symlink()
-                for _, file in PROVIDERS.values()
-                if file in aliases
-            ):
-                reason = "symbolic link"
-            elif (
-                ".codex/AGENTS.md" in aliases
-                and (home / ".codex/AGENTS.override.md").exists()
-            ):
-                reason = "AGENTS.override.md"
-            elif text is None or "\x00" in text:
-                reason = "unsupported encoding"
-            elif re.search(r"(?:^|\s|\ufeff)@(?:[.~\\/]|[\w-]+[.:\\/])", text):
-                reason = "possible import"
-            if reason:
-                if not args.command:
-                    raise ValueError(
-                        f"Review instructions at {path} manually ({reason})."
-                    )
-                skipped.update(dict.fromkeys(aliases, reason))
-                continue
-            prior_rule = old.get("routing.txt", b"").decode()
-            previous = (
-                recorded["rule"].replace("\r\n", "\n") if recorded else prior_rule
-            )
-            rule = current["routing.txt"].decode()
-            if args.command:
-                block = routing_block(text)
-                has_rule = bool(re.search(r"\bgoblins\b", text, re.IGNORECASE))
-                is_fresh = any(PROVIDERS[agent][1] in aliases for agent in fresh)
-                if not has_rule and (not is_fresh or recorded):
-                    continue
-                if has_rule and block != rule.rstrip("\n"):
-                    is_prior_rule = block == prior_rule.rstrip("\n")
-                    if (
-                        not block
-                        or (recorded and previous != block)
-                        or (
-                            not is_prior_rule
-                            and sha256(block.encode()).hexdigest() not in RELEASE_RULES
-                        )
-                    ):
-                        custom[path] = block
-                        continue
-                    if not (recorded or is_fresh or is_prior_rule):
-                        skipped.update(dict.fromkeys(aliases, "unrecorded rule"))
-                        continue
-                    previous = block
-            try:
-                after, entry = edit_rule(text, rule, previous)
-            except ValueError:
-                if not args.command or not has_rule:
-                    raise
-                custom[path] = block
-                continue
-            if args.command and before == after:
-                continue
-            if (
-                args.command
-                and recorded
-                and not set(recorded["aliases"]) <= set(aliases)
-            ):
+                text = instruction_text(home, aliases, before)
+            except SkipRouting as reason:
                 raise ValueError(
-                    f"Shared instructions changed at {path}. Check links before updating."
-                )
+                    f"Review instructions at {path} manually ({reason})."
+                ) from None
+            previous = (
+                recorded["rule"] if recorded else old.get("routing.txt", b"").decode()
+            )
+            after, entry = edit_rule(
+                text, current["routing.txt"].decode(), previous.replace("\r\n", "\n")
+            )
             if (
                 before != after
-                and not args.command
                 and key not in records
                 and not additional <= approved_aliases
             ):
                 raise ValueError(
                     "Approve each additional hardlink with --shared-alias or use install."
                 )
-            if before is None:
-                entry["prior"] = None
-            elif key in records and entry["prior"]:
-                if records[key]["rule"] != entry["prior"]:
-                    raise ValueError(
-                        f"Routing differs from the recorded version at {path}."
-                    )
-                entry = {**records[key], "rule": entry["rule"]}
+            entry = rule_entry(before, entry, records.get(key))
         else:
             after = sources[name]
             is_icon = name == "goblins/icon.png"
@@ -851,105 +837,87 @@ def plan_setup(home, args, records):
                 )
             entry = {"digest": sha256(after).hexdigest(), "prior": prior}
         if before != after:
-            if name is None and args.command:
-                routing[path] = {**entry, "aliases": aliases}
-            else:
-                records[key] = {**entry, "aliases": aliases}
+            records[key] = {**entry, "aliases": aliases}
         plan[path] = (before, after)
     if args.uninstall and records:
         raise ValueError("Shared file identities changed. Review before removal.")
-    policy = current["routing.txt"].decode() if args.command else ""
-    optional = routing.keys() if args.command and fresh else set()
-    if args.details or not args.command:
-        show_details(plan, preserved, custom, policy, optional)
-    if args.command:
-        for agent, (_, file) in PROVIDERS.items():
-            if file in skipped:
-                print(
-                    f"Skipped routing for {PROVIDER_TOOLS[agent][0]} ({skipped[file]})."
-                )
-        if custom:
-            print("Kept your custom Goblins rules. Use --details to compare locally.")
-        if preserved:
-            print(f"Kept {len(preserved)} custom companion files.")
-        changed = {path for path, (before, after) in plan.items() if before != after}
-        label = "Goblins " + ".".join(map(str, version))
-        if not changed:
-            print(f"{label} is already up to date.")
-            return
+    if not args.command:
+        show_details(plan, preserved, "")
+        return plan, requested, targets, None
+
+    rule = current["routing.txt"].decode()
+    if args.details:
+        show_details(plan, preserved, rule)
+    if preserved:
+        print(f"Kept {len(preserved)} custom companion files.")
+    changed = {path for path, (before, after) in plan.items() if before != after}
+    label = "Goblins " + ".".join(map(str, version))
+    consent = set()
+    if not changed:
+        print(f"{label} is already up to date.")
+    else:
         names = ", ".join(PROVIDER_TOOLS[client][0] for client in args.clients)
         has_additions = any(
             plan[path][0] is None and path.name == "SKILL.md" for path in changed
         )
-        count = len(changed) - len(routing)
         action = "Install" if fresh else "Update"
-        is_shared = any(len(targets[path][1]) > 1 for path in routing)
         check_write(home / RECEIPT)
-        for path in changed - optional:
+        for path in changed:
             check_write(path)
+        count = len(changed)
         files = f"{count} skill file" + ("s" if count != 1 else "")
         if fresh:
             skills = 1 + len(companions(args.bundle or "all"))
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
-        if routing:
-            aliases = {alias for path in routing for alias in targets[path][1]}
-            affected = [
-                PROVIDER_TOOLS[agent][0]
-                for agent, (_, name) in PROVIDERS.items()
-                if name in aliases
-            ]
-            additional = {other for path in routing for other in targets[path][2]}
-            for name, agent in SHARED_INSTRUCTIONS.items():
-                if home / name in additional:
-                    affected.append(f"{agent} (~/{name})")
-                    additional.remove(home / name)
-            affected.extend(str(path) for path in sorted(additional))
-            prefix = "Optional routing" if optional else "Routing update"
-            print(f"{prefix} changes user instructions for {', '.join(affected)}.")
-        elif fresh and not set(args.clients).intersection(PROVIDERS):
-            print("Skills only. Routing stays manual for these providers.")
-        if args.preview:
-            print("Preview only. No changes made.")
-            return
-        if fresh or has_additions or is_shared:
-            if optional:
+        if fresh:
+            consent = {
+                file
+                for file, agent in INSTRUCTIONS.items()
+                if agent in fresh and agent in args.clients
+            }
+            if consent:
+                affected = ", ".join(provider_labels(consent))
+                print(f"Optional routing changes user instructions for {affected}.")
+            else:
+                print("Skills only. Routing stays manual for these providers.")
+        if not args.preview and (fresh or has_additions):
+            if consent:
                 prompt = "Install? [yes] skills only, [routing] include routing, [details], [N] cancel "
             else:
                 prompt = "Apply these changes? [yes], [details], [N] cancel "
             answer = ask(prompt)
             if answer in ("d", "details"):
-                show_details(plan, preserved, custom, policy, optional)
+                show_details(plan, preserved, rule)
                 answer = ask(prompt)
-            if optional and answer in ("y", "yes"):
-                for path in optional:
-                    del plan[path]
-                routing.clear()
-            elif answer not in (("r", "routing") if optional else ("y", "yes")):
+            if answer in ("y", "yes"):
+                if fresh:
+                    consent = None
+            elif not consent or answer not in ("r", "routing"):
                 print("Cancelled. No changes made.")
                 return
-        for path, entry in routing.items():
-            records[path.relative_to(home).as_posix()] = entry
-    return plan, requested, targets
+    if args.preview:
+        print("Preview only. No changes made.")
+        consent = set()
+    routing = (
+        None
+        if consent is None
+        else (consent, rule, old.get("routing.txt", b"").decode())
+    )
+    return plan, requested, targets, routing
 
 
-def install(home, args):
+def check_receipt(receipt):
+    try:
+        if receipt.is_symlink() or (receipt.exists() and receipt.stat().st_nlink != 1):
+            raise SetupFailure("Review redirected setup receipt manually.")
+    except OSError:
+        raise SetupFailure("Could not check the setup receipt.") from None
+
+
+def apply_plan(home, args, state, saved, plan, requested, targets, *, routing=False):
     receipt = home / RECEIPT
-    if receipt.is_symlink() or (receipt.exists() and receipt.stat().st_nlink != 1):
-        raise ValueError("Review redirected setup receipt manually.")
-    saved = receipt.read_bytes() if receipt.exists() else None
-    state = json.loads(saved) if saved is not None else {"files": {}, "folders": []}
-    if not isinstance(state, dict) or set(state) != {"files", "folders"}:
-        raise ValueError("Unexpected setup receipt. Review it manually.")
-    records = state["files"]
     folders = {home / name for name in state["folders"]}
-    parents = {p for key in records for p in (home / key).parents if home in p.parents}
-    if not folders <= parents or any(path.resolve() != path for path in folders):
-        raise ValueError("Unexpected directories in receipt.")
-    setup = plan_setup(home, args, records)
-    if not setup:
-        return
-    plan, requested, targets = setup
     if not args.uninstall:
         for path, (before, after) in plan.items():
             if before is None and after is not None:
@@ -957,17 +925,23 @@ def install(home, args):
                     p for p in path.parents if home in p.parents and not p.exists()
                 )
         state["folders"] = sorted(p.relative_to(home).as_posix() for p in folders)
-    updated = json.dumps(state, indent=2, sort_keys=True).encode() if records else None
-    if saved != updated:
+    updated = (
+        json.dumps(state, indent=2, sort_keys=True).encode() if state["files"] else None
+    )
+    if saved != updated or args.command:
         plan[receipt] = (saved, updated)
     for path, (before, after) in plan.items():
         if before != after:
-            check_write(path)
+            try:
+                check_write(path)
+            except (OSError, ValueError):
+                if path == receipt:
+                    raise SetupFailure("Cannot update the setup receipt.") from None
+                raise
         if path == receipt and (args.details or not args.command):
             print("update" if after else "remove", path)
-    has_changes = any(before != after for before, after in plan.values())
     if args.verify:
-        if has_changes:
+        if any(before != after for before, after in plan.values()):
             raise ValueError("The requested installation differs from disk.")
         print("Verified requested files on disk. Check discovery in T3 separately.")
         return
@@ -976,33 +950,52 @@ def install(home, args):
         return
 
     def verify_links():
-        if (
-            checked_targets(
-                home, requested, args.shared_alias, interactive=bool(args.command)
-            )
-            != targets
-        ):
+        check_receipt(receipt)
+        shared = [] if args.command else args.shared_alias
+        if checked_targets(home, requested, shared, interactive=routing) != targets:
             raise ValueError(
                 "Shared destinations changed during setup. Check the links."
             )
 
     verify_links()
     linked_files = {path: target[3] for path, target in targets.items() if target[3]}
-    changed = []
+
+    def restore(path):
+        before, after = plan[path]
+        if path.resolve() != path:
+            raise ValueError("Destination moved during setup.")
+        if (path.read_bytes() if path.exists() else None) != before:
+            write_change(path, after, before, linked_files.get(path))
+        if (path.read_bytes() if path.exists() else None) != before:
+            raise ValueError("Restored content differs.")
+
+    attempted = []
     try:
         for path, (before, after) in plan.items():
             if before != after:
+                attempted.append(path)
                 write_change(path, before, after, linked_files.get(path))
-                changed.append(path)
+        path = None
         verify_links()
         for path, (_, after) in plan.items():
             if (path.read_bytes() if path.exists() else None) != after:
                 raise ValueError(f"Readback failed: {path}")
-    except (OSError, ValueError):
-        for path in reversed(changed):
-            before, after = plan[path]
-            write_change(path, after, before, linked_files.get(path))
-        verify_links()
+    except Exception:
+        is_receipt_failure = path == receipt
+        # A write can fail after the data reached disk. Check even the last attempt.
+        try:
+            with ExitStack() as rollback:
+                rollback.callback(verify_links)
+                for destination in attempted:
+                    rollback.callback(restore, destination)
+        except Exception as error:
+            raise SetupFailure(
+                "Could not verify rollback. Check files and receipt before retrying."
+            ) from error
+        if is_receipt_failure:
+            raise SetupFailure(
+                "Could not update the setup receipt. Changes rolled back."
+            ) from None
         raise
     if args.uninstall:
         for folder in sorted(folders, key=lambda path: len(path.parts), reverse=True):
@@ -1011,13 +1004,179 @@ def install(home, args):
             except OSError as error:
                 if error.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
                     raise
-    if args.command:
-        print("Verified the installed files.")
-        print(NEXT_STEP)
-    else:
+    if not args.command:
         print(
             "Verified planned files. Restart affected idle agent sessions and check skill visibility in T3."
         )
+    return updated
+
+
+def public_routing(home, args, state, saved, consent, rule, prior_rule):
+    records = state["files"]
+    handled = set()
+    custom = {}
+    skipped = {}
+    for file in INSTRUCTIONS:
+        if file in handled or (file not in consent and file not in records):
+            continue
+        affected = {file}
+        try:
+            if file in records:
+                validate_entry(file, records[file])
+                affected.update(INSTRUCTIONS.keys() & set(records[file]["aliases"]))
+            if not any(INSTRUCTIONS[name] in args.agent for name in affected):
+                continue
+            requested = {home / file: None}
+            targets = checked_targets(home, requested, [], interactive=True)
+            path, (_, aliases, additional, _) = next(iter(targets.items()))
+            key = path.relative_to(home).as_posix()
+            affected.update(INSTRUCTIONS.keys() & set(aliases))
+            handled.update(affected)
+            if key != file and key in records:
+                validate_entry(key, records[key])
+            recorded = records.get(key)
+            if (affected & records.keys()) - {key} or (
+                recorded and not set(recorded["aliases"]) <= set(aliases)
+            ):
+                raise SkipRouting("check file links")
+            before = path.read_bytes() if path.exists() else None
+            text = instruction_text(home, aliases, before)
+            if inside_example(text):
+                raise SkipRouting("unclosed example")
+            block = routing_block(text)
+            has_rule = bool(re.search(r"\bgoblins\b", text, re.IGNORECASE))
+            if recorded and not has_rule:
+                continue
+            if (
+                has_rule
+                and block != rule.rstrip("\n")
+                and (
+                    not block
+                    or (recorded and recorded["rule"].replace("\r\n", "\n") != block)
+                    or (
+                        block != prior_rule.rstrip("\n")
+                        and sha256(block.encode()).hexdigest() not in RELEASE_RULES
+                    )
+                )
+            ):
+                custom[path] = block
+                continue
+            try:
+                after, entry = edit_rule(text, rule, block)
+            except ValueError:
+                custom[path] = block
+                continue
+            if before == after:
+                continue
+            entry = rule_entry(before, entry, recorded)
+            check_write(path)
+            if args.preview or (
+                len(aliases) > 1 and (additional or not affected <= consent)
+            ):
+                labels = provider_labels(affected)
+                labels.extend(
+                    f"{label} (~/{name})"
+                    for name, label in SHARED_INSTRUCTIONS.items()
+                    if home / name in additional
+                )
+                print(
+                    f"Routing update changes user instructions for {', '.join(labels)}."
+                )
+                if args.preview:
+                    continue
+                if ask("Update shared routing? [yes], [N] skip ", routing=True) not in (
+                    "yes",
+                    "y",
+                ):
+                    raise SkipRouting("declined")
+            files = {**records, key: {**entry, "aliases": aliases}}
+            candidate = {"files": files, "folders": state["folders"]}
+            saved = apply_plan(
+                home,
+                args,
+                candidate,
+                saved,
+                {path: (before, after)},
+                requested,
+                targets,
+                routing=True,
+            )
+            state = candidate
+            records = files
+            continue
+        except Exception as error:
+            if isinstance(error, SetupFailure):
+                raise
+            # Optional routing must not undo verified skills or expose local errors.
+            reason = (
+                str(error) if isinstance(error, SkipRouting) else "manual review needed"
+            )
+        handled.update(affected)
+        skipped.setdefault(reason, set()).update(affected)
+    for reason, files in skipped.items():
+        print(f"Skipped routing for {', '.join(provider_labels(files))} ({reason}).")
+    if custom:
+        print("Kept your custom Goblins rules. Use --details to compare locally.")
+        if args.details:
+            for path, block in custom.items():
+                if block:
+                    print(
+                        "\n".join(
+                            unified_diff(
+                                block.splitlines(),
+                                rule.splitlines(),
+                                fromfile=f"{path} (local rule)",
+                                tofile="Goblins routing policy",
+                                lineterm="",
+                            )
+                        )
+                    )
+
+
+def install(home, args):
+    receipt = home / RECEIPT
+    check_receipt(receipt)
+    saved = receipt.read_bytes() if receipt.exists() else None
+    state = json.loads(saved) if saved is not None else {"files": {}, "folders": []}
+    if (
+        not isinstance(state, dict)
+        or set(state) != {"files", "folders"}
+        or not isinstance(state["files"], dict)
+    ):
+        raise ValueError("Unexpected setup receipt. Review it manually.")
+    records = state["files"]
+    folders = {home / name for name in state["folders"]}
+    if args.command:
+        # Keep prior routing entries opaque until the skill transaction has committed.
+        records = {
+            key: entry for key, entry in records.items() if key not in INSTRUCTIONS
+        }
+    parents = {p for key in records for p in (home / key).parents if home in p.parents}
+    if args.command:
+        for file in INSTRUCTIONS.keys() & state["files"].keys():
+            parent = (home / file).parent
+            if parent not in parents:
+                folders.discard(parent)
+    if not folders <= parents or any(path.resolve() != path for path in folders):
+        raise ValueError("Unexpected directories in receipt.")
+    setup = plan_setup(home, args, records)
+    if not setup:
+        return
+    plan, requested, targets, routing = setup
+    if not args.command:
+        apply_plan(home, args, state, saved, plan, requested, targets)
+        return
+    changed = any(before != after for before, after in plan.values())
+    if changed and not args.preview:
+        state["files"].update(records)
+        saved = apply_plan(home, args, state, saved, plan, requested, targets)
+        print("Verified the installed files.")
+    if routing:
+        consent, rule, prior_rule = routing
+        if consent or INSTRUCTIONS.keys() & state["files"].keys():
+            public_routing(home, args, state, saved, consent, rule, prior_rule)
+    if changed and not args.preview:
+        print(NEXT_STEP)
 
 
 def main():

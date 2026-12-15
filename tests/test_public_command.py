@@ -27,11 +27,11 @@ POWERSHELL_UPDATE = (
     'catch { throw "Nothing installed. $_" }'
 )
 BASH_UPDATE = f"curl -fsSL {DOWNLOAD}/install.sh | bash -s -- update"
-VERIFIED = 'Verified the installed files.\nOpen T3 and type "Set up Goblins"\n'
-PRESERVED = (
-    "Kept your custom Goblins rules. Use --details to compare locally.\n"
-    "Kept 2 custom companion files.\n"
-)
+SKILLS_VERIFIED = "Verified the installed files.\n"
+NEXT_STEP = 'Open T3 and type "Set up Goblins"\n'
+VERIFIED = SKILLS_VERIFIED + NEXT_STEP
+PRESERVED = "Kept your custom Goblins rules. Use --details to compare locally.\n"
+COMPANIONS = "Kept 2 custom companion files.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
 INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
 UPDATE = f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
@@ -69,8 +69,13 @@ class PublicCommandTests(unittest.TestCase):
         # Only the extracted fixture is old. The pipeline downloads the original ZIP.
         skill = cls.previous / "goblins/SKILL.md"
         skill.write_bytes(skill.read_bytes().replace(VERSION.encode(), b"0.2.2"))
+        rule = cls.previous / "goblins/routing.txt"
+        rule.write_bytes(
+            rule.read_bytes()
+            .replace(b"any native question control available, such as ", b"")
+            .replace(b", otherwise plain text,", b"")
+        )
         for name in (
-            "goblins/routing.txt",
             "goblins/setup.md",
             "companions/pocock/pr/SKILL.md",
         ):
@@ -264,17 +269,51 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             timeout=30,
         )
 
+    def redirect_codex(self):
+        folder = self.links[0].parent
+        target = self.work / (self.home.name + " settings")
+        folder.rename(target)
+        if os.name == "nt":
+            subprocess.run(
+                [
+                    self.environment["COMSPEC"],
+                    "/d",
+                    "/c",
+                    "mklink",
+                    "/J",
+                    folder,
+                    target,
+                ],
+                env=self.environment,
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+            self.addCleanup(folder.rmdir)
+        else:
+            folder.symlink_to(target, target_is_directory=True)
+            self.addCleanup(folder.unlink)
+        return target / self.links[0].name
+
     def check_manual_routing(self, scenario, is_update):
         codex, claude = self.links[:2]
-        codex.parent.mkdir()
-        claude.parent.mkdir()
-        if scenario == "imports":
+        has_routing = is_update and scenario in ("directory link", "fence", "comment")
+        if has_routing:
+            self.install_previous("--activate")
+        else:
+            codex.parent.mkdir()
+            claude.parent.mkdir()
+        if scenario == "directory link":
+            codex.write_bytes(b"Private notes.\n")
+            source = self.redirect_codex()
+            skipped = "Skipped routing for Codex (redirected folder).\n"
+        elif scenario in ("fence", "comment"):
+            codex.write_bytes(b"```sh\n" if scenario == "fence" else b"<!-- Private\n")
+            skipped = "Skipped routing for Codex (unclosed example).\n"
+        elif scenario == "imports":
             codex.write_bytes(b"@RTK.md\n")
             claude.write_bytes(b"Use @types/node for this project.\n")
-            skipped = (
-                "Skipped routing for Codex (possible import).\n"
-                "Skipped routing for Claude Code (possible import).\n"
-            )
+            skipped = "Skipped routing for Codex, Claude Code (possible import).\n"
         elif scenario == "override":
             codex.write_bytes(b"Keep this file.\n")
             codex.with_name("AGENTS.override.md").write_bytes(b"Personal rules\n")
@@ -292,40 +331,38 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         else:
             codex.write_bytes(b"Notes: \xff\n")
             claude.write_bytes("Private".encode("utf-16-le"))
-            skipped = (
-                "Skipped routing for Codex (unsupported encoding).\n"
-                "Skipped routing for Claude Code (unsupported encoding).\n"
-            )
+            skipped = "Skipped routing for Codex, Claude Code (unsupported encoding).\n"
         before = self.snapshot()
-        has_safe_route = not is_update and scenario in ("override", "symlink")
+        has_safe_route = scenario not in ("imports", "encoding") and (
+            not is_update or has_routing
+        )
         if is_update:
-            self.install_previous()
-            self.run_pipeline(skipped + UPDATE + VERIFIED, is_update=True)
-        elif has_safe_route:
-            prompt = (
-                skipped
-                + INSTALL
-                + "Optional routing changes user instructions for Claude Code.\n"
-                + ROUTING_PROMPT
+            if not has_routing:
+                self.install_previous()
+                skipped = ""
+            else:
+                before = {codex: before[codex]} if codex in before else {}
+            self.run_pipeline(
+                UPDATE + SKILLS_VERIFIED + skipped + NEXT_STEP, is_update=True
             )
-            self.run_pipeline(prompt + VERIFIED, answer="routing\n")
-            self.assertEqual(claude.read_bytes(), self.skills["goblins/routing.txt"])
         else:
-            prompt = (
-                skipped
-                + INSTALL
-                + "Apply these changes? [yes], [details], [N] cancel "
-                + PROMPT_END
+            self.run_pipeline(
+                INSTALL_PROMPT + SKILLS_VERIFIED + skipped + NEXT_STEP,
+                answer="routing\n",
             )
-            self.run_pipeline(prompt + VERIFIED, answer="yes\n")
         self.assert_skills({})
         after = self.snapshot()
         for path in before:
             self.assertEqual(after[path], before[path])
         if scenario == "symlink":
             self.assertTrue(codex.is_symlink())
+        if scenario == "directory link":
+            self.assertTrue(codex.samefile(source))
+            self.assertEqual(source.read_bytes(), b"Private notes.\n")
+        if has_safe_route:
+            self.assertEqual(claude.read_bytes(), self.skills["goblins/routing.txt"])
         files = json.loads((self.home / ".goblins-install.json").read_bytes())["files"]
-        self.assertNotIn(".codex/AGENTS.md", files)
+        self.assertEqual(".codex/AGENTS.md" in files, has_routing)
         self.assertEqual(".claude/CLAUDE.md" in files, has_safe_route)
 
     def check_previous(self, scenario):
@@ -345,25 +382,35 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         edited.write_bytes(b"Edited companion")
         custom = {existing: b"Pre-existing companion", edited: b"Edited companion"}
         content = rules.read_bytes() + b"  Keep my local policy.\r\n"
+        if scenario in ("shared fence", "shared comment"):
+            content += b"```\n" if scenario == "shared fence" else b"<!--\n"
         rules.write_bytes(content)
         identity = rules.stat().st_ino
+        notice = PRESERVED
         if scenario == "unknown alias":
             extra = self.home / "CLAUDE.md"
             extra.hardlink_to(rules)
             self.links.append(extra)
-            before = self.snapshot()
-            self.run_pipeline(
-                "",
-                error=f"Setup stopped: Review every hardlink to {rules} before continuing.\n",
-            )
-            self.assertEqual(self.snapshot(), before)
-        else:
-            is_update = scenario == "update"
-            self.run_pipeline(PRESERVED + UPDATE + VERIFIED, is_update=is_update)
-            self.assert_skills(custom)
-            installed = self.snapshot()
-            self.run_pipeline(PRESERVED + CURRENT, is_update=is_update)
-            self.assertEqual(self.snapshot(), installed)
+        if scenario == "shared directory link":
+            self.redirect_codex()
+        if scenario in ("unknown alias", "shared directory link"):
+            notice = "Skipped routing for Codex, Claude Code (check file links).\n"
+        elif scenario in ("shared fence", "shared comment"):
+            notice = "Skipped routing for Codex, Claude Code (unclosed example).\n"
+        is_update = scenario == "update" or scenario.startswith("shared ")
+        receipt = self.home / ".goblins-install.json"
+        entry = json.loads(receipt.read_bytes())["files"][".claude/CLAUDE.md"]
+        self.run_pipeline(
+            COMPANIONS + UPDATE + SKILLS_VERIFIED + notice + NEXT_STEP,
+            is_update=is_update,
+        )
+        self.assert_skills(custom)
+        self.assertEqual(
+            json.loads(receipt.read_bytes())["files"][".claude/CLAUDE.md"], entry
+        )
+        installed = self.snapshot()
+        self.run_pipeline(COMPANIONS + CURRENT + notice, is_update=is_update)
+        self.assertEqual(self.snapshot(), installed)
         self.assertEqual(rules.stat().st_nlink, len(self.links))
         self.assertEqual(rules.stat().st_ino, identity)
         for path in self.links:
@@ -374,12 +421,24 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.shell = shutil.which(shell)
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
-        manual = ("imports", "override", "symlink", "encoding")
+        manual = (
+            "imports",
+            "override",
+            "symlink",
+            "encoding",
+            "directory link",
+            "fence",
+            "comment",
+        )
         cases = [
             (name, False) for name in ("clean", "upgrade", "update", "unknown alias")
         ]
         cases.extend(
             (name, is_update) for name in manual for is_update in (False, True)
+        )
+        cases.extend(
+            (name, True)
+            for name in ("shared directory link", "shared fence", "shared comment")
         )
         for scenario, is_update in cases:
             with self.subTest(scenario=scenario, is_update=is_update):

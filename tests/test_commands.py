@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 from base64 import b64decode
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -461,12 +461,14 @@ try {{
         published = self.previous_rule()
         previous = self.install_previous(links, custom_rule=published)
         old = self.rules.read_bytes()
-        before = self.snapshot()
         declined = self.run_command("install", answers="no\n", source=candidate).stdout
         self.assertEqual(declined.count("?"), 1)
         for label in ("Codex", "Claude Code", "Pi", "Gemini", ".agents/AGENTS.md"):
             self.assertIn(label, declined)
-        self.assertEqual(self.snapshot(), before)
+        self.assert_linked(links, old)
+        self.assertEqual(
+            (self.codex / "goblins/SKILL.md").read_bytes(), skill.read_bytes()
+        )
 
         output = self.run_command("install", answers="yes\n", source=candidate).stdout
         self.assertEqual(output.count("?"), 1)
@@ -511,7 +513,7 @@ try {{
 
         result = self.run_command("install")
 
-        self.assertIn("Skipped routing for Codex", result.stdout)
+        self.assertNotIn("routing", result.stdout)
         self.assertNotIn("?", result.stdout)
         self.assertEqual(self.rules.read_bytes(), original)
         state = json.loads((self.home / install.RECEIPT).read_bytes())
@@ -527,6 +529,339 @@ try {{
                 self.skipTest("This account cannot create Windows symbolic links")
             raise
 
+    def link_directory(self, alias, target):
+        if os.name == "nt":
+            subprocess.run(
+                [
+                    self.environment["COMSPEC"],
+                    "/d",
+                    "/c",
+                    "mklink",
+                    "/J",
+                    alias,
+                    target,
+                ],
+                env=self.environment,
+                capture_output=True,
+                check=True,
+                timeout=20,
+            )
+            self.addCleanup(alias.rmdir)
+        else:
+            alias.symlink_to(target, target_is_directory=True)
+            self.addCleanup(alias.unlink)
+
+    def test_redirected_skill_root_still_stops_before_consent(self):
+        self.codex.parent.mkdir()
+        target = self.base / "elsewhere"
+        target.mkdir()
+        self.link_directory(self.codex, target)
+
+        result = self.run_command(
+            "install", "--agent", "codex", answers="yes\n", success=False
+        )
+
+        self.assertIn("redirected destination", result.stderr)
+        self.assertNotIn("?", result.stdout)
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_redirected_receipt_stops_before_skills_or_routing(self):
+        target = self.base / "other receipt"
+        original = b'{"files": {}, "folders": []}'
+        target.write_bytes(original)
+        (self.home / install.RECEIPT).hardlink_to(target)
+
+        result = self.run_command("install", answers="routing\n", success=False)
+
+        self.assertIn("redirected setup receipt", result.stderr)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.claude.exists())
+
+    def test_public_previews_never_follow_a_redirected_instruction_folder(self):
+        target = self.base / "other profile"
+        target.mkdir()
+        self.link_directory(self.rules.parent, target)
+        self.claude.parent.mkdir()
+        (target / "AGENTS.md").write_bytes(b"Private")
+
+        preview = self.run_command("install", "--preview")
+        self.assertIn("Preview only.", preview.stdout)
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        self.install_previous([], activate=False)
+        before = self.snapshot()
+        for action in ("install", "update"):
+            with self.subTest(action=action):
+                result = self.run_command(action, "--preview", "--details")
+                self.assertIn("Preview only.", result.stdout)
+                self.assertNotIn("Private", result.stdout)
+                self.assertNotIn("?", result.stdout)
+                self.assertEqual(self.snapshot(), before)
+        self.run_command("--agent", "codex", "--activate", "--apply", success=False)
+        self.assertEqual((target / "AGENTS.md").read_bytes(), b"Private")
+
+    def test_initial_consent_covers_shared_routing_for_the_two_named_providers(self):
+        self.rules.parent.mkdir()
+        self.rules.write_bytes(b"Shared\n")
+        self.claude.parent.mkdir()
+        other = self.home / ".claude/CLAUDE.md"
+        other.hardlink_to(self.rules)
+
+        result = self.run_command("install", "--bundle", "core", answers="routing\n")
+
+        self.assertEqual(result.stdout.count("?"), 1)
+        self.assertIn("user instructions for Codex, Claude Code.", result.stdout)
+        self.assert_linked(
+            [self.rules, other],
+            b"Shared\n\n" + (self.package / "goblins/routing.txt").read_bytes(),
+        )
+        self.run_command("--uninstall", "--apply")
+        self.assert_linked([self.rules, other], b"Shared\n")
+
+    def test_invalid_old_route_is_preserved_outside_the_skill_transaction(self):
+        self.install_previous([], activate=False)
+        receipt = self.home / install.RECEIPT
+        state = json.loads(receipt.read_bytes())
+        state["files"][".codex/AGENTS.md"] = {"prior": "Private"}
+        state["folders"].append(".codex")
+        receipt.write_bytes(json.dumps(state).encode())
+        self.link_directory(self.rules.parent, self.base / "previous")
+        before = self.snapshot()
+
+        preview = self.run_command("update", "--preview")
+        self.assertNotIn("?", preview.stdout)
+        self.assertEqual(self.snapshot(), before)
+        result = self.run_command("update")
+
+        self.assertIn("Verified the installed files.", result.stdout)
+        self.assertEqual(result.stdout.count("Skipped routing"), 1)
+        self.assertNotIn("Private", result.stdout)
+        updated = json.loads(receipt.read_bytes())
+        self.assertEqual(updated["files"][".codex/AGENTS.md"], {"prior": "Private"})
+        self.assertIn(".codex", updated["folders"])
+        self.assertEqual(
+            (self.codex / "goblins/SKILL.md").read_bytes(),
+            (self.package / "goblins/SKILL.md").read_bytes(),
+        )
+        self.run_command("--uninstall", "--apply", success=False)
+
+    def test_skills_only_never_touches_instructions_even_on_repeat(self):
+        paths = {
+            self.home / name
+            for name in (
+                *install.SHARED_INSTRUCTIONS,
+                ".codex/AGENTS.override.md",
+                ".codex",
+                ".codex/AGENTS.md",
+                ".claude/CLAUDE.md",
+                "private.md",
+            )
+        }
+        attempts = []
+
+        def guard(operation):
+            def checked(path, *args, **kwargs):
+                if isinstance(path, (str, os.PathLike)) and Path(path) in paths:
+                    attempts.append((operation.__name__, path))
+                    raise AssertionError("Instructions touched")
+                return operation(path, *args, **kwargs)
+
+            return checked
+
+        output = StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
+            stack.enter_context(redirect_stdout(output))
+            ask = stack.enter_context(patch.object(install, "ask", return_value="yes"))
+            routing = stack.enter_context(
+                patch.object(install, "public_routing", wraps=install.public_routing)
+            )
+            for name in ("stat", "lstat", "resolve", "open", "is_symlink"):
+                stack.enter_context(
+                    patch.object(Path, name, guard(getattr(Path, name)))
+                )
+            stack.enter_context(
+                patch.object(os.path, "realpath", guard(os.path.realpath))
+            )
+            for action in ("install", "install", "update"):
+                with patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "install.py",
+                        action,
+                        "--bundle",
+                        "core",
+                        "--shared-alias",
+                        str(self.home / "private.md"),
+                    ],
+                ):
+                    install.main()
+
+        self.assertEqual(attempts, [])
+        ask.assert_called_once()
+        routing.assert_not_called()
+        self.assertEqual(output.getvalue().count("already up to date"), 2)
+        self.assertTrue((self.codex / "goblins/SKILL.md").is_file())
+        self.assertTrue((self.claude / "goblins/SKILL.md").is_file())
+
+    def test_routing_failures_leave_verified_skills_and_original_instructions(self):
+        cases = {
+            "import": b"@./other.md\n",
+            "encoding": b"\xff\n",
+            "null": b"N\x00o\x00",
+            "override": b"Notes\n",
+            "fence": b"```sh\nprivate\n",
+            "comment": b"<!-- private\n",
+            "unknown hardlink": b"Private\n",
+            "directory link": b"Private\n",
+            "symlink": b"Private\n",
+            "cycle": b"Private\n",
+            "permissions": b"Private\n",
+            "read": b"Private\n",
+            "write": b"Private\n",
+            "partial hardlink": b"Private\n",
+            "verify": b"Private\n",
+            "link verification": b"Private\n",
+            "unexpected": b"Private\n",
+        }
+        for scenario, original in cases.items():
+            with self.subTest(scenario=scenario), ExitStack() as stack:
+                self.check_routing_failure(scenario, original, stack)
+
+    def check_routing_failure(self, scenario, original, stack):
+        read = Path.read_bytes
+        write = install.write_change
+        checked_targets = install.checked_targets
+        home = self.home / scenario
+        home.mkdir()
+        rules = home / ".codex/AGENTS.md"
+        source = self.base / (scenario + " source")
+        if scenario == "directory link":
+            source.mkdir()
+            self.link_directory(rules.parent, source)
+            source = source / rules.name
+        else:
+            rules.parent.mkdir()
+            if scenario in ("symlink", "cycle"):
+                self.link_symbolically(
+                    rules, source if scenario == "symlink" else rules
+                )
+            else:
+                source = rules
+        source.write_bytes(original)
+        if scenario == "cycle":
+            link = rules.readlink()
+        if scenario == "unknown hardlink":
+            (home / "unknown.md").hardlink_to(rules)
+        if scenario == "partial hardlink":
+            alias = home / ".agents/AGENTS.md"
+            alias.parent.mkdir()
+            alias.hardlink_to(rules)
+            open_file = Path.open
+
+            def open_fixture(path, mode="r", *args, **kwargs):
+                file = open_file(path, mode, *args, **kwargs)
+                if path == rules and mode == "r+b":
+                    write_bytes = file.write
+
+                    def interrupt(data):
+                        file.write = write_bytes
+                        write_bytes(data[:3])
+                        raise OSError("Private partial write")
+
+                    file.write = interrupt
+                return file
+
+            stack.enter_context(patch.object(Path, "open", open_fixture))
+        if scenario == "override":
+            rules.with_name("AGENTS.override.md").touch()
+        if scenario == "permissions":
+            rules.chmod(0o444)
+            stack.callback(rules.chmod, 0o600)
+        receipt = home / install.RECEIPT
+        skill = home / ".agents/skills/goblins/SKILL.md"
+        reads = []
+        writes = []
+        verified = set()
+
+        def check_fixture(*args, **kwargs):
+            if scenario == "link verification" and len(writes) == 1:
+                raise RuntimeError("Private verification error")
+            return checked_targets(*args, **kwargs)
+
+        def read_fixture(path):
+            if path in (receipt, skill) and receipt.is_file():
+                verified.add(path)
+            if path == rules or path == source:
+                reads.append(verified == {receipt, skill})
+                if scenario == "read":
+                    raise PermissionError("Private read error")
+                if scenario == "verify" and len(reads) == 3:
+                    return b"Incorrect readback"
+            return read(path)
+
+        def write_fixture(path, before, after, linked_file):
+            if path == rules:
+                writes.append(path)
+                if scenario == "write":
+                    raise PermissionError("Private write error")
+            write(path, before, after, linked_file)
+            if path == rules and scenario == "unexpected" and len(writes) == 1:
+                raise RuntimeError("Private unexpected error")
+
+        output = stack.enter_context(redirect_stdout(StringIO()))
+        stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
+        stack.enter_context(patch.object(Path, "home", return_value=home))
+        stack.enter_context(patch.object(Path, "read_bytes", read_fixture))
+        stack.enter_context(patch.object(install, "checked_targets", check_fixture))
+        stack.enter_context(patch.object(install, "write_change", write_fixture))
+        stack.enter_context(
+            patch.object(install, "ask", side_effect=["routing", "yes"])
+        )
+        stack.enter_context(
+            patch.object(
+                sys,
+                "argv",
+                [
+                    "install.py",
+                    "install",
+                    "--agent",
+                    "codex",
+                    "--bundle",
+                    "core",
+                ],
+            )
+        )
+
+        install.main()
+
+        message = output.getvalue()
+        self.assertEqual(message.count("Skipped routing"), 1, message)
+        self.assertIn("Verified the installed files.", message)
+        self.assertNotIn("Private", message)
+        self.assertNotIn(str(home), message)
+        self.assertTrue(all(reads), reads)
+        if scenario in ("directory link", "symlink", "cycle", "unknown hardlink"):
+            self.assertEqual(reads, [])
+            self.assertEqual(writes, [])
+        if scenario == "cycle":
+            self.assertEqual(rules.readlink(), link)
+        if scenario == "partial hardlink":
+            self.assertEqual(writes, [rules])
+            self.assertTrue(alias.samefile(rules))
+        if scenario in ("verify", "link verification", "unexpected"):
+            self.assertEqual(len(writes), 2)
+        self.assertEqual(read(source), original)
+        files = json.loads(read(receipt))["files"]
+        self.assertNotIn(".codex/AGENTS.md", files)
+        for name in install.CORE_FILES:
+            path = skill.with_name(name)
+            key = path.relative_to(home).as_posix()
+            self.assertEqual(read(path), read(self.package / "goblins" / name))
+            self.assertEqual(files[key]["digest"], sha256(read(path)).hexdigest())
+
     def test_public_command_leaves_both_sides_of_a_provider_symlink_untouched(self):
         self.rules.parent.mkdir()
         original = b"Shared notes\n"
@@ -536,15 +871,15 @@ try {{
         self.link_symbolically(alias, self.rules)
 
         preview = self.run_command("install", "--preview")
-        self.assertNotIn("Optional routing", preview.stdout)
+        self.assertIn("Optional routing", preview.stdout)
         shared = self.home / ".agents/AGENTS.md"
         shared.parent.mkdir()
         shared.hardlink_to(self.rules)
         alias.unlink()
         self.link_symbolically(alias, shared)
-        result = self.run_command("install", answers="yes\n")
+        result = self.run_command("install", answers="routing\n")
 
-        self.assertNotIn("include routing", result.stdout)
+        self.assertIn("Skipped routing", result.stdout)
         self.assertTrue(alias.is_symlink())
         self.assertTrue(alias.samefile(self.rules))
         self.assertEqual(alias.read_bytes(), original)
@@ -583,9 +918,10 @@ try {{
         original = b"Personal notes\n"
         links = self.link_instructions(original)
         output = self.run_command(
-            "install", "--agent", "codex", "--bundle", "core", answers="routing\n"
+            "install", "--agent", "codex", "--bundle", "core", answers="routing\nyes\n"
         ).stdout
-        self.assertEqual(output.count("?"), 1)
+        self.assertEqual(output.count("?"), 2)
+        self.assertLess(output.index("Verified"), output.index("Pi"))
         for label in ("Codex", "Claude Code", "Pi", "Gemini", ".agents/AGENTS.md"):
             self.assertIn(label, output)
         expected = (
@@ -607,7 +943,7 @@ try {{
         self.assert_linked(links, original)
         self.assertIn("already up to date", self.run_command("update").stdout)
 
-    def test_untracked_verified_legacy_routing_restored_on_uninstall(self):
+    def test_previous_release_does_not_grant_consent_to_untracked_routing(self):
         previous = self.make_legacy_core()
         shutil.copytree(previous / "goblins", self.codex / "goblins")
         self.rules.parent.mkdir()
@@ -617,10 +953,7 @@ try {{
         original = self.snapshot()
         result = self.run_command("install", "--previous", previous)
         self.assertNotIn("?", result.stdout)
-        self.assertEqual(
-            self.rules.read_bytes(),
-            b"Existing\n" + (self.package / "goblins/routing.txt").read_bytes(),
-        )
+        self.assertEqual(self.rules.read_bytes(), original[self.rules])
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
 
@@ -657,8 +990,10 @@ try {{
         self.assertEqual(len(old_files), 64 + int(activate))
         receipt.write_bytes(json.dumps(state, sort_keys=True, indent=2).encode())
         result = self.run_bootstrap(action)
-        self.assertEqual(result.stdout.count("Kept your custom Goblins rules."), 1)
-        self.assertIn("--details", result.stdout)
+        self.assertEqual(
+            result.stdout.count("Kept your custom Goblins rules."), int(activate)
+        )
+        self.assertEqual("--details" in result.stdout, activate)
         self.assertNotIn("Private", result.stdout)
         self.assertNotIn("?", result.stdout)
         self.assert_linked(links, custom)
@@ -680,7 +1015,7 @@ try {{
             )
         before = self.snapshot()
         details = self.run_command(action, "--preview", "--details").stdout
-        self.assertIn("-  Keep my policy.", details)
+        self.assertEqual("-  Keep my policy." in details, activate)
         self.assertNotIn("Private", details)
         self.run_command(
             "--agent",
@@ -698,7 +1033,7 @@ try {{
         write = install.write_change
 
         def fail_on_receipt(path, before, after, linked_file):
-            if path.name == install.RECEIPT:
+            if path.name == install.RECEIPT and before is not None:
                 self.assertTrue(all(link.samefile(self.rules) for link in links))
                 self.assertIn(b"- In T3 Code", self.rules.read_bytes())
                 raise OSError("Fixture write failure")
@@ -708,14 +1043,69 @@ try {{
             patch.dict(os.environ, self.environment, clear=True),
             patch.object(Path, "home", return_value=self.home),
             patch.object(sys, "argv", ["install.py", "install", "--bundle", "core"]),
-            patch.object(install, "ask", return_value="routing"),
+            patch.object(install, "ask", side_effect=["routing", "yes"]),
             patch.object(install, "write_change", side_effect=fail_on_receipt),
-            redirect_stdout(StringIO()),
-            self.assertRaisesRegex(SystemExit, "Fixture write failure"),
+            redirect_stdout(StringIO()) as output,
+            self.assertRaisesRegex(SystemExit, "setup receipt"),
         ):
             install.main()
+        self.assertNotIn("Set up Goblins", output.getvalue())
         self.assert_linked(links, original[self.rules])
+        receipt = json.loads((self.home / install.RECEIPT).read_bytes())
+        self.assertNotIn(".claude/CLAUDE.md", receipt["files"])
+        for folder in (self.codex, self.claude):
+            self.assertTrue((folder / "goblins/SKILL.md").is_file())
+        self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
+
+    def test_first_receipt_failure_rolls_back_skills_without_starting_routing(self):
+        write = install.write_change
+
+        def fail_on_receipt(path, before, after, linked_file):
+            if path.name == install.RECEIPT:
+                raise OSError("Private receipt error")
+            write(path, before, after, linked_file)
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "install", "--bundle", "core"]),
+            patch.object(install, "ask", return_value="routing"),
+            patch.object(install, "public_routing") as routing,
+            patch.object(install, "write_change", side_effect=fail_on_receipt),
+            redirect_stdout(StringIO()) as output,
+            self.assertRaisesRegex(SystemExit, "setup receipt"),
+        ):
+            install.main()
+
+        routing.assert_not_called()
+        self.assertNotIn("Verified", output.getvalue())
+        self.assertEqual(self.snapshot(), {})
+
+    def test_unverified_routing_rollback_stops_without_disclosing_the_error(self):
+        self.rules.parent.mkdir()
+        self.rules.write_bytes(b"Local notes")
+        write = install.write_change
+
+        def fail_after_write(path, before, after, linked_file):
+            if path == self.rules and after == b"Local notes":
+                raise OSError("Private rollback error")
+            write(path, before, after, linked_file)
+            if path == self.rules:
+                raise RuntimeError("Private failure")
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "install", "--bundle", "core"]),
+            patch.object(install, "ask", return_value="routing"),
+            patch.object(install, "write_change", side_effect=fail_after_write),
+            redirect_stdout(StringIO()) as output,
+            self.assertRaisesRegex(SystemExit, "Could not verify rollback") as failure,
+        ):
+            install.main()
+
+        self.assertNotIn("Private", str(failure.exception))
+        self.assertNotIn("Set up Goblins", output.getvalue())
+        self.assertTrue((self.codex / "goblins/SKILL.md").is_file())
 
     def test_mixed_managed_bundles_do_not_expand_or_adopt_custom_skills(self):
         previous = self.base / "previous"
@@ -741,15 +1131,25 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), {custom: b"My own skill"})
 
-    def test_unknown_alias_including_root_claude_stops_before_changes(self):
+    def test_unknown_alias_stops_explicit_activation_and_skips_public_routing(self):
         links = self.link_instructions(b"Local preferences\n")
         self.install_previous(links)
         (self.home / "CLAUDE.md").hardlink_to(self.rules)
         original = self.snapshot()
-        result = self.run_command("install", answers="yes\n", success=False)
+        result = self.run_command(
+            "--agent", "codex", "claude-code", "--activate", "--apply", success=False
+        )
         self.assertIn("hardlink", result.stderr.lower())
         self.assertEqual(len(result.stderr.splitlines()), 1)
         self.assertEqual(self.snapshot(), original)
+        result = self.run_command("install")
+        self.assertIn("check file links", result.stdout)
+        self.assertNotIn("?", result.stdout)
+        self.assert_linked(links + [self.home / "CLAUDE.md"], original[self.rules])
+        self.assertEqual(
+            (self.codex / "goblins/SKILL.md").read_bytes(),
+            (self.package / "goblins/SKILL.md").read_bytes(),
+        )
 
     def make_legacy_core(self):
         folder = self.base / "old release" / "goblins"

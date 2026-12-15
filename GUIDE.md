@@ -28,7 +28,11 @@ python -B install.py install
 ```
 
 On first use, check the detected providers and choose whether to include routing.
-Updates reuse the previous selection and keep custom instructions and skills.
+Choose `yes` for skills only or `routing` to also add the rule for the named providers.
+Cancel at this first prompt to leave everything unchanged.
+The installer writes and verifies the skills and their private receipt before it checks any user instructions.
+Skills only skips those checks entirely, including on repeat installs and updates.
+Updates reuse recorded choices and keep custom instructions and skills.
 The older `python -B install.py update` command still works.
 See [Update and roll back](#update-and-roll-back) for manual or previous releases.
 
@@ -359,7 +363,8 @@ These are fixed local selections, with no downloads or automatic upstream update
 Choosing a smaller bundle on a later run leaves the other installed skills alone.
 No setting, permission or workflow is implied by installing a skill.
 A provider, access to the relevant project, and the actual T3 tools for a particular operation are separate prerequisites.
-Use `python -B install.py install --preview --details` for tool availability, files, routing and a local comparison with edited rules.
+Use `python -B install.py install --preview --details` for tool availability, skill files, the proposed routing policy and a local comparison with recorded rules.
+Preview never writes files or asks for consent.
 Check discovery and available T3 controls in the selected session, including native PR watches or additional authorized providers where required.
 
 ### Preview and activate
@@ -389,19 +394,27 @@ Check that version separately.
 Same-name companion skills with local differences are reported and kept.
 Inspect any preserved version before relying on it.
 Select both providers for shared targets.
-The public command checks the named Codex and Claude instruction files and known aliases, including shared agents, Pi and Gemini instructions.
+After you choose routing, the public command checks the named Codex and Claude instruction files and known aliases, including shared agents, Pi and Gemini instructions.
 Unchanged routing is left alone.
 Custom routing stays yours and does not block skill updates.
-A shared routing update lists all affected clients and requires consent.
-Unrecognized hardlinks stop the command before any write.
+A shared file needs consent for every affected client.
+If your first answer did not cover them all, the installer names the affected clients and asks before changing the file.
+Declining leaves the file alone and keeps the verified skills.
+If a link is unknown, a file or parent folder redirects, or an example or HTML comment is unclosed, the public command skips the affected instructions and gives a short reason.
+The same applies to possible imports, `AGENTS.override.md`, unsupported encodings and file access errors.
+Other eligible instructions can still be updated.
+If a routing write or verification fails, the installer restores and checks the affected instructions and their receipt entry.
+Skipped routing leaves the command successful and the skills installed.
+Skill or receipt failures and a rollback that cannot be verified stop the command with an error.
+Review those files before retrying.
+The advanced commands still stop for unrecognized hardlinks.
 For more hardlinks to the very same instructions, first verify every alias and get approval for all affected locations.
 For an extra verified alias outside the known locations use `--shared-alias <additional-path>` in each advanced command, including removal.
 The helper checks the file identity and link count and shows the extra destinations before writing.
 Hardlinked instructions are updated in place to keep the links intact, so keep a private backup and close competing editors.
 If the aliases change or any are unknown, stop and reconcile manually.
-If the public command finds a possible import, `AGENTS.override.md`, a symbolic link or unsupported text encoding, it skips routing for the affected instructions and continues with the skills.
-Review those instructions manually.
-Updates leave unrecorded routing alone unless you supply a matching verified release with `--previous`.
+Public updates leave unrecorded routing alone, even with `--previous`.
+To add routing later, review the instructions manually and use the advanced `--activate` steps above.
 Keep the private `~/.goblins-install.json` receipt for removal.
 It records managed files, checksums and the exact routing change, including prior release content when replaced.
 It never stores a copy of unrelated rules.
