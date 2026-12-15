@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 trap 'echo "Incomplete Goblins setup. Nothing installed." >&2' EXIT
-set -eu
 {
+set -eu
 if [[ $# == 0 ]]; then set -- install; fi
 if [[ $# != 1 || ($1 != install && $1 != update) ]]; then
     echo 'Usage: bash install.sh install|update' >&2

@@ -1069,10 +1069,9 @@ class ReleaseTests(unittest.TestCase):
         self.agents = ("--agent", "codex", "claude-code", "--bundle", "core")
 
     def run_install(self, *args, source=None, overrides=None, success=True):
-        env = os.environ.copy()
-        for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
-            env.pop(key, None)
-        env.update(HOME=str(self.home), USERPROFILE=str(self.home))
+        env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": ""}
+        if os.name == "nt":
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         env.update(overrides or {})
         result = subprocess.run(
             [sys.executable, "-I", "-B", "install.py", *args],

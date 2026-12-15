@@ -39,11 +39,18 @@ class CommandTests(unittest.TestCase):
         self.codex = self.home / ".agents/skills"
         self.claude = self.home / ".claude/skills"
         self.rules = self.home / ".codex/AGENTS.md"
-        self.environment = os.environ.copy()
-        for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
-            self.environment.pop(variable, None)
+        self.environment = {
+            key: os.environ[key]
+            for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
+            if key in os.environ
+        }
         self.environment.update(
-            HOME=str(self.home), USERPROFILE=str(self.home), PATH=""
+            HOME=str(self.home),
+            USERPROFILE=str(self.home),
+            PATH="",
+            TMP=str(self.base),
+            TEMP=str(self.base),
+            TMPDIR=str(self.base),
         )
 
     def run_command(self, *arguments, answers="", source=None, success=True):
@@ -192,6 +199,22 @@ class CommandTests(unittest.TestCase):
                 self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
 
     def test_bootstrap_cut_short_never_reaches_the_installation(self):
+        if os.name == "posix":
+            source = (ROOT / "install.sh").read_text("utf-8")
+            prefix = source[: source.index("set -eu") + len("set")]
+            early = subprocess.run(
+                [shutil.which("bash")],
+                input=prefix,
+                cwd=self.base,
+                env={"HOME": str(self.home), "PATH": "", "GOBLINS_MARKER": "fixture"},
+                text=True,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertFalse("GOBLINS_MARKER" in early.stdout + early.stderr)
+            self.assertNotEqual(early.returncode, 0)
+            self.assertIn("Nothing installed", early.stderr)
         for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
             shutil.copyfile(self.package.parent / name, self.base / name)
         result = self.run_bootstrap(
