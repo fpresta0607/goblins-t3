@@ -213,12 +213,9 @@ def companions(bundle, root=ROOT):
     return sources if bundle != "core" else {}
 
 
-def edit_rule(content, rule, previous):
-    text = content.decode("utf-8")
+def edit_rule(text, rule, previous):
     newline = "\r\n" if "\r\n" in text else "\n"
     rule = rule.rstrip("\n").replace("\n", newline)
-    if "\x00" in text or re.search(r"(?:^|\s|\ufeff)@(?:[.~\\/]|[\w-]+[.:\\/])", text):
-        raise ValueError("Check instruction encoding and imports manually.")
     if re.search(r"\bgoblins\b", text, re.IGNORECASE):
         for known in (rule, previous.rstrip("\n").replace("\n", newline)):
             if not known:
@@ -270,8 +267,14 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
     for file in {name for name in requested.values() if name}:
         for folder, _ in PROVIDERS.values():
             locations[home / folder / file] = file
+    instruction_links = {}
     for _, instructions in PROVIDERS.values():
-        locations[home / instructions] = None
+        target = home / instructions
+        if interactive and target.is_symlink():
+            # A skipped link can still point to another provider's routing target.
+            instruction_links[target] = Path(os.path.realpath(target))
+        else:
+            locations[target] = None
     extra = {path.resolve(strict=True) for path in shared_aliases}
     if any(
         path.is_symlink() or not path.is_file() for path in shared_aliases
@@ -328,6 +331,12 @@ def checked_targets(home, requested, shared_aliases, *, interactive=False):
                 verified.update(additional)
                 info = path.stat()
                 linked_file = (info.st_dev, info.st_ino, info.st_nlink)
+        if name is None:
+            aliases.update(
+                link
+                for link, source in instruction_links.items()
+                if source in aliases or source in additional
+            )
         identity = sorted(other.relative_to(home).as_posix() for other in aliases)
         identity.extend(
             sorted(sha256(os.fsencode(other)).hexdigest() for other in additional)
@@ -513,11 +522,10 @@ def select_scope(home, args, records):
     return bundles, fresh, managed
 
 
-def routing_block(content):
-    text = content.decode("utf-8").replace("\r\n", "\n")
+def routing_block(text):
     match = re.search(
         r"(?im)^- In T3 Code, use [^\n]*\bgoblins\b[^\n]*(?:\n  (?![-*+#] )\S[^\n]*)*",
-        text,
+        text.replace("\r\n", "\n"),
     )
     return match[0] if match else ""
 
@@ -588,6 +596,7 @@ def plan_setup(home, args, records):
         ):
             raise ValueError("Invalid receipt entry. Review it manually.")
     preserved = []
+    skipped = {}
     if not args.uninstall:
         bundles, fresh, managed = select_scope(home, args, records)
     for agent, (variable, default) in PROVIDER_OVERRIDES.items():
@@ -653,7 +662,11 @@ def plan_setup(home, args, records):
             if (args.activate or args.command) and (
                 agent in args.clients or instructions in records
             ):
-                requested[home / instructions] = None
+                path = home / instructions
+                if args.command and path.is_symlink():
+                    skipped[instructions] = "symbolic link"
+                else:
+                    requested[path] = None
 
     plan = {}
     custom = {}
@@ -689,30 +702,62 @@ def plan_setup(home, args, records):
             plan[path] = (before, after)
             continue
         if name is None:
+            try:
+                text = (before or b"").decode("utf-8")
+            except UnicodeDecodeError:
+                text = None
+            reason = None
+            if args.command and any(
+                (home / file).is_symlink()
+                for _, file in PROVIDERS.values()
+                if file in aliases
+            ):
+                reason = "symbolic link"
+            elif (
+                ".codex/AGENTS.md" in aliases
+                and (home / ".codex/AGENTS.override.md").exists()
+            ):
+                reason = "AGENTS.override.md"
+            elif text is None or "\x00" in text:
+                reason = "unsupported encoding"
+            elif re.search(r"(?:^|\s|\ufeff)@(?:[.~\\/]|[\w-]+[.:\\/])", text):
+                reason = "possible import"
+            if reason:
+                if not args.command:
+                    raise ValueError(
+                        f"Review instructions at {path} manually ({reason})."
+                    )
+                skipped.update(dict.fromkeys(aliases, reason))
+                continue
+            prior_rule = old.get("routing.txt", b"").decode()
             previous = (
-                recorded["rule"].replace("\r\n", "\n")
-                if recorded
-                else old.get("routing.txt", b"").decode()
+                recorded["rule"].replace("\r\n", "\n") if recorded else prior_rule
             )
             rule = current["routing.txt"].decode()
             if args.command:
-                block = routing_block(before or b"")
-                has_rule = bool(
-                    re.search(rb"\bgoblins\b", before or b"", re.IGNORECASE)
-                )
+                block = routing_block(text)
+                has_rule = bool(re.search(r"\bgoblins\b", text, re.IGNORECASE))
                 is_fresh = any(PROVIDERS[agent][1] in aliases for agent in fresh)
                 if not has_rule and (not is_fresh or recorded):
                     continue
                 if has_rule and block != rule.rstrip("\n"):
+                    is_prior_rule = block == prior_rule.rstrip("\n")
                     if (
-                        sha256(block.encode()).hexdigest() not in RELEASE_RULES
-                        and block != old.get("routing.txt", b"").decode().rstrip("\n")
-                    ) or (recorded and previous != block):
+                        not block
+                        or (recorded and previous != block)
+                        or (
+                            not is_prior_rule
+                            and sha256(block.encode()).hexdigest() not in RELEASE_RULES
+                        )
+                    ):
                         custom[path] = block
+                        continue
+                    if not (recorded or is_fresh or is_prior_rule):
+                        skipped.update(dict.fromkeys(aliases, "unrecorded rule"))
                         continue
                     previous = block
             try:
-                after, entry = edit_rule(before or b"", rule, previous)
+                after, entry = edit_rule(text, rule, previous)
             except ValueError:
                 if not args.command or not has_rule:
                     raise
@@ -720,13 +765,6 @@ def plan_setup(home, args, records):
                 continue
             if args.command and before == after:
                 continue
-            if (
-                ".codex/AGENTS.md" in aliases
-                and (home / ".codex/AGENTS.override.md").exists()
-            ):
-                raise ValueError(
-                    "Inspect AGENTS.override.md and apply the routing rule manually."
-                )
             if (
                 args.command
                 and recorded
@@ -825,6 +863,11 @@ def plan_setup(home, args, records):
     if args.details or not args.command:
         show_details(plan, preserved, custom, policy, optional)
     if args.command:
+        for agent, (_, file) in PROVIDERS.items():
+            if file in skipped:
+                print(
+                    f"Skipped routing for {PROVIDER_TOOLS[agent][0]} ({skipped[file]})."
+                )
         if custom:
             print("Kept your custom Goblins rules. Use --details to compare locally.")
         if preserved:

@@ -782,6 +782,37 @@ class PackageTests(unittest.TestCase):
             section, r"manager.*decisions.*dependencies.*integration.*checks"
         )
         self.assertRegex(section, r"verified.*links.*outcomes.*parent")
+        self.assertRegex(
+            section, r"manager turns.*few minutes.*read, decide, delegate and report"
+        )
+        self.assertRegex(
+            section,
+            r"Managers delegate.*builds.*long test suites.*installations"
+            r".*reviews.*named workers",
+        )
+
+    def test_manager_assigns_an_actionable_blocker_before_ending_the_turn(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
+        blocker = "Actionable blocker"
+        for events, expected in (
+            ({blocker}, "Delegate"),
+            ({blocker, "Worker assigned"}, "Verify"),
+            ({blocker, "Worker assigned", "Owner action required"}, "Report"),
+            ({blocker, "Worker dispatch impossible"}, "Report"),
+            ({blocker, "PR waiting on CI or review"}, "Watch"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(report, events), expected)
+        self.assertRegex(
+            report, r"(?s)Before ending.*each known blocker.*without bypassing gates"
+        )
+        self.assertRegex(report, r"Actionable blocker.*named worker.*verify dispatch")
+        self.assertRegex(report, r"Worker assigned.*Verify dispatch")
+        for gate in ("Owner action required", "Worker dispatch impossible"):
+            self.assertRegex(report, rf"{gate}.*Global CEO immediately")
+        self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
+        self.assertRegex(report, r"owning parent.*`watch_pull_request`.*ends the turn")
 
     def test_goblin_names_are_scoped_to_opted_in_manager_children(self):
         skill = read_policy()

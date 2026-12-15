@@ -399,7 +399,9 @@ For an extra verified alias outside the known locations use `--shared-alias <add
 The helper checks the file identity and link count and shows the extra destinations before writing.
 Hardlinked instructions are updated in place to keep the links intact, so keep a private backup and close competing editors.
 If the aliases change or any are unknown, stop and reconcile manually.
-Overrides and imports also require manual review.
+If the public command finds a possible import, `AGENTS.override.md`, a symbolic link or unsupported text encoding, it skips routing for the affected instructions and continues with the skills.
+Review those instructions manually.
+Updates leave unrecorded routing alone unless you supply a matching verified release with `--previous`.
 Keep the private `~/.goblins-install.json` receipt for removal.
 It records managed files, checksums and the exact routing change, including prior release content when replaced.
 It never stores a copy of unrelated rules.

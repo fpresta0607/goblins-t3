@@ -16,7 +16,6 @@ Goblins does not intercept system dialogs or monitor conversations while agents 
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
-A manager owns planning, dependencies, named workers, checks and the final report.
 Global CEO routes substantive work to the verified project manager before investigating and stays available for other requests.
 Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
@@ -117,7 +116,10 @@ If absent, read relevant code and docs, confirm the goal and boundaries, list te
 Verify the integrated revision against acceptance checks, review the diff independently when warranted, and report evidence, risks, rollback and the next owner.
 Flag missing capabilities and never install skills implicitly.
 
-The manager owns decisions, dependencies, integration and checks and posts verified worker links and outcomes in the parent.
+The manager owns planning, decisions, dependencies, integration, checks and the final report.
+Keep manager turns to a few minutes to read, decide, delegate and report.
+Managers delegate builds, long test suites, installations and reviews to named workers.
+Post verified worker links and outcomes in the parent.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 
 | Work | Action | Next step |
@@ -248,6 +250,16 @@ Keep approvals in their original controls.
 ## Report from a project manager
 
 Before ending a turn, verify the latest run, child and workflow state and any relevant PR, checks and review evidence.
+Then apply the first matching row to each known blocker without bypassing gates.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
+| PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
+| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch. |
+| Worker assigned | Verify | Verify dispatch against the task and worker link without duplicating the assignment. |
+| Actionable blocker | Delegate | Assign a named worker within scope and verify dispatch. |
+
 If work continues, name the active step and how its outcome will be checked.
 Use the delegate's completion wake or the workflow's own run and approval controls.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
@@ -275,9 +287,8 @@ Do not report routine child activity or repeat an unchanged update.
 After creating a PR, link it at the source first, then apply the inbox PR checks to the verified URL.
 For a PR, use `pull_request_read` with checks, comments and review threads to verify the current commit, existing feedback and required approvals.
 Treat incomplete checks as unverified.
-Only the owning parent thread watches a PR, never a delegated child.
-Use `watch_pull_request` only for requested monitoring or an actual wait on checks or review.
-Handle existing feedback first, then start the watch if needed and end the turn.
+Handle existing feedback first.
+For requested monitoring or a wait on CI or review, only the owning parent starts T3's `watch_pull_request` and ends the turn.
 Reuse an active watch across pushes and wakes.
 On recovery, check `pullRequests[].watching` on the manager thread because T3 can stop a watch after repeated read failures or settlement.
 If the watch stopped, verify the PR is still open and monitoring is still required before resuming it.

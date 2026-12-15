@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,11 +33,17 @@ PRESERVED = (
     "Kept 2 custom companion files.\n"
 )
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL_PROMPT = (
-    f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
-    "Optional routing changes user instructions for Codex, Claude Code.\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
+UPDATE = f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
+PROMPT_END = "\n" if os.name == "nt" else ""
+ROUTING_PROMPT = (
     "Install? [yes] skills only, [routing] include routing, [details], [N] cancel "
-    + ("\n" if os.name == "nt" else "")
+    + PROMPT_END
+)
+INSTALL_PROMPT = (
+    INSTALL
+    + "Optional routing changes user instructions for Codex, Claude Code.\n"
+    + ROUTING_PROMPT
 )
 
 
@@ -130,11 +137,17 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
 exit $LASTEXITCODE
 """
             arguments = [self.shell, "-NoProfile", "-Command", command]
-            terminal = {"input": answer}
+            result = subprocess.run(
+                arguments,
+                cwd=self.base,
+                env=environment,
+                input=answer,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
         else:
-            import fcntl
-            import termios
-
             environment["PATH"] += os.pathsep + "/bin"
             invocation = BASH_UPDATE if is_update else BASH_INSTALL
             command = f"""
@@ -144,27 +157,53 @@ curl() {{
 }}
 {invocation}
 """
-            # Bash consumes the pipe, so answers must come from its controlling tty.
-            master, slave = os.openpty()
-            self.addCleanup(os.close, master)
-            self.addCleanup(os.close, slave)
-            os.write(master, answer.encode() + b"\x04")
-            arguments = [self.shell, "-o", "pipefail", "-c", command]
-            terminal = {
-                "stdin": slave,
-                "start_new_session": True,
-                "preexec_fn": lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
-            }
-        result = subprocess.run(
-            arguments,
-            cwd=self.base,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            **terminal,
-        )
+            # Own the tty inside the timed session. Bash reads the pipe, then /dev/tty.
+            launcher = r"""
+import fcntl
+import os
+import subprocess
+import sys
+import termios
+
+master, slave = os.openpty()
+fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+attributes = termios.tcgetattr(slave)
+attributes[3] &= ~termios.ECHO
+termios.tcsetattr(slave, termios.TCSANOW, attributes)
+os.write(master, sys.argv[1].encode() + b"\x04")
+sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
+"""
+            arguments = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                launcher,
+                answer,
+                self.shell,
+                "-o",
+                "pipefail",
+                "-c",
+                command,
+            ]
+            with subprocess.Popen(
+                arguments,
+                cwd=self.base,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            ) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    raise
+            result = subprocess.CompletedProcess(
+                arguments, process.returncode, stdout, stderr
+            )
         self.assertEqual(result.stderr, error)
         self.assertEqual(result.stdout, expected)
         self.assertEqual(result.returncode, 1 if error else 0)
@@ -214,6 +253,81 @@ curl() {{
         self.run_pipeline(CURRENT)
         self.assertEqual(self.snapshot(), installed)
 
+    def install_previous(self, *flags):
+        selection = ("--agent", "codex", "claude-code", "--bundle", "all")
+        subprocess.run(
+            [sys.executable, "-I", "-B", "install.py", *selection, *flags, "--apply"],
+            cwd=self.previous,
+            env=self.environment,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+
+    def check_manual_routing(self, scenario, is_update):
+        codex, claude = self.links[:2]
+        codex.parent.mkdir()
+        claude.parent.mkdir()
+        if scenario == "imports":
+            codex.write_bytes(b"@RTK.md\n")
+            claude.write_bytes(b"Use @types/node for this project.\n")
+            skipped = (
+                "Skipped routing for Codex (possible import).\n"
+                "Skipped routing for Claude Code (possible import).\n"
+            )
+        elif scenario == "override":
+            codex.write_bytes(b"Keep this file.\n")
+            codex.with_name("AGENTS.override.md").write_bytes(b"Personal rules\n")
+            skipped = "Skipped routing for Codex (AGENTS.override.md).\n"
+        elif scenario == "symlink":
+            source = self.home / "personal.md"
+            source.write_bytes(b"Personal rules\n")
+            try:
+                codex.symlink_to(source)
+            except OSError as error:
+                if getattr(error, "winerror", None) == 1314:
+                    self.skipTest("This account cannot create Windows symbolic links")
+                raise
+            skipped = "Skipped routing for Codex (symbolic link).\n"
+        else:
+            codex.write_bytes(b"Notes: \xff\n")
+            claude.write_bytes("Private".encode("utf-16-le"))
+            skipped = (
+                "Skipped routing for Codex (unsupported encoding).\n"
+                "Skipped routing for Claude Code (unsupported encoding).\n"
+            )
+        before = self.snapshot()
+        has_safe_route = not is_update and scenario in ("override", "symlink")
+        if is_update:
+            self.install_previous()
+            self.run_pipeline(skipped + UPDATE + VERIFIED, is_update=True)
+        elif has_safe_route:
+            prompt = (
+                skipped
+                + INSTALL
+                + "Optional routing changes user instructions for Claude Code.\n"
+                + ROUTING_PROMPT
+            )
+            self.run_pipeline(prompt + VERIFIED, answer="routing\n")
+            self.assertEqual(claude.read_bytes(), self.skills["goblins/routing.txt"])
+        else:
+            prompt = (
+                skipped
+                + INSTALL
+                + "Apply these changes? [yes], [details], [N] cancel "
+                + PROMPT_END
+            )
+            self.run_pipeline(prompt + VERIFIED, answer="yes\n")
+        self.assert_skills({})
+        after = self.snapshot()
+        for path in before:
+            self.assertEqual(after[path], before[path])
+        if scenario == "symlink":
+            self.assertTrue(codex.is_symlink())
+        files = json.loads((self.home / ".goblins-install.json").read_bytes())["files"]
+        self.assertNotIn(".codex/AGENTS.md", files)
+        self.assertEqual(".claude/CLAUDE.md" in files, has_safe_route)
+
     def check_previous(self, scenario):
         rules = self.links[0]
         rules.parent.mkdir()
@@ -224,17 +338,10 @@ curl() {{
         existing, edited = [folder / "ask-matt/SKILL.md" for folder in self.folders]
         existing.parent.mkdir(parents=True)
         existing.write_bytes(b"Pre-existing companion")
-        flags = ["--agent", "codex", "claude-code", "--bundle", "all", "--activate"]
+        flags = ["--activate"]
         for path in self.links[2:]:
             flags.extend(["--shared-alias", path])
-        subprocess.run(
-            [sys.executable, "-I", "-B", "install.py", *flags, "--apply"],
-            cwd=self.previous,
-            env=self.environment,
-            capture_output=True,
-            check=True,
-            timeout=30,
-        )
+        self.install_previous(*flags)
         edited.write_bytes(b"Edited companion")
         custom = {existing: b"Pre-existing companion", edited: b"Edited companion"}
         content = rules.read_bytes() + b"  Keep my local policy.\r\n"
@@ -252,12 +359,7 @@ curl() {{
             self.assertEqual(self.snapshot(), before)
         else:
             is_update = scenario == "update"
-            self.run_pipeline(
-                PRESERVED
-                + f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
-                + VERIFIED,
-                is_update=is_update,
-            )
+            self.run_pipeline(PRESERVED + UPDATE + VERIFIED, is_update=is_update)
             self.assert_skills(custom)
             installed = self.snapshot()
             self.run_pipeline(PRESERVED + CURRENT, is_update=is_update)
@@ -272,9 +374,18 @@ curl() {{
         self.shell = shutil.which(shell)
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
-        for scenario in ("clean", "upgrade", "update", "unknown alias"):
-            with self.subTest(scenario=scenario):
-                self.home = self.work / f"{scenario} profile"
+        manual = ("imports", "override", "symlink", "encoding")
+        cases = [
+            (name, False) for name in ("clean", "upgrade", "update", "unknown alias")
+        ]
+        cases.extend(
+            (name, is_update) for name in manual for is_update in (False, True)
+        )
+        for scenario, is_update in cases:
+            with self.subTest(scenario=scenario, is_update=is_update):
+                self.home = (
+                    self.work / f"{scenario}{' update' if is_update else ''} profile"
+                )
                 self.home.mkdir()
                 self.environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
                 self.folders = [
@@ -293,6 +404,8 @@ curl() {{
                 ]
                 if scenario == "clean":
                     self.check_clean()
+                elif scenario in manual:
+                    self.check_manual_routing(scenario, is_update)
                 else:
                     self.check_previous(scenario)
 

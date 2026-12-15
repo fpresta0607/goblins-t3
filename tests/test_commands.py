@@ -442,18 +442,23 @@ try {{
         )
         return previous
 
-    def test_install_updates_managed_022_and_preserves_five_links_on_rollback(self):
-        original = b"Local preferences\r\n"
-        links = self.link_instructions(original)
-        candidate = self.package
-        skill = candidate / "goblins/SKILL.md"
-        rule = candidate / "goblins/routing.txt"
+    def previous_rule(self):
+        rule = self.package / "goblins/routing.txt"
         published = (
             rule.read_bytes()
             .replace(b"any native question control available, such as ", b"")
             .replace(b", otherwise plain text,", b"")
         )
         self.assertIn(sha256(published.rstrip()).hexdigest(), install.RELEASE_RULES)
+        return published
+
+    def test_install_updates_managed_022_and_preserves_five_links_on_rollback(self):
+        original = b"Local preferences\r\n"
+        links = self.link_instructions(original)
+        candidate = self.package
+        skill = candidate / "goblins/SKILL.md"
+        rule = candidate / "goblins/routing.txt"
+        published = self.previous_rule()
         previous = self.install_previous(links, custom_rule=published)
         old = self.rules.read_bytes()
         before = self.snapshot()
@@ -497,6 +502,68 @@ try {{
         self.assert_linked(links, old)
         self.run_command("--uninstall", "--apply")
         self.assert_linked(links, original)
+
+    def test_skills_only_update_leaves_an_unrecorded_release_rule_unmanaged(self):
+        self.install_previous([], activate=False)
+        self.rules.parent.mkdir()
+        original = self.previous_rule()
+        self.rules.write_bytes(original)
+
+        result = self.run_command("install")
+
+        self.assertIn("Skipped routing for Codex", result.stdout)
+        self.assertNotIn("?", result.stdout)
+        self.assertEqual(self.rules.read_bytes(), original)
+        state = json.loads((self.home / install.RECEIPT).read_bytes())
+        self.assertNotIn(".codex/AGENTS.md", state["files"])
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {self.rules: original})
+
+    def link_symbolically(self, alias, target):
+        try:
+            alias.symlink_to(target)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("This account cannot create Windows symbolic links")
+            raise
+
+    def test_public_command_leaves_both_sides_of_a_provider_symlink_untouched(self):
+        self.rules.parent.mkdir()
+        original = b"Shared notes\n"
+        self.rules.write_bytes(original)
+        alias = self.home / ".claude/CLAUDE.md"
+        alias.parent.mkdir()
+        self.link_symbolically(alias, self.rules)
+
+        preview = self.run_command("install", "--preview")
+        self.assertNotIn("Optional routing", preview.stdout)
+        shared = self.home / ".agents/AGENTS.md"
+        shared.parent.mkdir()
+        shared.hardlink_to(self.rules)
+        alias.unlink()
+        self.link_symbolically(alias, shared)
+        result = self.run_command("install", answers="yes\n")
+
+        self.assertNotIn("include routing", result.stdout)
+        self.assertTrue(alias.is_symlink())
+        self.assertTrue(alias.samefile(self.rules))
+        self.assertEqual(alias.read_bytes(), original)
+        self.assertTrue((self.codex / "goblins/SKILL.md").is_file())
+        self.assertTrue((self.claude / "goblins/SKILL.md").is_file())
+
+    def test_cyclic_instruction_link_does_not_block_independent_routing(self):
+        self.rules.parent.mkdir()
+        self.claude.parent.mkdir()
+        self.link_symbolically(self.rules, self.rules)
+
+        result = self.run_command("install", answers="routing\n")
+
+        self.assertIn("Skipped routing for Codex (symbolic link)", result.stdout)
+        self.assertTrue(self.rules.is_symlink())
+        self.assertEqual(
+            (self.home / ".claude/CLAUDE.md").read_bytes(),
+            (self.package / "goblins/routing.txt").read_bytes(),
+        )
 
     def test_matching_unmanaged_linked_rule_is_never_claimed(self):
         rule = (self.package / "goblins/routing.txt").read_bytes()
