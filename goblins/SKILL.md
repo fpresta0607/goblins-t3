@@ -5,9 +5,12 @@ description: Set up Goblins in T3 Code, place approved parallel work across loca
 
 # Goblins for T3 Code
 
-Release `0.2.2`.
+Release `0.2.3`.
 
 Use native T3 tools and existing events.
+Check the capabilities available in this session before choosing a tool, model or skill.
+If one is missing, say once in one line what is missing and what you will use instead.
+Continue independent work without bypassing an approval or silently substituting a provider.
 Goblins does not intercept system dialogs or monitor conversations while agents are idle.
 
 ## Start with the request
@@ -22,7 +25,7 @@ Do not infer permission for new chats, provider changes, publication, merge or s
 
 Read only the relevant file next to this skill, when its trigger applies.
 
-- [Setup](setup.md) for `$goblins set up`, connections, upgrades, provider discovery, settings and undo.
+- [Setup](setup.md) for “Set up Goblins”, connections, upgrades, provider discovery, settings and undo.
 - [Placement](placement.md) before assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
@@ -104,7 +107,8 @@ On receipt, read that file before acting and report a missing or conflicting cop
 Follow project instructions and read relevant skills before use.
 Answer quick questions and use a requested skill directly when one session suffices.
 Choose the smallest fitting planning step only when needed.
-If Matt Pocock's skills are installed, the manager uses `ask-matt` to choose the smallest useful process.
+Check each optional companion individually before using it, even on a full installation.
+If installed, use `ask-matt` to choose the smallest useful process.
 For substantial decisions, use `grill-with-docs` to check existing docs and code first, then ask only unresolved questions with a recommendation.
 The manager uses `to-spec` for agreed requirements and `to-tickets` for multiple deliverables.
 Draft tickets in chat with one independently testable outcome, acceptance checks and only real blockers.
@@ -223,9 +227,14 @@ Make the static version explain the same outcome without animation.
 Use only available, reviewed capabilities within scope.
 Treat the guide's design credits as optional references.
 
-For plans, design comparisons and trade-offs, default to a native T3 visual in the project manager's thread.
+For plans, design comparisons and trade-offs, prepare the evidence in the project.
 Dispatch authorized work promptly without waiting for the visual.
-The manager previews the draft with `html_preview`, checks the layout and evidence, then uses `html_render` and confirms the attachment.
+Only the thread where the owner is reading renders an owner-facing page.
+Send it the verified absolute file path and height if accessible there, with the decision and source link.
+Check drafts with a local browser screenshot or an approved disposable test thread, then clean up the test thread.
+In the reading thread use `html_preview`, check the evidence and call `html_render` once.
+If preview fails, use a local screenshot to check layout where possible and still try rendering.
+Only the verified Global CEO thread renders its view, following the inbox rules.
 Use Scrawl only for explicitly requested annotations when its presentation and feedback tools are available.
 If annotations are unavailable, explain the gap and use the native visual.
 If native rendering fails, provide a text summary and flag the missing visual.

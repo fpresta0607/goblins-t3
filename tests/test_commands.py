@@ -9,17 +9,21 @@ import tempfile
 import time
 import unittest
 from base64 import b64decode
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import install
 import release
 
 ASSETS = ("icon.png", "status.html")
-PUBLISHED_VERSION = "0.2.2"
+PUBLISHED_VERSION = "0.2.3"
 
 
 class CommandTests(unittest.TestCase):
@@ -173,11 +177,14 @@ for ($n = {first}; $n -lt {last}; $n++) {{
             script_text = "[IO.File]::ReadAllText('mock.ps1')"
             url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
-            invocation = next(
-                line
-                for line in lines
-                if url in line and (" update " in line) == (action == "update")
-            ).replace(f"irm {url}", script_text)
+            if action == "update":
+                invocation = f"& ([scriptblock]::Create({script_text})) update"
+            else:
+                invocation = next(line for line in lines if url in line).replace(
+                    f"irm {url}", script_text
+                )
+            if not cut:
+                invocation += "; exit $LASTEXITCODE"
             self.assertNotIn("https:", invocation)
             if cut:
                 # Only the expected parser rejection in the requested shell can pass.
@@ -252,8 +259,6 @@ try {{
             [
                 f"irm {base}/install.ps1 | iex",
                 f"curl -fsSL {base}/install.sh | bash",
-                f'try {{ & ([scriptblock]::Create((irm {base}/install.ps1))) update }} catch {{ throw "Nothing installed. $_" }}',
-                f"curl -fsSL {base}/install.sh | bash -s -- update",
             ],
         )
         self.assertIn("independent, unofficial", overview)
@@ -273,25 +278,25 @@ try {{
         for tool in ("codex", "claude"):
             path = self.base / (tool + ".cmd" if os.name == "nt" else tool)
             path.touch(mode=0o755)
-        cancelled = self.run_bootstrap("install", "both\nyes\nno\n")
+        cancelled = self.run_bootstrap("install", "no\n")
         self.assertNotIn("Open T3 and type", cancelled.stdout)
         self.assertEqual(self.snapshot(), {})
-        installed = self.run_bootstrap("install", "both\nno\nyes\n")
+        installed = self.run_bootstrap("install", "yes\n")
         for folder in (self.codex, self.claude):
             self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
         self.assertFalse(self.rules.exists())
         self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
         before = self.snapshot()
 
-        updated = self.run_bootstrap("update", "both\nno\n")
-        for result in (installed, updated):
-            self.assertIn("Codex (codex) on PATH", result.stdout)
-            self.assertIn("Claude Code (claude) on PATH", result.stdout)
-            self.assertEqual(
-                result.stdout.strip().splitlines()[-1],
-                'Open T3 and type "$goblins set up"',
-            )
-        self.assertIn("No changes planned", updated.stdout)
+        updated = self.run_bootstrap("update")
+        self.assertIn("Codex", installed.stdout)
+        self.assertIn("Claude Code", installed.stdout)
+        self.assertEqual(installed.stdout.count("?"), 1)
+        self.assertIn("Set up Goblins", installed.stdout)
+        self.assertIn(
+            f"Goblins {PUBLISHED_VERSION} is already up to date.", updated.stdout
+        )
+        self.assertNotIn("?", updated.stdout)
         self.assertEqual(self.snapshot(), before)
         self.run_command(
             "--agent", "codex", "claude-code", "--bundle", "all", "--verify"
@@ -343,13 +348,13 @@ try {{
         self.environment["TEST_INTERPRETER"] = sys.executable
         launcher = b'@echo off\r\n@"%TEST_INTERPRETER%" %*\r\n'
         (self.base / "python.cmd").write_bytes(launcher)
-        self.run_bootstrap("install", "both\nno\nyes\n")
+        self.run_bootstrap("install", "yes\n")
         for folder in (self.codex, self.claude):
             self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
         (self.base / "python.cmd").rename(self.base / "python3.cmd")
         (self.base / "python.exe").touch()
-        result = self.run_bootstrap("update", "both\nno\n")
-        self.assertIn("No changes planned", result.stdout)
+        result = self.run_bootstrap("update")
+        self.assertIn("is already up to date.", result.stdout)
 
     def test_bootstrap_fails_before_install_for_missing_python_download_checksum_or_layout(
         self,
@@ -381,6 +386,304 @@ try {{
     def snapshot(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
 
+    def link_instructions(self, content):
+        self.rules.parent.mkdir(exist_ok=True)
+        self.rules.write_bytes(content)
+        links = [self.rules]
+        for name in (
+            ".claude/CLAUDE.md",
+            ".agents/AGENTS.md",
+            ".pi/agent/AGENTS.md",
+            ".gemini/GEMINI.md",
+        ):
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.hardlink_to(self.rules)
+            links.append(path)
+        return links
+
+    def assert_linked(self, links, content):
+        self.assertEqual(self.rules.stat().st_nlink, len(links))
+        for path in links:
+            self.assertTrue(path.samefile(self.rules))
+            self.assertEqual(path.read_bytes(), content)
+
+    def install_previous(
+        self, links, *, bundle="core", activate=True, custom_rule=None
+    ):
+        previous = self.base / "previous"
+        shutil.copytree(self.package, previous)
+        skill = previous / "goblins/SKILL.md"
+        skill.write_bytes(
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.2")
+            + b"\nEarlier instructions\n"
+        )
+        if custom_rule:
+            (previous / "goblins/routing.txt").write_bytes(custom_rule)
+        flags = ["--agent", "codex", "claude-code", "--bundle", bundle]
+        if activate:
+            flags.append("--activate")
+            for path in links[2:]:
+                flags.extend(["--shared-alias", path])
+        self.run_command(*flags, "--apply", source=previous)
+        receipt = self.home / ".goblins-install.json"
+        state = json.loads(receipt.read_bytes())
+        if activate:
+            entry = state["files"][".claude/CLAUDE.md"]
+            entry["aliases"] = [".claude/CLAUDE.md", ".codex/AGENTS.md"] + sorted(
+                sha256(os.fsencode(path)).hexdigest() for path in links[2:]
+            )
+        receipt.write_bytes(
+            json.dumps(
+                {key: state[key] for key in ("files", "folders")},
+                indent=2,
+                sort_keys=True,
+            ).encode()
+        )
+        return previous
+
+    def test_install_updates_managed_022_and_preserves_five_links_on_rollback(self):
+        original = b"Local preferences\r\n"
+        links = self.link_instructions(original)
+        candidate = self.package
+        skill = candidate / "goblins/SKILL.md"
+        rule = candidate / "goblins/routing.txt"
+        published = (
+            rule.read_bytes()
+            .replace(b"any native question control available, such as ", b"")
+            .replace(b", otherwise plain text,", b"")
+        )
+        self.assertIn(sha256(published.rstrip()).hexdigest(), install.RELEASE_RULES)
+        previous = self.install_previous(links, custom_rule=published)
+        old = self.rules.read_bytes()
+        before = self.snapshot()
+        declined = self.run_command("install", answers="no\n", source=candidate).stdout
+        self.assertEqual(declined.count("?"), 1)
+        for label in ("Codex", "Claude Code", "Pi", "Gemini", ".agents/AGENTS.md"):
+            self.assertIn(label, declined)
+        self.assertEqual(self.snapshot(), before)
+
+        output = self.run_command("install", answers="yes\n", source=candidate).stdout
+        self.assertEqual(output.count("?"), 1)
+        self.assertNotIn("SKILL.md", output)
+        self.assertLessEqual(len(output.splitlines()), 6)
+        new_rule = rule.read_bytes()
+        self.assert_linked(links, original + b"\r\n" + new_rule.replace(b"\n", b"\r\n"))
+        installed = self.snapshot()
+        for folder in (self.codex, self.claude):
+            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 1)
+            self.assertEqual(
+                (folder / "goblins/SKILL.md").read_bytes(),
+                skill.read_bytes(),
+            )
+        for action in ("install", "update"):
+            self.assertEqual(
+                self.run_command(action, source=candidate).stdout.strip(),
+                "Goblins 0.2.3 is already up to date.",
+            )
+            self.assertEqual(self.snapshot(), installed)
+        self.run_command(
+            "--agent",
+            "codex",
+            "claude-code",
+            "--bundle",
+            "core",
+            "--activate",
+            "--rollback",
+            previous,
+            "--apply",
+            source=candidate,
+        )
+        self.assert_linked(links, old)
+        self.run_command("--uninstall", "--apply")
+        self.assert_linked(links, original)
+
+    def test_matching_unmanaged_linked_rule_is_never_claimed(self):
+        rule = (self.package / "goblins/routing.txt").read_bytes()
+        links = self.link_instructions(rule)
+        self.install_previous(links, activate=False)
+        modified = self.rules.stat().st_mtime_ns
+        output = self.run_command("install").stdout
+        self.assertNotIn("?", output)
+        self.assertNotIn("custom", output)
+        state = json.loads((self.home / ".goblins-install.json").read_bytes())
+        self.assertFalse(any("rule" in entry for entry in state["files"].values()))
+        self.assertEqual(self.rules.stat().st_mtime_ns, modified)
+        self.run_command("--uninstall", "--apply")
+        self.assert_linked(links, rule)
+
+    def test_one_provider_with_five_linked_instructions_does_not_install_others(self):
+        original = b"Personal notes\n"
+        links = self.link_instructions(original)
+        output = self.run_command(
+            "install", "--agent", "codex", "--bundle", "core", answers="routing\n"
+        ).stdout
+        self.assertEqual(output.count("?"), 1)
+        for label in ("Codex", "Claude Code", "Pi", "Gemini", ".agents/AGENTS.md"):
+            self.assertIn(label, output)
+        expected = (
+            original + b"\n" + (self.package / "goblins/routing.txt").read_bytes()
+        )
+        self.assert_linked(links, expected)
+        self.assertIn("already up to date", self.run_command("install").stdout)
+        self.assertFalse(self.claude.exists())
+        self.run_command("--uninstall", "--apply")
+        self.assert_linked(links, original)
+
+    def test_managed_no_routing_preserves_personal_instructions(self):
+        original = b"Personal notes\n"
+        links = self.link_instructions(original)
+        self.install_previous(links, activate=False)
+        result = self.run_command("install")
+        self.assertNotIn("?", result.stdout)
+        self.assertNotIn("routing", result.stdout)
+        self.assert_linked(links, original)
+        self.assertIn("already up to date", self.run_command("update").stdout)
+
+    def test_untracked_verified_legacy_routing_restored_on_uninstall(self):
+        previous = self.make_legacy_core()
+        shutil.copytree(previous / "goblins", self.codex / "goblins")
+        self.rules.parent.mkdir()
+        self.rules.write_bytes(
+            b"Existing\n" + (previous / "goblins/routing.txt").read_bytes()
+        )
+        original = self.snapshot()
+        result = self.run_command("install", "--previous", previous)
+        self.assertNotIn("?", result.stdout)
+        self.assertEqual(
+            self.rules.read_bytes(),
+            b"Existing\n" + (self.package / "goblins/routing.txt").read_bytes(),
+        )
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), original)
+
+    def test_bootstrap_install_keeps_unmanaged_custom_shared_rules(self):
+        self.check_custom_shared_rules("install", activate=False)
+
+    def test_bootstrap_update_keeps_managed_custom_shared_rules(self):
+        self.check_custom_shared_rules("update", activate=True)
+
+    def check_custom_shared_rules(self, action, *, activate):
+        self.prepare_offline_download()
+        links = self.link_instructions(b"Private header\n")
+        block = b'- In T3 Code, use `goblins` with `mode: "auto"`.\n  Keep my policy.\n'
+        custom = b"Private header\n" + block + b"- Private footer\n"
+        self.install_previous(links, bundle="all", activate=activate, custom_rule=block)
+        self.rules.write_bytes(custom)
+        receipt = self.home / ".goblins-install.json"
+        state = json.loads(receipt.read_bytes())
+        old_files = state["files"]
+        for folder, count in ((self.codex, 36), (self.claude, 28)):
+            prefix = folder.relative_to(self.home).as_posix() + "/"
+            companions = [
+                key
+                for key in old_files
+                if key.startswith(prefix)
+                and not key.startswith(prefix + "goblins/")
+                and key != prefix + "pr/SKILL.md"
+            ]
+            for key in companions[count - len(install.CORE_FILES) - 1 :]:
+                del old_files[key]
+                state["folders"].remove(key.removesuffix("/SKILL.md"))
+            (folder / "pr/SKILL.md").write_bytes(b"Private companion")
+            (folder / "wizard/SKILL.md").write_bytes(b"Unmanaged companion")
+        self.assertEqual(len(old_files), 64 + int(activate))
+        receipt.write_bytes(json.dumps(state, sort_keys=True, indent=2).encode())
+        result = self.run_bootstrap(action)
+        self.assertEqual(result.stdout.count("Kept your custom Goblins rules."), 1)
+        self.assertIn("--details", result.stdout)
+        self.assertNotIn("Private", result.stdout)
+        self.assertNotIn("?", result.stdout)
+        self.assert_linked(links, custom)
+        files = json.loads(receipt.read_bytes())["files"]
+        self.assertEqual(files.keys(), old_files.keys())
+        self.assertEqual(
+            files.get(".claude/CLAUDE.md"), old_files.get(".claude/CLAUDE.md")
+        )
+        for folder in (self.codex, self.claude):
+            self.assertEqual(
+                (folder / "pr/SKILL.md").read_bytes(), b"Private companion"
+            )
+            self.assertEqual(
+                (folder / "wizard/SKILL.md").read_bytes(), b"Unmanaged companion"
+            )
+            self.assertEqual(
+                (folder / "goblins/SKILL.md").read_bytes(),
+                (self.package / "goblins/SKILL.md").read_bytes(),
+            )
+        before = self.snapshot()
+        details = self.run_command(action, "--preview", "--details").stdout
+        self.assertIn("-  Keep my policy.", details)
+        self.assertNotIn("Private", details)
+        self.run_command(
+            "--agent",
+            "codex",
+            "claude-code",
+            "--activate",
+            "--verify",
+            success=False,
+        )
+        self.assertEqual(self.snapshot(), before)
+
+    def test_linked_instructions_are_restored_if_receipt_write_fails(self):
+        links = self.link_instructions(b"Local notes\n")
+        original = self.snapshot()
+        write = install.write_change
+
+        def fail_on_receipt(path, before, after, linked_file):
+            if path.name == install.RECEIPT:
+                self.assertTrue(all(link.samefile(self.rules) for link in links))
+                self.assertIn(b"- In T3 Code", self.rules.read_bytes())
+                raise OSError("Fixture write failure")
+            write(path, before, after, linked_file)
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(Path, "home", return_value=self.home),
+            patch.object(sys, "argv", ["install.py", "install", "--bundle", "core"]),
+            patch.object(install, "ask", return_value="routing"),
+            patch.object(install, "write_change", side_effect=fail_on_receipt),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, "Fixture write failure"),
+        ):
+            install.main()
+        self.assert_linked(links, original[self.rules])
+        self.assertEqual(self.snapshot(), original)
+
+    def test_mixed_managed_bundles_do_not_expand_or_adopt_custom_skills(self):
+        previous = self.base / "previous"
+        shutil.copytree(self.package, previous)
+        for name in ("goblins/SKILL.md", "companions/pocock/pr/SKILL.md"):
+            path = previous / name
+            path.write_bytes(path.read_bytes() + b"Earlier text.\n")
+        for provider, bundle in (("codex", "essentials"), ("claude-code", "core")):
+            self.run_command(
+                "--agent", provider, "--bundle", bundle, "--apply", source=previous
+            )
+        custom = self.claude / "pr/SKILL.md"
+        custom.parent.mkdir()
+        custom.write_bytes(b"My own skill")
+        result = self.run_command("install")
+        self.assertNotIn("?", result.stdout)
+        self.assertEqual(
+            (self.codex / "pr/SKILL.md").read_bytes(),
+            (self.package / "companions/pocock/pr/SKILL.md").read_bytes(),
+        )
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 18)
+        self.assertEqual(len(list(self.claude.glob("*/SKILL.md"))), 2)
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {custom: b"My own skill"})
+
+    def test_unknown_alias_including_root_claude_stops_before_changes(self):
+        links = self.link_instructions(b"Local preferences\n")
+        self.install_previous(links)
+        (self.home / "CLAUDE.md").hardlink_to(self.rules)
+        original = self.snapshot()
+        result = self.run_command("install", answers="yes\n", success=False)
+        self.assertIn("hardlink", result.stderr.lower())
+        self.assertEqual(len(result.stderr.splitlines()), 1)
+        self.assertEqual(self.snapshot(), original)
+
     def make_legacy_core(self):
         folder = self.base / "old release" / "goblins"
         folder.mkdir(parents=True)
@@ -393,20 +696,28 @@ try {{
         return folder.parent
 
     def test_install_previews_before_consent_and_cannot_skip_prompts(self):
-        for answers in ("codex\nno\nno\n", "both\nyes\n\n"):
+        for answers in ("no\n", "\n", "unknown\n", "details\nno\n"):
             with self.subTest(answers=answers):
                 preview = self.run_command("install", answers=answers).stdout
                 self.assertLess(
-                    preview.index("SKILL.md"), preview.index("Apply these changes")
+                    preview.index("Optional routing"), preview.index("Install?")
                 )
+                self.assertIn("skills only", preview)
+                self.assertIn("cancel", preview)
+                if answers.startswith("details"):
+                    self.assertIn("SKILL.md", preview)
+                    self.assertIn("routing policy", preview)
+                    self.assertIn("not on PATH", preview)
+                else:
+                    self.assertNotIn("SKILL.md", preview)
+                    self.assertEqual(preview.count("?"), 1)
                 self.assertEqual(list(self.home.iterdir()), [])
         for arguments, answers in (
             ((), ""),
-            ((), "all\nyes\nyes\n"),
-            ((), "codex\nyes\n"),
-            (("--apply",), "codex\nno\nyes\n"),
-            (("--activate",), "both\nyes\nyes\n"),
-            (("--uninstall",), "both\nyes\nyes\n"),
+            (("--apply",), "yes\n"),
+            (("--activate",), "routing\n"),
+            (("--uninstall",), "yes\n"),
+            (("--preview", "--apply"), "yes\n"),
         ):
             with self.subTest(arguments=arguments, answers=answers):
                 self.run_command("install", *arguments, answers=answers, success=False)
@@ -418,7 +729,7 @@ try {{
             ("claude-code", self.claude, self.codex),
         ):
             with self.subTest(provider=provider):
-                self.run_command("install", answers=f"{provider}\n\nyes\n")
+                self.run_command("install", "--agent", provider, answers="yes\n")
                 self.assertEqual(len(list(selected.glob("*/SKILL.md"))), 45)
                 receipt = json.loads((self.home / ".goblins-install.json").read_bytes())
                 for name in ASSETS:
@@ -435,10 +746,48 @@ try {{
                 self.run_command("--uninstall", "--apply")
                 self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_compatible_clients_share_one_install_without_codex_routing(self):
+        for client, command, label in (
+            ("pi", "pi", "Pi"),
+            ("antigravity", "agy", "Antigravity"),
+            ("cursor", "cursor-agent", "Cursor"),
+            ("opencode", "opencode", "OpenCode"),
+            ("kiro", "kiro-cli", "Kiro"),
+            ("muse", "muse", "Muse"),
+            ("fx", "fx", "fx"),
+        ):
+            with self.subTest(provider=client):
+                tool = self.base / (command + (".exe" if os.name == "nt" else ""))
+                tool.touch()
+                tool.chmod(0o755)
+                self.environment["PATH"] = str(self.base)
+                result = self.run_command("install", answers="yes\n")
+                self.assertIn(label, result.stdout)
+                self.assertNotIn("Codex", result.stdout)
+                self.assertFalse(self.rules.exists())
+                self.assertFalse(self.claude.exists())
+                self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
+                self.run_command("--agent", client, "--bundle", "all", "--verify")
+                self.run_command("install")
+                self.run_command("--uninstall", "--apply")
+                tool.unlink()
+
+    def test_shared_clients_and_codex_do_not_duplicate_the_skill(self):
+        result = self.run_command(
+            "install", "--agent", "codex", "pi", "antigravity", answers="routing\n"
+        )
+        self.assertIn("Codex, Pi, Antigravity", result.stdout)
+        self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 45)
+        self.assertTrue(self.rules.exists())
+        self.assertFalse((self.home / ".gemini").exists())
+        self.assertFalse((self.home / ".pi").exists())
+        self.run_command("--uninstall", "--apply")
+        self.assertFalse(list(self.home.rglob("SKILL.md")))
+
     def test_update_requires_an_existing_install_for_each_selected_provider(self):
-        self.run_command("install", answers="codex\nno\nyes\n")
+        self.run_command("install", "--agent", "codex", answers="yes\n")
         original = self.snapshot()
-        self.run_command("update", answers="both\nyes\nyes\n", success=False)
+        self.run_command("update", "--agent", "codex", "claude-code", success=False)
         self.assertEqual(self.snapshot(), original)
 
     def test_update_expansion_is_explicit_and_only_applies_to_selected_provider(self):
@@ -446,12 +795,13 @@ try {{
             "--agent", "codex", "claude-code", "--bundle", "core", "--apply"
         )
         original = self.snapshot()
-        preview = self.run_command("update", answers="codex\nno\nno\n").stdout
-        self.assertRegex(preview, r"Apply.*45")
+        flags = ("update", "--agent", "codex", "--bundle")
+        preview = self.run_command(*flags, "all", answers="no\n").stdout
+        self.assertIn("Apply these changes?", preview)
         self.assertEqual(self.snapshot(), original)
-        self.run_command("update", "--bundle", "essentials", answers="codex\nno\nyes\n")
+        self.run_command(*flags, "essentials", answers="yes\n")
         self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 18)
-        self.run_command("update", answers="codex\nno\nyes\n")
+        self.run_command(*flags, "all", answers="yes\n")
         self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
         self.assertEqual(len(list(self.claude.glob("*/SKILL.md"))), 1)
 
@@ -485,8 +835,8 @@ try {{
         companion = self.codex / "pr/SKILL.md"
         self.assertEqual(companion.read_bytes(), before[companion])
         self.prepare_offline_download()
-        result = self.run_bootstrap("update", answers="both\nyes\nyes\n")
-        self.assertIn("preserve existing companion", result.stdout)
+        result = self.run_bootstrap("update")
+        self.assertIn("custom companion", result.stdout)
         self.assertEqual(custom.read_bytes(), original[custom])
         for folder in (self.codex, self.claude):
             self.assertEqual(
@@ -497,15 +847,15 @@ try {{
                 (folder / paths[0]).read_bytes(), (self.package / paths[0]).read_bytes()
             )
         self.assertTrue(self.rules.read_bytes().startswith(b"Other rules\r\n"))
-        self.assertNotIn(b"Older version", self.rules.read_bytes())
+        self.assertEqual(self.rules.read_bytes(), before[self.rules])
         self.assertEqual(
             (self.home / ".claude/CLAUDE.md").read_bytes(),
-            (self.package / paths[1]).read_bytes(),
+            before[self.home / ".claude/CLAUDE.md"],
         )
         upgraded = self.snapshot()
-        repeat = self.run_bootstrap("update", answers="both\nyes\n")
+        repeat = self.run_bootstrap("update")
         self.assertNotIn("Apply these changes", repeat.stdout)
-        self.assertIn("No changes planned", repeat.stdout)
+        self.assertIn("is already up to date.", repeat.stdout)
         self.assertEqual(self.snapshot(), upgraded)
         self.run_command(*flags, "--apply", "--previous", self.package, source=old)
         self.assertEqual(self.snapshot(), before)
@@ -516,21 +866,18 @@ try {{
         old = self.make_legacy_core()
         shutil.copytree(old / "goblins", self.codex / "goblins")
         original = self.snapshot()
-        answers = "codex\nno\nyes\n"
         for arguments in (
             (),
             ("--previous", self.package),
             ("--previous", self.base / "missing"),
         ):
             with self.subTest(arguments=arguments):
-                result = self.run_command(
-                    "update", *arguments, answers=answers, success=False
-                )
+                result = self.run_command("update", *arguments, success=False)
                 if not arguments:
                     self.assertIn("--previous", result.stderr)
                 self.assertEqual(self.snapshot(), original)
-        self.run_command("update", "--previous", old, answers=answers)
-        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
+        self.run_command("update", "--previous", old)
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 1)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
 
@@ -583,7 +930,7 @@ try {{
                 content = path.read_bytes()
                 path.write_bytes(content + b"Edited")
                 original = self.snapshot()
-                self.run_command("update", answers="codex\nno\nyes\n", success=False)
+                self.run_command("update", success=False)
                 self.run_command(*flags, "--rollback", old, success=False)
                 self.run_command("--uninstall", "--apply", success=False)
                 self.assertEqual(self.snapshot(), original)
@@ -617,7 +964,7 @@ try {{
             self.rules.read_bytes(), (old / "goblins/routing.txt").read_bytes()
         )
         self.run_command(*rollback, "--activate", "--verify")
-        self.run_command("update", "--bundle", "core", answers="both\nyes\nyes\n")
+        self.run_command("update", "--bundle", "core", "--previous", old)
         self.assertEqual(self.snapshot(), installed)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
@@ -635,9 +982,7 @@ try {{
         )
         shutil.copytree(old / "goblins", self.codex / "goblins")
         original = self.snapshot()
-        self.run_command(
-            "update", "--bundle", "core", "--previous", old, answers="codex\nno\nyes\n"
-        )
+        self.run_command("update", "--bundle", "core", "--previous", old)
         for name in ASSETS:
             self.assertEqual(
                 (self.codex / "goblins" / name).read_bytes(),
@@ -647,21 +992,57 @@ try {{
         self.assertEqual(self.snapshot(), original)
 
     def test_local_changes_are_never_silently_replaced(self):
-        self.run_command("install", answers="codex\nyes\nyes\n")
+        self.run_command("install", "--agent", "codex", answers="routing\n")
         for path in (self.rules, self.codex / "goblins/SKILL.md"):
             with self.subTest(path=path):
                 content = path.read_bytes()
                 path.write_bytes(content + b"  Local edit\n")
                 original = self.snapshot()
-                self.run_command("update", answers="codex\nyes\nyes\n", success=False)
+                if path == self.rules:
+                    result = self.run_command("update")
+                    self.assertIn("Kept your custom Goblins rules.", result.stdout)
+                else:
+                    self.run_command("update", success=False)
                 self.assertEqual(self.snapshot(), original)
                 path.write_bytes(content)
         custom = self.codex / "pr/SKILL.md"
         custom.write_bytes(b"My edited skill")
         original = self.snapshot()
-        result = self.run_command("update", answers="codex\nno\nyes\n")
-        self.assertIn("preserve existing companion", result.stdout)
+        result = self.run_command("update")
+        self.assertIn("custom companion", result.stdout)
         self.assertEqual(self.snapshot(), original)
+
+    def test_preview_never_writes_or_prompts_for_fresh_or_managed_commands(self):
+        for details in ((), ("--details",)):
+            result = self.run_command(
+                "install", "--preview", *details, answers="routing\n"
+            )
+            self.assertIn("Preview only.", result.stdout)
+            self.assertNotIn("?", result.stdout)
+            self.assertEqual("SKILL.md" in result.stdout, bool(details))
+            self.assertEqual(list(self.home.iterdir()), [])
+        links = self.link_instructions(b"Private header\n")
+        self.install_previous(links)
+        original = self.snapshot()
+        for action in ("install", "update"):
+            result = self.run_command(action, "--preview", "--details", answers="yes\n")
+            self.assertIn("Preview only.", result.stdout)
+            self.assertIn("update ", result.stdout)
+            self.assertNotIn("?", result.stdout)
+            self.assertEqual(self.snapshot(), original)
+
+    def test_newer_release_blocks_implicit_downgrade(self):
+        newer = shutil.copytree(self.package, self.base / "newer")
+        skill = newer / "goblins/SKILL.md"
+        skill.write_bytes(
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.10.0")
+        )
+        self.run_command("--agent", "codex", "--apply", source=newer)
+        original = self.snapshot()
+        for action in ("install", "update"):
+            result = self.run_command(action, success=False)
+            self.assertIn("newer", result.stderr)
+            self.assertEqual(self.snapshot(), original)
 
 
 if __name__ == "__main__":

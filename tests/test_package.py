@@ -205,6 +205,8 @@ class PackageTests(unittest.TestCase):
         policy = read_policy().split("### On-demand status")[1].split("### Reports")[0]
         for request, expected in (
             ("Private scope unverified", "Hold"),
+            ("Global CEO view requested elsewhere", "Route"),
+            ("Preview unavailable", "Screenshot"),
             ("Link a PR to the inbox", "Check"),
             ("Open PR or diff", "Offer"),
             ("Missing HTML tools", "Text"),
@@ -215,6 +217,9 @@ class PackageTests(unittest.TestCase):
                     first_action(policy, {request, "Approved snapshot"}), expected
                 )
         self.assertLess(policy.index("html_preview"), policy.index("html_render"))
+        self.assertRegex(policy, r"Only .*Global CEO.*same turn")
+        self.assertIn("absolute file path and height", policy)
+        self.assertIn("never render in a manager", policy)
         template = STATUS.read_text(encoding="utf-8")
         self.assertNotRegex(
             template, r"(?i)://|<script|<iframe|\bon\w+\s*=|@import|url\("
@@ -349,11 +354,36 @@ class PackageTests(unittest.TestCase):
         self.assertIn(f"{len(install.companions('all'))} companion", intro)
         for action in ("install", "update"):
             command = f"python -B install.py {action}"
-            self.assertIn(f"```sh\n{command}\n```", intro)
+            self.assertIn(command, intro)
             self.assertIn(command, skill)
         self.assertLess(
-            intro.index("install.py install"), intro.index("$goblins set up")
+            intro.index("install.py install"), intro.index("Set up Goblins")
         )
+
+    def test_core_keeps_provider_specific_steps_optional(self):
+        optional = "|".join(re.escape(name) for name in install.companions("all"))
+        dependency = re.compile(
+            rf"`(?:{optional}|request_user_input_async|AskUserQuestion|dataviz)`"
+            r"|\b(?:haiku|sonnet|opus|gpt-\d|gemini-\d)\b",
+            re.IGNORECASE,
+        )
+
+        def unsupported(text):
+            for paragraph in text.split("\n\n"):
+                if dependency.search(paragraph) and not re.search(
+                    r"\b(?:without|otherwise|fallback|if absent|when present or|plain options|plain text|suspend all)\b",
+                    paragraph,
+                    re.IGNORECASE,
+                ):
+                    yield paragraph.splitlines()[0]
+
+        for path in (SKILL, ROUTING, *REFERENCES):
+            with self.subTest(path=path.name):
+                self.assertEqual(list(unsupported(path.read_text("utf-8"))), [])
+        for required in ("Use `to-spec`.", "Call `AskUserQuestion`.", "Use Haiku."):
+            self.assertEqual(list(unsupported(required)), [required])
+        self.assertIn("available in this session", read_policy())
+        self.assertIn("one line", SKILL.read_text("utf-8"))
 
     def test_fresh_routing_matches_managers_and_native_questions(self):
         rule = ROUTING.read_text(encoding="utf-8")
@@ -386,8 +416,9 @@ class PackageTests(unittest.TestCase):
         first = (
             read_policy().split("## First request\n")[1].split("### Guided setup")[0]
         )
-        self.assertIn("\n$goblins set up\n", guide)
-        self.assertIn("$goblins set up", first)
+        self.assertIn("\nSet up Goblins\n", guide)
+        self.assertIn("Set up Goblins", first)
+        self.assertIn("no prefix", first)
         self.assertRegex(
             first, r"(?s)read-only.*preview.*explicitly approved.*read back"
         )
@@ -550,9 +581,8 @@ class PackageTests(unittest.TestCase):
         skill = read_policy()
         policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
         for controls, expected in (
-            ({"Codex control available"}, "request_user_input_async"),
-            ({"Claude control available"}, "AskUserQuestion"),
-            ({"Neither available"}, "Text"),
+            ({"Native question available"}, "Select"),
+            ({"No native question available"}, "Text"),
         ):
             with self.subTest(controls=controls):
                 self.assertEqual(first_action(policy, controls), expected)
@@ -565,7 +595,7 @@ class PackageTests(unittest.TestCase):
         for text in (policy, guide):
             self.assertIn("request_user_input_async", text)
             self.assertIn("AskUserQuestion", text)
-            self.assertRegex(text, r"(?i)neither.*plain.*type")
+            self.assertRegex(text, r"(?i)no native question.*plain.*type")
             self.assertNotRegex(text, r"\b\d+[A-Z]\b|numbered replies")
 
     def test_away_mode_keeps_routing_and_reconciles_before_asking_on_return(self):
@@ -605,11 +635,11 @@ class PackageTests(unittest.TestCase):
                 action = first_action(events, evidence)
                 self.assertEqual(action, expected)
                 if action in {"Ask", "Clarify"}:
-                    controls = {"Claude control available"}
+                    controls = {"Native question available"}
                     self.assertEqual(
                         first_action(policy, controls | {"Owner away"}), "Defer"
                     )
-                    self.assertEqual(first_action(policy, controls), "AskUserQuestion")
+                    self.assertEqual(first_action(policy, controls), "Select")
 
     def test_executive_decisions_are_independent_and_scope_bound(self):
         skill = read_policy()
@@ -800,6 +830,8 @@ class PackageTests(unittest.TestCase):
                 {"Helper running", "Known answer"},
                 "Answer",
             ),
+            ("One mail address lookup", {"Connector", "Quick fact"}, "Helper"),
+            ("Save an authorized exact draft", {"Draft", "Quick fact"}, "Helper"),
             ("Did PR 12 merge?", {"Quick fact"}, "Answer"),
             (
                 "Fourth metadata call needed",
@@ -825,6 +857,10 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             rules, r"Raw content.*mail.*documents.*logs.*pages.*long thread lists"
         )
+        self.assertRegex(
+            rules, r"Connector.*mail.*calendar.*chat.*document.*first call"
+        )
+        self.assertRegex(rules, r"Draft.*exact.*never send")
         self.assertRegex(rules, r"delegate_task.*async")
         self.assertRegex(rules, r"one line.*end the turn.*without waiting")
         self.assertRegex(

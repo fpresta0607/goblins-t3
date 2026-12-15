@@ -11,38 +11,36 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.2 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.3 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.2.2** release folder and Python 3.10 or newer.
+Use the verified **0.2.3** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-Install adds Goblins, 44 companion skills, an icon and a status template for Claude Code, Codex or both.
+Install adds Goblins, 44 companion skills, an icon and a status template.
+Use the same command for setup and later updates.
 
 ```sh
 python -B install.py install
 ```
 
-**Update** an existing managed installation from the new release folder.
-The preview includes any missing skills in the 45-skill bundle.
-For a smaller selection, add `--bundle core` or `--bundle essentials`.
+On first use, check the detected providers and choose whether to include routing.
+Updates reuse the previous selection and keep custom instructions and skills.
+The older `python -B install.py update` command still works.
+See [Update and roll back](#update-and-roll-back) for manual or previous releases.
 
-```sh
-python -B install.py update
-```
-
-Review the provider selection and proposed changes before confirming.
-Custom skills stay yours and shared routing needs separate permission.
-For a manual core installation or an older release, see [Update and roll back](#update-and-roll-back).
-
-When the selected agent is idle in T3 Code, choose **Restart agent session** and ask in a project thread.
+In a private T3 thread, say
 
 ```text
-$goblins set up
+Set up Goblins
 ```
+
+No prefix is required.
+If discovery is unavailable, ask the agent to read the installed `goblins/SKILL.md` directly.
+Restart an idle session only if needed.
 
 Setup previews your private inbox, managers, named workers and briefings, then applies only what you approve.
 Review the plan and approve only the options you want.
@@ -68,6 +66,12 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.3** · Install and update with one command
+
+- Review fresh installation and routing together.
+- Keep edited rules, shared instruction links and custom companions on updates.
+- Use the question control available in the current session and show the Global CEO view in the private inbox.
 
 **0.2.2** · Global CEO on request
 
@@ -146,7 +150,7 @@ In the project, ask **“Which machines can take this project's next independent
 An existing thread can read the verified skill file immediately, even if the session predates installation.
 Dispatched work needs no restart.
 The optional [routing rule](goblins/routing.txt) helps participating agents find Goblins across chats.
-If a direct thread does not load the skill, mention `$goblins` in the request.
+If a thread does not load the skill, ask it to read the verified installed entry file.
 Installation alone cannot force discovery or move active work.
 See [Set it up](#set-it-up) for exact commands and manual alternatives.
 
@@ -208,7 +212,12 @@ Each manager keeps a timeline and checklist there, with verified worker links, e
 Ask **“Show this project's timeline”** for a timestamped inline snapshot of verified T3 events, parallel work, results and open gates.
 Follow the source links to native Subagents timelines, project threads and PR views for current details.
 The snapshot refreshes only on request.
-For plans, design comparisons and trade-offs, the manager previews and renders a native T3 visual in the project thread.
+For owner-facing visuals the manager sends the absolute file path and height to the thread the owner is reading.
+That thread previews and renders the visual.
+Only the verified private inbox renders Global CEO.
+A manager forwards that request and returns the inbox link.
+If preview times out, check a private local screenshot and still render there.
+Provide the plain text version if rendering is unavailable.
 For example, ask **“Compare list and grid layouts for the catalog and recommend one.”**
 For owner decisions, the manager sends the verified source link, options, recommendation, trade-off and relevant image path when safe.
 Open that thread to see the attachment.
@@ -231,7 +240,10 @@ Start with the actions that need you, then check all managers, including finishe
 Diagnostics show possible missed reports, schedule results, machine load and versions.
 Open pull requests follow, grouped by project.
 The timestamp and coverage note tell you how current and complete the evidence is.
-Goblins previews the inline report with `html_preview` and attaches it with `html_render`, falling back to text.
+Only your verified private Global CEO chat displays this view.
+Requests elsewhere go to that chat and return a link.
+A preview timeout can be checked with a screenshot and does not prevent the inbox from trying `html_render`.
+If rendering is unavailable you get the same facts as text.
 The attached view cannot fetch fresh T3 data by itself.
 No background dashboard is created and approvals stay in T3.
 
@@ -304,6 +316,30 @@ Reuse matching files, shared instructions, chats and schedules, and review local
 | [Codex](https://developers.openai.com/codex/skills/) | `~/.agents/skills/goblins/` | [`~/.codex/AGENTS.md`](https://developers.openai.com/codex/guides/agents-md/) |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/goblins/` | [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory) |
 
+### Provider locations
+
+Except for Claude Code, the clients below can use the same `~/.agents/skills/goblins/SKILL.md` on compatible versions with shared discovery enabled.
+Goblins checks known CLI names and profile directories, never starts an agent and never enables a provider.
+If nothing is detected it offers Codex and Claude Code for review.
+To choose a different scope, cancel and use `python -B install.py install --agent pi antigravity` or substitute your own selection.
+The installer manages automatic routing only for Codex and Claude Code.
+It recognizes known aliases of their instruction files without creating a second copy.
+For other clients use direct invocation or review routing manually.
+
+| CLI selection | Discovery and personal instructions |
+| --- | --- |
+| [antigravity](https://antigravity.google/docs/customization-discovery/) | Shared discovery from CLI 1.5.16. The picker can miss it. Check [AGENTS.md or GEMINI.md](https://antigravity.google/docs/rules/) under `~/.gemini`. |
+| [cursor](https://docs.grok.com/build/agents-window/skills) | Shared skills, [User Rules](https://docs.grok.com/build/agents-window/rules) in settings. |
+| [fx](https://fx.sh/docs/capabilities/skills) | Shared skills, [~/.fx/AGENTS.md](https://fx.sh/docs/configure-fx/project-instructions). |
+| [kiro](https://kiro.dev/docs/skills/) | Check shared discovery on CLI 3.7.1 or newer and [~/.kiro/steering/AGENTS.md](https://kiro.dev/docs/steering/). |
+| [muse](https://dev.meta.ai/docs/muse-code/extending) | Shared discovery can be disabled. Check [user rules](https://dev.meta.ai/docs/muse-code/configuration) in the client. No automatic instruction target assumed. |
+| [opencode](https://opencode.ai/docs/skills/) | Shared skills, [~/.config/opencode/AGENTS.md](https://opencode.ai/docs/instructions/) by default. |
+| [pi](https://github.com/earendil-works/pi/blob/v0.84.3/packages/coding-agent/docs/skills.md) | Shared skills, [~/.pi/agent/AGENTS.md](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/configuration.md) by default. |
+
+These checks establish file support.
+They cannot establish sign-in, native controls, billing, or whether a configured skill override wins.
+Use the effective path for a custom profile.
+
 ### Choose the scope once
 
 The **core** option installs Goblins with its routing file, icon and status template.
@@ -323,7 +359,7 @@ These are fixed local selections, with no downloads or automatic upstream update
 Choosing a smaller bundle on a later run leaves the other installed skills alone.
 No setting, permission or workflow is implied by installing a skill.
 A provider, access to the relevant project, and the actual T3 tools for a particular operation are separate prerequisites.
-CLI detection only reports commands on PATH.
+Use `python -B install.py install --preview --details` for tool availability, files, routing and a local comparison with edited rules.
 Check discovery and available T3 controls in the selected session, including native PR watches or additional authorized providers where required.
 
 ### Preview and activate
@@ -353,9 +389,13 @@ Check that version separately.
 Same-name companion skills with local differences are reported and kept.
 Inspect any preserved version before relying on it.
 Select both providers for shared targets.
-The helper handles symlinks between selected targets and hardlinks between the two known user instruction files.
+The public command checks the named Codex and Claude instruction files and known aliases, including shared agents, Pi and Gemini instructions.
+Unchanged routing is left alone.
+Custom routing stays yours and does not block skill updates.
+A shared routing update lists all affected clients and requires consent.
+Unrecognized hardlinks stop the command before any write.
 For more hardlinks to the very same instructions, first verify every alias and get approval for all affected locations.
-Repeat `--shared-alias <additional-path>` for every extra hardlink on preview, apply, verification and removal.
+For an extra verified alias outside the known locations use `--shared-alias <additional-path>` in each advanced command, including removal.
 The helper checks the file identity and link count and shows the extra destinations before writing.
 Hardlinked instructions are updated in place to keep the links intact, so keep a private backup and close competing editors.
 If the aliases change or any are unknown, stop and reconcile manually.
@@ -409,7 +449,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For a managed installation of 0.2.1, 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.2 folder.
+For a managed installation of 0.2.2, 0.2.1, 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.3 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -419,8 +459,8 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For rollback to [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.2 folder.
+For rollback to [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.3 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.
@@ -490,7 +530,9 @@ Stop on unexpected changes and avoid creating replacement chats, schedules or ma
 Name the project, outcome and limits of each request.
 For example, **“Tell the Storefront manager to keep the current filter layout and continue the approved work.”**
 Global CEO answers known facts and quick checks like “Did PR 12 merge?” directly.
-For raw material or a lookup outside a project that needs more than three calls, one approved read-only helper returns a short answer with sources.
+Global CEO delegates every mail, calendar, chat or document connector request before the first call.
+For an explicitly requested unsent draft it supplies the exact text and allows only address resolution and saving the unchanged draft.
+Other helpers stay read-only, including for raw material and lookups that need more than three calls.
 You can keep talking while it works.
 For substantive project requests Global CEO checks only the owner, project and revision, live work and authority needed to route the request.
 It leaves diagnosis, audits, capacity checks, worker placement and cleanup planning to the manager.
@@ -774,6 +816,15 @@ The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and 
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
 The [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) use no included minutes while this repository is public.
 After checks, `python -B release.py` writes a new versioned ZIP and SHA-256 sidecar in `dist` without replacing a previous archive.
+Before publishing, test the exact install command copied from the website with both downloads pointed at the candidate.
+Use an empty profile and a previous installation with five hardlinks to edited instructions and existing custom companions.
+Exercise Windows PowerShell 5.1, PowerShell 7 and Linux, confirm routing consent, inspect every output line and verify an unchanged repeat.
+Check file identities, custom content, rollback and removal as well as the reported status.
+An internal flag-only test cannot replace this check.
+Repeat with the live website commands in isolated profiles after publication and before updating personal installations.
+Verify the release pins and back up managed files and the receipt privately before a real update.
+Stop if the preview would replace a custom file.
+
 For local edits, also run `git diff --check HEAD` and inspect new files with `git status --short`.
 If available, run `actionlint .github/workflows/validate.yml` and the installed skill validator against `goblins`.
 These checks cannot establish privacy, confirm external links or exercise live T3 delivery.
@@ -832,8 +883,8 @@ This includes a current PR that passed its checks and still needs a merge decisi
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
-Codex uses `request_user_input_async` and Claude Code uses `AskUserQuestion`.
-Only when you’re available and neither control is available does Global CEO offer plain options for you to type in words.
+Use the session’s native question tool, for example `request_user_input_async` on Codex or `AskUserQuestion` on Claude Code.
+If you’re available and no native question control is available, Global CEO offers plain options and invites you to type your choice.
 Answer in any order, or name the project and topic.
 For example, “Accept the Store layout and hold publication” leaves release on hold and changes nothing for Mobile app.
 Passing tests alone accepts no design.

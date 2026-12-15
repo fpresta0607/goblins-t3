@@ -1,6 +1,7 @@
 ## First request
 
-Treat `$goblins set up` as a plain request to this installed skill in the current T3 thread.
+Treat “Set up Goblins” as a request to this skill in the current T3 thread, with no prefix required.
+The older `$goblins set up` phrasing also works where skill mentions are supported.
 On every run, start read-only.
 Check effective skill discovery, optional routing and overrides, available tools, the current project and existing task owners.
 Preview routing in the inbox and placement in the owning project without launching workers.
@@ -29,7 +30,8 @@ Finish with one everyday example such as “What’s blocking this project? Show
 Show one preview covering each selected provider, existing matches, exact changes, required clicks, skips, costs and how to undo.
 Include direct use, inbox and pin, manager scope and names, grouping or private project and icon, status snapshots, away behavior, briefing, missed-failure check, models, linked machines and Labs.
 Use the owner decision rules in [Inbox](inbox.md) in the verified private inbox, or in the initiating private setup thread before an inbox exists.
-Use `request_user_input_async` or `AskUserQuestion` with independent choices together, including a no-change option.
+Use any native question control available in this session, such as `request_user_input_async` or `AskUserQuestion`, otherwise plain text.
+Group independent choices and include a no-change option.
 During declared absence keep the preview pending without prompting.
 Separate grants for each write, schedule, manager, machine and standing preference from native approvals.
 If already matched or requested read-only, report findings and stop.
@@ -77,10 +79,12 @@ The public core at `ce0580ef601e` lacks an installer and companions.
 If only core is present, offer an explicit manual core-only choice or a verified local release and wait for that choice.
 If a full package is incomplete, stop before writes.
 For the complete requested bundle preview `--bundle all` for only the selected installed providers, check overrides and confirm routing separately.
-Verify files, repeat the preview and check discovery and `$goblins set up` before claiming automatic activation.
+Verify files, repeat the preview and check discovery and “Set up Goblins” before claiming automatic activation.
 Inspect provider discovery, custom locations, imported rules and effective overrides before offering changes.
-From the verified extracted release, `python -B install.py install` offers Goblins and 44 companions for Claude Code, Codex or both.
-Use `python -B install.py update` from the new release for an existing managed installation.
+From the verified extracted release, `python -B install.py install` offers Goblins and 44 companions to detected providers or updates the recorded selection.
+The older `python -B install.py update` command still works.
+Keep edited routing and custom companions, even when several providers share one instructions file.
+Before any routing change name every affected provider and obtain explicit permission.
 In flag-only mode review the catalogs and detect existing skills before offering core, the default essentials or all reviewed companions.
 Report detected commands separately from provider discovery, native tool availability, authentication and owner permission.
 Preserve user versions and never fetch replacements automatically.
@@ -99,7 +103,7 @@ Keep chats, settings, permissions, provider choices and schedules unchanged unle
    For each selected provider check its effective entry file and resolve all four links inside the same installed folder.
    If an older entry is loaded, compare it to the intended release, preserve overrides and offer the verified upgrade.
    Hold any affected route on stale, missing or conflicting instructions until reconciled.
-   Verify loading separately in Claude Code and Codex by asking each idle session which entry file, release, setup reference and routing rule apply.
+   Verify loading separately in every selected provider by asking each idle session which entry file, release, setup reference and routing rule apply.
    A matching file alone proves neither discovery nor session activation.
 2. For routing, add the adjacent `routing.txt` once per effective user instructions file, replacing only an approved known older Goblins paragraph and preserving other rules.
    Apply it to each provider that should participate.

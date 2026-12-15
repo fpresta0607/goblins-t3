@@ -2,8 +2,10 @@
 # Keep the closing brace as the last byte. The whole download must parse before execution.
 $actions = Get-Variable -Name args -Scope 1 -ValueOnly
 $GoblinsAction = if ($actions.Count) { $actions[0] } else { 'install' }
-if ($actions.Count -gt 1 -or $GoblinsAction -cnotin 'install', 'update') {
-    throw 'Usage: install.ps1 install|update'
+if ($actions.Count -gt 1 -or $GoblinsAction -cnotin 'install', 'update', 'preview') {
+    [Console]::Error.WriteLine('Use install.ps1 with install, update or preview.')
+    $global:LASTEXITCODE = 2
+    return
 }
 
 $python = $null
@@ -46,7 +48,9 @@ foreach ($candidate in 'python', 'py', 'python3') {
     }
 }
 if (-not $python) {
-    throw 'Python 3.10+ is required. Install it from https://www.python.org/downloads/ and reopen your terminal.'
+    [Console]::Error.WriteLine('Install Python 3.10+ from https://www.python.org/downloads/ and reopen your terminal.')
+    $global:LASTEXITCODE = 1
+    return
 }
 
 $program = @'
@@ -60,26 +64,25 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.2'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.2/' + release + '.zip'
+release = 'goblins-0.2.3'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '1f94eb0397ea799f02582fdfa938cb9f9fbb149bf8f577ae99fadae801fef30a'
+layout = '2daac19aab6718e2a1f59fdff35d2ad8ff23a352ed24efea3dd7a8eba8f376d8'
 
 def download(address, limit):
     try:
         with urlopen(address, timeout=30) as response:
             data = response.read(limit + 1)
-    except (HTTPException, OSError) as error:
-        sys.exit(f'Goblins download failed. Nothing installed ({type(error).__name__}). Check the release and connection.')
+    except (HTTPException, OSError):
+        sys.exit('Goblins download failed - check your connection and retry (Nothing installed).')
     if len(data) > limit:
-        sys.exit('Unexpected release size.')
+        sys.exit('Unexpected release size - get a fresh copy from GitHub.')
     return data
 
-print(f'Downloading {release} from GitHub...', flush=True)
 checksum = download(url + '.sha256', 256).strip()
 data = download(url, 64 * 1024 * 1024)
 if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip'.encode():
-    sys.exit('Goblins SHA-256 verification failed. Nothing installed.')
+    sys.exit('Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed).')
 with tempfile.TemporaryDirectory() as folder:
     try:
         with ZipFile(io.BytesIO(data)) as archive:
@@ -89,19 +92,16 @@ with tempfile.TemporaryDirectory() as folder:
                 or entry.external_attr >> 16 != 0o100644 or entry.compress_type != ZIP_STORED
                 for entry in archive.infolist()
             ):
-                sys.exit('Unexpected Goblins ZIP layout. Nothing installed.')
+                sys.exit('Unexpected Goblins ZIP layout - get a fresh copy from GitHub (Nothing installed).')
             archive.extractall(folder)
-    except (BadZipFile, OSError, ValueError) as error:
-        sys.exit(f'Nothing installed. Cannot extract Goblins ({type(error).__name__}).')
-    print('Verified SHA-256 and release layout.', flush=True)
+    except (BadZipFile, OSError, ValueError):
+        sys.exit('Cannot extract Goblins - check disk space and retry (Nothing installed).')
+    args = ['install', '--preview'] if sys.argv[1] == 'preview' else [sys.argv[1]]
     result = subprocess.run(
-        [sys.executable, '-I', '-B', 'install.py', sys.argv[1]],
+        [sys.executable, '-I', '-B', 'install.py', *args],
         cwd=Path(folder) / release, check=False,
     )
     sys.exit(result.returncode)
 '@
 & $python -I -B -c $program $GoblinsAction
-if ($LASTEXITCODE -ne 0) {
-    throw 'Goblins setup stopped. Review the message above.'
-}
 }

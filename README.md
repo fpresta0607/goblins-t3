@@ -10,38 +10,56 @@ Goblins is an independent, unofficial project for T3 Code.
 
 ## Install
 
-Install adds Goblins, 44 companion skills, an icon and a status template for Claude Code, Codex or both.
+Run the same command to install Goblins or update it.
+A new install offers 44 companion skills, an icon and a status template alongside Goblins.
 
 You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
-Copy the command for your terminal, review the plan and confirm what to install.
+On first use, review the detected providers and choose whether to include routing.
+Updates keep your existing selection and custom rules.
 
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.2/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.2/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.sh | bash
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.2/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.2/install.sh) installer for **0.2.2**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2) and [install it manually](GUIDE.md#preview-and-activate).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.sh) installer for **0.2.3**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3) and [install it manually](GUIDE.md#preview-and-activate).
 
 ## First request
 
-Open a private T3 thread and type
+In a private T3 thread, say
 
 ```text
-$goblins set up
+Set up Goblins
 ```
 
 Setup previews your private inbox, managers, named workers and briefings, then applies only what you approve.
-If your agent can't see the skill yet, restart that idle agent session.
+If the skill is missing, ask your agent to read its installed `goblins/SKILL.md` file or restart that idle agent session.
 
 Try **“What’s blocking this project? Show me the checks and the decisions that need me.”**
+
+## Providers
+
+Goblins installs into one shared skills folder plus a separate folder for Claude Code when selected.
+The checks below used an explicit skill path in T3.
+Automatic discovery varies by CLI version, profile and T3 settings.
+
+| Provider | T3 session tested | If the skill is missing |
+| --- | --- | --- |
+| Codex | Yes | Read `~/.agents/skills/goblins/SKILL.md` |
+| Claude Code | Yes | Read `~/.claude/skills/goblins/SKILL.md` |
+| Antigravity | Yes | Use the shared path if the picker misses it |
+| Cursor, OpenCode, fx, Kiro, Muse, Pi | Untested | Use the shared path if supported, otherwise load the file explicitly |
+
+The [setup guide](GUIDE.md#provider-locations) covers discovery and optional routing.
+Questions use the session's native controls or plain text.
 
 ## How work moves
 
@@ -73,19 +91,9 @@ T3 handles execution, worktrees, questions and approvals.
 
 ## Update
 
-**Windows · PowerShell**
-
-```powershell
-try { & ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.2/install.ps1))) update } catch { throw "Nothing installed. $_" }
-```
-
-**macOS or Linux**
-
-```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.2/install.sh | bash -s -- update
-```
-
-Use the [upgrade guide](GUIDE.md#update-and-roll-back) for earlier versions, manual installs or rollback.
+Run the [install command](#install) again.
+The older update command still works.
+See the [upgrade guide](GUIDE.md#update-and-roll-back) for manual installs or rollback.
 
 ## Remove
 
