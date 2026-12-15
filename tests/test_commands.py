@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import release
 
 ASSETS = ("icon.png", "status.html")
+PUBLISHED_VERSION = "0.1.0"
 
 
 class CommandTests(unittest.TestCase):
@@ -113,14 +114,26 @@ for ($n = {first}; $n -lt {last}; $n++) {{
             self.assertEqual(result.stdout.strip(), str(last - first), phase)
             self.assertEqual(result.stderr, "", phase)
 
+    def prepare_offline_download(self):
+        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
+            shutil.copyfile(self.package.parent / name, self.base / name)
+
     def run_bootstrap(
-        self, action, answers="", *, missing_python=False, success=True, cut=False
+        self,
+        action,
+        answers="",
+        *,
+        missing_python=False,
+        success=True,
+        cut=False,
+        is_detached_pipe=False,
     ):
         windows = os.name == "nt"
         script = ROOT / ("install.ps1" if windows else "install.sh")
         source = script.read_text(encoding="utf-8")
-        mock = """def urlopen(address, timeout):
-    expected = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/goblins-0.1.0.zip'
+        version = release.NAME.removeprefix("goblins-")
+        mock = f"""def urlopen(address, timeout):
+    expected = 'https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/{release.NAME}.zip'
     assert address in (expected, expected + '.sha256')
     return open(address.split('/')[-1], 'rb')"""
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
@@ -158,8 +171,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
                 environment["PATH"] = str(self.base)
             (self.base / "mock.ps1").write_bytes(source.encode("utf-8"))
             script_text = "[IO.File]::ReadAllText('mock.ps1')"
-            version = release.NAME.removeprefix("goblins-")
-            url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/install.ps1"
+            url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
             invocation = next(
                 line
@@ -199,7 +211,7 @@ try {{
             command = [shutil.which("bash"), "-c", source, "--"]
             if action == "update":
                 command.append(action)
-            if cut:
+            if cut or is_detached_pipe:
                 command = [shutil.which("bash")]
                 answers = source
         if not missing_python:
@@ -216,6 +228,7 @@ try {{
             command,
             cwd=self.base,
             env=environment,
+            start_new_session=is_detached_pipe,
             input=answers,
             text=True,
             capture_output=True,
@@ -229,7 +242,9 @@ try {{
     def test_bootstraps_verify_the_same_published_layout(self):
         overview = (ROOT / "README.md").read_text(encoding="utf-8")
         version = release.NAME.removeprefix("goblins-")
-        base = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}"
+        if not version.endswith("-dev"):
+            self.assertEqual(version, PUBLISHED_VERSION)
+        base = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}"
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
             [
@@ -251,30 +266,45 @@ try {{
         self.assertIn(sha256(b"\0".join(names)).hexdigest(), body)
         self.assertFalse({"install.sh", "install.ps1"}.intersection(release.FILES))
 
-    def test_bootstrap_installs_updates_and_keeps_approval_interactive(self):
-        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
-            shutil.copyfile(self.package.parent / name, self.base / name)
+    def test_bootstrap_consent_install_update_and_removal_for_both_providers(self):
+        self.prepare_offline_download()
         for tool in ("codex", "claude"):
             path = self.base / (tool + ".cmd" if os.name == "nt" else tool)
             path.touch(mode=0o755)
         cancelled = self.run_bootstrap("install", "both\nyes\nno\n")
         self.assertNotIn("Open T3 and type", cancelled.stdout)
         self.assertEqual(self.snapshot(), {})
-        for action, answers in (
-            ("install", "both\nno\nyes\n"),
-            ("update", "both\nno\n"),
-        ):
-            with self.subTest(action=action):
-                result = self.run_bootstrap(action, answers)
-                self.assertIn("Codex (codex) on PATH", result.stdout)
-                self.assertIn("Claude Code (claude) on PATH", result.stdout)
-                self.assertEqual(
-                    result.stdout.strip().splitlines()[-1],
-                    'Open T3 and type "$goblins set up"',
-                )
-                self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 90)
-                self.assertFalse(self.rules.exists())
-                self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
+        installed = self.run_bootstrap("install", "both\nno\nyes\n")
+        for folder in (self.codex, self.claude):
+            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
+        self.assertFalse(self.rules.exists())
+        self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
+        before = self.snapshot()
+
+        updated = self.run_bootstrap("update", "both\nno\n")
+        for result in (installed, updated):
+            self.assertIn("Codex (codex) on PATH", result.stdout)
+            self.assertIn("Claude Code (claude) on PATH", result.stdout)
+            self.assertEqual(
+                result.stdout.strip().splitlines()[-1],
+                'Open T3 and type "$goblins set up"',
+            )
+        self.assertIn("No changes planned", updated.stdout)
+        self.assertEqual(self.snapshot(), before)
+        self.run_command(
+            "--agent", "codex", "claude-code", "--bundle", "all", "--verify"
+        )
+        self.run_command("--uninstall")
+        self.assertEqual(self.snapshot(), before)
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
+    def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
+        result = self.run_bootstrap("install", is_detached_pipe=True, success=False)
+        self.assertIn("/dev/tty", result.stderr)
+        self.assertNotIn("Downloading", result.stdout)
+        self.assertEqual(list(self.home.iterdir()), [])
 
     def test_bootstrap_cut_short_never_reaches_the_installation(self):
         if os.name == "posix":
@@ -293,8 +323,7 @@ try {{
             self.assertFalse("GOBLINS_MARKER" in early.stdout + early.stderr)
             self.assertNotEqual(early.returncode, 0)
             self.assertIn("Nothing installed", early.stderr)
-        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
-            shutil.copyfile(self.package.parent / name, self.base / name)
+        self.prepare_offline_download()
         result = self.run_bootstrap(
             "install", "both\nyes\nyes\n", cut=True, success=False
         )
@@ -308,8 +337,7 @@ try {{
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher behavior")
     def test_bootstrap_runs_the_interpreter_behind_a_batch_launcher(self):
-        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
-            shutil.copyfile(self.package.parent / name, self.base / name)
+        self.prepare_offline_download()
         self.environment["TEST_INTERPRETER"] = sys.executable
         launcher = b'@echo off\r\n@"%TEST_INTERPRETER%" %*\r\n'
         (self.base / "python.cmd").write_bytes(launcher)
@@ -425,7 +453,9 @@ try {{
         self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
         self.assertEqual(len(list(self.claude.glob("*/SKILL.md"))), 1)
 
-    def test_recorded_upgrade_preserves_rules_and_custom_skills_and_can_roll_back(self):
+    def test_bootstrap_upgrade_preserves_rules_and_custom_skills_and_can_roll_back(
+        self,
+    ):
         old = self.base / "old release"
         shutil.copytree(self.package, old)
         paths = (
@@ -452,7 +482,8 @@ try {{
         self.assertEqual(self.rules.read_bytes(), before[self.rules])
         companion = self.codex / "pr/SKILL.md"
         self.assertEqual(companion.read_bytes(), before[companion])
-        result = self.run_command("update", answers="both\nyes\nyes\n")
+        self.prepare_offline_download()
+        result = self.run_bootstrap("update", answers="both\nyes\nyes\n")
         self.assertIn("preserve existing companion", result.stdout)
         self.assertEqual(custom.read_bytes(), original[custom])
         for folder in (self.codex, self.claude):
@@ -469,8 +500,11 @@ try {{
             (self.home / ".claude/CLAUDE.md").read_bytes(),
             (self.package / paths[1]).read_bytes(),
         )
-        repeat = self.run_command("update", answers="both\nyes\n")
+        upgraded = self.snapshot()
+        repeat = self.run_bootstrap("update", answers="both\nyes\n")
         self.assertNotIn("Apply these changes", repeat.stdout)
+        self.assertIn("No changes planned", repeat.stdout)
+        self.assertEqual(self.snapshot(), upgraded)
         self.run_command(*flags, "--apply", "--previous", self.package, source=old)
         self.assertEqual(self.snapshot(), before)
         self.run_command("--uninstall", "--apply")

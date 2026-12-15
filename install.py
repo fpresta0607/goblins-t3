@@ -72,7 +72,10 @@ EXTRAS = {
     "tstack": ["catch-up", "file-pr", "leaving-pr-comments", "modernize"],
 }
 RECEIPT = ".goblins-install.json"
-CORE_FILES = ("SKILL.md", "routing.txt", "icon.png", "status.html")
+LEGACY_FILES = ("SKILL.md", "routing.txt")
+PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
+REFERENCE_FILES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
+CORE_FILES = (*PREVIOUS_FILES, *REFERENCE_FILES)
 NEXT_STEP = 'Open T3 and type "$goblins set up"'
 
 
@@ -86,7 +89,7 @@ def ask(prompt):
 def read_package(root, *, allow_legacy=False):
     folder = root / "goblins"
     names = {p.name for p in folder.iterdir()}
-    is_legacy = allow_legacy and names == {"SKILL.md", "routing.txt"}
+    is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
     if folder.is_symlink() or (not is_legacy and names != set(CORE_FILES)):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
     files = {}
@@ -109,10 +112,18 @@ def read_package(root, *, allow_legacy=False):
         or '`mode: "auto"`' not in rule
     ):
         raise ValueError("Unrecognized Goblins package")
-    if is_legacy:
-        if "icon.png" in skill or "status.html" in skill:
-            raise ValueError("Missing assets referenced by the previous release.")
+    if any(name in skill for name in set(CORE_FILES) - names):
+        raise ValueError("Missing files referenced by the previous release.")
+    if "icon.png" not in files:
         return files
+    if not is_legacy:
+        links = re.findall(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)", skill)
+        for name in REFERENCE_FILES:
+            if name not in links:
+                raise ValueError(f"Missing link to {name} in SKILL.md")
+            text = files[name].decode()
+            if "\0" in text or not re.match(r"^#{1,6} \S[^\n]*\n\s*\S", text):
+                raise ValueError(f"Incomplete {name}")
     icon = files["icon.png"]
     if not icon.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") or not icon.endswith(
         b"\0\0\0\0IEND\xaeB\x60\x82"
@@ -427,7 +438,15 @@ def plan_setup(home, args, records):
             raise ValueError(
                 f"Shared destinations changed at {path}. Review before continuing."
             )
+        if key in records and path.name in REFERENCE_FILES and before is None:
+            raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
         if args.rollback and key not in records:
+            if (
+                path.name in REFERENCE_FILES
+                and name in sources
+                and (before is None or before.replace(b"\r\n", b"\n") != sources[name])
+            ):
+                raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
             continue
         recorded = (
             records.get(key) if args.command == "update" or args.rollback else None
@@ -460,7 +479,7 @@ def plan_setup(home, args, records):
                 installed = before if is_icon else before.replace(b"\r\n", b"\n")
                 if (
                     key in records
-                    and path.name in ("icon.png", "status.html")
+                    and path.name in ("icon.png", "status.html", *REFERENCE_FILES)
                     and sha256(before).hexdigest() != records[key]["digest"]
                 ):
                     raise ValueError(f"Local edits in {path}. Reconcile manually.")

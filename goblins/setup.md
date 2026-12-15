@@ -1,0 +1,230 @@
+## First request
+
+Treat `$goblins set up` as a plain request to this installed skill in the current T3 thread.
+On every run, start read-only.
+Check effective skill discovery, optional routing and overrides, available tools, the current project and existing task owners.
+Preview routing in the inbox and placement in the owning project without launching workers.
+Report each authorized environment, provider and project separately, with the evidence or missing prerequisite for each.
+Check inbox privacy, groups, schedules and provider recovery only where relevant and authorized.
+Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
+Follow the inbox PR checks without linking anything during discovery.
+Offer the private Global CEO inbox, shared routing, a role-specific backup and schedules separately, all opt-in.
+Offer safe public issue reporting as a separate, revocable setup choice, off by default.
+Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
+Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
+Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
+The standing grant authorizes no unrelated chats, pins, schedules or project work and by itself makes no thread changes during setup.
+Keep goblin names off by default and offer a separate, revocable standing opt-in only at setup.
+Keep owner preferences private and out of the distributed files.
+Show what works now, what is unknown and a preview of changes with their scope.
+Default to direct project use with no writes.
+Use the inbox decision rules for owner choices, apply only explicitly approved changes, then read back and repeat discovery.
+During authorized setup complete all permitted prerequisites in one pass, recheck after each fix and consolidate only the remaining owner actions once.
+Never expand access, install software silently, change provider or create project copies to make a machine eligible.
+A matching setup needs no changes, test sends, new threads or restarts.
+Finish with one everyday example such as “What’s blocking this project? Show me the threads that need a decision.”
+
+### Guided setup and undo
+
+Show one preview covering each selected provider, existing matches, exact changes, required clicks, skips, costs and how to undo.
+Include direct use, inbox and pin, manager scope and names, grouping or private project and icon, status snapshots, away behavior, briefing, missed-failure check, models, linked machines and Labs.
+Use the owner decision rules in [Inbox](inbox.md) in the verified private inbox, or in the initiating private setup thread before an inbox exists.
+Use `request_user_input_async` or `AskUserQuestion` with independent choices together, including a no-change option.
+During declared absence keep the preview pending without prompting.
+Separate grants for each write, schedule, manager, machine and standing preference from native approvals.
+If already matched or requested read-only, report findings and stop.
+
+Apply the first matching rule per item, then proceed with independent items.
+
+| Finding | Action | Result |
+| --- | --- | --- |
+| Existing match | Reuse | Preserve identity, bindings, choices and overrides. |
+| Unknown state or conflict | Hold | Reconcile partial effects and verify identity before any retry. |
+| No approval | Skip | Leave the item unchanged. |
+| Missing feature | Skip | Explain the version or permission gap once. |
+| Desktop only | Guide | Give the shortest supported menu path and verify after the click. |
+| Approved and supported | Apply | Use the native action, read back and compare against the preview. |
+
+1. Reuse or explicitly launch only the approved top-level inbox via `t3_thread_launch` in the verified destination and use `t3_thread_organize` for the approved pin.
+   Check privacy before sending context.
+   Keep setup in one conversation by passing approved inbox-only steps once to that verified inbox via `t3_thread_send` and requesting a single result.
+   Apply manager mappings and only specifically approved creation or promotion in the right project.
+2. Follow the inbox and settings sections here and [Schedules](schedules.md) for approved actions.
+   Offer the bundled [project icon](icon.png) with the private project and [status template](status.html) for on-demand reports or an existing briefing.
+   Treat away mode as an owner instruction and offer a scheduled safety check separately.
+   Keep the actual time, time zone, model choices, machine approvals and account access personal.
+   Show only outstanding clicks for this version and distinguish unverified outcomes from successes.
+3. Keep the before-state, verified changes, source links and undo steps in one private setup summary.
+   On “Undo my Goblins setup” compare current state to that summary and preview only reversals of unchanged, approved setup effects.
+   With consent revoke grants, pause only newly created schedules, restore prior settings and pins, and detach the icon before removing files.
+   Leave existing or edited items, chats, history and repositories intact.
+   Offer individual native controls for anything else and verify the result.
+   File removal is separate.
+
+## Install and verify
+
+Start with a read-only comparison, including on upgrades.
+Reuse matching files, shared instruction targets, chats, groups and schedules without rewriting them.
+If local edits or conflicting copies exist, report the difference before replacing anything.
+One setup request can cover the owner's chosen providers on this machine.
+Use only a verified release or a reviewed source revision.
+For the full install prompt, resolve and verify the requested repository revision and inspect the files before executing anything.
+The public core at `ce0580ef601e` lacks an installer and companions.
+If only core is present, offer an explicit manual core-only choice or a verified local release and wait for that choice.
+If a full package is incomplete, stop before writes.
+For the complete requested bundle preview `--bundle all` for only the selected installed providers, check overrides and confirm routing separately.
+Verify files, repeat the preview and check discovery and `$goblins set up` before claiming automatic activation.
+Inspect provider discovery, custom locations, imported rules and effective overrides before offering changes.
+From the verified extracted release, `python -B install.py install` offers Goblins and 44 companions for Claude Code, Codex or both.
+Use `python -B install.py update` from the new release for an existing managed installation.
+In flag-only mode review the catalogs and detect existing skills before offering core, the default essentials or all reviewed companions.
+Report detected commands separately from provider discovery, native tool availability, authentication and owner permission.
+Preserve user versions and never fetch replacements automatically.
+Downloading T3 or extracting a release does not install skills.
+Preview the release installer with the chosen providers and `--activate` only for requested routing.
+Without that rule, invoke Goblins explicitly in the project thread.
+Obtain approval for the exact user-level changes before applying them.
+If the helper or Python is missing, use the manual steps below.
+Do not install dependencies implicitly.
+Read back the skill, its four linked references, routing template, icon, status template and any requested rule, compare again for a no-op repeat and distinguish file verification from activation in an agent session.
+Keep chats, settings, permissions, provider choices and schedules unchanged unless separately authorized.
+
+1. Inspect the files before installing.
+   Place the goblins folder in the agent's user skills directory, for example `~/.agents/skills/goblins` for Codex or `~/.claude/skills/goblins` for Claude Code.
+   For agents without skill discovery, point their instructions to the installed `SKILL.md`.
+   For each selected provider check its effective entry file and resolve all four links inside the same installed folder.
+   If an older entry is loaded, compare it to the intended release, preserve overrides and offer the verified upgrade.
+   Hold any affected route on stale, missing or conflicting instructions until reconciled.
+   Verify loading separately in Claude Code and Codex by asking each idle session which entry file, release, setup reference and routing rule apply.
+   A matching file alone proves neither discovery nor session activation.
+2. For routing, add the adjacent `routing.txt` once per effective user instructions file, replacing only an approved known older Goblins paragraph and preserving other rules.
+   Apply it to each provider that should participate.
+   Check skill visibility for the selected provider, environment and project overrides.
+   If automatic discovery needs refreshing, use **Restart agent session** only in an idle session.
+   A dispatched thread can read the verified file immediately without a restart.
+   Verify skill and thread tool access on the next message.
+3. For executive coordination only, reuse one private, pinned, top-level `Global CEO` chat.
+   Default to **No project** unless the owner chose the verified private local project below.
+   If missing, have the owner create and pin it or explicitly authorize those actions.
+   Leave other pins alone.
+   At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
+   Check the thread menu for guest sharing without creating a link and check a monitor separately.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null) and `confirmedOn` (local date).
+   Read back the record, keep it out of projects and releases, and include it in setup undo.
+   Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
+   Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
+   Honor corrections immediately.
+   New evidence of sharing suspends private reports until the owner reconfirms.
+4. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
+   Verify project mapping and run the read-only settings check below.
+   Offer request routing, a daily briefing and a changes-only monitor as separate choices.
+5. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
+   Answer there and check the same project received the selection.
+   A test changes no project files or permissions.
+
+For rollback, restore the previous verified files and rule without reverting unrelated edits, then restart affected idle sessions and verify again.
+For removal from an installer-managed machine, preview `python -B install.py --uninstall`, then repeat with `--apply` after approval.
+If no receipt exists, reconcile the manual additions against the original backup instead.
+Preserve unrelated rules, pre-existing skills, user changes, tools, settings and automations.
+Ask before disabling any schedules and leave chat history intact.
+
+## Organize the private inbox
+
+Inspect all pages of projects and threads before proposing changes.
+Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing monitor by role, project, exact link, pin and task binding.
+Reuse them and stop on ambiguous matches.
+Never create a monitor just to populate a group.
+
+- **No project icon.** The built-in icon can override `faviconPath`.
+  Use the Settings icon picker under **Project settings > Project icon > Choose icon** or **Choose file** if offered.
+  Explain that this affects other No project threads and verify the visible result after any approved change.
+  Never create a project or move an inbox just to change its icon.
+- **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
+  If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
+  If the group tool is unavailable, offer the desktop menu and leave membership unverified until checked.
+  With permission, use `t3_thread_group` to group only the inbox and its separate monitor as **Goblins CEO**.
+  Reuse the verified group ID or create one UUID for both if absent.
+  Stop if there are unrelated members or conflicting groups.
+  Keep only the inbox pinned and use individual thread controls for authorized pin changes.
+  The same group can appear in both **Pinned** and **Active**.
+  Recheck membership, links, projects, pins and unchanged schedule bindings.
+- **Optional private project.** For a dedicated icon, offer a local-only **Goblins CEO** Git project outside the public skill and client repositories.
+  Reuse a matching folder and project after verifying the Git root and absence of remotes.
+  Only on request, initialize a new local repository if needed and register an unregistered folder via `t3_project_create` with an explicit `workspaceRoot`.
+  Never add a remote, push or publish artwork.
+  For the bundled icon or owner-supplied local artwork, use `t3_project_update` with only the project ID and `faviconPath` if supported.
+  Read it back with `t3_project_read` and check the displayed icon where possible.
+  Report rejection or unverified display and offer the native project icon picker.
+- **Moving existing chats.** Only on request, use desktop **Move to project** on each idle thread on the same machine.
+  Files stay behind and future turns use the destination folder.
+  Verify the destination and compare links, thread IDs, group, pins and schedule bindings before and after each move across both projects.
+  Stop on discrepancies and leave schedules, history and other threads intact.
+  Never create a project manager for this private inbox workspace.
+
+## Check project connections
+
+During setup or an explicit project check, first verify the project and its permitted data scope.
+Use its docs, current task and T3 tool settings to list only the connections this work needs.
+Where supported, compare `t3_mcp_servers_read` at environment and project scope without exposing configuration or credential data.
+Look up the project's prior choices before asking anything.
+Use the existing private setup summary to remember an explicit **Not needed** choice by project and connection, with the owner's consent.
+Never ask again or probe that connection unless the owner explicitly reopens it.
+If no durable private record is available, disclose that limit without writing to source control.
+
+Apply the first matching row per connection.
+
+| Finding | Action | Next step |
+| --- | --- | --- |
+| Not needed | Skip | Respect this project's saved choice even if the tool appears later. |
+| Scope unknown or read not approved | Hold | Skip the probe and state the missing permission. |
+| Tool unavailable | Guide | Check Settings > Tools for MCP visibility, the project override and the provider. |
+| Sign-in required | Guide | Open the native sign-in screen only on request and keep credentials there. |
+| In scope | Check | Use the smallest permitted read-only metadata request for that resource. |
+
+Never test by writing, installing a server, exporting data or widening scopes.
+Report connection, actual outcome, affected task and smallest fix without private payloads.
+Distinguish unsupported, untested and failed from working.
+Recheck only the affected read after an authorized fix and continue independent work.
+
+## Check T3 settings
+
+Check the server version with `t3_environment_read`, the client version in About and the tools available to this thread.
+Review the installed Settings categories, including Labs, against the owner's goals and the [current T3 guide](https://t3.codes/docs/project-settings).
+Summarize only relevant controls with their scope, effective value, evidence and any gap or recommended change.
+Use `t3_project_read` and the Settings inheritance indicator to distinguish project overrides from inherited defaults.
+Check the selected machine, checkout, device, provider, permission mode and managed policy before assuming a control works.
+Treat mixed, hidden or unreadable values as unknown.
+If unavailable, identify the native control or prerequisite and leave the dependent option unverified.
+
+- **Visibility.** Check project folders versus Working, thread groups, proactive panels, Subagents, pop-outs and mobile access where supported.
+  Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
+  A notification is a cue to verify the run.
+- **Continuity.** Check background activity, restart recovery, usage limits, eligible fallbacks and pinned workflow models.
+  Verify the default workspace, worktree base and cleanup policy before assigning writers.
+  Check auto-settle and archive status before relying on a persistent thread.
+  Never infer permission to switch accounts, providers or models from a failure.
+- **Access.** Verify provider and tool availability for the requested work, including source control, review and CI.
+  Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
+  **Labs > Agent feedback** controls external product reports to T3 and may allow automatic reporting.
+  Use `t3_feedback` only on explicit request through its native review flow, with a fresh, non-sensitive summary and no transcript.
+
+The check enables nothing and starts no work.
+For an authorized change, re-read the selected scope and apply only differing fields via `t3_environment_preferences_update`, `t3_project_update` or the supported UI.
+Re-read the effective value at that same scope before claiming success.
+Report a mismatch or inaccessible device for verification and keep local preferences private.
+
+### Optional models and reasoning
+
+Read the active thread with `t3_thread_configure` without a selection.
+For new threads, a configured project default takes precedence over T3's remembered selection.
+A model mention requests a delegation target, while a thread mention references context.
+Neither changes the current model.
+Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
+Optional presets include lightweight monitoring, medium effort for managers, task-specific workers and high effort for independent review.
+Keep existing selections unless the owner opts in for that scope, including any explicit child target.
+At setup, offer an optional backup for a named role and scope with an approved provider and model.
+Check the primary and backup against native capabilities and any pinned workflow reviewer before starting.
+If a pin would block recovery, flag it for the owner to resolve before the run.
+Leave provider settings, workflow definitions and recovery controls unchanged.
+Verify provider support, apply only authorized options and read back the effective selection.
+Never guess a per-message switch or broaden permissions.
