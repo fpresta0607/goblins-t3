@@ -16,6 +16,8 @@ Lead with open decisions, then changes and up to three priorities.
 While away, summarize status without asking questions or presenting options.
 Group quiet projects and report coverage.
 Keep the briefing private and read-only.
+Only with a separate current opt-in, follow [Optional GitHub costs](inbox.md#optional-github-costs) in the verified private inbox.
+Keep limits and payer details out of schedule prompts and never add a billing schedule.
 
 ## Optional schedules
 
@@ -54,6 +56,7 @@ Report that check as pending until observed.
 ### Monitor prompt
 
 > Perform a read-only check across authorized local projects.
+> Never query billing or relay costs, limits or warnings in this monitor.
 > Read all pages of `t3_project_list` and of `t3_thread_list` (set `allProjects` and `includeSubagents` on the latter).
 > Use `currentThreadId` and `t3_thread_read` to verify this separate private monitor thread and find its last successful run.
 > Verify exactly one active, private, pinned, top-level Global CEO in this environment, distinct from this monitor.

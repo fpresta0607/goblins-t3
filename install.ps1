@@ -60,10 +60,10 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.0'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.0/' + release + '.zip'
+release = 'goblins-0.2.1'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.1/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = 'a2939efc73765422d8ddb88fd7c420b6ef94a7689e03d828833a5291b50fa377'
+layout = 'fee58af15e145b163a1c947ac9c4dda43da0db71fbb423d269c3819a6deec3b1'
 
 def download(address, limit):
     try:
