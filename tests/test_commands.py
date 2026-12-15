@@ -84,12 +84,15 @@ class CommandTests(unittest.TestCase):
             source = source.rstrip()[:-1]
         environment = self.environment.copy()
         if windows:
-            # PowerShell can write startup caches before the installer runs.
+            # Restrict cold-start module discovery and caches to this shell and fixture.
+            shell = shutil.which(os.environ.get("TEST_POWERSHELL", "powershell.exe"))
+            self.assertIsNotNone(shell, "The selected PowerShell must be installed")
             shell_home = self.base / "shell profile"
             shell_home.mkdir(exist_ok=True)
             environment.update(
                 HOME=str(shell_home),
                 USERPROFILE=str(shell_home),
+                PSModulePath=str(Path(shell).parent / "Modules"),
                 PSModuleAnalysisCachePath=str(shell_home / "ModuleAnalysisCache"),
                 INSTALL_TEST_HOME=str(self.home),
             )
@@ -110,7 +113,7 @@ class CommandTests(unittest.TestCase):
             ).replace(f"irm {url}", script_text)
             self.assertNotIn("https:", invocation)
             command = [
-                shutil.which(os.environ.get("TEST_POWERSHELL", "powershell.exe")),
+                shell,
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
