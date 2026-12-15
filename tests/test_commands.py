@@ -61,16 +61,20 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result
 
-    def run_bootstrap(self, action, answers="", *, missing_python=False, success=True):
+    def run_bootstrap(
+        self, action, answers="", *, missing_python=False, success=True, cut=False
+    ):
         windows = os.name == "nt"
         script = ROOT / ("install.ps1" if windows else "install.sh")
         source = script.read_text(encoding="utf-8")
         mock = """def urlopen(address, timeout):
-    expected = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0-rc.4/goblins-0.1.0-rc.4.zip'
+    expected = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/goblins-0.1.0.zip'
     assert address in (expected, expected + '.sha256')
     return open(address.split('/')[-1], 'rb')"""
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
         source = source.replace("from urllib.request import urlopen", mock)
+        if cut:
+            source = source.rstrip()[:-1]
         environment = self.environment.copy()
         if windows:
             # PowerShell can write startup caches before the installer runs.
@@ -88,18 +92,27 @@ class CommandTests(unittest.TestCase):
                 )
                 environment["PATH"] = str(self.base)
             (self.base / "mock.ps1").write_text(source, encoding="utf-8")
+            script_text = "[IO.File]::ReadAllText((Join-Path $PWD 'mock.ps1'))"
+            invocation = (
+                f"{script_text} | iex"
+                if action == "install"
+                else f"& ([scriptblock]::Create(({script_text}))) update"
+            )
             command = [
                 shutil.which(os.environ.get("TEST_POWERSHELL", "powershell.exe")),
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
                 "$ErrorActionPreference = 'Stop'; "
-                "$env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME; "
-                "& ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PWD 'mock.ps1')))) "
-                + action,
+                "$env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME; " + invocation,
             ]
         else:
-            command = [shutil.which("bash"), "-c", source, "--", action]
+            command = [shutil.which("bash"), "-c", source, "--"]
+            if action == "update":
+                command.append(action)
+            if cut:
+                command = [shutil.which("bash")]
+                answers = source
         if not missing_python:
             paths = [str(self.base), str(Path(sys.executable).parent)]
             if windows:
@@ -126,12 +139,21 @@ class CommandTests(unittest.TestCase):
 
     def test_bootstraps_verify_the_same_published_layout(self):
         overview = (ROOT / "README.md").read_text(encoding="utf-8")
-        for file in ("install.ps1", "install.sh"):
-            url = f"https://raw.githubusercontent.com/fpresta0607/goblins-t3/v{release.NAME.removeprefix('goblins-')}/{file}"
-            lines = [line.rstrip(")") for line in overview.splitlines() if url in line]
-            self.assertEqual(
-                [line.split()[-1] for line in lines], ["install", "update"]
-            )
+        version = release.NAME.removeprefix("goblins-")
+        base = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}"
+        self.assertEqual(
+            [line for line in overview.splitlines() if base in line],
+            [
+                f"irm {base}/install.ps1 | iex",
+                f"curl -fsSL {base}/install.sh | bash",
+                f"& ([scriptblock]::Create((irm {base}/install.ps1))) update",
+                f"curl -fsSL {base}/install.sh | bash -s -- update",
+            ],
+        )
+        self.assertIn("independent, unofficial", overview)
+        self.assertIn(
+            f"Release `{version}`", (ROOT / "goblins/SKILL.md").read_text("utf-8")
+        )
         bash = (ROOT / "install.sh").read_text(encoding="utf-8")
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         body = bash.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
@@ -165,6 +187,16 @@ class CommandTests(unittest.TestCase):
                 self.assertFalse(self.rules.exists())
                 self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
 
+    def test_bootstrap_cut_short_never_reaches_the_installation(self):
+        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
+            shutil.copyfile(self.package.parent / name, self.base / name)
+        result = self.run_bootstrap(
+            "install", "both\nyes\nyes\n", cut=True, success=False
+        )
+        self.assertNotIn("Downloading", result.stdout)
+        self.assertIn("Nothing installed", result.stderr)
+        self.assertEqual(self.snapshot(), {})
+
     @unittest.skipUnless(os.name == "nt", "Windows launcher behavior")
     def test_bootstrap_runs_the_interpreter_behind_a_batch_launcher(self):
         for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
@@ -189,6 +221,7 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("Downloading", missing.stdout)
         failure = self.run_bootstrap("update", success=False)
         self.assertIn("download failed", failure.stderr)
+        self.assertIn("Nothing installed", failure.stderr)
         archive = self.base / f"{release.NAME}.zip"
         with ZipFile(archive, "w") as package:
             package.writestr("../unexpected", b"invalid")
@@ -203,6 +236,7 @@ class CommandTests(unittest.TestCase):
                     "install", "both\nyes\nyes\n", success=False
                 )
                 self.assertIn(error, result.stderr)
+                self.assertIn("Nothing installed", result.stderr)
                 self.assertEqual(self.snapshot(), {})
 
     def snapshot(self):

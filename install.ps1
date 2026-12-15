@@ -1,6 +1,7 @@
-param([string]$Action)
+param([string]$GoblinsAction = 'install')
 
-if ($args.Count -or $Action -cnotin 'install', 'update') {
+& { # Incomplete script? Nothing installed.
+if ($GoblinsAction -cnotin 'install', 'update') {
     throw 'Usage: install.ps1 install|update'
 }
 
@@ -58,17 +59,17 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.1.0-rc.4'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0-rc.4/' + release + '.zip'
+release = 'goblins-0.1.0'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = 'da95e488d52644fd3fb5e275f9e0a934cd010c1f57b8ced65665d067aca00439'
+layout = '59b574c0ea98ad00c62ce850e417f02ea5de9be80fec056a869f190c5c90300f'
 
 def download(address, limit):
     try:
         with urlopen(address, timeout=30) as response:
             data = response.read(limit + 1)
     except (HTTPException, OSError) as error:
-        sys.exit(f'Goblins download failed ({type(error).__name__}). Check the release and connection.')
+        sys.exit(f'Goblins download failed. Nothing installed ({type(error).__name__}). Check the release and connection.')
     if len(data) > limit:
         sys.exit('Unexpected release size.')
     return data
@@ -77,7 +78,7 @@ print(f'Downloading {release} from GitHub...', flush=True)
 checksum = download(url + '.sha256', 256).strip()
 data = download(url, 64 * 1024 * 1024)
 if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip'.encode():
-    sys.exit('Goblins SHA-256 verification failed.')
+    sys.exit('Goblins SHA-256 verification failed. Nothing installed.')
 with tempfile.TemporaryDirectory() as folder:
     try:
         with ZipFile(io.BytesIO(data)) as archive:
@@ -87,10 +88,10 @@ with tempfile.TemporaryDirectory() as folder:
                 or entry.external_attr >> 16 != 0o100644 or entry.compress_type != ZIP_STORED
                 for entry in archive.infolist()
             ):
-                sys.exit('Unexpected Goblins ZIP layout.')
+                sys.exit('Unexpected Goblins ZIP layout. Nothing installed.')
             archive.extractall(folder)
     except (BadZipFile, OSError, ValueError) as error:
-        sys.exit(f'Cannot extract Goblins ({type(error).__name__}).')
+        sys.exit(f'Nothing installed. Cannot extract Goblins ({type(error).__name__}).')
     print('Verified SHA-256 and release layout.', flush=True)
     result = subprocess.run(
         [sys.executable, '-I', '-B', 'install.py', sys.argv[1]],
@@ -98,7 +99,8 @@ with tempfile.TemporaryDirectory() as folder:
     )
     sys.exit(result.returncode)
 '@
-& $python -I -B -c $program $Action
+& $python -I -B -c $program $GoblinsAction
 if ($LASTEXITCODE -ne 0) {
     throw 'Goblins setup stopped. Review the message above.'
+}
 }

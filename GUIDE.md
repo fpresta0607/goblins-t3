@@ -11,7 +11,12 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-Use the verified **0.1.0-rc.4** release folder and Python 3.10 or newer.
+The [one-line commands](README.md#install) download the same fixed scripts attached to this release.
+Use an interactive terminal so you can answer the prompts.
+If a download is interrupted, stop and use a fresh, complete copy.
+The scripts check the ZIP checksum and file list before starting the installer.
+
+Use the verified **0.1.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -64,7 +69,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 ## Release notes
 
-**0.1.0-rc.4** · Talk to one agent. Ship with the team.
+**0.1.0** · Talk to one agent. Ship with the team.
 
 - Manage the 45-skill bundle with one install or update command and a preview before writes.
 - Send work from Global CEO to the right project manager and bring decisions back with selectable answers.
@@ -317,7 +322,11 @@ If a provider or tool is missing, skip that integration and report the gap.
 3. For executive coordination, reuse one private, pinned top-level thread named exactly **Global CEO**, normally under **No project**.
    Create and pin it yourself if missing, or explicitly authorize those actions.
    Check the thread menu for [guest sharing](https://t3.codes/docs/guest-links) on the inbox and any monitor without creating a link.
-   Guests can see messages and agent activity, so confirm both threads are private before routing private information.
+   Guests can see messages and activity.
+   Confirm inbox privacy once in the setup selector and check any monitor separately.
+   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`.
+   Managers use that answer until you correct it or evidence of sharing appears.
+   Undo setup to remove the matching record.
 4. In Global CEO, ask **“Use Goblins to verify my existing project managers without changing anything.”**
    Check each existing `Manager: <project>` against the active T3 project ID, repository and working folder.
    Sidebar groups can span projects and machines, and new threads can inherit a stale group.
@@ -335,7 +344,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For installer-managed RC2 or RC3, run `python -B install.py update` from the extracted RC4 folder.
+For installer-managed RC2 or RC3, run `python -B install.py update` from the extracted 0.1.0 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -345,7 +354,7 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For an RC2 or RC3 rollback, preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the RC4 folder.
+For an RC2 or RC3 rollback, preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.1.0 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.
@@ -733,7 +742,9 @@ For direct project work, routine questions stay in that task thread.
 Managers send every owner decision, routine or consequential, once to the verified private Global CEO via `t3_thread_send` with `mode: "auto"`.
 Before ending a turn, including a worker wake, a manager confirms any new owner action, decision, ready outcome or blocker was delivered or queued.
 If no inbox is configured, the manager reports locally and uses the native selector there when the owner is available.
-If a configured inbox is missing, shared, ambiguous or unverified, the manager reports only a routing gap and pauses the affected step without disclosing the question.
+If the destination is missing, shared, ambiguous or unverified, the manager reports only a routing gap and pauses the affected step.
+If only privacy is unanswered, the manager still sends a safe project label, status and source link before finishing.
+Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
 This includes a current PR that passed its checks and still needs a merge decision.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.

@@ -32,7 +32,7 @@ def check_public_text(text):
         r"|\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b"
         r"|\b[a-z]:[\\/]|/(?:home|Users)/|-----BEGIN [A-Z ]*PRIVATE KEY"
         r"|(?:^|[/\\])skills[/\\]learned[/\\]|(?:codex|claudeAgent)_[\w-]+@"
-        r"|\b(?:environmentId|projectId|scheduledTaskId|providerInstanceId)\s*[:=]\s*['\"][\w.-]+['\"]"
+        r"|\b(?:environmentId|projectId|scheduledTaskId|providerInstanceId|threadId|confirmedOn)['\"]?\s*[:=]\s*['\"][\w.:-]+['\"]"
         r"|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b(?:ssh|t3-environment)://"
         r"|\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{16,}",
         re.IGNORECASE,
@@ -441,6 +441,28 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(inbox, r"every turn.*t3_thread_list.*once")
         self.assertRegex(inbox, r"finished since.*last report.*unreported")
         self.assertRegex(inbox, r"green PR.*ask.*without waiting")
+
+    def test_finished_release_with_unknown_privacy_still_reaches_the_right_inbox(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        ready = {"Release ready", "Inbox privacy unanswered"}
+        for events, expected in (
+            (ready, "Notice"),
+            (ready | {"Missing or unsafe inbox"}, "Hold"),
+            (ready | {"Report already delivered or queued"}, "Skip"),
+            (ready | {"Inbox refused while waiting for owner"}, "Queue"),
+            ({"Release ready", "Dated private confirmation"}, "Inbox"),
+            ({"Dated private confirmation", "New evidence of sharing"}, "Hold"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(route, events), expected)
+        self.assertRegex(route, r"project.*ready for your decision.*blocked.*link")
+        self.assertRegex(skill, r"Global CEO asks once.*native selector")
+        self.assertRegex(
+            skill,
+            r"\.goblins-inbox\.json.*environmentId.*threadId.*private.*confirmedOn",
+        )
+        self.assertFalse(any(".goblins-inbox.json" in path for path in release.FILES))
 
     def test_inbox_uses_selectable_questions_before_plain_text(self):
         skill = SKILL.read_text(encoding="utf-8")
@@ -1001,6 +1023,8 @@ class PackageTests(unittest.TestCase):
             "~/.claude/skills/learned/private/SKILL.md",
             'scheduledTaskId: "example"',
             'projectId: "example"',
+            '{"threadId": "sample"}',
+            '{"confirmedOn": "2000-01-01"}',
             'providerInstanceId: "example"',
             "https://user@host/path",
         ):

@@ -5,7 +5,7 @@ description: Set up Goblins in T3 Code, place approved parallel work across loca
 
 # Goblins for T3 Code
 
-Release `0.1.0-rc.4`.
+Release `0.1.0`.
 
 Work directly in the verified project thread for ordinary tasks.
 Use the optional private inbox for cross-project priorities, manager decisions, briefings and missed failures.
@@ -117,10 +117,14 @@ Keep chats, settings, permissions, provider choices and schedules unchanged unle
    Default to **No project** unless the owner chose the verified private local project below.
    If missing, have the owner create and pin it or explicitly authorize those actions.
    Leave other pins alone.
-   Check the inbox and any monitor for existing guest sharing in each thread's menu without creating a link.
-   A pin, project or Labs toggle alone cannot establish privacy.
-   If sharing is active, stop routing there.
-   If status is unavailable, flag the gap and withhold private information until the owner confirms privacy.
+   At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
+   Check the thread menu for guest sharing without creating a link and check a monitor separately.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null) and `confirmedOn` (local date).
+   Read back the record, keep it out of projects and releases, and include it in setup undo.
+   Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
+   Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
+   Honor corrections immediately.
+   New evidence of sharing suspends private reports until the owner reconfirms.
 4. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
    Verify project mapping and run the read-only settings check below.
    Offer request routing, a daily briefing and a changes-only monitor as separate choices.
@@ -218,7 +222,8 @@ Leave other work untouched.
 
 ### Every dispatch
 
-Prepend the instruction below to every `t3_thread_send` and work brief, including manager requests, steering, child tasks, reviews, handoffs and follow-ups.
+Prepend the instruction below to `t3_thread_send` work briefs, including manager requests, steering, child tasks, reviews, handoffs and follow-ups.
+Never add a path to a minimal privacy notice.
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 Never assume the sender's path or a default applies.
@@ -628,27 +633,34 @@ Even while the owner is away, managers route decisions once as usual and continu
 | Report already delivered or queued | Skip | Keep the decision open without repeating the report. |
 | No inbox configured | Local | Use the native selector here unless the owner is away. |
 | Missing or unsafe inbox | Hold | Pause only dependent work and report a routing gap locally. |
-| Inbox refused while waiting for owner | Queue | Queue the full report once and verify its status. |
+| New evidence of sharing | Hold | Override any prior confirmation and stop private routing. |
+| Inbox refused while waiting for owner | Queue | Queue the same privacy-filtered message once and verify its status. |
+| Inbox privacy unanswered | Notice | Before ending, send only a safe project label, “ready for your decision” or “blocked” and a verified source link. |
+| Dated private confirmation | Inbox | Report the decision, blocker or requested outcome once, even when sharing metadata is unavailable. |
 | Child wake with green PR awaiting owner choice | Inbox | Verify the head and outstanding gates, then send the decision before ending the turn. |
 | Routine manager decision | Inbox | Send even a small owner choice to the verified private Global CEO. |
 | Consequential owner decision | Inbox | Send the scoped choice to the same verified inbox. |
 
 For every inbox route, verify the destination before sending.
-If missing, ambiguous, shared, unreachable or unverified, report only the routing failure without disclosing the question, options or private details.
+If the inbox is missing, ambiguous, known to be shared, unreachable or has an unverified identity, report only the routing failure without disclosing the question, options or private details.
 
 - Use `t3_thread_list` with allProjects and includeSubagents, following nextCursor to the end.
   Identify yourself by currentThreadId and get your source link from T3.
   Require one active pinned top-level thread titled exactly Global CEO in this environment.
   Verify its private location under **No project** or the owner's explicitly selected local inbox project.
   Read relevant threads with `t3_thread_read` before referring to them.
-  Confirm the inbox passed the guest sharing check above and flag any change or uncertainty.
+  Check the local confirmation above.
+  Unknown privacy limits content, never delivery to a verified inbox.
+  Send the minimal notice even for a finished release and omit questions, evidence, paths and private details until confirmed.
+  Global CEO asks once if unanswered, deferring while away, then reconciles pending notices against the current sources.
+  Never ask the privacy question in the manager thread.
   Never send to yourself, a lookalike, a different environment or an unverified recipient.
 - Use `t3_thread_send` with `mode: "auto"` once per decision or consolidated report.
   This lets T3 steer an active turn where supported, start an idle inbox or queue when necessary.
   Only if Global CEO explicitly refuses `auto` because it is waiting for the owner, send the full report once with `mode: "queue"`, verify it queued and continue, never retrying accepted, uncertain or already queued sends.
   Treat a queued delivery as sent and never restart a turn to push an update through.
   Check outstanding questions, previous reports and queued deliveries before sending.
-  Include a short topic, the question, 2 to 4 concrete options, a recommendation and the key trade-off.
+  For a confirmed private inbox, include a short topic, the question, 2 to 4 concrete options, a recommendation and the key trade-off.
   Give the project, revision, evidence and verified source link verbatim.
   Include the verified image path if a relevant image exists and the path is safe to share.
   Otherwise keep sensitive references at source.

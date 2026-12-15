@@ -6,6 +6,8 @@
 
 Goblins is a [skill](goblins/SKILL.md) that helps you run work across T3 Code projects and see which decisions need you.
 
+Goblins is an independent, unofficial project for T3 Code.
+
 ## Install
 
 Install adds Goblins, 44 companion skills, an icon and a status template for Claude Code, Codex or both.
@@ -16,17 +18,17 @@ Copy the command for your terminal, review the plan and confirm what to install.
 **Windows · PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/fpresta0607/goblins-t3/v0.1.0-rc.4/install.ps1 -ErrorAction Stop))) install
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex
 ```
 
-**macOS or Linux · Terminal with curl and bash**
+**macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-(script=$(curl -fsS https://raw.githubusercontent.com/fpresta0607/goblins-t3/v0.1.0-rc.4/install.sh) && bash -c "$script" -- install)
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0-rc.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0-rc.4/install.sh) installer for **0.1.0-rc.4**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0-rc.4) and [install it manually](GUIDE.md#preview-and-activate).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.sh) installer for **0.1.0**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0) and [install it manually](GUIDE.md#preview-and-activate).
 
 ## First request
 
@@ -72,13 +74,13 @@ T3 handles execution, worktrees, questions and approvals.
 **Windows · PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/fpresta0607/goblins-t3/v0.1.0-rc.4/install.ps1 -ErrorAction Stop))) update
+& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1))) update
 ```
 
 **macOS or Linux**
 
 ```sh
-(script=$(curl -fsS https://raw.githubusercontent.com/fpresta0607/goblins-t3/v0.1.0-rc.4/install.sh) && bash -c "$script" -- update)
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash -s -- update
 ```
 
 Use the [upgrade guide](GUIDE.md#update-and-roll-back) for earlier versions, manual installs or rollback.
