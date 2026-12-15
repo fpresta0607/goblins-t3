@@ -5,7 +5,7 @@ description: Set up Goblins in T3 Code, place approved parallel work across loca
 
 # Goblins for T3 Code
 
-Release `0.2.0-dev` (local preview).
+Release `0.2.0`.
 
 Use native T3 tools and existing events.
 Goblins does not intercept system dialogs or monitor conversations while agents are idle.

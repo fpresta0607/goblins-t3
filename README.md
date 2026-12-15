@@ -18,17 +18,17 @@ Copy the command for your terminal, review the plan and confirm what to install.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.0/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.0/install.sh | bash
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.sh) installer for **0.1.0**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0) and [install it manually](GUIDE.md#preview-and-activate).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.0/install.sh) installer for **0.2.0**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0) and [install it manually](GUIDE.md#preview-and-activate).
 
 ## First request
 
@@ -74,13 +74,13 @@ T3 handles execution, worktrees, questions and approvals.
 **Windows · PowerShell**
 
 ```powershell
-try { & ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1))) update } catch { throw "Nothing installed. $_" }
+try { & ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.0/install.ps1))) update } catch { throw "Nothing installed. $_" }
 ```
 
 **macOS or Linux**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash -s -- update
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.0/install.sh | bash -s -- update
 ```
 
 Use the [upgrade guide](GUIDE.md#update-and-roll-back) for earlier versions, manual installs or rollback.

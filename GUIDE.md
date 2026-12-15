@@ -11,14 +11,12 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the published 0.1.0 scripts.
-For the unpublished **0.2.0-dev** preview, test the extracted folder only in an isolated profile.
-No public command installs this preview.
+The [one-line commands](README.md#install) download the 0.2.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.1.0** release folder and Python 3.10 or newer.
+Use the verified **0.2.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -71,7 +69,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 ## Release notes
 
-**0.2.0-dev** · Local development only
+**0.2.0** · Manager handoffs and smaller skill files
 
 - Managers agree on what will unblock a handoff and who will send the result.
   They report unclear or unconfirmed waits and continue independent work.
@@ -92,8 +90,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - **Claude Code** needs a live check that the same session and [prompt ID](https://code.claude.com/docs/en/hooks#common-input-fields) connect the manager's tool results to Stop across wakes and continuations.
 - **Codex** needs a live check that [turn IDs and tool results](https://learn.chatgpt.com/docs/hooks) identify the manager's own sends even when workers share its session.
 - File tests do not establish live skill discovery, cross-project delivery, PR panel behavior or project sign-in.
-  The hosted macOS check awaits the first approved push and pull request.
-  A real Mac with T3 and both agents still needs testing.
+  GitHub-hosted macOS runners tested the installer with both agent folders.
+  T3 on a real Mac remains untested.
 
 **0.1.0** · Talk to one agent. Ship with the team.
 
@@ -373,7 +371,7 @@ If a provider or tool is missing, skip that integration and report the gap.
 ### Update and roll back
 
 Keep the verified old folder and a private backup of the original files and receipt.
-For installer-managed RC2 or RC3, run `python -B install.py update` from the extracted 0.1.0 folder.
+For a managed installation of 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.0 folder.
 For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Never pass an edited installation as the trusted previous release.
 
@@ -383,7 +381,8 @@ Add `--apply` after review.
 Only an exact known previous file or routing paragraph can be replaced automatically.
 Review any differences or imported rules manually and preserve user edits.
 If interrupted, compare every destination before retrying.
-For an RC2 or RC3 rollback, preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.1.0 folder.
+For rollback to [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.0 folder.
 Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
 Verify against the old folder and compare with the backup.
 If the receipt or installed files conflict, stop and preserve them.

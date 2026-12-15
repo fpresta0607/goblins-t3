@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 import release
 
 ASSETS = ("icon.png", "status.html")
-PUBLISHED_VERSION = "0.1.0"
+PUBLISHED_VERSION = "0.2.0"
 
 
 class CommandTests(unittest.TestCase):
@@ -242,8 +242,7 @@ try {{
     def test_bootstraps_verify_the_same_published_layout(self):
         overview = (ROOT / "README.md").read_text(encoding="utf-8")
         version = release.NAME.removeprefix("goblins-")
-        if not version.endswith("-dev"):
-            self.assertEqual(version, PUBLISHED_VERSION)
+        self.assertEqual(version, PUBLISHED_VERSION)
         base = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}"
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
