@@ -140,7 +140,13 @@ def ask(prompt):
         sys.exit("Cancelled. No changes made.")
 
 
-def checked_path(root, path, *, directory=False, linked=False):
+def is_redirect(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def checked_path(root, path, *, directory=False, linked=False, redirects_only=False):
     # Check each parent before looking up its child, including Windows junctions.
     current = root
     for part in path.relative_to(root).parts:
@@ -149,11 +155,12 @@ def checked_path(root, path, *, directory=False, linked=False):
             info = current.lstat()
         except FileNotFoundError:
             return None
-        if stat.S_ISLNK(info.st_mode) or (
-            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        ):
+        if is_redirect(info):
             raise ValueError(f"Review redirected destination manually: {current}")
-        if current != path or directory:
+        if redirects_only:
+            if not stat.S_ISDIR(info.st_mode):
+                return None
+        elif current != path or directory:
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"Expected a directory at {current}")
         elif not stat.S_ISREG(info.st_mode):
@@ -332,10 +339,12 @@ def shared_skill_root(home):
             link = root.lstat()
         except FileNotFoundError:
             continue
+        if not is_redirect(link):
+            continue
         if not stat.S_ISLNK(link.st_mode) and not (
             os.name == "nt" and link.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
         ):
-            continue
+            raise ValueError(f"Review redirected destination manually: {root}")
         # Only accept a direct link to the other known root. Never resolve its target.
         other = "claude-code" if agent == "codex" else "codex"
         destination = PROVIDERS[other][0]
@@ -351,6 +360,20 @@ def shared_skill_root(home):
                     (physical.st_dev, physical.st_ino),
                 )
         raise ValueError(f"Review redirected destination manually: {root}")
+
+
+def check_skill_destinations(home, shared, paths):
+    if shared_skill_root(home) != shared:
+        raise ValueError("Shared skill destinations changed during setup.")
+    if shared:
+        return
+    # An unselected provider can expose the same files through a nested redirect.
+    for folder, _ in PROVIDERS.values():
+        root = home / folder
+        for path in paths:
+            if root != path.parent.parent:
+                sibling = root / path.parent.name / path.name
+                checked_path(home, sibling, redirects_only=True)
 
 
 def skill_aliases(key, shared):
@@ -514,7 +537,8 @@ def plan_setup(home, args, records, custom_claude, shared):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
-                        preserved.append(path)
+                        if path.read_bytes().replace(b"\r\n", b"\n") != sources[file]:
+                            preserved.append(path)
                         continue
                 requested[path] = file
 
@@ -524,23 +548,22 @@ def plan_setup(home, args, records, custom_claude, shared):
         key = path.relative_to(home).as_posix()
         if key in records and path.name in REFERENCE_FILES and before is None:
             raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
-        if args.rollback and key not in records:
-            if (
-                path.name in REFERENCE_FILES
-                and name in sources
-                and (before is None or before.replace(b"\r\n", b"\n") != sources[name])
-            ):
-                raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
-            continue
         if args.uninstall or (args.rollback and name not in sources):
-            after = undo(path, before, records.pop(key))
-            plan[path] = (before, after)
+            if key in records:
+                after = undo(path, before, records.pop(key))
+                plan[path] = (before, after)
             continue
-        recorded = records.get(key) if args.command or args.rollback else None
         after = sources[name]
         is_icon = name == "goblins/icon.png"
+        installed = (
+            before if is_icon or before is None else before.replace(b"\r\n", b"\n")
+        )
+        if args.rollback and key not in records:
+            if name.startswith("goblins/") and installed != after:
+                raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
+            continue
+        recorded = records.get(key) if args.command or args.rollback else None
         if before is not None:
-            installed = before if is_icon else before.replace(b"\r\n", b"\n")
             if (
                 name == "goblins/SKILL.md"
                 and not args.rollback
@@ -600,13 +623,16 @@ def plan_setup(home, args, records, custom_claude, shared):
                 "aliases": skill_aliases(key, shared),
             }
         plan[path] = (before, after)
+    changed = {path for path, (before, after) in plan.items() if before != after}
+    if changed:
+        check_skill_destinations(home, shared, changed)
     if args.details or not args.command:
         show_details(plan, preserved)
     if not args.command:
-        return plan, False
+        return plan, changed, False
     if preserved:
-        print(f"Kept {len(preserved)} custom companion files.")
-    changed = {path for path, (before, after) in plan.items() if before != after}
+        noun = "file" if len(preserved) == 1 else "files"
+        print(f"Kept {len(preserved)} custom companion {noun}.")
     label = "Goblins " + ".".join(map(str, version))
     if not changed:
         print(f"{label} is already up to date.")
@@ -637,7 +663,7 @@ def plan_setup(home, args, records, custom_claude, shared):
     if args.preview:
         print("Preview only. No changes made.")
     if changed and not args.preview:
-        return plan, not fresh
+        return plan, changed, not fresh
 
 
 def legacy_identity(home, paths):
@@ -688,7 +714,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         for path, (before, after) in plan.items():
             if before != after:
                 if verify_roots:
-                    verify_roots()
+                    verify_roots(path)
                 attempted.append(path)
                 write_change(path, before, after, linked_file)
         for path, (_, after) in plan.items():
@@ -832,21 +858,16 @@ def install(home, args):
     }
     override = os.environ.get("CLAUDE_CONFIG_DIR")
     custom_claude = bool(override) and Path(override) != home / ".claude"
-    check_roots = not custom_claude and (
-        not args.uninstall or bool(state["files"].keys() - LEGACY_INSTRUCTIONS)
+    check_roots = not args.uninstall or bool(
+        state["files"].keys() - LEGACY_INSTRUCTIONS
     )
     shared = shared_skill_root(home) if check_roots else None
-
-    def verify_roots(*, recovering=False):
-        if recovering:
-            # A detached alias is harmless for recovery only while the physical root remains.
-            if shared:
-                agent, _, identity = shared
-                root = checked_path(home, home / PROVIDERS[agent][0], directory=True)
-                if not root or (root.st_dev, root.st_ino) != identity:
-                    raise ValueError("Physical skill directory changed during setup.")
-        elif check_roots and shared_skill_root(home) != shared:
-            raise ValueError("Shared skill destinations changed during setup.")
+    if (
+        check_roots
+        and custom_claude
+        and (shared or Path(os.path.abspath(override)) == home / ".agents")
+    ):
+        raise ValueError("Cannot skip Claude Code when both providers share skills.")
 
     records = {}
     legacy = {}
@@ -884,10 +905,23 @@ def install(home, args):
             if not records and not legacy:
                 raise ValueError("No eligible provider selected.")
     setup = plan_setup(home, args, records, custom_claude, shared)
-    verify_roots()
     if not setup:
         return
-    plan, is_upgrade = setup
+    plan, changed, is_upgrade = setup
+
+    def verify_roots(path=None, *, recovering=False):
+        if recovering:
+            # A detached alias is harmless for recovery only while the physical root remains.
+            if shared:
+                agent, _, identity = shared
+                root = checked_path(home, home / PROVIDERS[agent][0], directory=True)
+                if not root or (root.st_dev, root.st_ino) != identity:
+                    raise ValueError("Physical skill directory changed during setup.")
+        elif check_roots:
+            destinations = changed if path is None or path == receipt else (path,)
+            check_skill_destinations(home, shared, destinations)
+
+    verify_roots()
     new_folders = set()
     if args.uninstall:
         for path in plan:
@@ -911,7 +945,7 @@ def install(home, args):
                     if home in p.parents and not checked_path(home, p, directory=True)
                 )
         state["folders"] = sorted(folders | new_folders)
-    if not args.uninstall and all(before == after for before, after in plan.values()):
+    if not args.uninstall and not changed:
         updated = saved
     else:
         updated = (
@@ -937,6 +971,9 @@ def install(home, args):
         print("Verified requested files on disk. Check discovery in T3 separately.")
         return
     if not args.command and not args.apply:
+        if args.uninstall:
+            for key in legacy:
+                print(f"Remove the old Goblins rule if unchanged: {key}")
         print("Preview only. No changes made.")
         return
 

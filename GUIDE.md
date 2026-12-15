@@ -329,6 +329,8 @@ To choose a different scope, cancel and use `python -B install.py install --agen
 
 A custom `CODEX_HOME` does not move shared skills.
 With an unsupported custom `CLAUDE_CONFIG_DIR`, the installer skips only Claude Code and keeps its existing managed files and records.
+If one default skills folder links directly to the other, select both providers so the installer can manage one copy.
+The installer stops before writing if it cannot safely skip a provider sharing that folder or if a link redirects an affected skill or file.
 Check the effective skill location before a manual install.
 Automatic discovery depends on the client version, profile and project overrides.
 File checks cannot confirm sign-in, tool access or discovery in a running session.
@@ -430,6 +432,7 @@ Other chats may need the same request.
 
 Run the [install command](README.md#install) again for a managed upgrade.
 The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.3 folder.
+A download URL that names an older release still downloads that version.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
 A clean repeat prints only `Goblins 0.2.3 is already up to date.`
 
@@ -442,6 +445,7 @@ For rollback to [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v
 Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.3 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
+If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
 For a withdrawn release, maintainers should warn users, withdraw the affected assets and remove the release listing, keep the tag intact, then publish a reviewed fix under a new version.
 Never silently redirect an existing version.
@@ -460,6 +464,7 @@ Leave existing skills, tools, settings, chats and schedules alone.
 ```
 
 Run `python -B install.py --uninstall` to preview.
+The preview lists older rules that may be removed using only the receipt.
 After approval, use one command to remove the recorded skills.
 
 ```sh
@@ -696,7 +701,9 @@ For example, ask **“Work on catalog filters and checkout validation in paralle
 2. For each child, the manager verifies its machine, provider, title, project, parent and direct link, then posts the link with the placement reason.
    A remote link may open read-only until your client is connected.
 3. As each worker finishes, the manager checks the result and posts a short summary with the next step.
-   It investigates failures before new starts, keeps blocked tickets and promptly flags missing evidence.
+   The manager assigns builds, long tests, installations and reviews to workers.
+   Before ending a turn, it assigns each actionable blocker or reports why work cannot continue.
+   For pending PR checks and reviews, the manager uses T3's PR watch and ends the turn.
    Routine progress stays in the parent thread.
    The manager sends every owner decision to the verified private inbox and combines related results with the revision, checks, verified links and who acts next.
 
@@ -799,6 +806,7 @@ Before publishing, check the exact website install commands and the older public
    Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
    Confirm the clean repeat prints one line and changes nothing.
+   Check that failed PowerShell commands return a failure status without adding an exit command to the pipeline.
 3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.
 4. Verify removal with intact and unsafe older rules, then check optional routing consent and undo separately in a private T3 test session.
 

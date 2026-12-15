@@ -1,11 +1,16 @@
 & {
 # Keep the closing brace as the last byte. The whole download must parse before execution.
+function Stop-GoblinsInstall($exitCode) {
+    $global:LASTEXITCODE = $exitCode
+    # Fail the calling pipeline without closing the terminal or printing a second error.
+    throw [System.Management.Automation.PipelineStoppedException]::new()
+}
+
 $actions = Get-Variable -Name args -Scope 1 -ValueOnly
 $GoblinsAction = if ($actions.Count) { $actions[0] } else { 'install' }
 if ($actions.Count -gt 1 -or $GoblinsAction -cnotin 'install', 'update', 'preview') {
     [Console]::Error.WriteLine('Use install.ps1 with install, update or preview.')
-    $global:LASTEXITCODE = 2
-    return
+    Stop-GoblinsInstall 2
 }
 
 $python = $null
@@ -49,8 +54,7 @@ foreach ($candidate in 'python', 'py', 'python3') {
 }
 if (-not $python) {
     [Console]::Error.WriteLine('Install Python 3.10+ from https://www.python.org/downloads/ and reopen your terminal.')
-    $global:LASTEXITCODE = 1
-    return
+    Stop-GoblinsInstall 1
 }
 
 $program = @'
@@ -104,4 +108,5 @@ with tempfile.TemporaryDirectory() as folder:
     sys.exit(result.returncode)
 '@
 & $python -I -B -c $program $GoblinsAction
+if ($LASTEXITCODE -ne 0) { Stop-GoblinsInstall $LASTEXITCODE }
 }

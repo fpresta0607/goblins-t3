@@ -145,9 +145,12 @@ class PublicCommandTests(unittest.TestCase):
         if source.count(transport) != 1:
             raise AssertionError("Cannot isolate the bootstrap download")
         mock = f"""def urlopen(address, timeout):
+    import os
     expected = '{DOWNLOAD}/{release.NAME}.zip'
     if address not in (expected, expected + '.sha256'):
         raise AssertionError('Unexpected release URL')
+    if 'INSTALL_TEST_DOWNLOAD_FAILURE' in os.environ:
+        raise OSError('Offline')
     return open(address.split('/')[-1], 'rb')"""
         source = source.replace(transport, mock)
         (cls.base / script).write_bytes(source.encode())
@@ -208,10 +211,9 @@ class PublicCommandTests(unittest.TestCase):
             )
             invocation = POWERSHELL_UPDATE if is_update else POWERSHELL_INSTALL
             command = rf"""
-$ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion -notlike '{self.version}.*') {{ throw 'Unexpected PowerShell version' }}
 $PSModuleAutoLoadingPreference = 'None'
-Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 $env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME
 function Invoke-RestMethod($Uri) {{
     if ($Uri -cne '{url}/install.ps1' -or $args.Count) {{ throw 'Unexpected bootstrap URL' }}
@@ -219,21 +221,29 @@ function Invoke-RestMethod($Uri) {{
 }}
 if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expected local irm' }}
 {invocation}
-[IO.File]::WriteAllText('returned', [string]$LASTEXITCODE)
-exit $LASTEXITCODE
 """
-            arguments = [self.shell, "-NoProfile", "-Command", command]
-            result = subprocess.run(
-                arguments,
-                cwd=self.base,
-                env=environment,
-                input=answer,
-                capture_output=True,
-                text=True,
-                encoding=encoding,
-                timeout=30,
-                check=False,
-            )
+
+            def run_powershell(stdin, *options):
+                return subprocess.run(
+                    [self.shell, "-NoProfile", *options, "-Command", command],
+                    cwd=self.base,
+                    env=environment,
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                    encoding=encoding,
+                    timeout=30,
+                    check=False,
+                )
+
+            result = run_powershell(answer)
+            if error:
+                # A separate prompt can inspect $? without changing the host exit above.
+                resumed = run_powershell(
+                    '[Console]::WriteLine("success=$? code=$LASTEXITCODE")\n', "-NoExit"
+                )
+                self.assertIn("success=False code=1", resumed.stdout.splitlines())
+                self.assertEqual(resumed.stderr, error)
         else:
             invocation = BASH_UPDATE if is_update else BASH_INSTALL
             command = f"""
@@ -291,12 +301,6 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             result = subprocess.CompletedProcess(
                 arguments, process.returncode, stdout, stderr
             )
-        if os.name == "nt":
-            returned = self.base / "returned"
-            self.assertTrue(returned.is_file(), result.stderr)
-            code = returned.read_text()
-            returned.unlink()
-            self.assertEqual(code, str(result.returncode))
         if probe:
             self.assertTrue(marker.is_file(), result.stderr)
             observed = marker.read_text(encoding="ascii")
@@ -539,20 +543,32 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
     def check_rejected(self, scenario):
         self.links[0].parent.mkdir()
         self.links[0].write_bytes(b"Local policy.\n")
-        if scenario == "redirected skills":
+        if scenario == "missing Python":
+            self.environment["PATH"] = str(self.work)
+            error = "Install Python 3.10+ from https://www.python.org/downloads/ and reopen your terminal."
+        elif scenario == "failed download":
+            self.environment["INSTALL_TEST_DOWNLOAD_FAILURE"] = "1"
+            error = "Goblins download failed - check your connection and retry (Nothing installed)."
+        elif scenario == "redirected skills":
             self.shared.parent.mkdir()
             target = self.profile / "other skills"
             target.mkdir()
             self.redirect_folder(self.shared, target)
-            reason = f"Review redirected destination manually: {self.shared}"
+            error = (
+                f"Setup stopped: Review redirected destination manually: {self.shared}"
+            )
         else:
             target = self.profile / "other receipt"
             target.write_bytes(b'{"files": {}, "folders": []}')
             self.receipt.hardlink_to(target)
-            reason = "Review redirected setup receipt manually."
+            error = "Setup stopped: Review redirected setup receipt manually."
         before = self.snapshot(self.profile)
-        self.run_pipeline("", answer="yes\n", error=f"Setup stopped: {reason}\n")
-        self.assertEqual(self.snapshot(self.profile), before)
+        for is_update in (False, True) if os.name == "nt" else (False,):
+            with self.subTest(is_update=is_update):
+                self.run_pipeline(
+                    "", answer="yes\n", error=error + "\n", is_update=is_update
+                )
+                self.assertEqual(self.snapshot(self.profile), before)
 
     def check_profiles(self, shell, version=None):
         self.shell = shutil.which(shell)
@@ -562,6 +578,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.assertEqual(len(self.skills), 52)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
+        failures = ("redirected skills", "redirected receipt")
+        if os.name == "nt":
+            failures += ("missing Python", "failed download")
         for scenario in (
             "fresh",
             "details",
@@ -571,8 +590,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             "unknown alias",
             "custom Claude",
             "unreadable",
-            "redirected skills",
-            "redirected receipt",
+            *failures,
         ):
             with self.subTest(scenario=scenario):
                 self.profile = self.work / scenario
@@ -586,7 +604,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 self.custom = {}
                 if scenario in ("fresh", "details"):
                     self.check_fresh(should_show_details=scenario == "details")
-                elif scenario in ("redirected skills", "redirected receipt"):
+                elif scenario in failures:
                     self.check_rejected(scenario)
                 else:
                     self.check_upgrade(scenario)

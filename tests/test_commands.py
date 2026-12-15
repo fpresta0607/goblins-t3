@@ -194,8 +194,6 @@ for ($n = {first}; $n -lt {last}; $n++) {{
                 invocation = next(line for line in lines if url in line).replace(
                     f"irm {url}", script_text
                 )
-            if not cut:
-                invocation += "; exit $LASTEXITCODE"
             self.assertNotIn("https:", invocation)
             if cut:
                 # Only the expected parser rejection in the requested shell can pass.
@@ -509,7 +507,10 @@ try {{
             "--apply",
         )
         self.assertEqual(self.snapshot(), old)
-        self.run_command("--uninstall")
+        preview = self.run_command("--uninstall").stdout
+        self.assertIn(
+            "Remove the old Goblins rule if unchanged: .claude/CLAUDE.md", preview
+        )
         self.assertEqual(self.snapshot(), old)
         self.run_command("--uninstall", "--apply")
         self.assert_linked(links, original)
@@ -697,6 +698,170 @@ try {{
                 self.assertEqual(self.snapshot(), before)
         finally:
             detached.rename(self.claude)
+
+    def test_unselected_skill_redirects_block_updates_and_removal(self):
+        previous = shutil.copytree(self.package, self.base / "previous")
+        for name in ("SKILL.md", "routing.txt", "setup.md", "placement.md"):
+            path = previous / "goblins" / name
+            path.write_bytes(path.read_bytes() + b"Earlier release.\n")
+        companion = previous / "companions/pocock/pr/SKILL.md"
+        companion.write_bytes(companion.read_bytes() + b"Earlier release.\n")
+        for provider, sibling, skill, custom in (
+            ("codex", ".claude", "goblins", False),
+            ("claude-code", ".agents", "pr", False),
+            ("codex", ".claude", "pr", True),
+            ("codex", ".claude", "", True),
+        ):
+            with self.subTest(provider=provider, skill=skill, custom=custom):
+                home = self.home / f"{provider}-{skill}-{custom}"
+                home.mkdir()
+                self.environment.update(HOME=str(home), USERPROFILE=str(home))
+                self.environment.pop("CLAUDE_CONFIG_DIR", None)
+                bundle = "essentials" if skill == "pr" else "core"
+                self.run_command(
+                    "--agent", provider, "--bundle", bundle, "--apply", source=previous
+                )
+                target = home / install.PROVIDERS[provider][0] / skill
+                alias = home / sibling / "skills" / skill
+                alias.parent.mkdir(parents=True)
+                self.link_directory(alias, target)
+                if custom:
+                    self.environment["CLAUDE_CONFIG_DIR"] = str(self.base / "private")
+                original = self.snapshot()
+                for arguments in (
+                    ("install",),
+                    ("update",),
+                    ("--uninstall", "--apply"),
+                ):
+                    with self.subTest(arguments=arguments):
+                        result = self.run_command(
+                            *arguments, answers="yes\n", success=False
+                        )
+                        self.assertNotIn("?", result.stdout)
+                        self.assertNotIn("Verified", result.stdout)
+                        self.assertEqual(self.snapshot(), original)
+                        self.assertTrue(alias.samefile(target))
+
+    def test_custom_claude_cannot_share_the_selected_root(self):
+        flags = ("--agent", "pi", "claude-code", "--bundle", "core")
+        self.environment["CLAUDE_CONFIG_DIR"] = str(self.codex.parent)
+        result = self.run_command("install", *flags, answers="yes\n", success=False)
+        self.assertIn("Cannot skip Claude Code", result.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+        for provider in (".agents", ".claude"):
+            with self.subTest(provider=provider):
+                home, root, _ = self.share_skills(provider)
+                self.environment["CLAUDE_CONFIG_DIR"] = str(self.base / "private")
+                result = self.run_command(
+                    "install", *flags, answers="yes\n", success=False
+                )
+                self.assertIn("Cannot skip Claude Code", result.stderr)
+                self.assertNotIn("?", result.stdout)
+                self.assertEqual(list(root.iterdir()), [])
+                self.assertFalse((home / install.RECEIPT).exists())
+
+                del self.environment["CLAUDE_CONFIG_DIR"]
+                self.run_command(*flags, "--apply")
+                original = self.snapshot()
+                self.environment["CLAUDE_CONFIG_DIR"] = str(self.base / "private")
+                self.run_command("--uninstall", "--apply", success=False)
+                self.assertEqual(self.snapshot(), original)
+
+    def test_unselected_file_alias_blocks_only_the_affected_destination(self):
+        folder = self.claude / "goblins"
+        folder.mkdir(parents=True)
+        alias = folder / "routing.txt"
+        self.link_symbolically(alias, self.codex / "goblins/routing.txt")
+        flags = ("--agent", "codex", "--bundle", "core")
+
+        result = self.run_command("install", *flags, answers="yes\n", success=False)
+
+        self.assertIn("redirected destination", result.stderr)
+        self.assertNotIn("?", result.stdout)
+        self.assertFalse(self.codex.exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        alias.unlink()
+        private = self.base / "unrelated"
+        private.write_bytes(b"Custom text")
+        alias.hardlink_to(private)
+        self.link_directory(self.claude / "pr", self.codex / "pr")
+        self.run_command(*flags, "--apply")
+        self.run_command(*flags, "--verify")
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(alias.read_bytes(), b"Custom text")
+        self.assertTrue(alias.samefile(private))
+
+    def test_custom_claude_never_follows_an_unknown_sibling_redirect(self):
+        private = self.base / "private"
+        private.mkdir()
+        self.claude.parent.mkdir()
+        self.link_directory(self.claude, private)
+        self.environment["CLAUDE_CONFIG_DIR"] = str(private)
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
+            stack.enter_context(redirect_stdout(StringIO()))
+            stack.enter_context(
+                patch.object(sys, "argv", ["install.py", "install", "--agent", "pi"])
+            )
+            ask = stack.enter_context(patch.object(install, "ask", return_value="yes"))
+            attempts = self.guard_paths(
+                stack,
+                {
+                    private,
+                    private / "skills",
+                    self.claude / "goblins",
+                    self.rules,
+                    self.claude.parent / "CLAUDE.md",
+                },
+            )
+            with self.assertRaisesRegex(SystemExit, "redirected destination"):
+                install.main()
+            ask.assert_not_called()
+            self.assertEqual(attempts, [])
+        self.assertEqual(list(private.iterdir()), [])
+        self.assertFalse(self.codex.exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+
+    def test_sibling_redirect_added_after_planning_stops_writes(self):
+        for phase in ("consent", "first write"):
+            with self.subTest(phase=phase):
+                self.check_sibling_redirect(phase)
+
+    def check_sibling_redirect(self, phase):
+        write = install.write_change
+        home = self.home / phase
+        self.environment.update(HOME=str(home), USERPROFILE=str(home))
+        folder = home / ".agents/skills/goblins"
+        folder.mkdir(parents=True)
+        alias = home / ".claude/skills/goblins"
+        alias.parent.mkdir(parents=True)
+        writes = []
+
+        def confirm(prompt):
+            if phase == "consent":
+                self.link_directory(alias, folder)
+            return "yes"
+
+        def redirect(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            if after is not None:
+                writes.append(path)
+                if phase == "first write" and len(writes) == 1:
+                    self.link_directory(alias, folder)
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "install", "--agent", "pi"]),
+            patch.object(install, "ask", side_effect=confirm),
+            patch.object(install, "write_change", side_effect=redirect),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, "redirected destination"),
+        ):
+            install.main()
+        self.assertEqual(len(writes), 0 if phase == "consent" else 1)
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertFalse((home / install.RECEIPT).exists())
 
     def test_shared_skill_alias_is_rechecked_during_writes(self):
         self.codex.mkdir(parents=True)
@@ -982,6 +1147,8 @@ try {{
             ask.assert_not_called()
             self.assertNotIn("Private", output.getvalue())
             self.assertNotIn("routing policy", output.getvalue())
+            for key in (".codex/AGENTS.md", ".claude/CLAUDE.md"):
+                self.assertEqual(output.getvalue().count(f"if unchanged: {key}\n"), 1)
             self.assertEqual(output.getvalue().count("already up to date"), 2)
             self.assertEqual(
                 (self.codex / "goblins/SKILL.md").read_bytes(),
@@ -1780,6 +1947,80 @@ try {{
                 self.assertEqual(self.snapshot(), original)
                 path.write_bytes(content)
 
+    def test_rollback_rejects_an_unmanaged_entry_from_a_different_release(self):
+        old = self.make_legacy_core()
+        entry = self.codex / "goblins/SKILL.md"
+        entry.parent.mkdir(parents=True)
+        shutil.copyfile(self.package / "goblins/SKILL.md", entry)
+        flags = ("--agent", "codex", "--bundle", "core")
+        self.run_command(*flags, "--apply")
+        original = self.snapshot()
+        records = json.loads(original[self.home / install.RECEIPT])["files"]
+        self.assertEqual(len(records), 7)
+        self.assertNotIn(entry.relative_to(self.home).as_posix(), records)
+
+        rollback = (*flags, "--rollback", old)
+        for mode in ((), ("--apply",), ("--verify",)):
+            with self.subTest(mode=mode):
+                result = self.run_command(*rollback, *mode, success=False)
+                self.assertIn("matching unmanaged file", result.stderr)
+                self.assertIn("SKILL.md", result.stderr)
+                self.assertEqual(self.snapshot(), original)
+
+        matching = (old / "goblins/SKILL.md").read_bytes().replace(b"\n", b"\r\n")
+        entry.write_bytes(matching)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertEqual(entry.read_bytes(), matching)
+        self.assertEqual(
+            (entry.parent / "routing.txt").read_bytes(),
+            (old / "goblins/routing.txt").read_bytes(),
+        )
+        self.assertEqual(
+            {path.name for path in entry.parent.iterdir()}, set(install.LEGACY_FILES)
+        )
+        entry.write_bytes(original[entry])
+        mixed = self.snapshot()
+        self.run_command(*rollback, "--verify", success=False)
+        self.assertEqual(self.snapshot(), mixed)
+
+    def test_rollback_checks_unmanaged_target_core_but_skips_custom_companions(self):
+        old = shutil.copytree(self.package, self.base / "previous")
+        entry = old / "goblins/SKILL.md"
+        entry.write_bytes(
+            entry.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.2")
+        )
+        folder = shutil.copytree(self.package / "goblins", self.codex / "goblins")
+        (folder / "SKILL.md").unlink()
+        custom = self.codex / "pr/SKILL.md"
+        custom.parent.mkdir()
+        custom.write_bytes(b"My companion")
+        unmanaged = self.snapshot()
+        self.run_command("--agent", "codex", "--bundle", "core", "--apply")
+        rollback = ("--agent", "codex", "--rollback", old)
+        original = self.snapshot()
+        for path in unmanaged:
+            if path == custom:
+                continue
+            with self.subTest(name=path.name):
+                if path.name == "icon.png":
+                    path.write_bytes(original[path].replace(b"\r\n", b"\n"))
+                else:
+                    path.unlink()
+                changed = self.snapshot()
+                result = self.run_command(*rollback, "--apply", success=False)
+                self.assertIn("matching unmanaged file", result.stderr)
+                self.assertEqual(self.snapshot(), changed)
+                path.write_bytes(original[path])
+
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertEqual((folder / "SKILL.md").read_bytes(), entry.read_bytes())
+        self.assertEqual(custom.read_bytes(), original[custom])
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 2)
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), unmanaged)
+
     def test_rollback_to_two_files_only_removes_managed_assets(self):
         old = self.make_legacy_core()
         shared = self.claude / "goblins/icon.png"
@@ -1829,6 +2070,28 @@ try {{
                 (self.package / "goblins" / name).read_bytes(),
             )
         self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), original)
+
+    def test_repeat_counts_only_different_unmanaged_companions_as_custom(self):
+        companion = self.codex / "pr/SKILL.md"
+        companion.parent.mkdir(parents=True)
+        source = self.package / "companions/pocock/pr/SKILL.md"
+        companion.write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
+        self.run_command("install", "--agent", "codex", answers="yes\n")
+        state = json.loads((self.home / install.RECEIPT).read_bytes())
+        self.assertNotIn(".agents/skills/pr/SKILL.md", state["files"])
+
+        current = f"Goblins {PUBLISHED_VERSION} is already up to date.\n"
+        original = self.snapshot()
+        self.assertEqual(self.run_command("install").stdout, current)
+        self.assertEqual(self.snapshot(), original)
+
+        companion.write_bytes(b"Local companion")
+        original = self.snapshot()
+        self.assertEqual(
+            self.run_command("update").stdout,
+            "Kept 1 custom companion file.\n" + current,
+        )
         self.assertEqual(self.snapshot(), original)
 
     def test_local_changes_are_never_silently_replaced(self):

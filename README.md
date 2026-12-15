@@ -94,7 +94,8 @@ T3 handles execution, worktrees, questions and approvals.
 ## Update
 
 Run the [install command](#install) again.
-The older update command still works.
+The installer still accepts `update`.
+If a saved command names an older release, use the command above to get 0.2.3.
 Remove routing and instruction alias options from older scripts.
 See the [upgrade guide](GUIDE.md#update-and-roll-back) for manual installs or rollback.
 
