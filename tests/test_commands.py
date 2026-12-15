@@ -93,11 +93,15 @@ class CommandTests(unittest.TestCase):
                 environment["PATH"] = str(self.base)
             (self.base / "mock.ps1").write_text(source, encoding="utf-8")
             script_text = "[IO.File]::ReadAllText((Join-Path $PWD 'mock.ps1'))"
-            invocation = (
-                f"{script_text} | iex"
-                if action == "install"
-                else f"& ([scriptblock]::Create(({script_text}))) update"
-            )
+            version = release.NAME.removeprefix("goblins-")
+            url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/install.ps1"
+            lines = (ROOT / "README.md").read_text("utf-8").splitlines()
+            invocation = next(
+                line
+                for line in lines
+                if url in line and (" update " in line) == (action == "update")
+            ).replace(f"irm {url}", script_text)
+            self.assertNotIn("https:", invocation)
             command = [
                 shutil.which(os.environ.get("TEST_POWERSHELL", "powershell.exe")),
                 "-NoProfile",
@@ -144,9 +148,9 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
             [
-                f"irm {base}/install.ps1 | iex",
+                f'try {{ irm {base}/install.ps1 | iex }} catch {{ throw "Nothing installed. $_" }}',
                 f"curl -fsSL {base}/install.sh | bash",
-                f"& ([scriptblock]::Create((irm {base}/install.ps1))) update",
+                f'try {{ & ([scriptblock]::Create((irm {base}/install.ps1))) update }} catch {{ throw "Nothing installed. $_" }}',
                 f"curl -fsSL {base}/install.sh | bash -s -- update",
             ],
         )

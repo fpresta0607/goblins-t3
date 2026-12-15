@@ -18,7 +18,7 @@ Copy the command for your terminal, review the plan and confirm what to install.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex
+try { irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex } catch { throw "Nothing installed. $_" }
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
@@ -74,7 +74,7 @@ T3 handles execution, worktrees, questions and approvals.
 **Windows · PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1))) update
+try { & ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1))) update } catch { throw "Nothing installed. $_" }
 ```
 
 **macOS or Linux**
