@@ -1,0 +1,1543 @@
+"""Offline checks for the files installers read or copy."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "goblins"
+OVERVIEW = ROOT / "README.md"
+GUIDE = ROOT / "GUIDE.md"
+ICON = PACKAGE / "icon.png"
+STATUS = PACKAGE / "status.html"
+SKILL = PACKAGE / "SKILL.md"
+ROUTING = PACKAGE / "routing.txt"
+sys.path.insert(0, str(ROOT))
+
+import install
+import release
+
+
+def check_public_text(text):
+    private = re.compile(
+        r"t3-thread:|mcp:launch:|thread:delegated-task:|file://|https?://[^\s/]+@"
+        r"|\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b"
+        r"|\b[a-z]:[\\/]|/(?:home|Users)/|-----BEGIN [A-Z ]*PRIVATE KEY"
+        r"|(?:^|[/\\])skills[/\\]learned[/\\]|(?:codex|claudeAgent)_[\w-]+@"
+        r"|\b(?:environmentId|projectId|scheduledTaskId|providerInstanceId|threadId|confirmedOn)['\"]?\s*[:=]\s*['\"][\w.:-]+['\"]"
+        r"|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b(?:ssh|t3-environment)://"
+        r"|\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{16,}",
+        re.IGNORECASE,
+    )
+    for number, line in enumerate(text.splitlines(), 1):
+        if private.search(line):
+            raise ValueError(
+                f"Possible private or machine-specific content on line {number}"
+            )
+
+
+def check_skill(text):
+    # The package uses a flat header with two single-line fields.
+    header = re.match(r"\A---\n(.+?)\n---\n", text, re.DOTALL)
+    if not header or not text[header.end() :].strip():
+        raise ValueError("Missing skill header or body")
+    fields = header[1].splitlines()
+    if len(fields) != 2 or f"name: {PACKAGE.name}" not in fields:
+        raise ValueError("Expected a matching name and a description")
+    fields.remove(f"name: {PACKAGE.name}")
+    description = fields[0].removeprefix("description: ")
+    if (
+        description == fields[0]
+        or not 1 <= len(description) <= 1024
+        or not description[0].isalpha()
+        or re.search(r":(?:\s|$)|\s#", description)
+    ):
+        raise ValueError("Expected a plain single-line YAML description")
+
+
+def check_routing(text):
+    if not text.startswith("- ") or any(
+        not line.startswith("  ") for line in text.splitlines()[1:]
+    ):
+        raise ValueError("Expected a single routing bullet")
+    for token in (PACKAGE.name, "t3_thread_send", 'mode: "auto"'):
+        if text.count(f"`{token}`") != 1:
+            raise ValueError(f"Expected one routing reference to {token}")
+
+
+def check_links(path, text):
+    targets = set()
+    for destination in re.findall(r"\]\(([^)\n]*)\)", text):
+        url = urlsplit(destination)
+        if url.scheme == "https" and url.hostname:
+            continue
+        relative = unquote(url.path)
+        if (
+            not destination
+            or url.scheme
+            or url.netloc
+            or relative.startswith("/")
+            or "\\" in relative
+        ):
+            raise ValueError("Invalid or nonportable link")
+        target = path.parent if relative else path
+        for part in Path(relative).parts:
+            if part == "..":
+                target = target.parent
+            else:
+                # Check the spelling even on case-insensitive filesystems.
+                if not target.is_dir() or part not in {
+                    p.name for p in target.iterdir()
+                }:
+                    raise ValueError("Missing or incorrectly capitalized link")
+                target = target / part
+            if not target.is_relative_to(ROOT) or target.is_symlink():
+                raise ValueError("Link outside the package repository")
+        targets.add(target)
+        if url.fragment:
+            if target not in (OVERVIEW, GUIDE, SKILL):
+                raise ValueError("Unexpected anchor target")
+            headings = re.findall(
+                r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.MULTILINE
+            )
+            if unquote(url.fragment) not in {
+                h.lower().replace(" ", "-") for h in headings
+            }:
+                raise ValueError("Missing heading")
+    if path in (OVERVIEW, GUIDE) and not {SKILL, ROUTING} <= targets:
+        raise ValueError("README must link both installable files")
+
+
+def check_schedules(text):
+    examples = {}
+    for line in text.splitlines():
+        if "fixed_time" in line or "everyMs:" in line:
+            kind = "daily" if "fixed_time" in line else "monitor"
+            if kind == "monitor" and not re.search(r"\binterval\b", line):
+                raise ValueError("Monitor requires an interval schedule")
+            if kind in examples:
+                raise ValueError(f"Duplicate {kind} schedule example")
+            examples[kind] = sorted(
+                re.findall(
+                    r"\b(bindToCurrentThread|freshSession|everyMs):\s*(\w+)", line
+                )
+            )
+    if examples != {
+        "daily": [("bindToCurrentThread", "true"), ("freshSession", "false")],
+        "monitor": [
+            ("bindToCurrentThread", "false"),
+            ("everyMs", str(15 * 60 * 1000)),
+            ("freshSession", "true"),
+        ],
+    }:
+        raise ValueError(
+            "Check briefing and monitor destinations, sessions and interval"
+        )
+
+
+def check_monitor(text):
+    prompt = "\n".join(re.findall(r"^> (.+)$", text, re.MULTILINE))
+    allowed = {
+        "t3_project_list",
+        "t3_thread_list",
+        "t3_thread_read",
+        "t3_queue",
+        "pull_request_read",
+        "t3_thread_send",
+    }
+    tools = re.findall(r"`([a-z][a-z0-9]*_\w+|AskUserQuestion)`", prompt)
+    if (
+        set(tools) - allowed
+        or tools.count("t3_thread_send") != 1
+        or "t3_queue" not in tools
+    ):
+        raise ValueError("Check monitor tools and consolidated report")
+    options = re.findall(r"""\b(action|mode)["']?\s*:\s*["']?(\w+)""", prompt)
+    if sorted(options) != [("action", "list"), ("mode", "auto")]:
+        raise ValueError("Check monitor delivery and queue access")
+
+
+def first_action(section, events):
+    rules = re.findall(
+        r"^ *\| ([^|\n]+) \| `?(\w+)`? \| [^|\n]+ \|$", section, re.MULTILINE
+    )
+    return next((action for event, action in rules if event in events), None)
+
+
+class PackageTests(unittest.TestCase):
+    def test_guided_setup_is_scoped_reversible_and_idempotent(self):
+        setup = (
+            SKILL.read_text(encoding="utf-8")
+            .split("### Guided setup and undo")[1]
+            .split("## Install")[0]
+        )
+        for finding, expected in (
+            ("Existing match", "Reuse"),
+            ("No approval", "Skip"),
+            ("Missing feature", "Skip"),
+            ("Unknown state or conflict", "Hold"),
+            ("Desktop only", "Guide"),
+            ("Approved and supported", "Apply"),
+        ):
+            with self.subTest(finding=finding):
+                self.assertEqual(
+                    first_action(setup, {finding, "Approved and supported"}), expected
+                )
+        self.assertRegex(
+            setup,
+            r"(?s)one preview.*no-change option.*read back.*Undo my Goblins setup",
+        )
+
+    def test_snapshot_is_private_without_a_live_connection(self):
+        policy = (
+            SKILL.read_text(encoding="utf-8")
+            .split("### On-demand status")[1]
+            .split("### Reports")[0]
+        )
+        for request, expected in (
+            ("Private scope unverified", "Hold"),
+            ("Link a PR to the inbox", "Source"),
+            ("Open PR or diff", "Offer"),
+            ("Missing HTML tools", "Text"),
+            ("Approved snapshot", "Render"),
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(
+                    first_action(policy, {request, "Approved snapshot"}), expected
+                )
+        self.assertLess(policy.index("html_preview"), policy.index("html_render"))
+        template = STATUS.read_text(encoding="utf-8")
+        self.assertNotRegex(
+            template, r"(?i)://|<script|<iframe|\bon\w+\s*=|@import|url\("
+        )
+        for field in (
+            "SNAPSHOT_TIME_WITH_ZONE",
+            "MANAGER_NAME",
+            "MANAGER_RUNTIME",
+            "WORKER_NAME",
+            "WORKER_RUNTIME",
+            "MANAGER_PR_CHECKS",
+            "MANAGER_DECISIONS",
+            "MACHINE_PRESSURE",
+        ):
+            self.assertIn("{{" + field + "}}", template)
+        body = template.split("<body>")[1].split("</body>")[0]
+        for tag in ("h3", "dd", "pre"):
+            values = re.findall(rf"<{tag}\b[^>]*>(.*?)</{tag}>", body, re.DOTALL)
+            self.assertTrue(values)
+            for value in values:
+                self.assertRegex(value, r"^\{\{[A-Z_]+\}\}$")
+
+    def test_installer_files(self):
+        self.assertEqual(set(PACKAGE.iterdir()), {SKILL, ROUTING, ICON, STATUS})
+        for path in (ROOT / name for name in release.FILES):
+            with self.subTest(file=path.name):
+                self.assertFalse(path.is_symlink())
+                if path.suffix in {".png", ".webp"}:
+                    continue
+                text = path.read_text(encoding="utf-8")
+                check_public_text(text)
+                if path.name == "CATALOG.md" or (
+                    path.name == "SKILL.md" and path != SKILL
+                ):
+                    check_links(path, text)
+                if path.name == "SKILL.md":
+                    self.assertRegex(
+                        text,
+                        rf"^---\nname: {re.escape(path.parent.name)}\ndescription: .+\n---\n",
+                    )
+
+    def test_install_and_update_match_the_release(self):
+        guide = GUIDE.read_text(encoding="utf-8")
+        skill = SKILL.read_text(encoding="utf-8")
+        version = release.NAME.removeprefix("goblins-")
+        intro, notes = guide.split("## Release notes", 1)
+        for section in (intro, notes, skill):
+            self.assertIn(version, section)
+        self.assertIn(f"{len(install.companions('all'))} companion", intro)
+        for action in ("install", "update"):
+            command = f"python -B install.py {action}"
+            self.assertIn(f"```sh\n{command}\n```", intro)
+            self.assertIn(command, skill)
+        self.assertLess(
+            intro.index("install.py install"), intro.index("$goblins set up")
+        )
+
+    def test_fresh_routing_matches_managers_and_native_questions(self):
+        rule = ROUTING.read_text(encoding="utf-8")
+        self.assertNotIn("never a required hop", rule)
+        self.assertIn("standing setup grant", rule)
+        self.assertIn("other new chats and schedules", rule)
+        self.assertIn("all owner decisions", rule)
+        for tool in ("request_user_input_async", "AskUserQuestion"):
+            self.assertIn(tool, rule)
+
+    def test_issue_reporting_is_available_without_the_retro_companion(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertRegex(skill, r"issue reporting.*off by default")
+        report = skill.split("## Report a Goblins issue")[1].split("## ")[0]
+        self.assertIn("fpresta0607/goblins-t3", report)
+        self.assertLess(report.index("refuse"), report.index("Search open issues"))
+        self.assertLess(
+            report.index("Search open issues"), report.index("create_issue")
+        )
+        self.assertIn("exact safe title and body or comment", report)
+        self.assertIn("manual duplicate check", report)
+        self.assertIn("Local-only work stays offline", report)
+
+    def test_skill_and_routing(self):
+        check_skill(SKILL.read_text(encoding="utf-8"))
+        check_routing(ROUTING.read_text(encoding="utf-8"))
+
+    def test_setup_request_is_a_read_only_preview_on_every_run(self):
+        guide = GUIDE.read_text(encoding="utf-8")
+        first = (
+            SKILL.read_text(encoding="utf-8")
+            .split("## First request\n")[1]
+            .split("### Guided setup")[0]
+        )
+        self.assertIn("\n$goblins set up\n", guide)
+        self.assertIn("$goblins set up", first)
+        self.assertRegex(
+            first, r"(?s)read-only.*preview.*explicitly approved.*read back"
+        )
+        self.assertRegex(first, r"matching setup.*no changes")
+        self.assertNotRegex(
+            first, r"\x60(?:t3_thread_launch|schedule_task|--apply)\x60"
+        )
+
+    def test_owner_and_recovery_decision_tables(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        rows = dict(re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", skill, re.MULTILINE))
+        cases = {
+            "Requested new project thread": ("verified", "independent", "worktree"),
+            "Bounded parallel work": ("interactive", "links", "outcomes", "parent"),
+            "Unavailable grouping": ("unknown", "unchanged"),
+            "Stale group": ("authorization", "thread alone"),
+            "Work already completed": ("verify", "ignore duplicate", "findings"),
+            "Native retry or resume pending": ("t3", "do not start", "backup"),
+            "Unclear provider error": (
+                "connection",
+                "sign-in",
+                "subscription",
+                "without guessing",
+            ),
+            "Confirmed quota exhaustion": ("hold", "verified reset", "zone", "unknown"),
+            "Pinned or incompatible workflow": ("preserve", "gates", "cannot clear"),
+            "No authorized backup": ("hold", "once", "source link", "owner", "action"),
+            "Eligible backup": (
+                "preauthorized",
+                "role",
+                "available",
+                "t3",
+                "workflow",
+                "fresh independent",
+                "revision",
+                "scope",
+                "checks",
+                "approvals",
+            ),
+            "Reset or native wake": (
+                "recheck",
+                "availability",
+                "completed effects",
+                "pending retries",
+                "only unfinished",
+                "once",
+            ),
+        }
+        for situation, safeguards in cases.items():
+            with self.subTest(situation=situation):
+                self.assertIn(situation, rows)
+                for guard in safeguards:
+                    self.assertIn(guard, rows[situation].lower())
+        self.assertLess(
+            skill.index("| Work already completed |"),
+            skill.index("| Eligible backup |"),
+        )
+        self.assertLess(
+            skill.index("| Native retry or resume pending |"),
+            skill.index("| Eligible backup |"),
+        )
+
+    def test_native_visibility_and_permission_boundaries(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        mapping = skill.split("## Verify project mapping\n")[1].split("\n## ")[0]
+        workers = skill.split("## Delegate from the owning project thread\n")[1].split(
+            "\n## "
+        )[0]
+        recovery = skill.split("## Provider recovery\n")[1].split("\n## ")[0]
+        for token in (
+            "projectId",
+            "t3_thread_read",
+            "generateTitle: false",
+            "Remove from group",
+        ):
+            self.assertIn(token, mapping)
+        self.assertRegex(mapping, r"inherit.*across projects.*Global CEO")
+        self.assertRegex(
+            mapping, r"(?i)delegated tasks.*workflow steps.*outside groups"
+        )
+        self.assertRegex(workers, r"(?s)parentThreadId.*readOnly.*withhold.*link")
+        self.assertIn("Ctrl+K > Open workflows > All runs", workers)
+        self.assertRegex(recovery, r"(?i)do not retry.*until availability")
+        self.assertRegex(
+            recovery, r"(?i)never.*paid credentials.*rerun builds.*approvals"
+        )
+        self.assertRegex(recovery, r"(?i)cannot act while idle.*no timer")
+
+    def test_manager_routes_all_owner_decisions_but_keeps_controls_at_source(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        self.assertRegex(route, r"Never ask.*manager thread")
+        self.assertRegex(
+            route, r"missing.*ambiguous.*shared.*unverified.*without disclosing"
+        )
+        self.assertRegex(
+            route, r"one active pinned top-level thread titled exactly Global CEO"
+        )
+        self.assertRegex(route, r't3_thread_send.*mode: "auto".*once')
+        self.assertRegex(route, r"question.*2 to 4.*recommendation.*trade-off")
+        self.assertRegex(route, r"project.*revision.*evidence.*source link")
+        self.assertRegex(route, r"verified.*image path.*if.*relevant")
+        self.assertRegex(route, r"queued.*sent.*never restart")
+        for decision in ("Routine manager decision", "Consequential owner decision"):
+            for events, expected in (
+                ({decision}, "Inbox"),
+                ({decision, "Missing or unsafe inbox"}, "Hold"),
+                ({decision, "Managed child"}, "Parent"),
+                ({decision, "Secret, access, sign-in or approval"}, "Source"),
+            ):
+                with self.subTest(events=events):
+                    self.assertEqual(first_action(route, events), expected)
+        self.assertEqual(first_action(route, {"Routine direct task input"}), "Local")
+
+    def test_manager_and_inbox_close_the_reporting_gap_after_a_worker_wake(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        wake = {"Child wake with green PR awaiting owner choice"}
+        for events, outcome in (
+            (wake, "Inbox"),
+            (wake | {"Inbox refused while waiting for owner"}, "Queue"),
+            (wake | {"Report already delivered or queued"}, "Skip"),
+            (wake | {"No inbox configured"}, "Local"),
+            (wake | {"Missing or unsafe inbox"}, "Hold"),
+            (wake | {"Secret, access, sign-in or approval"}, "Source"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(route, events), outcome)
+        self.assertNotIn("leave ordinary completion to native notifications", skill)
+        self.assertRegex(skill, r"Before ending every manager turn.*t3_thread_send")
+        self.assertRegex(skill, r"confirm.*delivered or queued")
+        inbox = skill.split("## In Global CEO\n")[1]
+        self.assertRegex(inbox, r"every turn.*t3_thread_list.*once")
+        self.assertRegex(inbox, r"finished since.*last report.*unreported")
+        self.assertRegex(inbox, r"green PR.*ask.*without waiting")
+
+    def test_finished_release_with_unknown_privacy_still_reaches_the_right_inbox(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        ready = {"Release ready", "Inbox privacy unanswered"}
+        for events, expected in (
+            (ready, "Notice"),
+            (ready | {"Missing or unsafe inbox"}, "Hold"),
+            (ready | {"Report already delivered or queued"}, "Skip"),
+            (ready | {"Inbox refused while waiting for owner"}, "Queue"),
+            ({"Release ready", "Dated private confirmation"}, "Inbox"),
+            ({"Dated private confirmation", "New evidence of sharing"}, "Hold"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(route, events), expected)
+        self.assertRegex(route, r"project.*ready for your decision.*blocked.*link")
+        self.assertRegex(skill, r"Global CEO asks once.*native selector")
+        self.assertRegex(
+            skill,
+            r"\.goblins-inbox\.json.*environmentId.*threadId.*private.*confirmedOn",
+        )
+        self.assertFalse(any(".goblins-inbox.json" in path for path in release.FILES))
+
+    def test_inbox_uses_selectable_questions_before_plain_text(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        for controls, expected in (
+            ({"Codex control available"}, "request_user_input_async"),
+            ({"Claude control available"}, "AskUserQuestion"),
+            ({"Neither available"}, "Text"),
+        ):
+            with self.subTest(controls=controls):
+                self.assertEqual(first_action(policy, controls), expected)
+                for pause in ("Owner away", "Return awaiting reconciliation"):
+                    with self.subTest(pause=pause):
+                        self.assertEqual(
+                            first_action(policy, controls | {pause}), "Defer"
+                        )
+        guide = GUIDE.read_text(encoding="utf-8").split("## Privacy and approvals\n")[1]
+        for text in (policy, guide):
+            self.assertIn("request_user_input_async", text)
+            self.assertIn("AskUserQuestion", text)
+            self.assertRegex(text, r"(?i)neither.*plain.*type")
+            self.assertNotRegex(text, r"\b\d+[A-Z]\b|numbered replies")
+
+    def test_away_mode_keeps_routing_and_reconciles_before_asking_on_return(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        inbox = skill.split("## In Global CEO\n")[1].split("\n## ")[0]
+        policy = inbox.split("### Reports and owner decisions\n")[1]
+        events = policy.split("| Event | Action |")[1]
+        self.assertRegex(inbox, r"owner explicitly.*away.*explicit return")
+        self.assertRegex(inbox, r"Silence.*wake never changes")
+        self.assertRegex(
+            inbox, r"request_user_input_async.*AskUserQuestion.*typed questions"
+        )
+        self.assertRegex(
+            inbox, r"one private list.*project ID, topic and current revision"
+        )
+        self.assertRegex(inbox, r"(?i)return.*reconcile.*before grouping.*unresolved")
+        self.assertRegex(inbox, r"(?i)away.*no permission.*service.*polling.*schedule")
+        self.assertRegex(route, r"(?i)away.*route.*unrelated.*authorized work")
+        for decision in ("Routine manager decision", "Consequential owner decision"):
+            self.assertEqual(first_action(route, {decision, "Owner away"}), "Inbox")
+        self.assertEqual(
+            first_action(route, {"Owner away", "Missing or unsafe inbox"}), "Hold"
+        )
+
+        new = "New actionable choice"
+        for evidence, expected in (
+            ({new}, "Ask"),
+            ({new, "Unclear or mixed authority"}, "Clarify"),
+            ({new, "Source confirms current answer or withdrawal"}, "Close"),
+            ({new, "Changed origin or revision"}, "Recheck"),
+            ({new, "Newer hold"}, "Hold"),
+            ({new, "Duplicate, queued or delivered"}, "Keep"),
+            ({"Explicit current answer"}, "Return"),
+        ):
+            with self.subTest(evidence=evidence):
+                action = first_action(events, evidence)
+                self.assertEqual(action, expected)
+                if action in {"Ask", "Clarify"}:
+                    controls = {"Claude control available"}
+                    self.assertEqual(
+                        first_action(policy, controls | {"Owner away"}), "Defer"
+                    )
+                    self.assertEqual(first_action(policy, controls), "AskUserQuestion")
+
+    def test_executive_decisions_are_independent_and_scope_bound(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        self.assertRegex(
+            policy, r"project ID, topic and current revision.*originating thread"
+        )
+        self.assertRegex(policy, r"one selectable question.*2 to 4")
+        self.assertRegex(policy, r"recipient must revalidate.*revision.*queue delay")
+        self.assertRegex(policy, r"new substantive work.*verified project manager")
+        self.assertIn("accepting a design cannot authorize publication", policy)
+
+        # Exercise the first-match instructions as printed, without calling T3.
+        new = "New actionable choice"
+        answer = "Explicit current answer"
+        hold = "Newer hold"
+        stale = "Changed origin or revision"
+        repeated = "Duplicate, queued or delivered"
+        confirmed = "Source confirms current answer or withdrawal"
+        correction = "Later correction"
+        ambiguous = "Unclear or mixed authority"
+        ended = "Source turn ends"
+        batches = [
+            # Recover a silent manager's verified PR choice on the next inbox turn.
+            [
+                ("App/merge/5", [ended, new], "Ask"),
+                ("Store/merge/9", [ended, new, repeated], "Keep"),
+                ("Docs/merge/3", [ended, new, hold], "Hold"),
+            ],
+            # Two projects can ask the same question and receive replies out of order.
+            [("Store/design/7", [new], "Ask"), ("App/design/7", [new], "Ask")],
+            [("App/design/7", [answer], "Return"), ("Store/design/7", [ended], "Keep")],
+            [
+                ("App/design/7", [repeated, answer], "Keep"),
+                ("Store/design/7", [ended, answer], "Return"),
+            ],
+            # A design answer does not release a publication hold.
+            [
+                ("Store/design/7", [confirmed], "Close"),
+                ("Store/publish/7", [answer, hold], "Hold"),
+            ],
+            [
+                ("App/test/7", [answer], "Return"),
+                ("App/publish/7", [answer, ambiguous], "Clarify"),
+            ],
+            [("App/design/7", [confirmed, repeated, hold], "Hold")],
+            [("App/design/7", [confirmed, correction], "Recheck")],
+            [
+                ("Store/design/7", [stale, answer], "Recheck"),
+                ("Store/design/8", [new], "Ask"),
+            ],
+        ]
+        for batch in batches:
+            with self.subTest(batch=batch):
+                actual = [
+                    (key, first_action(policy, events)) for key, events, _ in batch
+                ]
+                self.assertEqual(
+                    actual, [(key, expected) for key, _, expected in batch]
+                )
+
+    def test_inbox_reuses_or_promotes_before_creating_a_manager(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        setup = skill.split("## First request\n")[1].split("\n## ")[0]
+        mapping = skill.split("## Verify project mapping\n")[1].split("\n## ")[0]
+        self.assertRegex(setup, r"opt-in.*standing permission")
+        self.assertRegex(setup, r"promote or create.*only for owner-requested work")
+        self.assertRegex(setup, r"no unrelated chats.*schedules")
+        self.assertRegex(mapping, r"retired, settled or archived")
+        self.assertRegex(mapping, r"Direct project work.*Reuse.*verified task thread")
+        self.assertRegex(
+            mapping, r"Promotion authorized.*existing active top-level task thread"
+        )
+        self.assertRegex(mapping, r"Manager creation authorized.*no suitable thread")
+        self.assertRegex(mapping, r"t3_thread_update.*Manager: <project>")
+        self.assertRegex(mapping, r"t3_thread_read.*same.*ID.*project.*link")
+
+        manager = "Verified active manager"
+        context = "Existing context thread"
+        promote = "Promotion authorized for that thread"
+        create = "Manager creation authorized"
+        for events, expected in (
+            ({"Direct project work", manager}, "Direct"),
+            ({"Simple inbox question", manager}, "Answer"),
+            ({"Unclear project, owner or scope", manager, create}, "Clarify"),
+            ({"Unclear project, owner or scope", context, promote}, "Clarify"),
+            ({"No owner request", promote, create}, "Stop"),
+            ({manager, context, promote, create}, "Reuse"),
+            ({context, promote, create}, "Promote"),
+            ({context, create}, "Ask"),
+            ({context}, "Ask"),
+            ({create}, "Create"),
+            ({"No manager permission"}, "Ask"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(mapping, events), expected)
+
+    def test_dispatch_uses_the_receivers_verified_skill_even_in_older_sessions(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        guide = GUIDE.read_text(encoding="utf-8")
+        dispatch = skill.split("### Every dispatch\n")[1].split("\n## ")[0]
+        self.assertRegex(
+            dispatch, r"t3_thread_send.*manager.*steering.*child.*follow-up"
+        )
+        self.assertRegex(dispatch, r"receiving machine.*provider.*overrides")
+        self.assertRegex(dispatch, r"(?i)unverified.*hold.*report")
+        template = next(
+            line for line in dispatch.splitlines() if line.startswith("Load Goblins")
+        )
+        for provider, (directory, _) in install.PROVIDERS.items():
+            with self.subTest(receiver=provider):
+                path = f"~/{directory}/goblins/SKILL.md"
+                message = template.replace("<verified skill path>", path)
+                self.assertIn(path, dispatch)
+                self.assertIn(path, guide)
+                self.assertIn(f"reading `{path}`", message)
+                self.assertRegex(message, r"predates installation.*without restarting")
+                self.assertEqual(message.count("SKILL.md"), 1)
+                if provider == "codex":
+                    self.assertIn(message, guide)
+
+    def test_managers_split_independent_work_and_explain_serial_work(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        section = skill.split("## Choose skills and split the work\n")[1].split(
+            "\n## "
+        )[0]
+        ready = "Independent manager work"
+        for events, expected in (
+            ({ready}, "Delegate"),
+            ({ready, "Small direct task"}, "Direct"),
+            ({ready, "Blocked or unapproved"}, "Hold"),
+            ({ready, "Shared files or dependency"}, "Sequence"),
+            ({ready, "Parallel execution unavailable"}, "Sequence"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(section, events), expected)
+        self.assertRegex(section, r"Delegate .*named.*T3.*delegate_task")
+        self.assertRegex(section, r"sequentially.*one line")
+        self.assertRegex(
+            section, r"manager.*decisions.*dependencies.*integration.*checks"
+        )
+        self.assertRegex(section, r"verified.*links.*outcomes.*parent")
+
+    def test_goblin_names_are_scoped_to_opted_in_manager_children(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        setup = skill.split("## First request\n")[1].split("\n## ")[0]
+        naming = skill.split("### Optional goblin names\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            setup, r"goblin names.*off by default.*standing.*only at setup"
+        )
+        self.assertRegex(naming, r"current owner.*request.*setup")
+        self.assertRegex(naming, r"unique among active siblings")
+        self.assertRegex(
+            naming, r"new reviewer.*new name.*previous reviewer has finished"
+        )
+        self.assertRegex(naming, r"steering.*updates")
+        self.assertRegex(naming, r"(?i)verify.*title.*link.*before sharing")
+        self.assertRegex(naming, r"(?i)never replace.*link.*provider.*model")
+        for text in (naming, GUIDE.read_text(encoding="utf-8")):
+            self.assertIn("Goblins page | Nib, builder", text)
+
+        new = "New child"
+        review = "Fresh review or recheck"
+        followup = "Same job follow-up"
+        for events, expected in (
+            ({new}, "Name"),
+            ({new, "No applicable opt-in"}, "Plain"),
+            ({review, "No applicable opt-in"}, "Plain"),
+            ({new, "Active sibling already uses name"}, "Reselect"),
+            ({new, followup}, "Keep"),
+            ({review, followup}, "Fresh"),
+            ({review, new}, "Fresh"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(naming, events), expected)
+
+    def test_inbox_hands_off_before_investigation_or_placement(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        policy = skill.split("### Optional work requests and steering\n")[1].split(
+            "\n### "
+        )[0]
+        cases = {
+            "New direction during a turn": (
+                "verified manager",
+                "once",
+                "auto",
+                "superseded scope",
+                "before research",
+            ),
+            "Correction queued": ("sent", "application unverified", "never restart"),
+            "Superseded request arrives late": (
+                "newer holds",
+                "completed effects",
+                "withhold",
+            ),
+            "Project investigation": (
+                "manager",
+                "diagnosis",
+                "audits",
+                "cleanup planning",
+            ),
+            "Worker placement": ("manager", "capacity", "placement"),
+        }
+        rows = dict(re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", policy, re.MULTILINE))
+        for situation, safeguards in cases.items():
+            with self.subTest(event=situation):
+                for guard in safeguards:
+                    self.assertIn(guard, rows[situation].lower())
+        self.assertRegex(
+            policy, r"only compatible instructions.*owner, project and revision"
+        )
+        self.assertNotRegex(
+            policy,
+            r"(?i)t3_environment_(links|read)|weigh risk|steer verified existing task owners",
+        )
+        self.assertRegex(policy, r"only.*owner.*project.*live work.*authority")
+        self.assertRegex(policy, r"verified project manager.*t3_thread_send")
+        self.assertRegex(policy, r"steered.*queued delivery.*applied.*verified")
+        timeline = skill.split("### On-demand status\n")[1].split("\n### ")[0]
+        for term in (
+            "timestamped",
+            "Subagents",
+            "PR views",
+            "outstanding gates",
+            "html_preview",
+            "html_render",
+        ):
+            self.assertIn(term, timeline)
+
+    def test_direct_owners_and_managers_check_capacity_in_the_project(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        guide = GUIDE.read_text(encoding="utf-8")
+        first = skill.split("## First request\n")[1].split("\n## ")[0]
+        owner = skill.split("## Delegate from the owning project thread\n")[1].split(
+            "\n## "
+        )[0]
+        inbox = skill.split("### Optional work requests and steering\n")[1].split(
+            "\n### "
+        )[0]
+        self.assertRegex(skill.splitlines()[2], r"(?i)parallel.*linked machines")
+        self.assertRegex(first, r"(?i)placement.*without launching")
+        self.assertRegex(
+            owner, r"(?i)direct task owners and project managers.*automatically"
+        )
+        self.assertRegex(
+            owner, r"t3_environment_read.*locally.*authorized.*memory.*disk"
+        )
+        self.assertRegex(owner, r"provider budget.*reviews.*approvals")
+        self.assertIn("do not wait on routine work, launch workers", inbox)
+        self.assertIn("Manual only", guide)
+        for token in (
+            "t3_environment_links",
+            "t3_environment_read",
+            "t3_thread_list",
+            "t3_project_list",
+            "t3_project_read",
+            "canRunChildTask",
+            "orchestrator_capabilities",
+            "target.environmentId",
+            "target.projectId",
+            "clientRequestId",
+            "parentThreadId",
+        ):
+            self.assertIn(token, owner)
+        self.assertRegex(owner, r"(?i)machine.*reason.*verified .*link")
+
+    def test_placement_skips_unverified_hosts_and_prevents_duplicate_attempts(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        section = skill.split("### Choose a machine\n")[1].split("\n### ")[0]
+
+        # Walk the published decision table for each candidate, in preference order.
+        def placement(events, candidates):
+            for index, evidence in enumerate(
+                candidates or [{"Unavailable link or insufficient access"}]
+            ):
+                action = first_action(section, events | evidence)
+                if action != "Skip":
+                    return (action, index if action == "Delegate" else None)
+            return ("Local", None)
+
+        ready = {"All checks pass"}
+        for reason in (
+            "Unavailable link or insufficient access",
+            "Missing or mismatched project",
+            "Dirty or unverified revision",
+            "Disallowed data or unavailable checks",
+            "Ineligible provider or unknown limits",
+            "Authentication unverified",
+            "Worker proof missing or stale",
+            "No capacity or no benefit",
+        ):
+            with self.subTest(reason=reason):
+                rejected = {reason}
+                self.assertEqual(placement(set(), [rejected]), ("Local", None))
+                self.assertEqual(placement(set(), [rejected, ready]), ("Delegate", 1))
+
+        for events, expected in (
+            (set(), ("Delegate", 0)),
+            ({"Local-only or uncommitted inputs"}, ("Local", None)),
+            ({"Unapproved or blocked work"}, ("Hold", None)),
+            ({"Delivery or effects uncertain"}, ("Reconcile", None)),
+            (
+                {"Delivery or effects uncertain", "Local-only or uncommitted inputs"},
+                ("Reconcile", None),
+            ),
+            ({"Active, queued or retry pending"}, ("Reuse", None)),
+            (
+                {"Verified completion", "Delivery or effects uncertain"},
+                ("Verify", None),
+            ),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(placement(events, [ready, ready]), expected)
+        self.assertEqual(placement(set(), []), ("Local", None))
+        self.assertEqual(
+            placement({"Delivery or effects uncertain"}, []), ("Reconcile", None)
+        )
+        connected_only = {
+            "Ineligible provider or unknown limits",
+            "Missing or mismatched project",
+        }
+        self.assertEqual(placement(set(), [connected_only]), ("Local", None))
+
+    def test_worker_proof_is_specific_to_the_environment_and_provider(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        section = skill.split("### Verify worker readiness\n")[1].split("\n### ")[0]
+        success = "Verified successful worker"
+        history = {
+            ("east", "primary"): {success, "Authentication failed"},
+            ("east", "approved"): {success},
+            ("west", "approved"): {"Accepted or pending"},
+            ("north", "approved"): {"Accepted or pending", "Worker failed"},
+            ("south", "approved"): {success, "Relevant configuration changed"},
+        }
+        for key, expected in (
+            (("east", "primary"), "Blocked"),
+            (("east", "approved"), "Proven"),
+            (("west", "approved"), "Pending"),
+            (("north", "approved"), "Failed"),
+            (("south", "approved"), "Stale"),
+            (("south", "other"), "Missing"),
+        ):
+            with self.subTest(target=key):
+                evidence = history.get(key, {"No matching run"})
+                self.assertEqual(first_action(section, evidence), expected)
+        self.assertRegex(section, r"(?i)read-only.*never.*probe")
+        self.assertRegex(section, r"(?i)terminal.*result.*link")
+        self.assertRegex(
+            section, r"(?i)same verified environment and provider instance"
+        )
+        self.assertRegex(section, r"(?i)only Proven.*linked work")
+        self.assertRegex(section, r"(?i)clean revision.*independently")
+
+    def test_worker_proof_and_project_preparation_are_independent(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        setup = skill.split("### Prepare for linked work\n")[1].split("\n### ")[0]
+        placement = skill.split("### Choose a machine\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            setup, r"explicitly approved non-sensitive project.*that machine"
+        )
+        self.assertRegex(
+            setup,
+            r"explicitly authorized minimal.*without prior proof.*project readiness",
+        )
+        self.assertRegex(setup, r"public label.*without writes")
+        test = "Authorized worker test"
+        prepare = "Authorized project preparation"
+        for events, expected in (
+            ({test}, "Test"),
+            ({test, "Read-only setup"}, "Preview"),
+            ({prepare, "Read-only setup"}, "Preview"),
+            ({prepare, "Worker proof missing or stale"}, "Prepare"),
+            (
+                {test, "Missing or mismatched project", "Dirty or unverified revision"},
+                "Test",
+            ),
+            ({test, "Proof already current"}, "Reuse"),
+            ({test, "Pending or uncertain attempt"}, "Reconcile"),
+            ({test, "No safe approved test project here"}, "Hold"),
+            ({test, "Machine or provider ineligible"}, "Hold"),
+            ({"No test authorization"}, "Hold"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(first_action(setup, events), expected)
+        for missing in (
+            "Worker proof missing or stale",
+            "Missing or mismatched project",
+            "Dirty or unverified revision",
+            "Disallowed data or unavailable checks",
+        ):
+            with self.subTest(ordinary_assignment=missing):
+                self.assertEqual(
+                    first_action(placement, {missing, "All checks pass"}), "Skip"
+                )
+
+    def test_manager_queues_report_only_after_owner_wait_refusal(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        self.assertEqual(route.count('mode: "queue"'), 1)
+        self.assertRegex(
+            route,
+            r"Only if Global CEO explicitly refuses .*auto.* because .*waiting for the owner"
+            r'.*full report once.*mode: "queue".*verify.*queued.*continue'
+            r".*never retry.*accepted, uncertain or already queued",
+        )
+
+    def test_queued_dispatch_ends_ceo_turn_in_both_instruction_layers(self):
+        routing = ROUTING.read_text(encoding="utf-8")
+        skill = (
+            SKILL.read_text(encoding="utf-8")
+            .split("### Optional work requests and steering")[1]
+            .split("### ")[0]
+        )
+        for policy in (routing, skill):
+            self.assertIn('mode: "auto"', policy)
+            self.assertRegex(
+                policy, r"(?i)destination link.*delivery state.*queued.*ends the turn"
+            )
+            self.assertRegex(
+                policy,
+                r"No polling, thread waits.*review or CI unless.*explicitly requests synchronous",
+            )
+            self.assertRegex(policy, r"owners report completion and blockers")
+
+    def test_monitor_tool_examples(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        check_monitor(skill)
+        prompt = skill.split("### Monitor prompt\n")[1]
+        self.assertRegex(prompt, r"manager decisions.*routine or consequential")
+        self.assertRegex(
+            prompt, r"revision.*question.*2 to 4.*recommendation.*trade-off.*image path"
+        )
+        self.assertRegex(
+            prompt, r"load Goblins.*verified skill path.*without restarting"
+        )
+        self.assertRegex(prompt, r"(?i)away.*report.*never.*question")
+        for selector in ("request_user_input_async", "AskUserQuestion"):
+            with self.subTest(selector=selector), self.assertRaises(ValueError):
+                check_monitor(skill + f"\n> `{selector}`")
+        with self.assertRaises(ValueError):
+            check_monitor(skill + "\n> `ci_rerun`")
+        with self.assertRaises(ValueError):
+            check_monitor(skill.replace('action: "list"', 'action: "cancel"'))
+        with self.assertRaises(ValueError):
+            check_monitor(skill + '\n> `t3_queue` with `action: "cancel"`')
+        with self.assertRaises(ValueError):
+            check_monitor(skill.replace("`t3_queue`", "queue"))
+
+    def test_links_and_examples(self):
+        check_links(OVERVIEW, OVERVIEW.read_text(encoding="utf-8"))
+        for path in (GUIDE, SKILL):
+            with self.subTest(file=path.name):
+                text = path.read_text(encoding="utf-8")
+                check_links(path, text)
+                check_schedules(text)
+
+    def test_rejects_invalid_installations(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        rule = ROUTING.read_text(encoding="utf-8")
+        for check, broken in [
+            (check_skill, skill.replace("name: goblins", "name: other", 1)),
+            (check_skill, skill.replace("description: ", "description: Task: ", 1)),
+            (check_skill, skill.split("---", 2)[-1]),
+            (check_routing, rule + rule),
+            (check_routing, rule.replace('"auto"', '"restart"')),
+            (check_schedules, skill.replace("900000", "90000")),
+            (
+                check_schedules,
+                skill.replace("freshSession: true", "freshSession: false"),
+            ),
+        ]:
+            with self.subTest(check=check.__name__), self.assertRaises(ValueError):
+                check(broken)
+
+    def test_rejects_broken_links(self):
+        for target in (
+            "../../outside",
+            "missing.md",
+            "skill.md",
+            "SKILL.md#missing",
+            "file:///local",
+        ):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                check_links(SKILL, f"[example]({target})")
+
+    def test_rejects_private_examples(self):
+        for example in (
+            "t3-thread://example",
+            "C:/Users/example",
+            "/home/example",
+            "private@example.test",
+            "ssh://private-host",
+            "~/.claude/skills/learned/private/SKILL.md",
+            'scheduledTaskId: "example"',
+            'projectId: "example"',
+            '{"threadId": "sample"}',
+            '{"confirmedOn": "2000-01-01"}',
+            'providerInstanceId: "example"',
+            "https://user@host/path",
+        ):
+            with self.assertRaises(ValueError):
+                check_public_text(example)
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.home = self.base / "empty home"
+        self.home.mkdir()
+        self.package = self.base / release.NAME
+        self.archive = release.build(self.base)
+        with ZipFile(self.archive) as archive:
+            expected = {
+                f"{release.NAME}/{path}"
+                for path in (
+                    "README.md",
+                    "GUIDE.md",
+                    "assets/flow.svg",
+                    "assets/lantern.webp",
+                    "assets/question.png",
+                    "assets/result.png",
+                    "goblins/icon.png",
+                    "goblins/status.html",
+                    "LICENSE",
+                    "install.py",
+                    "goblins/SKILL.md",
+                    "goblins/routing.txt",
+                )
+            }
+            expected.update(
+                f"{release.NAME}/{p.relative_to(ROOT).as_posix()}"
+                for p in (ROOT / "companions").rglob("*")
+                if p.name in {"SKILL.md", "CATALOG.md", "LICENSE"}
+            )
+            self.assertEqual(sorted(archive.namelist()), sorted(expected))
+            archive.extractall(self.base)
+        self.agents = ("--agent", "codex", "claude-code", "--bundle", "core")
+
+    def run_install(self, *args, source=None, overrides=None, success=True):
+        env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": ""}
+        if os.name == "nt":
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        env.update(overrides or {})
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "install.py", *args],
+            cwd=source or self.package,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result
+
+    def test_archive_is_reproducible_and_matches_reviewed_files(self):
+        rebuilt = release.build(self.base / "second")
+        self.assertEqual(self.archive.read_bytes(), rebuilt.read_bytes())
+        digest = sha256(self.archive.read_bytes()).hexdigest()
+        self.assertEqual(
+            self.archive.with_suffix(".zip.sha256").read_text().strip(),
+            f"{digest}  {self.archive.name}",
+        )
+        for name in release.FILES:
+            source = ROOT / name
+            expected = (
+                source.read_bytes()
+                if source.suffix in {".png", ".webp"}
+                else source.read_text(encoding="utf-8").encode()
+            )
+            self.assertEqual((self.package / name).read_bytes(), expected)
+
+    def test_guide_prompt_keeps_core_and_release_separate(self):
+        guide = (self.package / "GUIDE.md").read_text(encoding="utf-8")
+        guided = guide.split("## Start in one T3 thread", 1)[1]
+        prompt = guided.split("```text\n", 1)[1].split("\n```", 1)[0]
+        self.assertIn("https://github.com/fpresta0607/goblins-t3", prompt)
+        self.assertRegex(
+            prompt,
+            r"ce0580ef601e is core only.*stop.*verified local release.*explicit core-only",
+        )
+        self.assertRegex(
+            prompt,
+            r"preview install.py with --bundle all.*overrides.*before applying.*routing",
+        )
+        self.assertRegex(
+            prompt, r"Verify installed files.*discovery.*\$goblins set up.*read-only"
+        )
+
+    def test_core_only_source_cannot_start_full_setup_or_claim_companions(self):
+        core = self.base / "public-core"
+        shutil.copytree(self.package / "goblins", core / "goblins")
+        self.assertFalse((core / "install.py").exists())
+        self.assertFalse((core / "companions").exists())
+        policy = (core / "goblins/SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            policy,
+            r"only core.*explicit manual core-only choice.*verified local release.*wait",
+        )
+        # An installer copied into the wrong checkout must still reject a missing bundle.
+        shutil.copy2(self.package / "install.py", core)
+        for flags in ([], ["--apply"], ["--verify"]):
+            self.run_install(
+                "--agent",
+                "codex",
+                "--bundle",
+                "all",
+                *flags,
+                source=core,
+                success=False,
+            )
+            self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_install_and_remove_keep_guide_and_other_provider_isolated(self):
+        guide = self.package / "GUIDE.md"
+        original = guide.read_bytes()
+        untouched = self.home / ".claude/skills/goblins/SKILL.md"
+        untouched.parent.mkdir(parents=True)
+        untouched.write_bytes(b"Existing provider override\n")
+        rules = self.home / ".codex/AGENTS.md"
+        rules.parent.mkdir()
+        rules.write_bytes(b"Keep this rule")
+        args = ("--agent", "codex", "--activate")
+        self.run_install(*args, "--apply")
+        self.run_install(*args, "--verify")
+        installed = self.home / ".agents/skills/goblins/SKILL.md"
+        self.assertEqual(
+            installed.read_bytes(), (self.package / "goblins/SKILL.md").read_bytes()
+        )
+        self.assertEqual(
+            list(self.home.rglob("*.html")), [installed.with_name("status.html")]
+        )
+        self.assertEqual(untouched.read_bytes(), b"Existing provider override\n")
+        self.run_install("--uninstall", "--apply")
+        self.assertFalse(installed.exists())
+        self.assertEqual(rules.read_bytes(), b"Keep this rule")
+        self.assertEqual(untouched.read_bytes(), b"Existing provider override\n")
+        self.assertEqual(guide.read_bytes(), original)
+
+    def test_approved_install_and_repeat_in_clean_profile(self):
+        args = (*self.agents, "--activate")
+        self.run_install(*args)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.run_install(*args, "--apply")
+        self.run_install(*args, "--verify")
+        for provider in (".agents", ".claude"):
+            for path in (SKILL, ROUTING, ICON, STATUS):
+                target = self.home / provider / "skills/goblins" / path.name
+                self.assertEqual(
+                    target.read_bytes(),
+                    (self.package / "goblins" / path.name).read_bytes(),
+                )
+        for relative in (".codex/AGENTS.md", ".claude/CLAUDE.md"):
+            self.assertEqual(
+                (self.home / relative).read_bytes(),
+                (self.package / "goblins/routing.txt").read_bytes(),
+            )
+        files = {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
+        self.assertEqual(len(files), 11)
+        preview = self.run_install(*args)
+        self.assertEqual(preview.stdout.count("unchanged"), 10)
+        result = self.run_install(*args, "--apply")
+        self.assertEqual(result.stdout.count("unchanged"), 10)
+        self.assertEqual(
+            files,
+            {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
+        )
+
+    def test_default_does_not_activate_or_install_other_providers(self):
+        self.run_install("--agent", "codex", "--bundle", "core", "--apply")
+        self.assertFalse((self.home / ".claude").exists())
+        self.assertFalse((self.home / ".codex").exists())
+        self.assertTrue((self.home / ".agents/skills/goblins/SKILL.md").is_file())
+
+    def test_override_or_conflict_stops_before_writes(self):
+        args = (*self.agents, "--apply", "--activate")
+        for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+            self.run_install(*args, overrides={variable: str(self.base)}, success=False)
+            self.assertEqual(list(self.home.iterdir()), [])
+        for name, content in (
+            (".codex/AGENTS.override.md", "Local priorities"),
+            (".claude/CLAUDE.md", "@~/.codex/AGENTS.md"),
+            (".claude/CLAUDE.md", "\ufeff@../notes.md"),
+            (".claude/CLAUDE.md", "@C:/shared/AGENTS.md"),
+            (
+                ".claude/CLAUDE.md",
+                "`" * 3 + "\n" + ROUTING.read_text(encoding="utf-8") + "`" * 3,
+            ),
+            (".claude/skills", "file blocking a directory"),
+            (".claude/CLAUDE.md", "Use my own Goblins rule"),
+            (".claude/CLAUDE.md", ROUTING.read_text(encoding="utf-8") * 2),
+            (".claude/skills/goblins/SKILL.md", "Local changes"),
+        ):
+            with self.subTest(name=name):
+                path = self.home / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+                self.run_install(*args, success=False)
+                self.assertEqual(path.read_text(encoding="utf-8"), content)
+                self.assertEqual(
+                    [p for p in self.home.rglob("*") if p.is_file()], [path]
+                )
+                path.unlink()
+
+    def test_partial_flags_never_write(self):
+        for flag in ("--act", "--ap"):
+            self.run_install(*self.agents, flag, success=False)
+            self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_preflight_before_any_writes(self):
+        blocked = self.home / ".claude/CLAUDE.md"
+        blocked.parent.mkdir()
+        blocked.write_bytes(b"Local rule")
+        blocked.chmod(0o444)
+        self.addCleanup(blocked.chmod, 0o600)
+        for flags in ([], ["--apply"]):
+            self.run_install(*self.agents, "--activate", *flags, success=False)
+            self.assertEqual(
+                [p for p in self.home.rglob("*") if p.is_file()], [blocked]
+            )
+
+    def test_upgrade_and_rollback_preserve_surrounding_rules(self):
+        old = self.base / "older"
+        shutil.copytree(self.package, old)
+        for name in ("SKILL.md", "routing.txt"):
+            path = old / "goblins" / name
+            path.write_bytes(path.read_bytes().replace(b"project", b"workspace"))
+        instructions = self.home / ".codex/AGENTS.md"
+        instructions.parent.mkdir()
+        instructions.write_bytes(b"Local rule\r\n")
+        args = ("--agent", "codex", "--activate", "--apply", "--bundle", "core")
+        self.run_install(*args, source=old)
+        original = instructions.read_bytes() + b"\r\n- Later rule\r\n"
+        instructions.write_bytes(original)
+        self.run_install(*args, success=False)
+        self.run_install(*args, "--previous", old)
+        self.assertEqual(
+            instructions.read_bytes(),
+            b"Local rule\r\n\r\n"
+            + (self.package / "goblins/routing.txt")
+            .read_bytes()
+            .replace(b"\n", b"\r\n")
+            + b"\r\n- Later rule\r\n",
+        )
+        self.run_install(*args, "--previous", self.package, source=old)
+        self.assertEqual(instructions.read_bytes(), original)
+
+    def test_incomplete_package_cannot_start_installation(self):
+        (self.package / "goblins/routing.txt").unlink()
+        self.run_install(*self.agents, "--activate", "--apply", success=False)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_bundles_install_repeat_and_remove_offline(self):
+        for option in ("essentials", "all"):
+            args = ["--agent", "codex", "claude-code", "--activate"]
+            if option == "all":
+                args.extend(["--bundle", option])
+            self.run_install(*args)
+            self.run_install(*args, "--verify", success=False)
+            self.assertFalse(any(self.home.rglob("SKILL.md")))
+            self.run_install(*args, "--apply")
+            self.run_install(*args, "--verify")
+            expected = {"goblins", *install.companions(option)}
+            self.assertTrue({"ask-matt", "full-stop", "rea-design"} <= expected)
+            for provider in (".agents", ".claude"):
+                root = self.home / provider / "skills"
+                for skill in sorted(expected):
+                    content = (root / skill / "SKILL.md").read_text(encoding="utf-8")
+                    if skill == "goblins":
+                        notice = ROOT / "LICENSE"
+                    elif skill == "rea-design":
+                        self.assertIn("Permission is hereby granted", content)
+                        self.assertIn("morluto", content)
+                        continue
+                    else:
+                        notice = install.companions("all")[skill].parents[1] / "LICENSE"
+                    self.assertIn(
+                        notice.read_text(encoding="utf-8").strip(), content, skill
+                    )
+                self.assertEqual(
+                    {p.parent.name for p in root.glob("*/SKILL.md")}, expected
+                )
+                for name, source in install.companions(option).items():
+                    self.assertEqual(
+                        (root / name / "SKILL.md").read_bytes(),
+                        (self.package / source.relative_to(ROOT)).read_bytes(),
+                    )
+            self.assertNotRegex(
+                self.run_install(*args, "--apply").stdout, r"(?m)^(update|create) "
+            )
+            self.run_install("--uninstall")
+            self.assertTrue((self.home / install.RECEIPT).exists())
+            for _ in range(2):
+                self.run_install("--uninstall", "--apply")
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_preserve_preexisting_skill_and_user_rules_during_removal(self):
+        existing = self.home / ".agents/skills/ask-matt/SKILL.md"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"My own instructions")
+        rules = self.home / ".codex/AGENTS.md"
+        rules.parent.mkdir()
+        rules.write_bytes(b"Other rules\r\n")
+        args = ("--agent", "codex", "--activate", "--apply")
+        result = self.run_install(*args, overrides={"PATH": ""})
+        self.assertIn("not on PATH", result.stdout)
+        self.assertIn("preserve existing companion", result.stdout)
+        rules.write_bytes(rules.read_bytes() + b"\r\nMore personal preferences\r\n")
+        self.run_install(*args)
+        missing = self.home / ".agents/skills/grilling/SKILL.md"
+        missing.unlink()
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(
+            rules.read_bytes(), b"Other rules\r\n\r\nMore personal preferences\r\n"
+        )
+        self.assertEqual(existing.read_bytes(), b"My own instructions")
+        self.assertEqual(
+            {p for p in self.home.rglob("*") if p.is_file()}, {rules, existing}
+        )
+
+    def test_removal_stops_for_changed_content_and_unrecognized_receipt(self):
+        self.run_install(*self.agents, "--activate", "--apply")
+        receipt = self.home / install.RECEIPT
+        for path in (
+            self.home / ".agents/skills/goblins/SKILL.md",
+            self.home / ".codex/AGENTS.md",
+            receipt,
+        ):
+            before = path.read_bytes()
+            path.write_bytes(
+                b'{"../other":{}}' if path == receipt else b"Edited locally"
+            )
+            snapshot = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+            self.run_install("--uninstall", "--apply", success=False)
+            self.assertEqual(
+                snapshot,
+                {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()},
+            )
+            path.write_bytes(before)
+
+    def test_hardlinked_rules_remain_shared_after_remove(self):
+        first = self.home / ".codex/AGENTS.md"
+        second = self.home / ".claude/CLAUDE.md"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"Shared rules\n")
+        second.hardlink_to(first)
+        self.run_install(
+            "--agent",
+            "codex",
+            "--activate",
+            "--apply",
+            "--bundle",
+            "core",
+            success=False,
+        )
+        for _ in range(2):
+            self.run_install(*self.agents, "--activate", "--apply")
+        self.assertTrue(first.samefile(second))
+        self.assertEqual(second.read_bytes().count(b"- In T3 Code"), 1)
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(first.read_bytes(), b"Shared rules\n")
+        self.assertTrue(first.samefile(second))
+
+    def test_shared_skill_directories_and_missing_dependencies(self):
+        first = self.home / ".agents/skills"
+        second = self.home / ".claude/skills"
+        first.mkdir(parents=True)
+        second.parent.mkdir()
+        try:
+            second.symlink_to(first, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Directory symlinks unavailable")
+            raise
+        args = ("--agent", "codex", "claude-code", "--apply")
+        self.run_install("--agent", "codex", "--apply", success=False)
+        self.run_install(*args)
+        self.assertEqual(
+            len(list(first.rglob("SKILL.md"))),
+            1 + len(install.companions("essentials")),
+        )
+        self.run_install("--uninstall", "--apply")
+        self.assertTrue(second.is_symlink())
+        (self.package / "companions/tstack/council/SKILL.md").unlink()
+        self.run_install(*args, success=False)
+        self.assertFalse(any(p.is_file() for p in self.home.rglob("*")))
+
+    def test_legacy_upgrade_without_installer_restores_original_on_removal(self):
+        old = self.base / "legacy"
+        (old / "goblins").mkdir(parents=True)
+        (old / "goblins/SKILL.md").write_bytes(
+            b"---\nname: goblins\ndescription: Manage project decisions\n---\nLegacy instructions\n"
+        )
+        (old / "goblins/routing.txt").write_bytes(
+            b'- In T3 Code, use the `goblins` skill for a project with `mode: "auto"`.\n'
+        )
+        folder = self.home / ".agents/skills/goblins"
+        shutil.copytree(old / "goblins", folder)
+        rules = self.home / ".codex/AGENTS.md"
+        rules.parent.mkdir()
+        rules.write_bytes(
+            b"Prior\n\n" + (folder / "routing.txt").read_bytes() + b"\nOther\n"
+        )
+        original = {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        self.run_install("--agent", "codex", "--activate", "--apply", "--previous", old)
+        self.assertNotEqual(rules.read_bytes(), original[rules])
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(
+            original, {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        )
+
+    def test_removal_respects_line_boundaries_and_refuses_continuations(self):
+        target = self.home / ".codex/AGENTS.md"
+        target.parent.mkdir()
+        target.write_bytes(b"- Original rule")
+        self.run_install(*self.agents, "--activate", "--apply")
+        installed = target.read_bytes()
+        target.write_bytes(installed + b"  Added continuation\n")
+        self.run_install("--uninstall", "--apply", success=False)
+        self.assertEqual(target.read_bytes(), installed + b"  Added continuation\n")
+        target.write_bytes(installed + b"- Later rule\n")
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(target.read_bytes(), b"- Original rule\n- Later rule\n")
+
+    def test_split_hardlink_blocks_removal_without_losing_receipt(self):
+        first = self.home / ".codex/AGENTS.md"
+        second = self.home / ".claude/CLAUDE.md"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"Original\n")
+        second.hardlink_to(first)
+        self.run_install(*self.agents, "--activate", "--apply")
+        second.unlink()
+        second.write_bytes(first.read_bytes())
+        self.run_install("--uninstall", "--apply", success=False)
+        self.assertTrue((self.home / install.RECEIPT).exists())
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+
+    def test_additional_hardlinks_require_the_exact_explicit_aliases(self):
+        first = self.home / ".codex/AGENTS.md"
+        second = self.home / ".claude/CLAUDE.md"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"Shared rules\n")
+        second.hardlink_to(first)
+        aliases = [self.home / f"rules-{i}.md" for i in range(3)]
+        flags = []
+        for alias in aliases:
+            alias.hardlink_to(first)
+            flags.extend(["--shared-alias", alias])
+        args = (*self.agents, "--activate", "--apply")
+        self.run_install(*args, success=False)
+        self.run_install(*args, *flags[:-2], success=False)
+        self.run_install(*args, *flags)
+        self.assertTrue(all(p.samefile(first) for p in [second, *aliases]))
+        self.assertEqual(first.read_bytes().count(b"- In T3 Code"), 1)
+        self.run_install("--uninstall", "--apply", success=False)
+        self.run_install("--uninstall", "--apply", *flags)
+        self.assertTrue(
+            all(p.read_bytes() == b"Shared rules\n" for p in [first, second, *aliases])
+        )
+
+    def test_new_activation_does_not_reclaim_deleted_legacy_routing(self):
+        old = self.base / "legacy"
+        shutil.copytree(self.package / "goblins", old / "goblins")
+        rule = old / "goblins/routing.txt"
+        rule.write_bytes(rule.read_bytes().replace(b"project", b"workspace"))
+        target = self.home / ".codex/AGENTS.md"
+        target.parent.mkdir()
+        target.write_bytes(rule.read_bytes())
+        self.run_install(*self.agents, "--activate", "--previous", old, "--apply")
+        target.write_bytes(b"Personal only\n")
+        self.run_install(*self.agents, "--activate", "--apply")
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(target.read_bytes(), b"Personal only\n")
+
+    def test_truncated_companion_stops_before_writes(self):
+        file = self.package / "companions/tstack/full-send/SKILL.md"
+        for missing in (b"", b"description: Test\n---\n"):
+            file.write_bytes(b"---\nname: full-send\n" + missing)
+            self.run_install("--agent", "codex", "--apply", success=False)
+            self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_shared_user_file_is_updated_once_without_breaking_the_link(self):
+        target = self.home / ".codex/AGENTS.md"
+        link = self.home / ".claude/CLAUDE.md"
+        target.parent.mkdir()
+        link.parent.mkdir()
+        target.write_bytes(b"Shared preferences\n")
+        try:
+            link.symlink_to(target)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("This account cannot create Windows symbolic links")
+            raise
+        for agent in ("codex", "claude-code"):
+            self.run_install("--agent", agent, "--activate", "--apply", success=False)
+            self.assertEqual(target.read_bytes(), b"Shared preferences\n")
+        for _ in range(2):
+            self.run_install(*self.agents, "--activate", "--apply")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(
+            link.read_bytes(),
+            b"Shared preferences\n\n"
+            + (self.package / "goblins/routing.txt").read_bytes(),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

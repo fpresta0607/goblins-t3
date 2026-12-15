@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private status snapshot</title>
+<!--
+Fill this file for one private, point-in-time snapshot.
+1. Replace every double-brace field with a current value, HTML-escaped (& < > " ').
+2. Write "Unknown" when a tool did not return a value. Never estimate or carry over an old one.
+   Use run events for elapsed time, never thread age.
+3. Each state-class field takes exactly one of: is-working, is-waiting, is-failed, is-done, is-unknown.
+4. Copy or delete the blocks between "repeat" comments. Delete the worker list if a manager has no workers.
+5. Leave out client work details, accounts, paths, IDs and outside links.
+6. Remove these comments, check with html_preview, then show with html_render.
+-->
+<style>
+@layer fallback { :root { color-scheme: light dark; } }
+:root {
+  --text: var(--foreground, #0b1318);
+  --tile: var(--card, #ffffff);
+  --line: var(--border, #d8e0e3);
+  --green: #00e59b;
+  --blue: #008cff;
+  --shade: 8 24 32;
+  --lift: .09;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: var(--foreground, #e9f1f3);
+    --tile: var(--card, #0a0f14);
+    --line: var(--border, #1f2a31);
+    --shade: 0 0 0;
+    --lift: .45;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--text);
+  font: 15px/1.5 Geist, "Geist Sans", var(--font-sans, system-ui), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 28px 0 12px; }
+h3 { font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+ul { list-style: none; }
+.quiet { color: color-mix(in oklab, var(--text) 72%, transparent); font-size: 13px; }
+.tile {
+  background: var(--tile);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 1px 2px rgb(var(--shade) / var(--lift)), 0 10px 24px -10px rgb(var(--shade) / calc(var(--lift) * 2));
+}
+.totals { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 12px; margin-top: 12px; }
+.totals dt { font-size: 13px; color: color-mix(in oklab, var(--text) 72%, transparent); }
+.totals dd { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+.totals .note { font-size: 13px; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: color-mix(in oklab, var(--text) 72%, transparent); }
+.totals .first { border-color: color-mix(in oklab, var(--green) 65%, var(--line)); }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; white-space: nowrap; line-height: 1.6; }
+.state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; opacity: .7; }
+.is-working::before { background: var(--green); border-color: var(--green); opacity: 1; }
+.is-waiting::before { border-color: var(--blue); opacity: 1; }
+.is-failed::before { background: var(--destructive, #d92d20); border-color: var(--destructive, #d92d20); border-radius: 1px; opacity: 1; }
+.is-done::before { background: currentColor; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin-top: 12px; font-size: 14px; }
+.facts dt { color: color-mix(in oklab, var(--text) 72%, transparent); }
+.facts dd { overflow-wrap: anywhere; }
+.workers { margin-top: 14px; border-top: 1px solid var(--line); }
+.workers li { padding-top: 12px; }
+.workers b { font-weight: 500; overflow-wrap: anywhere; }
+.coverage { margin-top: 20px; }
+details { margin-top: 20px; }
+summary { cursor: pointer; font-size: 14px; padding: 8px 0; }
+summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--font-mono, ui-monospace), monospace; }
+@media (max-width: 560px) {
+  .totals { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .totals .first { grid-column: 1 / -1; }
+  .totals .tile { padding: 12px; }
+  .totals .first { padding: 16px; }
+  .totals dd:not(.note) { font-size: 24px; }
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet">Snapshot taken {{SNAPSHOT_TIME_WITH_ZONE}}. It does not update. Ask for a new one when you need it.</p>
+
+  <dl class="totals">
+    <div class="tile first"><dt>Decisions waiting</dt><dd>{{DECISION_COUNT}}</dd><dd class="note">{{DECISION_NOTE}}</dd></div>
+    <div class="tile"><dt>Managers</dt><dd>{{MANAGER_COUNT}}</dd></div>
+    <div class="tile"><dt>Workers</dt><dd>{{WORKER_COUNT}}</dd></div>
+    <div class="tile"><dt>Open PRs</dt><dd>{{OPEN_PR_COUNT}}</dd><dd class="note">{{OPEN_PR_CHECKS}}</dd></div>
+  </dl>
+
+  <h2>Managers and workers</h2>
+  <div class="tiles">
+    <!-- repeat manager: start -->
+    <section class="tile">
+      <div class="head"><h3>{{MANAGER_NAME}}</h3><span class="state {{MANAGER_STATE_CLASS}}">{{MANAGER_STATE}}</span></div>
+      <dl class="facts">
+        <dt>Run time</dt><dd>{{MANAGER_RUNTIME}}</dd>
+        <dt>Agent</dt><dd>{{MANAGER_AGENT}}</dd>
+        <dt>PRs</dt><dd>{{MANAGER_PRS}}</dd>
+        <dt>Checks</dt><dd>{{MANAGER_PR_CHECKS}}</dd>
+        <dt>Decisions</dt><dd>{{MANAGER_DECISIONS}}</dd>
+      </dl>
+      <ul class="workers" aria-label="Workers">
+        <!-- repeat worker: start -->
+        <li><div class="head"><b>{{WORKER_NAME}}</b><span class="state {{WORKER_STATE_CLASS}}">{{WORKER_STATE}}</span></div><p class="quiet">{{WORKER_TASK}}. {{WORKER_AGENT}}, elapsed {{WORKER_RUNTIME}}.</p></li>
+        <!-- repeat worker: end -->
+      </ul>
+    </section>
+    <!-- repeat manager: end -->
+  </div>
+
+  <h2>Machines</h2>
+  <div class="tiles">
+    <!-- repeat machine: start -->
+    <section class="tile">
+      <div class="head"><h3>{{MACHINE_NAME}}</h3><span class="state {{MACHINE_STATE_CLASS}}">{{MACHINE_PRESSURE}}</span></div>
+      <dl class="facts">
+        <dt>CPU</dt><dd>{{MACHINE_CPU}}</dd>
+        <dt>Memory</dt><dd>{{MACHINE_MEMORY}}</dd>
+        <dt>Disk</dt><dd>{{MACHINE_DISK}}</dd>
+      </dl>
+    </section>
+    <!-- repeat machine: end -->
+  </div>
+
+  <p class="quiet coverage">{{COVERAGE_NOTE}}</p>
+
+  <details>
+    <summary>Plain text version</summary>
+    <pre>{{PLAIN_TEXT_SUMMARY}}</pre>
+  </details>
+</main>
+</body>
+</html>

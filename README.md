@@ -1,152 +1,104 @@
 # Goblins for T3 Code
 
-Use one pinned **Global CEO** chat to see what needs your attention across projects.
-Goblins collects decisions, blockers and completed work from participating project managers.
-It groups duplicates and brings you a recommendation with a link to the work.
-When you answer, it verifies the source and returns just that decision to the project that asked.
+**Talk to one agent. Ship with the team.**
 
-**Goblins coordinates updates, decisions and briefings.**
-Project managers coordinate the work, and T3 Code runs the agents.
-The [skill](goblins/SKILL.md) and [routing rule](goblins/routing.txt) work in T3's standard interface.
+![A goblin courier carrying a lantern through a forest](assets/lantern.webp)
 
-## What you can ask Global CEO
+Goblins is a [skill](goblins/SKILL.md) that helps you run work across T3 Code projects and see which decisions need you.
 
-| Try this | What you get |
-| --- | --- |
-| “What needs my decision?” | Open questions by project, why waiting matters, a recommendation, and a source link. |
-| “What changed since yesterday?” | A read-only briefing across accessible projects and subagents, with blockers, up to three priorities, and gaps in coverage. |
-| “What stopped while I was away?” | Failed managers, paused workflow steps and missed completions, checked against current activity. |
-| “Check for missed updates every 15 minutes and only report changes.” | A separate read-only T3 schedule in this chat. Each check uses a run, even if there is nothing to report. |
-| “Give me a daily briefing here at 8 AM Eastern.” | The agent checks for an existing schedule, sets up a T3 task in this chat, and verifies the next run. |
+Goblins is an independent, unofficial project for T3 Code.
 
-**Managers report material changes.**
-When a plan, mockup or pull request is ready for review, the manager sends a private link and the next action.
-Architecture decisions include a recommendation.
-For example, a manager can report “Catalog build passed. Independent review is paused. The reviewer needs to sign in.”
-If the manager itself stops, the next briefing or scheduled check can catch the missed update.
-The skill has no background process of its own.
+## Install
 
-## Set it up
+Install adds Goblins, 44 companion skills, an icon and a status template for Claude Code, Codex or both.
 
-Your agents need access to T3's thread tools.
-Install both files for each participating provider, including the one running Global CEO.
+You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
+Copy the command for your terminal, review the plan and confirm what to install.
 
-| Provider | Installed skill folder | User instructions |
-| --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `~/.agents/skills/goblins/` | [`~/.codex/AGENTS.md`](https://developers.openai.com/codex/guides/agents-md/) |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/goblins/` | [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory) |
+**Windows · PowerShell**
 
-1. Inspect and copy the [`goblins` folder](goblins) to the location above.
-2. Add [`routing.txt`](goblins/routing.txt) to the provider's user instructions once.
-   On upgrade, replace the previous Goblins paragraph and keep the other rules.
-3. Under **No project**, create or reuse one private, top-level thread named exactly **Global CEO** and pin it.
-4. Start a fresh turn there and ask **“Use Goblins to check my T3 settings for parallel work. Show what matches, what you recommend and what you couldn't verify.”**
-5. Ask **“What needs my attention across projects?”**
+```powershell
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1 | iex
+```
 
-### Optional settings for parallel work
+**macOS or Linux · Interactive terminal with curl and bash**
 
-The setup check is read-only.
-Anyone can adopt these preferences selectively.
-Ask for the changes you want, then have the agent verify what took effect.
+```sh
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash
+```
 
-| Goal | Settings to check |
-| --- | --- |
-| See active work | Use the standard sidebar with **Working section** enabled. The Labs option **Boring sidebar (group by project)** hides that section. |
-| Keep messages moving | Check **Chat → Follow-up behavior** for your own messages. Goblins uses T3's automatic delivery for manager reports. Scheduled runs can still wait for a busy chat. |
-| Follow a thread | Show **Lineage**, **Agent tasks**, **Usage limits** and **Context window** in thread details. Enable proactive panels if you want them to open automatically. |
-| Keep changes separate | Consider starting new project threads in worktrees from the remote base. Select the correct local base for dependent work. Specify isolation separately for delegated writers. |
-| Review changes | Open PRs in T3 and follow repository templates. Check the current commit, CI results and independent review separately. A review guide alone provides no approval. |
-| Handle interruptions | Check the default and fallback models, resume after usage limits, and any workflow step that pins its reviewer. |
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.1.0/install.sh) installer for **0.1.0**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0) and [install it manually](GUIDE.md#preview-and-activate).
 
-Check [project overrides](https://t3.codes/docs/project-settings) and preferences on each device.
-Keep accounts, model selections and project exceptions local.
-Installing the skill alone changes no T3 settings and starts no schedules.
+## First request
 
-### Test without changing files
+Open a private T3 thread and type
 
-1. In a project, ask **“Use Goblins to ask Global CEO whether the sample catalog should use a list or a grid, without editing files.”**
-2. In Global CEO, check the project and source link, then reply **“Grid for this sample only.”**
-3. Open the source thread and verify that it received your answer.
-   Delivery confirms the handoff, and the project verifies the work separately.
+```text
+$goblins set up
+```
 
-If nothing arrives, check that the project loaded the skill and rule, can message threads, and can find exactly one active pinned Global CEO in this environment.
-Agents should report routing failures in the originating thread.
+Setup previews your private inbox, managers, named workers and briefings, then applies only what you approve.
+If your agent can't see the skill yet, restart that idle agent session.
 
-## Choose a skill for the job
+Try **“What’s blocking this project? Show me the checks and the decisions that need me.”**
 
-During setup, ask **“Which planning and review skills do I already have, and which T3 settings would help me manage parallel work?”**
-Goblins can use [Matt Pocock's skills](https://github.com/mattpocock/skills) when installed.
-It follows local project rules and uses the relevant steps for the job.
+## How work moves
 
-| Need | Skill to use when available |
-| --- | --- |
-| Choose a process or resolve a design question | `ask-matt` or `grill-with-docs` |
-| Define an agreed outcome or split independent tasks | `to-spec` or `to-tickets` |
-| Implement an approved plan or check review evidence | `implement-spec` or `pr` |
-| Transfer context or capture a lesson | `handoff` or `retro` |
+![You ask, managers coordinate workers, checks come back and a decision returns to you](assets/flow.svg)
 
-## How parallel work fits together
+1. **Ask in your project.** Keep small tasks in the thread where you started.
+2. **Split independent work.** A project manager gives named workers separate jobs and links you to each one.
+3. **Check the result.** The manager brings the work together and reports what passed, failed or still needs review.
+4. **Decide once.** With a private inbox, managers bring choices to you there and return your answer to the right project.
 
-Suppose one agent is building a catalog and another is working on checkout.
-While the catalog agent waits for your layout decision in Global CEO, the checkout agent can keep working.
-Ask the manager **“Split catalog and checkout into independent T3 workers in separate worktrees. Link both here. Review the combined result against the latest commit.”**
-The manager checks for existing work, names the files and checks each worker owns, and waits for dependencies before integration.
+<p>
+  <img src="assets/question.png" width="300" alt="T3 Code demo with a private inbox asking which price matches the brief">
+  <img src="assets/result.png" width="300" alt="T3 Code demo with the answer back in the project and only the draft updated">
+</p>
 
-- **Project manager.** Choose a project thread to divide work, track dependencies, and verify results.
-  Ask for an independent review against the latest commit when needed.
-- **Subagents and swarms.** A swarm is a group of agents working in parallel.
-  A provider can start its own subagents, or T3 can delegate to a child thread with a specific model or provider.
-  Open **Agents** in the parent thread to [follow their work](https://t3.codes/docs/subagents).
-  Provider-native workers have read-only timelines in T3.
-  T3-delegated workers have their own composer and can run in separate worktrees.
-  Keep worker links and progress in the project manager chat.
-  Send time-sensitive decisions to Global CEO immediately and combine related results in one update.
-  Installing Goblins starts no workers.
-- **Workflows.** A [T3 workflow](https://t3.codes/docs/workflows) can define build, review, retry, and approval steps with its own model and workspace choices.
-  On desktop or web, choose **Open workflows** in the command palette, then **All runs**, the run and its agent step.
-  A paused step can be hidden from the sidebar and absent from the manager's Agents panel.
-  **Needs you** lists open questions, so an empty list can coexist with a failed review.
+*Two T3 Code screens with demo content. The decision changes a draft. Publishing still needs permission.*
 
-### When two agents edit the same repository
+## What setup adds
 
-T3's [`delegate_task` settings](https://github.com/pingdotgg/t3code/blob/v0.1.16/packages/contracts/src/orchestratorMcp.ts#L200-L204) default to a shared checkout.
-Ask the project manager to use `isolation: "worktree"` for each independent writer.
-Each [Git worktree](https://git-scm.com/docs/git-worktree) starts from the parent's commit and excludes uncommitted edits.
+Choose the parts you want in [guided setup](GUIDE.md#what-setup-can-do).
+You can work directly, pin a private **Global CEO** thread for decisions or ask for a status snapshot.
+If you're away, the inbox holds questions together until you return.
 
-Worktrees separate working files.
-They do not isolate databases or automatically merge changes.
-If checkout needs a catalog change, verify that its starting commit contains that change first.
+The [routing rule](goblins/routing.txt), manager creation and scheduled briefings each need your approval.
+Existing skills and personal preferences stay yours.
+T3 handles execution, worktrees, questions and approvals.
 
-## Does Goblins switch models when usage runs low?
+## Update
 
-**No.**
-Goblins leaves the project manager, harness, model, and account in place.
-A harness such as Codex or Claude Code runs the agent using the selected model.
+**Windows · PowerShell**
 
-- **Low or exhausted usage.** Check [Usage → Limits](https://t3.codes/docs/usage).
-  T3 can use a configured [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.16/packages/shared/src/usageLimits.ts#L81-L118) for an eligible new thread when the default provider reports an exhausted limit.
-  Explicit model choices, including [pinned workflow steps](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236), bypass that selection.
-  Resume after usage limits can retry eligible threads after reset.
-- **Provider failure.** Check the error and any retry already in progress.
-  A network failure, sign-in problem or billing issue needs separate handling.
-  You can [switch providers in T3](https://t3.codes/docs/portable-handoffs) where supported.
-- **Blocked review.** A manager can use an authorized, independent backup reviewer if the workflow supports it.
-  The replacement reviews the same revision with the same checks and approval gates.
-  A reviewer who finds a defect has completed a review and cannot be replaced just to obtain a pass.
-  A scheduled status check only reports what it finds.
+```powershell
+try { & ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.ps1))) update } catch { throw "Nothing installed. $_" }
+```
 
-## Privacy and approvals
+**macOS or Linux**
 
-Global CEO can relay your exact answer to an ordinary open question.
-Permissions, sign-ins, and workflow approvals stay in their original controls.
-Keep private project details in the source thread and share only a short summary and verified link.
+```sh
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.1.0/install.sh | bash -s -- update
+```
 
-**When you need to act**, the manager reports what is blocked, where to act and how it will verify the result.
-For example, Global CEO might ask you to finish sender verification in the email provider.
-Enter credentials and one-time codes only in the service or a secure prompt.
-The agent checks the result using authorized access and reports what remains before launch.
-Saying “done” does not authorize a release.
+Use the [upgrade guide](GUIDE.md#update-and-roll-back) for earlier versions, manual installs or rollback.
 
-To uninstall, remove the routing paragraph and skill folder from each provider and disable any Goblins schedules you created.
+## Remove
 
-[MIT license](LICENSE)
+To undo setup choices, tell T3 **“Undo my Goblins setup.”**
+To remove managed files, open the [extracted release folder](GUIDE.md#remove-from-this-machine), review `python -B install.py --uninstall` and run
+
+```sh
+python -B install.py --uninstall --apply
+```
+
+Use `python3` on macOS or Linux if needed.
+Removal keeps pre-existing skills and leaves T3 conversations, settings and schedules alone.
+
+## Credits
+
+Built for [T3 Code](https://t3.codes/) by SIQstack.
+The companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md), [Theo Browne’s tstack](companions/tstack/CATALOG.md) and [morluto’s REA](companions/rea/rea-design/SKILL.md).
+See the [license](LICENSE) and [guide](GUIDE.md) for attribution, optional tools and the complete setup.

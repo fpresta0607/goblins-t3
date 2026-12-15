@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="610" viewBox="0 0 840 610"
+     role="img" aria-labelledby="title description">
+  <title id="title">How Goblins routes a request and a decision</title>
+  <desc id="description">Project managers assign your request to named workers in parallel. Workers return checks and evidence. One decision goes to your private inbox. Only your answer goes back to the project that asked.</desc>
+  <defs>
+    <radialGradient id="night" r="67%">
+      <stop stop-color="#10352e"/>
+      <stop offset=".66" stop-color="#081819"/>
+      <stop offset="1" stop-color="#04090c"/>
+    </radialGradient>
+    <pattern id="grid" width="88" height="44" patternUnits="userSpaceOnUse">
+      <path d="M0 0 88 44M0 44 88 0" stroke="#78c6ae" stroke-opacity=".09"/>
+      <circle cx="44" cy="22" r="1.4" fill="#99ffde" opacity=".19"/>
+    </pattern>
+    <radialGradient id="azure">
+      <stop stop-color="#35b8ff" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#027afb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="jade">
+      <stop stop-color="#41ffb2" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#01da86" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gold">
+      <stop stop-color="#ffd883" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#ff8b15" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="steel">
+      <stop stop-color="#83a5a5"/>
+      <stop offset=".04" stop-color="#243a40"/>
+      <stop offset=".43" stop-color="#0e2022"/>
+      <stop offset=".5" stop-color="#6f8d8b"/>
+      <stop offset=".55" stop-color="#1b3736"/>
+      <stop offset=".94" stop-color="#0a1518"/>
+      <stop offset="1" stop-color="#698482"/>
+    </linearGradient>
+    <linearGradient id="slate" x2=".3" y2="1">
+      <stop stop-color="#45615e"/>
+      <stop offset=".54" stop-color="#102328"/>
+      <stop offset="1" stop-color="#071414"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".75" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".65"/>
+      <stop offset=".46" stop-color="#00222a" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#001318" stop-opacity=".82"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".4" y2="1">
+      <stop stop-color="#fffef0"/>
+      <stop offset="1" stop-color="#f8cf8b"/>
+    </linearGradient>
+    <path id="diamond" d="M-87-7-14-44Q0-51 14-44L87-7Q101 0 87 7L14 44Q0 51-14 44L-87 7Q-101 0-87-7Z"/>
+    <path id="rim" d="M-94 0V10Q-94 14-87 17L-14 54Q0 61 14 54L87 17Q94 14 94 10V0L0 43Z"/>
+    <g id="dock" stroke-linejoin="round">
+      <use href="#rim" y="8" fill="url(#steel)" stroke="#02090a" stroke-width="3"/>
+      <use href="#diamond" y="8" fill="currentColor" stroke="currentColor" stroke-width="2"/>
+      <use href="#rim" y="-6" fill="url(#steel)" stroke="#b6cfcc" stroke-opacity=".35"/>
+      <use href="#diamond" y="-6" fill="url(#slate)" stroke="#aec6c8" stroke-width="1.5"/>
+      <use href="#diamond" transform="translate(0 -6) scale(.89)" fill="none" stroke="#92b1aa" stroke-opacity=".6"/>
+      <path d="M-66 12l22 11M44 23l22-11" stroke="currentColor" stroke-width="5" stroke-dasharray="3 3"/>
+    </g>
+    <g id="pane">
+      <use href="#rim" fill="currentColor" fill-opacity=".42" stroke="currentColor"/>
+      <use href="#diamond" fill="currentColor"/>
+      <use href="#diamond" fill="url(#glass)" stroke="currentColor" stroke-width="2"/>
+      <use href="#diamond" transform="scale(.88)" fill="#06161d" fill-opacity=".78" stroke="currentColor"/>
+    </g>
+    <g id="worker">
+      <ellipse rx="131" ry="85" fill="url(#azure)"/>
+      <use href="#dock"/>
+      <use href="#pane" transform="translate(0 -29) scale(.9)"/>
+    </g>
+    <path id="arrow" d="M-11-10 11 0-11 10-6 0Z"/>
+    <path id="spark" d="M0-7 1.8-1.8 7 0 1.8 1.8 0 7-1.8 1.8-7 0-1.8-1.8Z"/>
+    <path id="dispatch" d="M347 294C277 294 294 212 237 212M326 324H199M344 351C280 351 290 433 237 433"/>
+    <path id="decision" d="M507 255C558 238 582 165 644 165Q689 165 699 202"/>
+    <path id="returns" d="M168 491C218 552 322 551 371 488M707 478C669 552 530 559 469 488"/>
+    <path id="goblin" d="M-18-6H-15V-5H-12V-4H-10V-3H-8V-6H-6V-8H-3V-10H0V-11H4V-9H2V-7H6V-5H8V-3H10V-4H12V-5H15V-6H18V-2H17V1H15V4H13V6H9V8H7V10H-7V8H-9V6H-13V4H-15V1H-17V-2H-18Z"/>
+  </defs>
+
+  <rect width="840" height="610" rx="24" fill="url(#night)"/>
+  <rect width="840" height="610" rx="24" fill="url(#grid)"/>
+  <ellipse cx="420" cy="310" rx="239" ry="184" fill="url(#jade)"/>
+  <ellipse cx="702" cy="310" rx="162" ry="148" fill="url(#gold)"/>
+  <g fill="#92eeda">
+    <use href="#spark" x="52" y="33"/>
+    <use href="#spark" x="291" y="156"/>
+    <use href="#spark" x="66" y="491"/>
+    <use href="#spark" x="567" y="349"/>
+    <use href="#spark" x="774" y="529"/>
+  </g>
+  <g fill="#ffd48d">
+    <use href="#spark" x="792" y="56"/>
+    <use href="#spark" x="594" y="275"/>
+    <use href="#spark" x="503" y="106"/>
+    <use href="#spark" x="787" y="178"/>
+  </g>
+
+  <g fill="none" stroke-linecap="round">
+    <g stroke="#87d7ff">
+      <use href="#dispatch" stroke-width="13" opacity=".13"/>
+      <use href="#dispatch" stroke-width="3.5"/>
+    </g>
+    <g stroke="#ffc763">
+      <use href="#decision" stroke-width="13" opacity=".14"/>
+      <use href="#decision" stroke-width="4"/>
+    </g>
+    <g stroke="#61ffbd">
+      <use href="#returns" stroke-width="13" opacity=".14"/>
+      <use href="#returns" stroke-width="4"/>
+    </g>
+    <path d="M420 107V157" stroke="#e9fff7" stroke-width="4"/>
+  </g>
+  <g fill="#9be2ff">
+    <use href="#arrow" transform="translate(237 212) rotate(180)"/>
+    <use href="#arrow" transform="translate(199 324) rotate(180)"/>
+    <use href="#arrow" transform="translate(237 433) rotate(180)"/>
+  </g>
+  <use href="#arrow" fill="#ffce79" transform="translate(699 202) rotate(75)"/>
+  <use href="#arrow" fill="#78ffc0" transform="translate(371 488) rotate(-53)"/>
+  <use href="#arrow" fill="#78ffc0" transform="translate(469 488) rotate(-131)"/>
+  <use href="#arrow" fill="#e9fff7" transform="translate(420 157) rotate(90)"/>
+
+  <g transform="translate(420 97) rotate(-9)">
+    <ellipse rx="83" ry="62" fill="url(#gold)" opacity=".48"/>
+    <rect x="-36" y="-23" width="72" height="49" rx="5" fill="#aa6b3a"/>
+    <rect x="-36" y="-25" width="72" height="47" rx="5" fill="url(#paper)"/>
+    <path d="M-34 21 0-6 34 21M-35-20 0 10 35-20" fill="#c58c57"/>
+    <path d="M-34 20 0-3 34 20M-35-22 0 6 35-22" fill="#fff1ce"/>
+    <circle cy="3" r="10" fill="#992b27"/>
+    <circle cy="2" r="7" fill="#ce4139" stroke="#ff8752" stroke-width="1.5"/>
+    <use href="#spark" transform="translate(0 2) scale(.72)" fill="#ffd397"/>
+  </g>
+
+  <g color="#75ccff">
+    <g transform="translate(144 222) scale(.77)">
+      <use href="#worker"/>
+      <path d="M-18-44-39-29-18-14M18-44 39-29 18-14M7-49-7-9" fill="none" stroke="#bcf0ff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(104 335) scale(.77)">
+      <use href="#worker"/>
+      <g transform="translate(0 -29) rotate(-30) scale(.86)" fill="#bcf0ff">
+        <path d="M-38 0-20-10V10ZM-15-10H22V10H-15ZM27-10H31Q38-10 38-3V3Q38 10 31 10H27Z"/>
+        <path d="M-14 3H22" stroke="#2581ad" stroke-width="4"/>
+      </g>
+    </g>
+    <g transform="translate(144 448) scale(.77)">
+      <use href="#worker"/>
+      <path d="M-27-30-10-13 26-45" fill="none" stroke="#bcf0ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <g transform="translate(420 334)" color="#57ffb5">
+    <use href="#dock" transform="scale(1.36)"/>
+    <use href="#pane" transform="translate(0 -44) scale(1.15)"/>
+    <use href="#pane" transform="translate(0 -67) scale(1.15)"/>
+    <use href="#pane" transform="translate(0 -90) scale(1.15)"/>
+    <path d="M-106-54V-96M-92-74V-125M92-74V-110M106-54V-124" stroke="#8cffcd" stroke-opacity=".55" stroke-width="2"/>
+    <g fill="#c5ffe2">
+      <circle cx="-106" cy="-96" r="3"/>
+      <circle cx="-92" cy="-125" r="3"/>
+      <circle cx="92" cy="-110" r="3"/>
+      <circle cx="106" cy="-124" r="3"/>
+    </g>
+    <g transform="translate(0 -105) scale(4)">
+      <use href="#goblin" y="1" fill="#086247" stroke="#041516" stroke-width="2"/>
+      <use href="#goblin" fill="#71ffac"/>
+      <path d="M-16-4V-1H-15V1H-13V3H-10V0H-12V-2H-14V-4ZM16-4V-1H15V1H13V3H10V0H12V-2H14V-4Z" fill="#09855c"/>
+      <path d="M-8 1V6H-6V8H6V6H8V1H6V-2H-6V1Z" fill="#0b1722"/>
+      <path d="M-5 1H-2V5H-5ZM2 1H5V5H2Z" fill="#c4ffdf"/>
+    </g>
+  </g>
+
+  <g transform="translate(702 331)" color="#ffc369">
+    <use href="#dock" transform="scale(1.08)"/>
+    <use href="#pane" transform="translate(0 -32) scale(.95)"/>
+    <g transform="matrix(.93 .46 -.93 .46 0 -55)">
+      <rect x="-48" y="-48" width="100" height="100" rx="9" fill="#8e623a" stroke="#ffdd9e" stroke-width="2"/>
+      <rect x="-55" y="-55" width="100" height="100" rx="9" fill="url(#paper)" stroke="#fff4ce" stroke-width="3"/>
+      <path d="M-41-38H-9M-41-16H27M-41-2H27M-41 12H9" fill="none" stroke="#4b422e" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(51 -82)">
+      <circle r="29" fill="#9f5718" stroke="#20160e" stroke-width="4"/>
+      <circle cy="-4" r="27" fill="#ffca6c" stroke="#fff1b7" stroke-width="2"/>
+      <path d="M-7-12 1-18H4V9M-5 9H12" fill="none" stroke="#261b12" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <g text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="-.6" fill="#f1fbf8">
+    <text x="420" y="49">Your request</text>
+    <text x="420" y="463">Project managers</text>
+    <text x="148" y="86" fill="#a4dcff">Named workers<tspan x="148" dy="36">in parallel</tspan></text>
+    <text x="254" y="581" fill="#86ffcc">Checks &amp; evidence</text>
+    <text x="656" y="122" fill="#ffcf81">One decision</text>
+    <text x="702" y="463">Private inbox</text>
+    <text x="599" y="581" fill="#86ffcc">Scoped reply</text>
+  </g>
+</svg>

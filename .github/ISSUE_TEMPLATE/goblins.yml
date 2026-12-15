@@ -1,0 +1,51 @@
+name: Goblins bug or improvement
+description: Report a problem with Goblins or suggest a specific improvement.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.**
+        [Search open issues](https://github.com/fpresta0607/goblins-t3/issues?q=is%3Aissue%20is%3Aopen) using generic terms first.
+        If one matches, add only new information there.
+
+        Use generic facts in searches, titles, reports and comments.
+        Leave out project and client names, code, paths, thread links, logs, transcripts, accounts, secrets and attachments.
+        If you cannot describe the problem safely, do not submit it.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      placeholder: The inbox asked me to type a reply even though a selector was available.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      placeholder: Show the available choices in a selector.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Describe the smallest example someone can try with fictional data.
+    validations:
+      required: true
+  - type: input
+    id: goblins-version
+    attributes:
+      label: Goblins version
+  - type: input
+    id: t3-version
+    attributes:
+      label: T3 version
+  - type: input
+    id: os
+    attributes:
+      label: OS
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+      description: Give only the public provider name.
