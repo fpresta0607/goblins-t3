@@ -71,19 +71,35 @@ class CommandTests(unittest.TestCase):
     return open(address.split('/')[-1], 'rb')"""
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
         source = source.replace("from urllib.request import urlopen", mock)
+        environment = self.environment.copy()
         if windows:
+            # PowerShell can write startup caches before the installer runs.
+            shell_home = self.base / "shell profile"
+            shell_home.mkdir(exist_ok=True)
+            environment.update(
+                HOME=str(shell_home),
+                USERPROFILE=str(shell_home),
+                PSModuleAnalysisCachePath=str(shell_home / "ModuleAnalysisCache"),
+                INSTALL_TEST_HOME=str(self.home),
+            )
+            if missing_python:
+                (self.base / "python.cmd").write_bytes(
+                    b"@echo Launcher unavailable 1>&2\r\n@exit /b 1\r\n"
+                )
+                environment["PATH"] = str(self.base)
             (self.base / "mock.ps1").write_text(source, encoding="utf-8")
             command = [
                 shutil.which(os.environ.get("TEST_POWERSHELL", "powershell.exe")),
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
+                "$ErrorActionPreference = 'Stop'; "
+                "$env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME; "
                 "& ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PWD 'mock.ps1')))) "
                 + action,
             ]
         else:
             command = [shutil.which("bash"), "-c", source, "--", action]
-        environment = self.environment.copy()
         if not missing_python:
             paths = [str(self.base), str(Path(sys.executable).parent)]
             if windows:
@@ -153,6 +169,7 @@ class CommandTests(unittest.TestCase):
         self,
     ):
         missing = self.run_bootstrap("install", missing_python=True, success=False)
+        (self.base / "python.cmd").unlink(missing_ok=True)
         self.assertIn("Python 3.10+", missing.stderr)
         self.assertNotIn("Downloading", missing.stdout)
         failure = self.run_bootstrap("update", success=False)

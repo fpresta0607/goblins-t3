@@ -11,7 +11,12 @@ foreach ($candidate in 'python', 'py', 'python3') {
     if (-not $command) { continue }
     $options = @()
     if ($candidate -eq 'py') { $options = @('-3') }
-    & $command @options -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+    try {
+        & $command @options -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+    } catch [System.Management.Automation.RemoteException] {
+        # Windows PowerShell can throw on stderr from a broken launcher.
+        continue
+    }
     if ($LASTEXITCODE -eq 0) {
         $python = $command
         break
