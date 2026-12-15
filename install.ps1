@@ -5,20 +5,28 @@ if ($args.Count -or $Action -cnotin 'install', 'update') {
 }
 
 $python = $null
+$PSModuleAutoLoadingPreference = 'None'
 foreach ($candidate in 'python', 'py', 'python3') {
-    $command = Get-Command -Name $candidate -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1 -ExpandProperty Source
+    $command = $ExecutionContext.InvokeCommand.GetCommand($candidate, 'Application')
     if (-not $command) { continue }
     $options = @()
     if ($candidate -eq 'py') { $options = @('-3') }
+    # A batch shim can truncate multiline arguments. Resolve the real executable
+    # in one line and keep non-ASCII paths intact across PowerShell versions.
+    $encodedPath = $null
     try {
-        & $command @options -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
-    } catch [System.Management.Automation.RemoteException] {
-        # Windows PowerShell can throw on stderr from a broken launcher.
+        $encodedPath = & $command.Source @options -I -B -c 'import base64, sys; sys.version_info >= (3, 10) and print(base64.b64encode(sys.executable.encode()).decode())' 2>$null
+    } catch [System.Management.Automation.RemoteException], [System.Management.Automation.ApplicationFailedException] {
         continue
     }
-    if ($LASTEXITCODE -eq 0) {
-        $python = $command
+    if ($LASTEXITCODE -ne 0 -or $encodedPath -isnot [string] -or -not $encodedPath) { continue }
+    try {
+        $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encodedPath))
+    } catch [FormatException] {
+        continue
+    }
+    if ([IO.Path]::IsPathRooted($path) -and [IO.File]::Exists($path)) {
+        $python = $path
         break
     }
 }
@@ -77,7 +85,7 @@ with tempfile.TemporaryDirectory() as folder:
     )
     sys.exit(result.returncode)
 '@
-& $python @options -I -B -c $program $Action
+& $python -I -B -c $program $Action
 if ($LASTEXITCODE -ne 0) {
     throw 'Goblins setup stopped. Review the message above.'
 }

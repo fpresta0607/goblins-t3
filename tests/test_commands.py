@@ -165,6 +165,21 @@ class CommandTests(unittest.TestCase):
                 self.assertFalse(self.rules.exists())
                 self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows launcher behavior")
+    def test_bootstrap_runs_the_interpreter_behind_a_batch_launcher(self):
+        for name in (f"{release.NAME}.zip", f"{release.NAME}.zip.sha256"):
+            shutil.copyfile(self.package.parent / name, self.base / name)
+        self.environment["TEST_INTERPRETER"] = sys.executable
+        launcher = b'@echo off\r\n@"%TEST_INTERPRETER%" %*\r\n'
+        (self.base / "python.cmd").write_bytes(launcher)
+        self.run_bootstrap("install", "both\nno\nyes\n")
+        for folder in (self.codex, self.claude):
+            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
+        (self.base / "python.cmd").rename(self.base / "python3.cmd")
+        (self.base / "python.exe").touch()
+        result = self.run_bootstrap("update", "both\nno\n")
+        self.assertIn("No changes planned", result.stdout)
+
     def test_bootstrap_fails_before_install_for_missing_python_download_checksum_or_layout(
         self,
     ):
