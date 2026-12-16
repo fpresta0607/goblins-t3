@@ -59,7 +59,9 @@ On React 19 and later, pass `ref` as a prop.
 ## Test and revise
 
 Test the chosen layout in the actual rendered interface.
-Compare it with the mock and reference at matching viewport, scale, content and state.
+First compare the changed element with its neighbors at rest, on hover, on keyboard focus and at phone width.
+Give every difference a reason or remove it.
+Compare the layout with the mock and reference at matching viewport, scale, content and state.
 Check narrow screens and zoom for clipping, overlap and unwanted scrolling.
 Complete the task by keyboard with visible focus, then by touch without hover.
 Check labels, focus return, text and control contrast, pause and reduced motion.
@@ -69,6 +71,7 @@ Verify that failures and resizes preserve input and selection and that Back rest
 A screenshot alone cannot verify behavior.
 
 With authorization, give fresh independent reviewers only the task and safe, shuffled renders for blind inspection.
+Show every reviewer the whole page or group, never only the changed element.
 Do not reveal which is the mock, who made it or what others found.
 Ask which, if either, looks unfinished and request the location and impact of each issue.
 Separate self-review from independent findings.

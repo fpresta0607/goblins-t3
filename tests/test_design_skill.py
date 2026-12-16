@@ -52,6 +52,30 @@ class DesignSkillTests(unittest.TestCase):
         self.assertRegex(review, r"Before visual work, every goblin reads.*DESIGN\.md")
         self.assertNotIn("rea-design", review)
 
+    def test_neighbor_check_covers_a_card_that_differs_only_at_rest(self):
+        # The rule is prose, so this ties its wording to one example, not to a render.
+        neighbor = {
+            "at rest": {"name"},
+            "on hover": {"name", "headline", "text"},
+            "on keyboard focus": {"name", "headline", "text"},
+            "at phone width": {"name"},
+        }
+        changed = neighbor | {"at rest": {"name", "headline", "text", "dark panel"}}
+        differences = [state for state in neighbor if changed[state] != neighbor[state]]
+        self.assertEqual(differences, ["at rest"])
+        core = (ROOT / "goblins/SKILL.md").read_text(encoding="utf-8")
+        for text in (
+            self.instructions.split("## Test and revise\n")[1],
+            core.split("## Choose the review format\n")[1].split("\n## ")[0],
+        ):
+            rule = re.search(r"(?m)^.*changed element with its neighbors .*$", text)
+            with self.subTest(text=text[:40]):
+                self.assertIsNotNone(rule)
+                for state in neighbor:
+                    self.assertIn(state, rule[0])
+                self.assertRegex(text, r"difference.*reason.*remove")
+                self.assertRegex(text, r"whole page or group, never only the changed")
+
     def test_observation_leads_to_an_original_design_and_a_tested_choice(self):
         for requirement in (
             r"project's screens.*authorized template",
