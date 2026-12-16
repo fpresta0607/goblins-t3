@@ -199,9 +199,9 @@ Apply the first matching row when a request arrives in any thread.
 | Incoming request | Action | Scope |
 | --- | --- | --- |
 | Unclear scope or authority | Hold | Clarify only the affected choice and continue independent checks. |
-| New idea after final review starts | Defer | Record it once for the next version even if requested now. |
 | Fix for this release | Fix | Send the verified manager the failing case and required outcome once. |
-| Owner explicitly requests it now | Include | Before the freeze, reconfirm scope and gates, then rerun checks and review on the changed revision. |
+| Owner explicitly requests it now | Include | Reconfirm scope and gates, even after final review starts, then rerun checks and review on the changed revision. |
+| New idea after final review starts | Defer | Record it once for the next version, however urgent an agent says it is. |
 | New idea | Defer | Record it once for the next release and keep it out of the current handoff. |
 
 Review the list after the release or at the owner's request.
@@ -249,7 +249,7 @@ Preserve every required gate and never carry a replaced revision's results forwa
 Keep routine updates in text in the owning thread.
 Before visual work, every goblin reads the project's existing design rules, including `DESIGN.md` if present.
 Keep one source current with approved decisions and ask before creating a design file.
-Use `goblins-design` when present or follow the comparison steps below.
+Only when the owner asks for design work or a design review, use `goblins-design` when present or follow the comparison steps below.
 Compare the rendered interface with an authorized reference side by side at the same size and state.
 Record visible layout, behavior and unknowns separately from proposed changes.
 Keep observation separate from permission to edit, install tools or share material.

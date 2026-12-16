@@ -256,7 +256,8 @@ Leave technical work and placement in the owning project thread.
 Consolidate only compatible instructions for that owner, project and revision.
 State which choices are superseded, retain unrelated constraints and send other projects their own independent instructions.
 Use the following rules for work requests, including changes that arrive mid-turn.
-Return owner decisions, corrections to answers and holds under Reports and owner decisions below, outside ordinary steering.
+Return owner decisions and corrections to answers under Reports and owner decisions below, outside ordinary steering.
+Return holds, stops and withdrawals of permission under those rules too, with `mode: "auto"` so they steer a running turn.
 
 | Situation | Response |
 | --- | --- |
@@ -544,6 +545,7 @@ Never add a watch just to prevent settlement.
 Apply the first matching rule to each decision independently, using the latest verified instructions in source order.
 Check the current source and revision before any return, including corrections and holds.
 Treat an already relayed direction as a duplicate, and keep a hold in force until the owner explicitly lifts it.
+Treat a stop or withdrawal of permission as a hold.
 Apply the hold to older answers immediately and process the verified new hold itself as a separate owner decision.
 Reconcile delivery against that hold's own event reference, even if an older answer was queued.
 Verify effects on the next update without sending a second alert.
@@ -573,6 +575,7 @@ Use the first matching path for each message.
 
 | Message | Path | Delivery |
 | --- | --- | --- |
+| Hold, stop or withdrawn permission | `auto` | Send once to the verified origin via `t3_thread_send` with `mode: "auto"` to steer a running turn. If delivery is uncertain, reconcile it and never treat it as sent. If it queued, report that it has not taken effect yet. |
 | Exact representable match | Respond | Respond to that structured question alone without a second send. |
 | Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
 | Owner decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |

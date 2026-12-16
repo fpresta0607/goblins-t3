@@ -286,12 +286,19 @@ class PackageTests(unittest.TestCase):
     def test_release_scope_only_changes_for_fixes_or_owner_direction(self):
         section = read_policy().split("## Keep a release focused")[1].split("\n## ")[0]
         frozen = {"New idea after final review starts", "New idea"}
+        self.assertRegex(
+            section,
+            r"Owner explicitly requests it now.*even after final review starts"
+            r".*rerun checks and review",
+        )
+        self.assertRegex(section, r"New idea after final review starts.*agent")
         for facts, outcome in (
             ({"New idea"}, "Defer"),
             ({"Fix for this release"}, "Fix"),
             ({"Fix for this release", "Owner explicitly requests it now"}, "Fix"),
             ({"Owner explicitly requests it now", "New idea"}, "Include"),
-            (frozen | {"Owner explicitly requests it now"}, "Defer"),
+            (frozen, "Defer"),
+            (frozen | {"Owner explicitly requests it now"}, "Include"),
             (frozen | {"Unclear scope or authority"}, "Hold"),
             ({"Unclear scope or authority", "Fix for this release"}, "Hold"),
         ):
@@ -344,6 +351,17 @@ class PackageTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 self.assertEqual(first_action(effort, facts), expected)
         self.assertIn("setup.md", effort)
+        setup = (PACKAGE / "setup.md").read_text("utf-8")
+        presets = setup.split("### Optional models and reasoning\n")[1]
+        guide = (ROOT / "GUIDE.md").read_text("utf-8")
+        for text in (presets, guide.split("### Optional models and reasoning\n")[1]):
+            for applied in (
+                r"extra high effort for final review and risky installer work",
+                r"high for building",
+                r"medium for tests, packaging or small fixes",
+            ):
+                with self.subTest(applied=applied):
+                    self.assertRegex(text.split("\n### ")[0], applied)
         self.assertRegex(placement, r"supported.*target\.options.*effort")
         self.assertRegex(
             placement, r"Unsupported setting.*report.*without substituting"
@@ -920,6 +938,25 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(first_action(events, older_answer), "Hold")
         self.assertEqual(first_action(events, hold), "Return")
         delivery = {"Owner decision", "Ordinary message"}
+        urgent = delivery | {"Hold, stop or withdrawn permission"}
+        for state in (
+            set(),
+            {"Owner decision queue unavailable"},
+            {"Exact representable match"},
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(first_action(paths, urgent | state), "auto")
+        self.assertRegex(
+            paths, r'Hold, stop or withdrawn.*mode: "auto".*steer.*running turn'
+        )
+        self.assertRegex(
+            paths, r"Hold, stop or withdrawn.*uncertain.*reconcile.*never.*as sent"
+        )
+        self.assertRegex(events, r"stop or withdrawal of permission as a hold")
+        steering = policy.split("### Optional work requests and steering\n")[1].split(
+            "\n### "
+        )[0]
+        self.assertRegex(steering, r'holds, stops and withdrawals.*mode: "auto"')
         self.assertEqual(first_action(paths, delivery), "queue")
         self.assertEqual(first_action(events, hold | queued), "Keep")
         self.assertEqual(

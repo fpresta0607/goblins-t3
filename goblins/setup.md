@@ -321,7 +321,8 @@ For new threads, a configured project default takes precedence over T3's remembe
 A model mention requests a delegation target, while a thread mention references context.
 Neither changes the current model.
 Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
-Optional presets include lightweight monitoring, medium effort for managers, task-specific workers and high effort for independent review.
+Optional presets include lightweight monitoring and medium effort for managers.
+For workers they apply extra high effort for final review and risky installer work, high for building and medium for tests, packaging or small fixes.
 Keep existing selections unless the owner opts in for that scope, including any explicit child target.
 At setup, offer an optional backup for a named role and scope with an approved provider and model.
 Check the primary and backup against native capabilities and any pinned workflow reviewer before starting.

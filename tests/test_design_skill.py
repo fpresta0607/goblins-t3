@@ -44,7 +44,12 @@ class DesignSkillTests(unittest.TestCase):
         core = (ROOT / "goblins/SKILL.md").read_text(encoding="utf-8")
         review = core.split("## Choose the review format", 1)[1].split("\n## ", 1)[0]
         self.assertIn("DESIGN.md", review)
-        self.assertRegex(review, r"goblins-design.*when present or")
+        self.assertRegex(
+            review,
+            r"Only when the owner asks for design work or a design review"
+            r".*goblins-design.*when present or",
+        )
+        self.assertRegex(review, r"Before visual work, every goblin reads.*DESIGN\.md")
         self.assertNotIn("rea-design", review)
 
     def test_observation_leads_to_an_original_design_and_a_tested_choice(self):
