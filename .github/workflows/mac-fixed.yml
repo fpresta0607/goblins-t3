@@ -1,0 +1,65 @@
+name: Check the fixed installer on fresh Macs
+
+on:
+  push:
+    branches: [test/mac-python-certificates]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHON_BIN: /Library/Frameworks/Python.framework/Versions/3.13/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fix/mac-install-certificates
+          persist-credentials: false
+      - name: Install a fresh Python from python.org and skip its certificate step
+        run: |
+          uname -m
+          sudo rm -rf /Library/Frameworks/Python.framework/Versions/3.13
+          curl -fsSLo "$RUNNER_TEMP/python.pkg" https://www.python.org/ftp/python/3.13.11/python-3.13.11-macos11.pkg
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target / >/dev/null
+          "$PYTHON_BIN/python3" -I -c '
+          import urllib.request
+          try:
+              urllib.request.urlopen("https://github.com", timeout=30)
+          except Exception as error:
+              print("python alone:", error)
+          else:
+              raise SystemExit("This Python has certificates, so the check proves nothing")
+          '
+      - name: The published 0.2.5 command still fails
+        run: |
+          export PATH="$PYTHON_BIN:$PATH"
+          script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.sh)
+          if bash -c "$script" -- preview; then echo "0.2.5 unexpectedly worked"; exit 1; fi
+      - name: The fixed installer downloads and installs a published release
+        run: |
+          export PATH="$PYTHON_BIN:$PATH"
+          # 0.2.6 is not published yet, so point the fixed installer at the 0.2.5 files.
+          sed -e 's/0\.2\.6/0.2.5/g' \
+              -e "s/^layout = .*/layout = 'a4bcbae2a48504dd003cdd7d5a5c6cb2d1a6bfa17435a8dccc804922576263cb'/" \
+              install.sh > "$RUNNER_TEMP/install.sh"
+          diff install.sh "$RUNNER_TEMP/install.sh" || true
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME/.codex" "$HOME/.claude"
+          bash -c "$(cat "$RUNNER_TEMP/install.sh")" -- preview
+          echo "fixed preview exit $?"
+          printf 'yes\n' > "$RUNNER_TEMP/answer"
+          script -q "$RUNNER_TEMP/log" bash -c "cat '$RUNNER_TEMP/install.sh' | bash" < "$RUNNER_TEMP/answer" || true
+          tr -d '\r' < "$RUNNER_TEMP/log" | tail -20
+          grep '^Release' "$HOME/.agents/skills/goblins/SKILL.md"
+          ls "$HOME/.agents/skills" | wc -l; ls "$HOME/.claude/skills" | wc -l
+          echo "fixed install verified"
+      - name: The real 0.2.6 command says the release is missing
+        run: |
+          export PATH="$PYTHON_BIN:$PATH"
+          if bash -c "$(cat install.sh)" -- preview; then exit 1; fi
