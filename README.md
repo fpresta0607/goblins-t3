@@ -48,6 +48,8 @@ irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/install.p
 curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/install.sh | bash
 ```
 
+If an earlier version stopped on your Mac with “Goblins download failed”, run this command again.
+
 Check the detected providers, then choose `yes` to install or `details` to see the files first.
 Your personal instructions are left alone.
 
