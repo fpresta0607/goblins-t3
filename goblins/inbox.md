@@ -58,7 +58,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 ## In Global CEO
 
-On every turn, use `t3_thread_list` once and look at live threads under `fallback.md` before answering or writing any status.
+On every turn, use `t3_thread_list` once across authorized projects with `includeSubagents: false` and look at live threads under `fallback.md` before answering or writing any status.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 Act on missed decisions immediately, respecting away mode, prior answers and newer holds.
 If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
@@ -279,7 +279,7 @@ Use the same rendering and fallback rules below.
 For “Where is work stuck right now?” take one look under `fallback.md` across authorized projects without acting on it.
 Timestamp it with a time zone and note missing or stale evidence.
 For each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
-Render it like the timeline, with no server, dashboard, timer, watch or follow-up job.
+Check it with `html_preview`, render it once with `html_render` or fall back to text, with no server, dashboard, timer, watch or follow-up job.
 
 For “Show Global CEO”, verify the destination before collecting data.
 Only the verified private Global CEO thread assembles [the snapshot](status.html) and calls `html_render` itself in the same turn.

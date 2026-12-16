@@ -11,7 +11,7 @@ Goblins is an independent, unofficial project for T3 Code.
 ## Install
 
 Run the same command to install Goblins or update it.
-A new install offers 45 companion skills, an icon, a status template and two dashboard helpers alongside Goblins.
+A new install offers 45 companion skills, an icon, a status template and three helpers alongside Goblins.
 
 You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
 Review the detected providers and choose `yes` to install the skills or `details` to see the files first.

@@ -22,16 +22,20 @@ OVERVIEW = ROOT / "README.md"
 GUIDE = ROOT / "GUIDE.md"
 ICON = PACKAGE / "icon.png"
 STATUS = PACKAGE / "status.html"
-HELPERS = (PACKAGE / "fill_status.py", PACKAGE / "github_pulls.py")
+HELPERS = tuple(
+    PACKAGE / name for name in ("fill_status.py", "github_pulls.py", "fallback.py")
+)
 SKILL = PACKAGE / "SKILL.md"
 ROUTING = PACKAGE / "routing.txt"
 REFERENCES = tuple(
-    PACKAGE / name for name in ("setup.md", "placement.md", "inbox.md", "schedules.md")
+    PACKAGE / name
+    for name in ("setup.md", "placement.md", "inbox.md", "fallback.md", "schedules.md")
 )
 sys.path.insert(0, str(ROOT))
 
 import install
 import release
+from goblins import fallback
 
 
 def read_policy():
@@ -162,6 +166,7 @@ def check_monitor(text):
         "t3_thread_list",
         "t3_thread_read",
         "t3_queue",
+        "may_move",
         "pull_request_read",
         "t3_thread_send",
     }
@@ -475,50 +480,20 @@ class PackageTests(unittest.TestCase):
             "Unavailable grouping": ("unknown", "unchanged"),
             "Stale group": ("authorization", "thread alone"),
             "Work already completed": ("verify", "ignore duplicate", "findings"),
-            "Native retry or resume pending": ("t3", "do not start", "backup"),
+            "Native retry or resume pending": ("t3", "do not start"),
             "Unclear provider error": (
                 "connection",
                 "sign-in",
                 "subscription",
                 "without guessing",
             ),
-            "Confirmed quota exhaustion": ("hold", "verified reset", "zone", "unknown"),
             "Pinned or incompatible workflow": ("preserve", "gates", "cannot clear"),
-            "No authorized backup": ("hold", "once", "source link", "owner", "action"),
-            "Eligible backup": (
-                "preauthorized",
-                "role",
-                "available",
-                "t3",
-                "workflow",
-                "fresh independent",
-                "revision",
-                "scope",
-                "checks",
-                "approvals",
-            ),
-            "Reset or native wake": (
-                "recheck",
-                "availability",
-                "completed effects",
-                "pending retries",
-                "only unfinished",
-                "once",
-            ),
         }
         for situation, safeguards in cases.items():
             with self.subTest(situation=situation):
                 self.assertIn(situation, rows)
                 for guard in safeguards:
                     self.assertIn(guard, rows[situation].lower())
-        self.assertLess(
-            skill.index("| Work already completed |"),
-            skill.index("| Eligible backup |"),
-        )
-        self.assertLess(
-            skill.index("| Native retry or resume pending |"),
-            skill.index("| Eligible backup |"),
-        )
 
     def test_native_visibility_and_permission_boundaries(self):
         skill = read_policy()
@@ -540,7 +515,6 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(workers, r"(?s)parentThreadId.*readOnly.*withhold.*link")
         self.assertIn("Ctrl+K > Open workflows > All runs", workers)
-        self.assertRegex(recovery, r"(?i)do not retry.*until availability")
         self.assertRegex(
             recovery, r"(?i)never.*paid credentials.*rerun builds.*approvals"
         )
@@ -872,51 +846,29 @@ class PackageTests(unittest.TestCase):
             answers, r"scoped decision.*owner's exact words.*privacy.*interpretation"
         )
 
-    def test_manager_assigns_an_actionable_blocker_before_ending_the_turn(self):
-        skill = SKILL.read_text(encoding="utf-8")
-        report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
-        blocker = "Actionable blocker"
-        for events, expected in (
-            ({blocker}, "Delegate"),
-            ({blocker, "Worker assigned"}, "Verify"),
-            ({blocker, "Worker assigned", "Owner action required"}, "Report"),
-            ({blocker, "Worker dispatch impossible"}, "Report"),
-            ({blocker, "PR waiting on CI or review"}, "Watch"),
-        ):
-            with self.subTest(events=events):
-                self.assertEqual(first_action(report, events), expected)
-        self.assertRegex(
-            report, r"(?s)Before ending.*each known blocker.*without bypassing gates"
-        )
-        self.assertRegex(report, r"Actionable blocker.*named worker.*verify dispatch")
-        self.assertRegex(report, r"Worker assigned.*Verify dispatch")
-        for gate in ("Owner action required", "Worker dispatch impossible"):
-            self.assertRegex(report, rf"{gate}.*Global CEO immediately")
-        self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
-        self.assertRegex(report, r"owning parent.*`watch_pull_request`.*ends the turn")
-
     def test_manager_accounts_for_every_open_item_before_returning(self):
         skill = SKILL.read_text(encoding="utf-8")
         report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
-        ready = "Ready work without a worker"
+        ready = "Approved work or blocker without a worker"
         for facts, expected in (
             ({ready}, "Start"),
-            ({ready, "Actionable blocker"}, "Delegate"),
-            ({ready, "Worker assigned"}, "Verify"),
             ({ready, "Worker dispatch impossible"}, "Report"),
             ({ready, "Owner action required"}, "Report"),
             ({ready, "PR waiting on CI or review"}, "Watch"),
             ({ready, "Dependency, retry or delivery pending"}, "Track"),
-            ({"Actionable blocker", "Dependency, retry or delivery pending"}, "Track"),
-            ({ready, "Verified completion"}, "Close"),
         ):
             with self.subTest(facts=facts):
                 self.assertEqual(first_action(report, facts), expected)
         self.assertRegex(
             report,
-            r"Before ending.*reconcile.*private checklist.*approved unfinished work",
+            r"Before ending.*own workers.*fallback\.md.*private checklist.*approved unfinished work",
         )
-        self.assertRegex(report, r"Verified completion.*[Rr]emove.*evidence")
+        self.assertRegex(report, r"each open item without bypassing gates")
+        self.assertRegex(report, rf"{ready}.*named worker.*verify dispatch")
+        for gate in ("Owner action required", "Worker dispatch impossible"):
+            self.assertRegex(report, rf"{gate}.*Global CEO immediately")
+        self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
+        self.assertRegex(report, r"owning parent.*`watch_pull_request`.*ends the turn")
         self.assertRegex(report, r"without waiting for workers, reviews or checks")
         self.assertRegex(report, r"Report each open item.*exactly one status")
         self.assertEqual(
@@ -1027,7 +979,7 @@ class PackageTests(unittest.TestCase):
             rules, r"light model.*decisions.*prices.*customer messages.*code"
         )
         self.assertRegex(
-            inbox, r"every turn.*titleContains.*Manager:.*includeSubagents: false"
+            inbox, r"every turn.*t3_thread_list.*includeSubagents: false.*fallback\.md"
         )
         self.assertRegex(rules, r"sidebar.*visible.*hidden workers")
 
@@ -1110,8 +1062,9 @@ class PackageTests(unittest.TestCase):
                 "diagnosis",
                 "audits",
                 "cleanup planning",
+                "capacity",
+                "placement",
             ),
-            "Worker placement": ("manager", "capacity", "placement"),
         }
         rows = dict(re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", policy, re.MULTILINE))
         for situation, safeguards in cases.items():
@@ -1334,53 +1287,77 @@ class PackageTests(unittest.TestCase):
             )
             self.assertRegex(policy, r"owners report completion and blockers")
 
-    def test_progress_check_reports_only_confirmed_unowned_work_as_stalled(self):
-        skill = read_policy()
-        prompt = skill.split("### Monitor prompt\n")[1]
-        monitor = "\n".join(re.findall(r"^> (.+)$", prompt, re.MULTILINE))
-        answers = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
-        ready = "Approved, ready and unowned"
+    def test_one_look_decides_status_recovery_and_settling_everywhere(self):
+        policy = read_policy()
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        stopped = "Stopped by a limit with unfinished work"
+        unattended = "Marked Working with nobody on it"
+        idle = "Working, idle, or waiting on the owner or a date"
         for facts, expected in (
-            ({"Verified completion"}, "Reconcile"),
-            ({"Verified completion", ready}, "Reconcile"),
-            ({"Verified completion", "Retry or delivery pending", ready}, "Reconcile"),
-            ({"Uncertain evidence", ready}, "Hold"),
-            ({"Active worker", ready}, "Skip"),
-            ({"Dependency, approval or watch pending", ready}, "Wait"),
-            ({"Retry or delivery pending", ready}, "Wait"),
-            ({ready}, "Report"),
+            ({stopped, unattended}, "Switch"),
+            ({unattended, "Finished and reported"}, "Return"),
+            ({"Finished and reported", idle}, "Settle"),
+            ({idle}, "Leave"),
         ):
             with self.subTest(facts=facts):
-                self.assertEqual(first_action(monitor, facts), expected)
+                self.assertEqual(first_action(look, facts), expected)
+        self.assertEqual(policy.count("| What the look shows |"), 1)
+        self.assertRegex(look, r"\*\*Working\*\* only from this look, never.*earlier")
+        ceo = policy.split("## In Global CEO\n")[1].split("\n### ")[0]
+        manager = policy.split("## Report from a project manager\n")[1].split("\n## ")[
+            0
+        ]
+        monitor = policy.split("### Monitor prompt\n")[1]
+        for text in (ceo, manager, monitor):
+            self.assertIn("`fallback.md`", text)
+        self.assertRegex(monitor, r"only the one action planned")
+        self.assertRegex(monitor, r"`may_move` to true, otherwise report")
+        self.assertRegex(monitor, r"Never approve, edit files.*other project action")
+        self.assertRegex(monitor, r"Never read a child's final result")
         self.assertRegex(
-            monitor,
-            r"manager.*private checklist.*latest results.*worker.*retries.*pending deliveries.*approvals",
+            look, r"(?s)sends nothing.*```json.*needs_owner.*Read the thread again"
         )
-        self.assertRegex(monitor, r"Verified completion.*stale.*without.*stall.*resend")
-        self.assertRegex(monitor, r"inbox's list of approved unfinished work.*manager")
-        self.assertRegex(answers, r"Working.*Waiting.*manager.*checklist")
-        self.assertRegex(monitor, r"Approved, ready and unowned.*once.*inbox")
-        self.assertRegex(monitor, r"Never retry.*edit or take project actions")
-        self.assertRegex(answers, r"reported stall.*recheck.*retries.*deliveries")
-        self.assertRegex(
-            answers, r"Route.*approved.*unowned.*once.*verified project manager"
+        self.assertRegex(look, r"Never use an account outside the list, bought credits")
+        self.assertRegex(look, r"Never settle Global CEO, a pinned or failed thread")
+        self.assertRegex(look, r"active PR watch or unsaved files")
+
+    def test_documented_evidence_runs_through_the_planner(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        state = json.loads(look.split("```json\n")[1].split("```")[0])
+        approved = {
+            "entries": [
+                {"instance": "first", "model": "a"},
+                {"instance": "second", "model": "b"},
+            ]
+        }
+        [action] = fallback.plan(approved, state)["actions"]
+        self.assertEqual(
+            (action["action"], action["to"]["instance"]), ("switch", "first")
         )
 
-    def test_verified_completion_clears_the_list_and_reports_only_once(self):
+    def test_fallback_accounts_are_asked_once_and_never_assumed(self):
+        setup = read_policy().split("### Fallback accounts\n")[1].split("\n### ")[0]
+        self.assertRegex(setup, r"Ask once per owner.*ordered.*last resort")
+        self.assertRegex(setup, r"never pay-per-use.*bought credits")
+        self.assertRegex(setup, r"Without an answer.*stays on hold")
+        self.assertRegex(setup, r"checker.*off by default.*may move.*only report")
+        self.assertRegex(setup, r"say plainly.*nobody can rescue")
+        self.assertIn("**Fallback model**", setup)
+        self.assertFalse(
+            any(".goblins-fallback.json" in path for path in release.FILES)
+        )
+
+    def test_verified_completion_is_reported_only_once(self):
         skill = read_policy()
         manager = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
         route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
-        completed = {"Verified completion", "Actionable blocker"}
         destination = {"Dated private confirmation"}
         duplicate = {"Report already delivered or queued"}
-        self.assertEqual(first_action(manager, completed), "Close")
         self.assertEqual(first_action(route, destination), "Inbox")
         self.assertEqual(first_action(route, destination | duplicate), "Skip")
         self.assertRegex(
             manager, r"Before ending every manager turn.*unreported.*ready outcome"
         )
-        monitor = skill.split("### Monitor prompt\n")[1]
-        self.assertRegex(monitor, r"Verified completion.*stale.*unreported outcome")
 
     def test_monitor_tool_examples(self):
         skill = read_policy()
@@ -1518,6 +1495,7 @@ class ReleaseTests(unittest.TestCase):
                     "goblins/status.html",
                     "goblins/fill_status.py",
                     "goblins/github_pulls.py",
+                    "goblins/fallback.py",
                     "LICENSE",
                     "install.py",
                     "goblins/SKILL.md",
@@ -1566,10 +1544,11 @@ class ReleaseTests(unittest.TestCase):
     def install_previous(self, *, is_shared=False, prior=""):
         previous = self.base / "previous"
         core = shutil.copytree(self.package / "goblins", previous / "goblins")
-        for helper in HELPERS:
-            (core / helper.name).unlink()
+        for name in ("fallback.md", *(helper.name for helper in HELPERS)):
+            (core / name).unlink()
         skill = core / "SKILL.md"
-        skill.write_bytes(skill.read_bytes().replace(b"0.2.4", b"0.2.2"))
+        earlier = re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill.read_bytes())
+        skill.write_bytes(earlier.replace(b"0.2.4", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):

@@ -49,8 +49,13 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
-HELPERS = {"goblins/fill_status.py", "goblins/github_pulls.py"}
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
+HELPERS = {
+    "goblins/fill_status.py",
+    "goblins/github_pulls.py",
+    "goblins/fallback.md",
+    "goblins/fallback.py",
+}
 AFK = "afk/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
@@ -600,7 +605,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(8 skill files and a private receipt).\n"
+            "(10 skill files and a private receipt).\n"
         )
         self.run_pipeline(
             kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP, answer="yes\n"

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 import install
 import release
 
-HELPERS = ("fill_status.py", "github_pulls.py")
+HELPERS = ("fill_status.py", "github_pulls.py", "fallback.md", "fallback.py")
 ASSETS = ("icon.png", "status.html", *HELPERS)
 PUBLISHED_VERSION = "0.2.4"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
@@ -38,6 +39,11 @@ PROMPT = "Apply these changes? [yes], [details], [N] cancel "
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 KEPT_AFK = "Kept your existing afk folder. To switch, move it out of skills and rerun the installer.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
+
+
+def earlier_skill(skill):
+    """Drop what a release without the fallback files could not mention."""
+    return re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill)
 
 
 class CommandTests(unittest.TestCase):
@@ -451,8 +457,20 @@ try {{
         shutil.copytree(self.package, previous)
         skill = previous / "goblins/SKILL.md"
         skill.write_bytes(
-            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), version.encode())
+            earlier_skill(skill.read_bytes()).replace(
+                PUBLISHED_VERSION.encode(), version.encode()
+            )
             + b"\nEarlier instructions\n"
+        )
+        for name in install.FALLBACK_FILES:
+            (previous / "goblins" / name).unlink()
+        installer = previous / "install.py"
+        installer.write_bytes(
+            re.sub(
+                rb"(?m)^FALLBACK_FILES = .*$",
+                b"FALLBACK_FILES = ()",
+                installer.read_bytes(),
+            )
         )
         (previous / "goblins/routing.txt").write_bytes(PREVIOUS_RULE.encode() + b"\n")
         self.run_command(
@@ -467,7 +485,7 @@ try {{
         receipt = self.home / install.RECEIPT
         state = json.loads(receipt.read_bytes())
         for name in HELPERS:
-            (previous / "goblins" / name).unlink()
+            (previous / "goblins" / name).unlink(missing_ok=True)
         (previous / "companions/goblins/afk/SKILL.md").unlink()
         for key in list(state["files"]):
             path = self.home / key
@@ -513,7 +531,7 @@ try {{
 
         self.assertEqual(
             output,
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (10 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -680,7 +698,7 @@ try {{
         self.assertEqual(
             output.getvalue(),
             "Kept 1 custom companion file.\n"
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (6 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -775,7 +793,7 @@ try {{
         flags = ("--agent", "codex", "--bundle", "essentials")
         summary = (
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex (18 skills, 27 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex (18 skills, 29 files and a private receipt).\n"
         )
 
         preview = self.run_command("install", *flags, "--preview")
@@ -831,7 +849,7 @@ try {{
         self.assertEqual(
             output.getvalue(),
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 108 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
             + f"Verified the installed files.\n{NEXT_STEP}\n",
         )
         receipt = self.home / install.RECEIPT
@@ -1130,7 +1148,9 @@ try {{
         (previous / "companions/goblins/afk/SKILL.md").unlink()
         skill = previous / "goblins/SKILL.md"
         skill.write_bytes(
-            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.2")
+            earlier_skill(skill.read_bytes()).replace(
+                PUBLISHED_VERSION.encode(), b"0.2.2"
+            )
         )
         (previous / "goblins/routing.txt").write_bytes(PREVIOUS_RULE.encode() + b"\n")
         companion = previous / "companions/pocock/pr/SKILL.md"
@@ -1659,7 +1679,7 @@ try {{
 
         self.assertEqual(
             result.stdout,
-            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
+            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
             f"{PROMPT}\nVerified the installed files.\n{NEXT_STEP}\n",
         )
         self.assert_linked(links, b"Shared\n")
@@ -2694,7 +2714,9 @@ try {{
         old = shutil.copytree(self.package, self.base / "previous")
         entry = old / "goblins/SKILL.md"
         entry.write_bytes(
-            entry.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.2")
+            earlier_skill(entry.read_bytes()).replace(
+                PUBLISHED_VERSION.encode(), b"0.2.2"
+            )
         )
         folder = shutil.copytree(self.package / "goblins", self.codex / "goblins")
         (folder / "SKILL.md").unlink()
