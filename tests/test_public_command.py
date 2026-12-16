@@ -896,9 +896,12 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
             self.check_website_install("zsh")
 
         def test_interactive_zsh_website_install(self):
-            self.check_website_install("zsh", is_interactive=True)
+            self.check_website_install("zsh", interactive_startup="")
 
-        def check_website_install(self, name, *, is_interactive=False):
+        def test_interactive_zsh_website_install_without_line_editor(self):
+            self.check_website_install("zsh", interactive_startup="unsetopt zle\n")
+
+        def check_website_install(self, name, *, interactive_startup=None):
             shell = shutil.which(name)
             if name == "zsh" and shell is None and sys.platform != "darwin":
                 self.skipTest("zsh is not installed")
@@ -914,9 +917,12 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
 
             def run(response, answer=""):
                 command = bash_command(invocation, response)
-                if is_interactive:
+                if interactive_startup is not None:
+                    # Without ZLE the prompt goes to stderr. Signal on the PTY in both modes.
                     (self.work / ".zshrc").write_text(
-                        command.removesuffix(invocation + "\n") + "PROMPT='READY>'\n",
+                        interactive_startup
+                        + command.removesuffix(invocation + "\n")
+                        + "PROMPT=''\nprecmd() { print -r -- 'READY>' > /dev/tty }\n",
                         encoding="utf-8",
                     )
                     return self.run_terminal(
