@@ -30,7 +30,14 @@ MONTHS = (
     "Nov",
     "Dec",
 )
-LOW_PERCENT = 90
+# Readings are whole percentages and 15 minutes can use about two points, so ten
+# leaves several saves and five leaves one or two.
+SAVE_LEFT = 10
+FINAL_LEFT = 5
+# Worth a warning only when the pace also ends before the reset.
+WARN_LEFT = 25
+# Comparing readings an hour apart keeps rounding from looking like a fast pace.
+PACE_BASELINE = timedelta(hours=1)
 LIMIT_TITLE = "Usage limit reached"
 # A reset this close costs less than a move.
 SHORT_WAIT = timedelta(minutes=10)
@@ -139,6 +146,7 @@ class Accounts:
     def __init__(self, approved, state, now):
         self.entries = _entries(approved)
         self.regular = [e for e in self.entries if not e.get("last_resort")]
+        self.moves_early = approved.get("move") == "early"
         self.readings = state["providers"]
         self.resets = {}
         for entry in self.entries:
@@ -162,6 +170,16 @@ class Accounts:
         reading = self.readings.get(entry["instance"], {}).get("status", "unknown")
         return "unknown" if reading == "out" else reading
 
+    def left(self, entry):
+        return self.readings.get(entry["instance"], {}).get("left_percent")
+
+    def closing(self, entry):
+        """Keep the end of the last account with room for saving and restarting."""
+        others = (e for e in self.entries if e is not entry)
+        return self.status(entry) == "low" and all(
+            self.status(other) == "out" for other in others
+        )
+
     def ready(self, entry):
         reading = self.readings.get(entry["instance"], {})
         return reading.get("ready") is True and self.status(entry) != "out"
@@ -173,8 +191,9 @@ class Accounts:
         usable = [entry for entry in self.regular if self.ready(entry)]
         if not usable and all(self.status(e) == "out" for e in self.regular):
             usable = [entry for entry in self.entries if self.ready(entry)]
+        usable = [entry for entry in usable if not self.closing(entry)]
         with_room = [entry for entry in usable if self.status(entry) != "low"]
-        return next(iter(with_room or usable), None)
+        return next(iter(self.moves_early and with_room or usable), None)
 
     def verified(self):
         return next(
@@ -223,6 +242,8 @@ def _recover(thread, accounts, now):
         if target:
             return _result(thread, "interrupt", "Stop the paused turn first", target)
         return _result(thread, "hold", "Paused turn resumes at the reset")
+    if accounts.closing(current):
+        return _result(thread, "hold", "Paused until an account resets")
     if accounts.ready(current):
         return _result(thread, "continue", "Already on a usable entry", current)
     target = accounts.target()
@@ -240,10 +261,32 @@ def _address(thread, accounts):
     if status == "out":
         target = accounts.target()
         return ("switch", target) if target else ("hold", None)
+    if accounts.closing(current):
+        return "hold", None
     verified = accounts.verified()
-    if verified and (status == "low" or current.get("last_resort")):
+    is_low = status == "low" and accounts.moves_early
+    if verified and (is_low or current.get("last_resort")):
         return "switch", verified
     return "send", current
+
+
+def _warn(thread, accounts):
+    """Tell a working thread once per threshold that its account is ending."""
+    current = accounts.find(thread["instance"])
+    left = current and accounts.left(current)
+    if left is None or left > SAVE_LEFT or accounts.status(current) == "out":
+        return None
+    closing = accounts.closing(current)
+    threshold = SAVE_LEFT if closing or left > FINAL_LEFT else FINAL_LEFT
+    told = thread.get("told") or {}
+    if told.get("instance") == thread["instance"] and (
+        told["threshold"] <= threshold and told.get("pause", False) >= closing
+    ):
+        return None
+    action = "pause" if closing else "save"
+    warning = _result(thread, action, f"{left}% left on its account")
+    stop_early = not closing and accounts.moves_early and bool(accounts.verified())
+    return {**warning, "threshold": threshold, "stop_early": stop_early}
 
 
 def _check_checker(thread, now):
@@ -271,18 +314,25 @@ def _stuck_work(thread, threads, work_list, now):
     ]
     if thread.get("finished") or any(_is_working(w, now) for w in workers):
         return stuck
-    listed = (item["thread"] for item in work_list if item["status"] == "Working")
+    listed = (
+        item["thread"]
+        for item in work_list
+        if item["status"] == "Working" or item.get("paused")
+    )
     return stuck or [name for name in listed if name == thread["id"]]
 
 
 def _decide(thread, threads, accounts, listed, now, role):
     run = thread["runs"][0] if thread["runs"] else None
+    ceo = next((t for t in threads.values() if t["role"] == "ceo"), None)
+    ceo_acts = role == "checker" and ceo and _is_working(ceo, now)
+    # Anyone who looks may pass on a warning, since it moves nothing.
+    if thread["role"] != "checker" and not ceo_acts and _is_working(thread, now):
+        return _warn(thread, accounts) or _result(thread, "leave", "Working")
     if thread["role"] not in SCOPE[role]:
         return _result(thread, "leave", "Another thread owns this one")
     if thread["role"] == "checker":
         return _check_checker(thread, now)
-    ceo = next((t for t in threads.values() if t["role"] == "ceo"), None)
-    ceo_acts = role == "checker" and ceo and _is_working(ceo, now)
     if ceo_acts and thread["role"] == "manager":
         return _result(thread, "leave", "Global CEO is awake and owns this")
     if thread.get("settled") and not thread.get("message_due"):
@@ -300,8 +350,14 @@ def _decide(thread, threads, accounts, listed, now, role):
     if stuck and not thread.get("returned"):
         action, target = _address(thread, accounts)
         if action == "hold":
-            return _result(thread, action, "No approved entry is usable")
-        result = _result(thread, "return", "Marked working, nobody on it", target)
+            closing = any(accounts.closing(entry) for entry in accounts.entries)
+            reason = (
+                "Paused until an account resets"
+                if closing
+                else "No approved entry is usable"
+            )
+            return _result(thread, action, reason)
+        result = _result(thread, "return", "Nobody is on this work", target)
         return {**result, "work": stuck}
     is_done = thread.get("finished") and not thread.get("pinned") and not stuck
     if thread["role"] == "manager" and is_done:
@@ -309,7 +365,7 @@ def _decide(thread, threads, accounts, listed, now, role):
     return _result(thread, "leave", "Idle or waiting")
 
 
-def _notices(accounts, actions, threads, checker, reported, now):
+def _notices(accounts, actions, threads, checker, listed, reported, now):
     """Name each gap the owner should hear about once."""
     held = {a["reason"] for a in actions if a["action"] == "hold"}
     entries = accounts.entries
@@ -327,16 +383,39 @@ def _notices(accounts, actions, threads, checker, reported, now):
     shared |= {t["instance"] for t in threads.values() if t["role"] == "ceo"}
     if entries and (not checker or checker["instance"] in shared):
         found["uncovered"] = None
+    for entry in entries:
+        name = entry["instance"]
+        left, status = accounts.left(entry), accounts.status(entry)
+        reading = accounts.readings.get(name, {})
+        ends_early = bool(reading.get("runs_out_at")) and left <= WARN_LEFT
+        if accounts.closing(entry):
+            found["paused"] = first
+        if status != "out" and (status == "low" or ends_early):
+            found[f"low:{name}"] = _time(reading.get("resets_at"), optional=True)
     for a in actions:
         thread = threads[a["thread"]]
         if thread["role"] == "checker" and a["action"] == "report":
             found["checker-down"] = accounts.resets.get(thread["instance"])
+        if a["action"] == "switch" and thread["instance"] in accounts.resets:
+            name = thread["instance"]
+            found[f"moved:{name}"] = accounts.resets[name]
+        if a["action"] in {"return", "continue"} and any(
+            item.get("paused") and item["thread"] in a.get("work", [a["thread"]])
+            for item in listed
+        ):
+            # It happens once, so it must not block the next outage's notice.
+            found["running-again"] = now
     known = {note["kind"]: _time(note["until"], optional=True) for note in reported}
     states = [
         {
             "instance": entry["instance"],
             "state": accounts.status(entry),
-            "resets_at": _iso(accounts.resets.get(entry["instance"])),
+            "left_percent": accounts.left(entry),
+            "runs_out_at": accounts.readings.get(entry["instance"], {}).get(
+                "runs_out_at"
+            ),
+            "resets_at": _iso(accounts.resets.get(entry["instance"]))
+            or accounts.readings.get(entry["instance"], {}).get("resets_at"),
         }
         for entry in entries
     ]
@@ -374,25 +453,32 @@ def plan(approved: dict, state: dict) -> dict:
             for a in actions
             if a["action"] in {"switch", "continue", "return"}
         }
-        work_list = [
-            {
-                **item,
-                "status": "Working"
-                if item["thread"] in resumed
-                or item["thread"] in threads
-                and _is_working(threads[item["thread"]], now)
-                else "Waiting",
-            }
-            for item in listed
-            if not threads.get(item["thread"], {}).get("finished")
-        ]
+        pausing = {a["thread"] for a in actions if a["action"] == "pause"}
+        work_list = []
+        for item in listed:
+            thread = threads.get(item["thread"], {"runs": []})
+            if thread.get("finished"):
+                continue
+            is_working = item["thread"] in resumed or _is_working(thread, now)
+            item = {**item, "status": "Working" if is_working else "Waiting"}
+            if item["thread"] in pausing:
+                item["paused"] = True
+            elif is_working:
+                item.pop("paused", None)
+            work_list.append(item)
         target = accounts.target()
         return {
             "actions": actions,
             "start_on": target and _result({"id": None}, "start", "", target)["to"],
             "work_list": work_list,
             "notices": _notices(
-                accounts, actions, threads, checker, state.get("reported", []), now
+                accounts,
+                actions,
+                threads,
+                checker,
+                listed,
+                state.get("reported", []),
+                now,
             ),
         }
     except (AttributeError, KeyError, TypeError) as error:
@@ -423,13 +509,34 @@ def _environment(entry):
     return environment
 
 
-def _summary(windows):
+def _summary(windows, now, earlier):
+    """Find the tightest window and when the faster pace would empty it."""
     out = [w for w in windows if w["used_percent"] >= 100]
-    low = [w for w in windows if w["used_percent"] >= LOW_PERCENT]
-    resets = [w["resets_at"] for w in out or low]
+    low = [w for w in windows if 100 - w["used_percent"] <= SAVE_LEFT]
+    ends = []
+    for window in windows:
+        used, resets_at = (
+            window["used_percent"],
+            _time(window["resets_at"], optional=True),
+        )
+        before = next((w for w in earlier if w["window"] == window["window"]), None)
+        length = window.pop("length")
+        paces = []
+        if resets_at and length:
+            paces.append((used, (now - (resets_at - length)).total_seconds()))
+        if before:
+            since = (now - _time(before["read_at"])).total_seconds()
+            paces.append((used - before["used_percent"], since))
+        pace = max((points / spent for points, spent in paces if spent > 0), default=0)
+        if pace > 0 and resets_at and used < 100:
+            end = now + timedelta(seconds=(100 - used) / pace)
+            ends.extend([end] if end < resets_at else [])
+    resets = [w["resets_at"] for w in out or low or windows]
     return {
         "status": "out" if out else "low" if low else "available",
-        "resets_at": max(resets, default=None) if all(resets) else None,
+        "left_percent": max(0, 100 - max(w["used_percent"] for w in windows)),
+        "resets_at": max(resets) if all(resets) else None,
+        "runs_out_at": _iso(min(ends, default=None)),
         "windows": windows,
     }
 
@@ -469,7 +576,7 @@ def _claude_reset(text, zone, now):
         return None
 
 
-def _claude_limits(entry, now):
+def _claude_limits(entry, now, earlier):
     command = shutil.which("claude")
     if not command:
         raise FallbackError("Claude Code is unavailable")
@@ -495,13 +602,14 @@ def _claude_limits(entry, now):
             "window": name,
             "used_percent": float(used) if "." in used else int(used),
             "resets_at": _claude_reset(resets, zone, now) if resets else None,
+            "length": timedelta(hours=5) if name == "session" else timedelta(days=7),
         }
         for name, scope, used, resets, zone in CLAUDE_WINDOW.findall(text)
         if scope in ("", "all models") or scope.lower() in entry["model"].lower()
     ]
     if not windows:
         raise FallbackError("The usage report has no limits")
-    return _summary(windows)
+    return _summary(windows, now, earlier)
 
 
 def _codex_response(server):
@@ -527,7 +635,7 @@ def _codex_response(server):
             return message["result"]["rateLimits"]
 
 
-def _codex_limits(entry, now):
+def _codex_limits(entry, now, earlier):
     command = shutil.which("codex")
     if not command:
         raise FallbackError("Codex is unavailable")
@@ -561,13 +669,14 @@ def _codex_limits(entry, now):
             "used_percent": window["usedPercent"],
             "resets_at": window.get("resetsAt")
             and _iso(datetime.fromtimestamp(window["resetsAt"], timezone.utc)),
+            "length": timedelta(minutes=window["windowDurationMins"]),
         }
         for window in (limits.get("primary"), limits.get("secondary"))
         if window
     ]
     if not windows:
         raise FallbackError("Codex did not report its limits")
-    reading = _summary(windows)
+    reading = _summary(windows, now, earlier)
     if reading["status"] != "out" and (
         limits.get("rateLimitReachedType") or limits.get("spendControlReached")
     ):
@@ -575,7 +684,7 @@ def _codex_limits(entry, now):
     return reading
 
 
-def read_limits(approved: dict, now: datetime) -> dict:
+def read_limits(approved: dict, now: datetime, history: dict | None = None) -> dict:
     """Read each listed account, reporting unknown instead of an uncertain one."""
     readers = {"claude": _claude_limits, "codex": _codex_limits}
     readings, profiles = {}, {}
@@ -595,7 +704,8 @@ def read_limits(approved: dict, now: datetime) -> dict:
         try:
             if shared[profiles[name]] > 1:
                 raise FallbackError("Two entries use the same sign-in folder")
-            readings[name] = readers[entry["driver"]](entry, now)
+            earlier = (history or {}).get(name, [])
+            readings[name] = readers[entry["driver"]](entry, now, earlier)
         except FallbackError as error:
             readings[name] = {"status": "unknown", "reason": str(error)}
         except (
@@ -610,6 +720,30 @@ def read_limits(approved: dict, now: datetime) -> dict:
             # Raw provider output can name the account, so never repeat it.
             readings[name] = {"status": "unknown", "reason": "The limit read failed"}
     return readings
+
+
+def _remember(history, readings, now):
+    """Keep one baseline per window, replaced after an hour or a reset."""
+    kept = dict(history)
+    for name, reading in readings.items():
+        if "windows" not in reading:
+            continue
+        old = {window["window"]: window for window in history.get(name, [])}
+        kept[name] = []
+        for window in reading["windows"]:
+            before = old.get(window["window"])
+            if (
+                not before
+                or now - _time(before["read_at"]) >= PACE_BASELINE
+                or before["used_percent"] > window["used_percent"]
+            ):
+                before = {
+                    "window": window["window"],
+                    "used_percent": window["used_percent"],
+                    "read_at": _iso(now),
+                }
+            kept[name].append(before)
+    return kept
 
 
 def _load(path, *, optional=False):
@@ -632,14 +766,22 @@ def main(arguments: list[str]) -> None:
         match arguments:
             case ["limits", approved]:
                 result = read_limits(_load(approved), datetime.now(timezone.utc))
+            case ["limits", approved, readings]:
+                now = datetime.now(timezone.utc)
+                history = _load(readings, optional=True)
+                result = read_limits(_load(approved), now, history)
+                target = Path(readings).expanduser()
+                kept = json.dumps(_remember(history, result, now), indent=2)
+                target.write_text(kept, encoding="utf-8")
             case ["plan", approved, state]:
                 result = plan(_load(approved, optional=True), _load(state))
             case _:
                 raise FallbackError(
-                    "Usage: fallback.py limits LIST | fallback.py plan LIST STATE"
+                    "Usage: fallback.py limits LIST [READINGS] | plan LIST STATE"
                 )
-    except FallbackError as error:
-        sys.exit(f"Fallback check stopped: {error}")
+    except (FallbackError, OSError) as error:
+        detail = error if isinstance(error, FallbackError) else "file unavailable"
+        sys.exit(f"Fallback check stopped: {detail}")
     print(json.dumps(result, indent=2))
 
 

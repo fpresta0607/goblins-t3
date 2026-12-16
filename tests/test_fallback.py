@@ -31,6 +31,7 @@ CHARLIE = {
 }
 CHECKER = {"instance": "delta", "model": "model-a", "may_move": True}
 APPROVED = {"entries": [ALPHA, BRAVO, CHARLIE], "checker": CHECKER}
+EARLY = {**APPROVED, "move": "early"}
 TITLE = "Usage limit reached"
 
 
@@ -157,23 +158,42 @@ class PlanTests(unittest.TestCase):
 
     def test_idle_thread_stays_until_a_message_is_due(self):
         finished = run(status="completed", number=2)
-        for name, evidence in (
-            ("out", providers(bravo="out")),
-            ("low", providers(bravo="low", alpha="available")),
+        due = thread(finished, message_due=True)
+        for name, evidence, approved, expected, target in (
+            ("out", providers(bravo="out"), APPROVED, "switch", "alpha"),
+            (
+                "low",
+                providers(bravo="low", alpha="available"),
+                APPROVED,
+                "send",
+                "bravo",
+            ),
+            (
+                "early",
+                providers(bravo="low", alpha="available"),
+                EARLY,
+                "switch",
+                "alpha",
+            ),
+            ("unknown", providers(), APPROVED, "send", "bravo"),
         ):
-            with self.subTest(provider=name):
-                idle = thread(finished)
-                self.assert_action(action(idle, providers=evidence), "leave")
-                due = thread(finished, message_due=True)
-                self.assert_action(action(due, providers=evidence), "switch", "alpha")
-        self.assert_action(action(thread(finished, message_due=True)), "send", "bravo")
+            with self.subTest(case=name):
+                self.assert_action(
+                    action(thread(finished), providers=evidence, approved=approved),
+                    "leave",
+                )
+                self.assert_action(
+                    action(due, providers=evidence, approved=approved), expected, target
+                )
 
-    def test_early_warning_never_guesses_or_spends_the_last_resort(self):
+    def test_early_moves_never_guess_or_spend_the_last_resort(self):
         due = thread(run(status="completed"), message_due=True)
         for alpha in ("unknown", "low", "out", "disabled"):
             with self.subTest(alpha=alpha):
                 states = providers(bravo="low", alpha=alpha, charlie="available")
-                self.assert_action(action(due, providers=states), "send", "bravo")
+                self.assert_action(
+                    action(due, providers=states, approved=EARLY), "send", "bravo"
+                )
 
     def test_last_resort_needs_every_earlier_entry_confirmed_out(self):
         for alpha, expected, target in (
@@ -213,9 +233,13 @@ class PlanTests(unittest.TestCase):
         self.assert_action(action(moved, providers=states), "send", "bravo")
 
     def test_new_work_starts_at_the_top_of_the_list(self):
+        low = providers(alpha="low", bravo="available")
+        self.assertEqual(
+            decide(providers=low, approved=EARLY)["start_on"]["instance"], "bravo"
+        )
         for states, expected in (
             (providers(), "alpha"),
-            (providers(alpha="low", bravo="available"), "bravo"),
+            (low, "alpha"),
             (providers(alpha="out"), "bravo"),
             (providers(alpha="out", bravo="out"), "charlie"),
             (providers(alpha="out", bravo="disabled"), None),
@@ -405,11 +429,11 @@ class PlanTests(unittest.TestCase):
         [notice] = result["notices"]
         self.assertEqual((notice["kind"], notice["until"]), ("out", iso(2)))
         self.assertEqual(
-            notice["entries"],
+            [(e["instance"], e["state"], e["resets_at"]) for e in notice["entries"]],
             [
-                {"instance": "alpha", "state": "out", "resets_at": iso(2)},
-                {"instance": "bravo", "state": "out", "resets_at": iso(5)},
-                {"instance": "charlie", "state": "out", "resets_at": None},
+                ("alpha", "out", iso(2)),
+                ("bravo", "out", iso(5)),
+                ("charlie", "out", None),
             ],
         )
         reported = {"kind": "out", "until": notice["until"]}
@@ -421,9 +445,59 @@ class PlanTests(unittest.TestCase):
 
     def test_starting_the_last_resort_warns_while_someone_can_still_speak(self):
         states = providers(alpha="out", charlie="available")
-        [notice] = decide(thread(), providers=states)["notices"]
-        self.assertEqual(notice["kind"], "last-resort")
-        self.assertEqual(notice["until"], iso(5))
+        notices = decide(thread(), providers=states)["notices"]
+        self.assertEqual(
+            [(n["kind"], n["until"]) for n in notices],
+            [("last-resort", iso(5)), ("moved:bravo", iso(5))],
+        )
+
+    def low(self, left, name="bravo", **states):
+        readings = providers(**{name: "low", **states})
+        readings[name].update(left_percent=left, resets_at=iso(9))
+        return readings
+
+    def test_low_account_tells_each_running_thread_once_per_threshold(self):
+        working = thread(run(status="running"))
+        for left, threshold in ((10, 10), (6, 10), (5, 5), (2, 5)):
+            with self.subTest(left=left):
+                states = self.low(left, alpha="available")
+                result = decide(working, providers=states)
+                warned = result["actions"][0]
+                self.assert_action(warned, "save")
+                self.assertEqual(
+                    (warned["threshold"], warned["stop_early"]), (threshold, False)
+                )
+                self.assertEqual([n["kind"] for n in result["notices"]], ["low:bravo"])
+                told = {"instance": "bravo", "threshold": threshold}
+                self.assert_action(
+                    action({**working, "told": told}, providers=states), "leave"
+                )
+        states = self.low(4, alpha="available")
+        told = {"instance": "bravo", "threshold": 10}
+        self.assert_action(action({**working, "told": told}, providers=states), "save")
+        early = action(working, providers=states, approved=EARLY)
+        self.assertTrue(early["stop_early"])
+        self.assert_action(
+            action(working, providers=self.low(11, alpha="available")), "leave"
+        )
+
+    def test_last_account_pauses_at_ten_percent_and_starts_nothing(self):
+        states = self.low(10, alpha="out", charlie="out")
+        working = thread(run(status="running"))
+        told = {"instance": "bravo", "threshold": 10}
+        result = decide({**working, "told": told}, providers=states)
+        self.assert_action(result["actions"][0], "pause")
+        self.assertIsNone(result["start_on"])
+        self.assertIn("paused", [n["kind"] for n in result["notices"]])
+        paused = {**working, "told": {**told, "pause": True}}
+        self.assert_action(action(paused, providers=states), "leave")
+        due = thread(run(status="completed"), message_due=True)
+        self.assert_action(action(due, providers=states), "hold")
+        self.assert_action(action(thread(run("alpha")), providers=states), "hold")
+        for alpha in ("unknown", "available", "low"):
+            with self.subTest(alpha=alpha):
+                open_states = self.low(10, alpha=alpha, charlie="out")
+                self.assert_action(action(working, providers=open_states), "save")
 
     def test_invalid_lists_and_states_stop_instead_of_guessing(self):
         for name, approved in (
@@ -466,6 +540,10 @@ class World:
         self.sends = []
         self.notices = []
         self.lose_replies = False
+        self.left = {}
+        self.work_list = []
+        self.warnings = []
+        self.returns = []
 
     def add(self, name, role, instance="bravo", status="running", parent=None):
         self.threads[name] = {
@@ -523,6 +601,12 @@ class World:
                     "status": "out" if end else "available",
                     "resets_at": end and end.isoformat(),
                 }
+            if name in self.left and name not in self.out:
+                states[name] = {
+                    "ready": True,
+                    "status": "low",
+                    "left_percent": self.left[name],
+                }
         return states
 
     def act(self, role, owner=None):
@@ -537,6 +621,7 @@ class World:
             "providers": self.readings(),
             "threads": visible,
             "reported": self.notices,
+            "work_list": self.work_list,
         }
         seen = {name: self.latest(name)["id"] for name in self.threads}
         sent = len(self.notices)
@@ -545,6 +630,12 @@ class World:
             # The last read before a send shows whether someone else acted first.
             if self.latest(step["thread"])["id"] == seen[step["thread"]]:
                 self.apply(step)
+        names = {subject["id"] for subject in visible}
+        updated = {item["thread"]: item for item in result["work_list"]}
+        self.work_list = [
+            updated.get(item["thread"], item) if item["thread"] in names else item
+            for item in self.work_list
+        ]
         if len(self.notices) == sent:
             self.notices.extend(result["notices"])
         return result
@@ -558,7 +649,18 @@ class World:
             current = subject["runs"][0]
             current.update(status="interrupted", stopped_for_fallback=True)
             self.act_for(step)
+        elif step["action"] in {"save", "pause"}:
+            is_pause = step["action"] == "pause"
+            subject["told"] = {
+                "instance": subject["instance"],
+                "threshold": step["threshold"],
+                "pause": is_pause,
+            }
+            self.warnings.append((name, step["action"], step["threshold"]))
+            if is_pause or step["stop_early"]:
+                subject["runs"][0]["status"] = "completed"
         elif step["action"] == "return":
+            self.returns.append((name, step["to"]["instance"]))
             subject["instance"] = step["to"]["instance"]
             self.start(name)
             self.act("manager", name)
@@ -627,7 +729,7 @@ class ReplayTests(unittest.TestCase):
         for _ in range(4):
             world.check()
         self.assertEqual(world.sends, before)
-        self.assertEqual(world.notices, [])
+        self.assertEqual(self.kinds(world), ["moved:bravo"])
 
     def test_lost_reply_after_the_switch_does_not_send_twice(self):
         world = self.overnight()
@@ -672,7 +774,7 @@ class ReplayTests(unittest.TestCase):
         world.check()
         self.assertEqual(world.sends, before)
         self.assertEqual({world.latest(n)["status"] for n in self.WORK}, {"failed"})
-        self.assertEqual(self.kinds(world), ["out"])
+        self.assertEqual(self.kinds(world), ["moved:bravo", "out"])
 
     def test_separate_checker_survives_both_outages_and_reports_the_third(self):
         world = self.overnight()
@@ -686,13 +788,14 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(world.latest("ceo")["instance"], "charlie")
         moves = [name for name, _, target in world.sends if target == "charlie"]
         self.assertCountEqual(moves, [*self.WORK, "ceo"])
-        self.assertEqual(self.kinds(world), ["last-resort"])
+        so_far = ["moved:bravo", "last-resort", "moved:alpha"]
+        self.assertEqual(self.kinds(world), so_far)
         world.exhaust("charlie", 2)
         before = list(world.sends)
         for _ in range(3):
             world.check()
         self.assertEqual(world.sends, before)
-        self.assertEqual(self.kinds(world), ["last-resort", "out"])
+        self.assertEqual(self.kinds(world), [*so_far, "out"])
         resets = {e["instance"]: e["resets_at"] for e in world.notices[-1]["entries"]}
         self.assertEqual(
             resets, {name: end.isoformat() for name, end in world.out.items()}
@@ -746,6 +849,72 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(
             [entry for entry in world.sends if entry[0] == "lead-1"], before
         )
+
+    def listed(self, world):
+        world.work_list = [
+            {"item": name, "thread": name, "status": "Working"} for name in self.WORK
+        ]
+
+    def test_low_account_saves_then_moves_only_when_it_is_empty(self):
+        world = self.overnight()
+        self.listed(world)
+        for left in (9, 8, 4, 3):
+            world.left["bravo"] = left
+            world.check()
+        self.assertEqual(world.sends + world.returns, [])
+        self.assertCountEqual(
+            world.warnings,
+            [(name, "save", limit) for name in self.WORK for limit in (10, 5)],
+        )
+        world.exhaust("bravo", 6)
+        world.check()
+        self.assert_working_on(world, "alpha")
+        self.assertEqual(self.sent(world), sorted(self.WORK))
+        self.assertEqual(self.kinds(world), ["low:bravo", "moved:bravo"])
+
+    def test_early_setting_moves_at_the_next_safe_point(self):
+        world = self.overnight(approved=EARLY, readable=("alpha", "bravo"))
+        self.listed(world)
+        world.left["bravo"] = 9
+        world.check()
+        self.assertEqual(world.latest("lead-1")["status"], "completed")
+        world.check()
+        self.assert_working_on(world, "alpha")
+        self.assertCountEqual(world.returns, [(name, "alpha") for name in self.WORK])
+
+    def test_last_account_pauses_cleanly_and_resumes_once_after_the_reset(self):
+        approved = {
+            "entries": [ALPHA, BRAVO],
+            "checker": {**CHECKER, "instance": "alpha"},
+        }
+        world = self.overnight("alpha", approved=approved, readable=("alpha", "bravo"))
+        self.listed(world)
+        world.exhaust("bravo", 6)
+        world.check()
+        self.assert_working_on(world, "alpha")
+        world.left["alpha"] = 10
+        for _ in range(3):
+            world.check()
+        self.assertCountEqual(
+            world.warnings, [(name, "pause", 10) for name in self.WORK]
+        )
+        self.assertEqual({i["status"] for i in world.work_list}, {"Waiting"})
+        self.assertTrue(all(item["paused"] for item in world.work_list))
+        self.assertEqual(world.returns, [])
+        world.pass_time(hours=6)
+        # T3 or the owner already woke one thread.
+        world.threads["lead-2"]["instance"] = "bravo"
+        world.start("lead-2")
+        for _ in range(3):
+            world.check()
+        self.assertEqual(
+            [name for name, _ in world.returns if name.startswith("lead")], ["lead-1"]
+        )
+        self.assertEqual(len(world.threads["lead-2"]["runs"]), 3)
+        self.assertEqual(world.latest("hand-1")["status"], "running")
+        self.assertNotIn("paused", world.work_list[0])
+        self.assertIn("running-again", self.kinds(world))
+        self.assertEqual(self.kinds(world).count("paused"), 1)
 
     def test_idle_managers_stay_and_only_the_messaged_one_moves(self):
         world = World(readable=("alpha", "bravo"))
@@ -1027,7 +1196,7 @@ class LimitTests(unittest.TestCase):
                 "out",
                 "2030-01-07T14:00:00+00:00",
             ),
-            ({"scoped": 100}, "model-a", "available", None),
+            ({"scoped": 100}, "model-a", "available", "2030-01-07T14:00:00+00:00"),
             ({"scoped": 100}, "a-sonnet-1", "out", "2030-01-05T13:00:00+00:00"),
         ):
             with self.subTest(figures=figures, model=model):
@@ -1036,6 +1205,38 @@ class LimitTests(unittest.TestCase):
                 self.assertEqual(
                     (reading["status"], reading["resets_at"]), (status, resets_at)
                 )
+
+    def test_forecast_uses_the_faster_pace_and_survives_a_reset(self):
+        # Two of five hours remain, so the average pace ends after the reset.
+        calm = self.read(BRAVO)["bravo"]
+        self.assertEqual((calm["left_percent"], calm["runs_out_at"]), (80, None))
+        self.server = FakeServer(codex_reply(primary=90))
+        average = self.read(BRAVO)["bravo"]
+        self.assertEqual(average["runs_out_at"], iso(minutes=20))
+        earlier = {
+            "window": "300 minutes",
+            "used_percent": 60,
+            "read_at": iso(minutes=-30),
+        }
+        for used, expected in ((60, iso(minutes=10)), (95, iso(minutes=20))):
+            with self.subTest(earlier=used):
+                self.server = FakeServer(codex_reply(primary=90))
+                history = {"bravo": [{**earlier, "used_percent": used}]}
+                reading = fallback.read_limits({"entries": [BRAVO]}, NOW, history)
+                self.assertEqual(reading["bravo"]["runs_out_at"], expected)
+
+    def test_pace_baseline_stays_for_an_hour_or_until_a_reset(self):
+        def remember(history, used, minutes):
+            window = {"window": "session", "used_percent": used}
+            now = NOW + timedelta(minutes=minutes)
+            readings = {"alpha": {"windows": [window]}, "bravo": {"status": "unknown"}}
+            return fallback._remember(history, readings, now)
+
+        first = remember({}, 10, 0)
+        self.assertEqual(first["alpha"][0]["read_at"], iso())
+        self.assertEqual(remember(first, 12, 45), first)
+        self.assertEqual(remember(first, 12, 60)["alpha"][0]["used_percent"], 12)
+        self.assertEqual(remember(first, 1, 5)["alpha"][0]["used_percent"], 1)
 
     def test_claude_reads_the_sign_in_of_each_instance(self):
         inherited = {
@@ -1090,7 +1291,7 @@ class LimitTests(unittest.TestCase):
 
     def test_codex_limits_are_read_without_a_model_call(self):
         for figures, status, resets_at in (
-            ({}, "available", None),
+            ({}, "available", iso(50)),
             ({"primary": 92}, "low", iso(2)),
             ({"primary": 100}, "out", iso(2)),
             ({"primary": 100, "secondary": 100}, "out", iso(50)),
@@ -1160,6 +1361,14 @@ class LimitTests(unittest.TestCase):
             fallback.main(["limits", str(approved)])
         self.assertEqual(
             set(json.loads(output.getvalue())), {"alpha", "bravo", "charlie"}
+        )
+        saved = self.home / "readings.json"
+        with redirect_stdout(io.StringIO()):
+            fallback.main(["limits", str(approved), str(saved)])
+        self.assertNotIn("reason", saved.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {w["window"] for w in json.loads(saved.read_text())["alpha"]},
+            {"session", "week (all models)"},
         )
         for arguments in ([], ["plan"], ["send", "a", "b"], ["limits", str(self.home)]):
             with self.subTest(arguments=arguments), self.assertRaises(SystemExit):

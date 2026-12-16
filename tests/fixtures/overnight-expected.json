@@ -62,6 +62,7 @@
   ],
   "notices": [
    "uncovered",
+   "moved:bravo",
    "checker-down"
   ]
  },
@@ -128,7 +129,9 @@
    }
   ],
   "notices": [
-   "last-resort"
+   "last-resort",
+   "moved:alpha",
+   "moved:bravo"
   ]
  }
 }
