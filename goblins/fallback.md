@@ -15,7 +15,7 @@ With `view: "activity"`, read threads that hold listed work, every unsettled thr
 - Write **Working** only from this look, never an earlier report.
 - Approved, ready work found only in a manager's checklist counts as listed.
 - Whatever the table says, report a thread that is not listed and stopped over a day ago with unfinished work only once.
-  Until the owner answers, keep it off the work list and never restart it.
+  Until the owner answers, keep it off the work list and never restart it, except to answer an unanswered owner message and nothing else.
 - If evidence is missing or conflicts, or a machine that holds listed work is unreachable, change nothing there and report a gap, never a stall or idle.
 
 Apply the first matching row per thread.

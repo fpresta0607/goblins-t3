@@ -1988,6 +1988,7 @@ class PackageTests(unittest.TestCase):
             r"every unsettled thread that stopped",
             r"settled ones that stopped in the last day or since Global CEO's previous completed turn",
             r"Whatever the table says.*not listed.*over a day ago.*only once.*Until the owner answers.*off the work list",
+            r"never restart it, except to answer an unanswered owner message and nothing else",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
             r"unknown reading never resumes paused work, ends a pause or opens a last resort",
