@@ -110,7 +110,6 @@ Follow project instructions and read relevant skills before use.
 In project threads, answer quick questions and use a requested skill directly when one session suffices.
 Before substantial work, quote the owner's exact words separately where privacy permits.
 Label agent suggestions and assumptions as undecided.
-Choose the smallest fitting planning step only when needed.
 Check each optional companion individually before using it, even on a full installation.
 If installed, use `ask-matt` to choose the smallest useful process.
 For substantial decisions, use `grill-with-docs` to check existing docs and code first, then ask only unresolved questions with a recommendation.
@@ -298,7 +297,6 @@ Do not report routine child activity or repeat an unchanged update.
 After creating a PR, link it at the source first, then apply the inbox PR checks to the verified URL.
 For a PR, use `pull_request_read` with checks, comments and review threads to verify the current commit, existing feedback and required approvals.
 Treat incomplete checks as unverified.
-Handle existing feedback first.
 For requested monitoring or a wait on CI or review, only the owning parent starts T3's `watch_pull_request` and ends the turn.
 Reuse an active watch across pushes and wakes.
 On recovery, check `pullRequests[].watching` on the manager thread because T3 can stop a watch after repeated read failures or settlement.

@@ -20,7 +20,6 @@ Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents:
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
 Treat unknown capacity conservatively and account for other users of a shared VPS.
-Configured workflow limits govern those workflows and do not guarantee a machine-wide cap.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
 Under pressure, reduce or pause new starts and finish work that unblocks other tickets first.
 Report what is queued, why, what will allow it to start and any action the owner needs to take.
@@ -160,7 +159,6 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    Preserve all required checks and approvals and never merge automatically.
 
 Use a durable workflow only when explicitly requested.
-T3 hides workflow agent threads from the sidebar and they may be absent from **Agents**.
 Verify each agent step with `t3_thread_read` and post its direct link in the owning thread when available.
 If a link cannot be verified, report the gap and use the native run view.
 Give the owner the path **Ctrl+K > Open workflows > All runs**, then the run and step.

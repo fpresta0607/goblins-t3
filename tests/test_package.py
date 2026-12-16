@@ -860,6 +860,37 @@ class PackageTests(unittest.TestCase):
             with self.subTest(path=state):
                 self.assertEqual(first_action(paths, first_answer | state), expected)
 
+    def test_correction_ends_the_old_answer_without_freezing_the_new_one(self):
+        rule = (PACKAGE / "inbox.md").read_text("utf-8")
+        events = rule.split("| Event | Action | Effect on")[1]
+        # "Monthly" is running, then the owner says "no, annual".
+        monthly = {"Newer hold", "Explicit current answer"}
+        annual = {"New hold", "Duplicate, queued or delivered"}
+        self.assertEqual(first_action(events, monthly), "Hold")
+        self.assertEqual(first_action(events, annual), "Return")
+        self.assertRegex(
+            rule,
+            r"A correction names.*\nIt ends the old answer.*new one applies right away",
+        )
+        lasting = [line for line in rule.splitlines() if "explicitly lifts it" in line]
+        self.assertEqual(len(lasting), 1)
+        self.assertRegex(lasting[0], r"^Only a stop or withdrawn permission stays")
+
+    def test_hold_that_cannot_steer_is_promoted_once_or_reported(self):
+        paths = (PACKAGE / "inbox.md").read_text("utf-8").split("| Message | Path |")[1]
+        hold = next(line for line in paths.splitlines() if line.startswith("| Hold |"))
+        for expected in (
+            r'If it queued.*`t3_queue`.*`action: "promote_to_steer"` once.*read back',
+            (
+                r"`thread_not_sendable`.*waiting on a question"
+                r'.*`mode: "queue"`.*never answer'
+            ),
+            r"neither gets through, report at once.*not taken effect",
+            r"Never interrupt or restart.*without the owner's permission",
+        ):
+            with self.subTest(expected=expected):
+                self.assertRegex(hold, expected)
+
     def test_hold_rule_reads_the_same_everywhere(self):
         inbox = (PACKAGE / "inbox.md").read_text("utf-8")
         entry = SKILL.read_text("utf-8")
@@ -875,12 +906,10 @@ class PackageTests(unittest.TestCase):
                 r" said it.*right thread"
             ),
             r"Only a first answer or a new decision is queued",
-            r"correction names the answer it replaces.*stops acting on the old one before",
-            r"covers the replacement revision.*until the owner explicitly lifts it",
-            r"own event reference.*older answer was queued",
+            r"correction names the answer it replaces.*stops acting on it before",
+            r"hold covers the replacement revision",
             r"New hold.*clear part now",
             r"delivery uncertain.*never treat it as received",
-            r"If it queued, report that it has not taken effect",
         ):
             with self.subTest(expected=expected):
                 self.assertRegex(rule, expected)

@@ -211,7 +211,6 @@ Completion wakes the parent.
 Answer new messages independently.
 Use a unique title like **Email lookup | Pip, helper** and keep it under Subagents without creating or pinning a top-level thread.
 For sidebar counts use only verified visible rows, excluding hidden workers.
-If visibility is unknown, say so.
 Never use a light model for decisions, prices, customer messages or code.
 A draft helper only saves approved wording unchanged and stops on an ambiguous recipient or a possible send.
 If no suitable helper is authorized, hold the lookup, explain the gap once and continue unrelated work.
@@ -238,7 +237,7 @@ Return owner answers and holds under Reports and owner decisions below.
 | Situation | Response |
 | --- | --- |
 | New direction during a turn | Steer the verified manager once via `auto` with the correction and superseded scope before research. |
-| Correction queued | Count as sent, keep application unverified and never restart or send again to force delivery. |
+| Correction queued | Count as sent, promote it once as a hold, keep application unverified and never restart or send again to force delivery. |
 | Superseded request arrives late | Preserve newer holds, check completed effects and withhold conflicting work until reconciled. |
 | Project investigation | Immediately assign the manager any diagnosis, audits, cleanup planning, capacity checks or placement without investigating here. |
 
@@ -318,7 +317,6 @@ Never edit the installed template or refresh a snapshot in the background.
 Preview with `html_preview` at width 728 and verify the evidence, links and height.
 For an authorized page prepared elsewhere, provide the absolute file path and height to the verified reading thread only when access and privacy allow.
 Recheck the destination and consent before attaching once in that chat.
-Keep verified source links beside the attachment.
 Use synthetic examples only for screenshots and testing.
 
 After rendering, when prompting is allowed, use the native selector for up to four unresolved independent questions together.
@@ -490,10 +488,11 @@ Apply the first matching rule to each decision independently, using the latest v
 A **hold** is anything from the owner that stops or replaces something already sent, such as a stop, withdrawn permission or a correction.
 Send it at once with `mode: "auto"`, even while the owner is away, checking only that the owner said it and that it goes to the right thread.
 Only a first answer or a new decision is queued.
-A correction names the answer it replaces, and the receiver stops acting on the old one before doing anything else.
-A hold covers the replacement revision and stays in force until the owner explicitly lifts it.
-Track its delivery by its own event reference, even if an older answer was queued.
-Do not assume that a queue entry can be recalled or that earlier work was undone.
+A correction names the answer it replaces, and the receiver stops acting on it before doing anything else.
+It ends the old answer, and the new one applies right away.
+Only a stop or withdrawn permission stays in force until the owner explicitly lifts it.
+A hold covers the replacement revision.
+Never assume that earlier work was undone.
 Keep the other questions and project details out of each return.
 
 | Event | Action | Effect on this decision |
@@ -519,7 +518,7 @@ Use the first matching path for each message.
 
 | Message | Path | Delivery |
 | --- | --- | --- |
-| Hold | `auto` | Send once via `t3_thread_send` to steer a running turn. If it queued, report that it has not taken effect yet, and verify what changed on the next update. |
+| Hold | `auto` | Send once via `t3_thread_send` to steer a running turn. If it queued, use `t3_queue` with `action: "promote_to_steer"` once, then read back. If it is refused with `thread_not_sendable` because the thread is waiting on a question, send it with `mode: "queue"` and never answer the question for the owner. If neither gets through, report at once that the hold has not taken effect. Never interrupt or restart a thread for a hold without the owner's permission. Verify its effect on the next update. |
 | Exact representable match | Respond | Respond to that structured question alone without a second send. |
 | Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
 | First answer or new decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |

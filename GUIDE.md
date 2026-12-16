@@ -577,6 +577,8 @@ It leaves diagnosis, audits, capacity checks, worker placement and cleanup plann
 Global CEO sends each manager its own project request promptly, once via `t3_thread_send` with `mode: "auto"`.
 Anything that stops or replaces something already sent, such as a stop, withdrawn permission or a correction, goes at once the same way.
 Only a first answer or a new decision waits for the manager's next turn.
+A correction ends the old answer and the new one applies right away, while a stop lasts until you lift it.
+If a stop or correction cannot reach the manager at once, Goblins tells you it has not taken effect.
 It identifies what changed and links live work so the manager can avoid duplicate assignments.
 Every dispatch, including steering, child briefs and decision messages, tells the receiver to load Goblins by reading the verified skill path for its machine and provider.
 For example, after verifying the receiving Codex installation, start with **“Load Goblins now by reading `~/.agents/skills/goblins/SKILL.md` even if this session predates installation, then continue without restarting.”**
