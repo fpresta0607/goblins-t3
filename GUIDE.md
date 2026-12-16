@@ -11,41 +11,40 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.2 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.3 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 If a download is interrupted, stop and use a fresh, complete copy.
 The scripts check the ZIP checksum and file list before starting the installer.
 
-Use the verified **0.2.2** release folder and Python 3.10 or newer.
-[Check the ZIP and review the installer](#preview-and-activate), then open a terminal in the extracted folder.
+Use the verified **0.2.3** release folder and Python 3.10 or newer.
+[Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-Install adds Goblins, 44 companion skills, an icon and a status template for Claude Code, Codex or both.
+The same command offers Goblins, 44 companion skills, an icon and a status template on a fresh install or updates your existing selection.
 
 ```sh
 python -B install.py install
 ```
 
-**Update** an existing managed installation from the new release folder.
-The preview includes any missing skills in the 45-skill bundle.
-For a smaller selection, add `--bundle core` or `--bundle essentials`.
+On first install, review the providers at `Apply these changes? [yes], [details], [N] cancel `.
+Choose `details` to inspect the files, `yes` to install or press Enter to cancel.
+Install and update verify the skills and their private receipt without reading or changing your user instructions.
+After a fresh install or a changed update, the last line is `Open T3 and say "Set up Goblins"`.
+An up-to-date installation needs no action.
+The older `python -B install.py update` command still works.
+See [Update and roll back](#update-and-roll-back) for manual or previous releases.
 
-```sh
-python -B install.py update
-```
-
-Review the provider selection and proposed changes before confirming.
-Custom skills stay yours and shared routing needs separate permission.
-For a manual core installation or an older release, see [Update and roll back](#update-and-roll-back).
-
-When the selected agent is idle in T3 Code, choose **Restart agent session** and ask in a project thread.
+In a private T3 thread, say
 
 ```text
-$goblins set up
+Set up Goblins
 ```
 
-Setup previews your private inbox, managers, named workers and briefings, then applies only what you approve.
-Review the plan and approve only the options you want.
+No prefix is required.
+If discovery is unavailable, ask the agent to read the installed `goblins/SKILL.md` directly.
+Restart an idle session only if needed.
+
+Setup in T3 previews [optional routing](#optional-routing-in-t3), your private inbox, managers, named workers and briefings, then applies only what you approve.
 For everyday work, try **“What’s blocking this project? Show me the threads that need a decision.”**
 
 ## What setup can do
@@ -57,8 +56,8 @@ Unsupported features are skipped and reported so independent steps can continue.
 
 | Where it happens | What you get |
 | --- | --- |
-| Install | Skill files, [icon](goblins/icon.png) and [status template](goblins/status.html) for selected agents, plus the [routing rule](goblins/routing.txt) only by consent. |
-| Guided setup | Reuse or approve a pinned private inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
+| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html) and a private receipt. |
+| Guided setup | Review the [routing rule](goblins/routing.txt), inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
 | Guided setup with T3 tools | Approve separate briefing and monitor threads that report to the inbox, a supported thread group or a private local project with the icon. |
 | You click in T3 | Confirm guest sharing is off, check thread visibility and auto-settle, and choose device preferences, Labs, alerts, project moves or a manual icon where needed. |
 | Personal, never shipped | Actual providers, model choices, credentials, accounts, projects, schedules, linked machines, permissions and private reports. |
@@ -68,6 +67,13 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.3** · Install and update with one command
+
+- Install skills in the terminal and choose optional routing in T3.
+- Keep existing rules, shared links and custom companions on updates.
+- Use the question control available in the current session and show the Global CEO view in the private inbox.
+- Setup stops before writing if `CLAUDE_CONFIG_DIR` is relative or the installer cannot verify that a skipped provider's skills will stay untouched.
 
 **0.2.2** · Global CEO on request
 
@@ -122,7 +128,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 The [public core at ce0580ef601e](https://github.com/fpresta0607/goblins-t3/tree/ce0580ef601ef1a072e61f3aee6100f66356cda0) contains only the Goblins folder, README and license.
 The [skills CLI](https://github.com/vercel-labs/skills) can discover that skill for coding agents.
-It does not provide this release’s installer, companions, managed updates or routing consent.
+It does not provide this release’s installer, companions or managed updates.
 Use a verified complete ZIP for these commands.
 
 ## Start in one T3 thread
@@ -132,21 +138,24 @@ Give it the verified release folder and this request in a T3 thread.
 
 ```text
 Set up Goblins for the installed providers I select in T3.
-Fetch https://github.com/fpresta0607/goblins-t3 at a verified revision. Show the commit and inspect the README, installer, skill files and licenses before running anything.
-If the installer or bundle is missing (ce0580ef601e is core only), stop and offer a verified local release or an explicit core-only manual install. Never claim the full bundle was installed from core.
-For a complete release, verify the checksum if packaged, preview install.py with --bundle all for the selected providers and show conflicts. Preserve overrides. Ask before applying and separately for routing.
-Verify installed files and repeat the preview. After restarting idle agent sessions, check discovery and run $goblins set up as a read-only check. Report missing steps. Leave chats, settings, permissions and schedules alone.
+Check https://github.com/fpresta0607/goblins-t3 at the verified revision and show the commit.
+Inspect the README, installer, skill files and licenses before running anything.
+If the installer or bundle is missing (ce0580ef601e is core only), stop and offer a verified local release or an explicit core-only manual install.
+Check the ZIP checksum if packaged, preview install.py with --bundle all for the selected providers and show conflicts.
+Preserve overrides and ask before applying.
+Verify installed files, repeat the preview and check discovery.
+Run “Set up Goblins” as a read-only preview and report missing steps.
+Leave user instructions, chats, settings, permissions and schedules alone.
 ```
 
-The prompt requests all 45 skills and separate routing consent.
-It cannot install skills, send messages or approve anything.
+This requests all 45 skills and leaves routing for a separate decision in T3.
 
 In the project, ask **“Which machines can take this project's next independent task, and what evidence is missing?”** for a read-only placement preview.
 
 An existing thread can read the verified skill file immediately, even if the session predates installation.
 Dispatched work needs no restart.
 The optional [routing rule](goblins/routing.txt) helps participating agents find Goblins across chats.
-If a direct thread does not load the skill, mention `$goblins` in the request.
+If a thread does not load the skill, ask it to read the verified installed entry file.
 Installation alone cannot force discovery or move active work.
 See [Set it up](#set-it-up) for exact commands and manual alternatives.
 
@@ -208,7 +217,12 @@ Each manager keeps a timeline and checklist there, with verified worker links, e
 Ask **“Show this project's timeline”** for a timestamped inline snapshot of verified T3 events, parallel work, results and open gates.
 Follow the source links to native Subagents timelines, project threads and PR views for current details.
 The snapshot refreshes only on request.
-For plans, design comparisons and trade-offs, the manager previews and renders a native T3 visual in the project thread.
+For owner-facing visuals the manager sends the absolute file path and height to the thread the owner is reading.
+That thread previews and renders the visual.
+Only the verified private inbox renders Global CEO.
+A manager forwards that request and returns the inbox link.
+If preview times out, check a private local screenshot and still render there.
+Provide the plain text version if rendering is unavailable.
 For example, ask **“Compare list and grid layouts for the catalog and recommend one.”**
 For owner decisions, the manager sends the verified source link, options, recommendation, trade-off and relevant image path when safe.
 Open that thread to see the attachment.
@@ -231,7 +245,10 @@ Start with the actions that need you, then check all managers, including finishe
 Diagnostics show possible missed reports, schedule results, machine load and versions.
 Open pull requests follow, grouped by project.
 The timestamp and coverage note tell you how current and complete the evidence is.
-Goblins previews the inline report with `html_preview` and attaches it with `html_render`, falling back to text.
+Only your verified private Global CEO chat displays this view.
+Requests elsewhere go to that chat and return a link.
+A preview timeout can be checked with a screenshot and does not prevent the inbox from trying `html_render`.
+If rendering is unavailable you get the same facts as text.
 The attached view cannot fetch fresh T3 data by itself.
 No background dashboard is created and approvals stay in T3.
 
@@ -296,18 +313,36 @@ Check availability, licenses and permission before using a tool or sharing mater
 Direct work needs a working provider in T3.
 Cross-thread coordination additionally needs T3's thread tools and a verified destination.
 Install at user scope for each participating provider, including the one running Global CEO if enabled.
-On a repeat setup, compare the existing installation first.
-Reuse matching files, shared instructions, chats and schedules, and review local differences before replacing anything.
+On repeat setup, reuse matches and report local differences.
 
-| Provider | Installed skill folder | User instructions |
+### Provider locations
+
+The installer checks CLI names and profile directories without starting agents.
+If it detects none on a fresh install, it offers Codex and Claude Code.
+To choose a different scope, cancel and use `python -B install.py install --agent pi antigravity` with your selection.
+
+| Provider | Installed entry file | T3 session with explicit path |
 | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `~/.agents/skills/goblins/` | [`~/.codex/AGENTS.md`](https://developers.openai.com/codex/guides/agents-md/) |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/goblins/` | [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory) |
+| [Codex](https://developers.openai.com/codex/skills/) | `~/.agents/skills/goblins/SKILL.md` | Tested |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/goblins/SKILL.md` | Tested |
+| [Antigravity](https://antigravity.google/docs/customization-discovery/) | Same shared path as Codex | Tested |
+| [Cursor](https://docs.grok.com/build/agents-window/skills), [fx](https://fx.sh/docs/capabilities/skills), [Kiro](https://kiro.dev/docs/skills/), [Muse](https://dev.meta.ai/docs/muse-code/extending), [OpenCode](https://opencode.ai/docs/skills/), [Pi](https://github.com/earendil-works/pi/blob/v0.84.3/packages/coding-agent/docs/skills.md) | Same shared path as Codex | Untested |
+
+A custom `CODEX_HOME` does not move shared skills.
+If you set `CLAUDE_CONFIG_DIR`, use the absolute path to the profile.
+The installer stops before writing if the path is relative because the public command runs from a temporary folder.
+When `CLAUDE_CONFIG_DIR` points to a separate custom profile, the installer skips only Claude Code and keeps its existing managed files and records.
+If one default skills folder links directly to the other, select both providers so the installer can manage one copy.
+If an earlier installation recorded both paths to a shared Goblins folder, the update counts each changed file once and leaves personal companions in place.
+The installer stops before writing if a skipped provider shares an affected skill or if it cannot verify where a link points.
+Check the effective skill location before a manual install.
+Automatic discovery depends on the client version, profile and project overrides.
+File checks cannot confirm sign-in, tool access or discovery in a running session.
 
 ### Choose the scope once
 
-The **core** option installs Goblins with its routing file, icon and status template.
-**Essentials** is the default plan of 18 skills for the advanced flag-only commands below, adding the following reviewed portable instructions to the selected providers after approval.
+The **core** option installs Goblins with its routing template, icon and status template.
+The advanced commands below default to **essentials**, with Goblins and 17 companions.
 
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
@@ -323,58 +358,49 @@ These are fixed local selections, with no downloads or automatic upstream update
 Choosing a smaller bundle on a later run leaves the other installed skills alone.
 No setting, permission or workflow is implied by installing a skill.
 A provider, access to the relevant project, and the actual T3 tools for a particular operation are separate prerequisites.
-CLI detection only reports commands on PATH.
-Check discovery and available T3 controls in the selected session, including native PR watches or additional authorized providers where required.
+Use `python -B install.py install --preview --details` to list tools and planned skill changes without prompts or writes.
 
-### Preview and activate
+### Preview and install
 
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
-Read [install.py](install.py), the core files and the effective user instructions first.
-Back up existing files privately and check for imported instructions, links and custom provider locations.
-From the extracted folder with Python 3.10+ and no additional packages, preview both providers or omit the unused one.
-The following example includes the optional routing rule.
-Omit `--activate` throughout for direct use without shared instruction changes.
+Read [install.py](install.py) and the core files first.
+Back up existing files and the private `~/.goblins-install.json` receipt, which tracks managed files, checksums and previous content.
+For precise control, preview the selected skills from the extracted folder.
 
 ```sh
-python -B install.py --agent codex claude-code --activate
+python -B install.py --agent codex claude-code --bundle essentials
 ```
 
-After reviewing the destinations and the [rule](goblins/routing.txt), apply only the approved scope.
+Omit unused providers and keep the same selection for each step.
+After reviewing the destinations, apply and verify.
 
 ```sh
-python -B install.py --agent codex claude-code --activate --apply
+python -B install.py --agent codex claude-code --bundle essentials --apply
+python -B install.py --agent codex claude-code --bundle essentials --verify
 ```
 
+When you omit `install` and `update`, only `--apply` writes files.
 Repeat the preview and expect no proposed writes.
-Run `python -B install.py --agent codex claude-code --activate --verify` with your original selection for a strict read-only file comparison.
-It reports a mismatch for a preserved custom version.
-Check that version separately.
-Same-name companion skills with local differences are reported and kept.
-Inspect any preserved version before relying on it.
-Select both providers for shared targets.
-The helper handles symlinks between selected targets and hardlinks between the two known user instruction files.
-For more hardlinks to the very same instructions, first verify every alias and get approval for all affected locations.
-Repeat `--shared-alias <additional-path>` for every extra hardlink on preview, apply, verification and removal.
-The helper checks the file identity and link count and shows the extra destinations before writing.
-Hardlinked instructions are updated in place to keep the links intact, so keep a private backup and close competing editors.
-If the aliases change or any are unknown, stop and reconcile manually.
-Overrides and imports also require manual review.
-Keep the private `~/.goblins-install.json` receipt for removal.
-It records managed files, checksums and the exact routing change, including prior release content when replaced.
-It never stores a copy of unrelated rules.
-In flag-only mode, omitting `--apply` prevents writes.
-In that mode, without `--activate` the installer leaves user instructions alone and installs only the selected skills when applied.
-You can then invoke Goblins explicitly.
-The script never installs providers, edits T3 settings, switches models or creates threads, workers or schedules.
-It checks files on disk and cannot prove that a running session loaded them.
+A strict verification reports differences for preserved custom companions.
+Inspect them separately.
+Preview, details, verification and rollback also leave user instructions unread and unchanged, even with older routing records.
+In older scripts, drop the routing option and each instruction alias option with its path, including from removal commands.
+The installer never installs providers, changes T3 settings or creates threads, workers or schedules.
 
 **Manual setup** works without Python.
-Inspect and copy the [`goblins` folder](goblins) to each selected location above.
-For manual companions, review the catalogs and copy each selected skill directory beside Goblins, preserving existing versions.
-For routing, insert [`routing.txt`](goblins/routing.txt) once in each effective user instructions file.
-Resolve custom locations, imports, overrides and unusual links manually, respecting local rules and avoiding duplicate inserts.
-If a provider or tool is missing, skip that integration and report the gap.
+Inspect and copy the [`goblins` folder](goblins) to each selected skills directory.
+For companions, review the catalogs and copy each selected directory beside Goblins, preserving existing versions.
+
+### Optional routing in T3
+
+Say **“Set up Goblins”** to see the short [rule](goblins/routing.txt) that tells agents when to use Goblins and where to send decisions.
+Setup names the provider and effective instructions file, such as [`~/.codex/AGENTS.md`](https://developers.openai.com/codex/guides/agents-md/) or [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory), and asks once before adding it.
+It reuses a match and explains any shared, linked, edited or uncertain file so you can decide how to handle it yourself.
+If a new release requires a change to an intact older rule, setup shows the difference and asks before replacing it.
+For an approved change, setup makes a private backup, checks the result and records how to undo it.
+If you skip routing, ask for Goblins explicitly or point the agent at its installed entry file.
+Other chats may need the same request.
 
 ### Verify in T3
 
@@ -408,30 +434,30 @@ If a provider or tool is missing, skip that integration and report the gap.
 
 ### Update and roll back
 
-Keep the verified old folder and a private backup of the original files and receipt.
-For a managed installation of 0.2.1, 0.2.0, 0.1.0, RC2 or RC3, run `python -B install.py update` from the extracted 0.2.2 folder.
-For a manual core installation, use `python -B install.py update --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
+Run the [install command](README.md#install) again for a managed upgrade.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.3 folder.
+A download URL that names an older release still downloads that version.
+On macOS and Linux, replace any saved `curl ... | bash` command with the current install command.
+The old pipeline can report success when the first download fails.
+The current command waits for a successful, nonempty download before starting Bash.
+After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
+A clean repeat prints only `Goblins 0.2.3 is already up to date.`
+
+Keep a verified old release and a private backup of the files and receipt.
+For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
+Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For precise control over a legacy upgrade, a partial bundle or a shared configuration, use the advanced flags.
-Run the preview from the new folder with the same options plus `--previous ../old-release` pointing to the extracted old package.
-Add `--apply` after review.
-Only an exact known previous file or routing paragraph can be replaced automatically.
-Review any differences or imported rules manually and preserve user edits.
-If interrupted, compare every destination before retrying.
-For rollback to [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.2 folder.
-Match the original provider and bundle selection, add `--activate` only to restore managed routing and append `--apply` after approval.
-Verify against the old folder and compare with the backup.
-If the receipt or installed files conflict, stop and preserve them.
+For rollback to [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.3 folder.
+Match the original provider and bundle selection, then append `--apply` after approval.
+Repeat with `--verify` in place of `--apply` and compare with the backup.
+If a required core file is outside the receipt, it must already match the target release.
+If the receipt or installed skills conflict, stop and preserve them.
 For a withdrawn release, maintainers should warn users, withdraw the affected assets and remove the release listing, keep the tag intact, then publish a reviewed fix under a new version.
 Never silently redirect an existing version.
-For a new install without a prior bundle, use the removal procedure below.
-For a legacy upgrade from a manual installation, use the new helper's recorded removal below to restore the original replaced files and rule, or restore only those parts from backup.
-An older folder without a helper cannot run an installer.
-Check for newly introduced skills separately before switching bundles.
-Repeat the readback, restart and direct-use check.
-Schedules and inboxes require separate owner action.
+Use recorded removal below to undo a fresh install or restore replaced files from a manual upgrade.
+Use **“Undo my Goblins setup”** in T3 for setup choices, including any rule added there.
 
 ### Remove from this machine
 
@@ -445,18 +471,20 @@ Leave existing skills, tools, settings, chats and schedules alone.
 ```
 
 Run `python -B install.py --uninstall` to preview.
-After approval, the single removal command covers all providers recorded on the machine.
+The preview lists older rules that may be removed using only the receipt.
+After approval, use one command to remove the recorded skills.
 
 ```sh
 python -B install.py --uninstall --apply
 ```
 
-Repeat the preview to confirm nothing remains to remove.
-Recheck the effective rules and provider discovery after restart.
-Edited managed files or conflicting links require manual reconciliation before removal.
-If the receipt is missing, compare against the original backup and remove only additions you can identify.
-Manual installations are untracked.
-An interrupted process may leave partial changes, so compare against the preview and backup before retrying.
+Check the result and repeat the preview.
+Edited managed skills or unsafe skill destinations require manual review before removal.
+After removing skills, the installer tries to remove only intact rules recorded by older installers.
+It preserves links and restores prior rule text only when it can verify the original.
+If a rule is unreadable, edited, ambiguous or linked to an unknown or unsafe target, removal leaves it alone and names the file for review.
+This does not undo skill removal.
+If there is no receipt, compare against your original backup and remove only additions you can identify.
 
 ### Keep the inbox and monitor together
 
@@ -490,7 +518,9 @@ Stop on unexpected changes and avoid creating replacement chats, schedules or ma
 Name the project, outcome and limits of each request.
 For example, **“Tell the Storefront manager to keep the current filter layout and continue the approved work.”**
 Global CEO answers known facts and quick checks like “Did PR 12 merge?” directly.
-For raw material or a lookup outside a project that needs more than three calls, one approved read-only helper returns a short answer with sources.
+Global CEO delegates every mail, calendar, chat or document connector request before the first call.
+For an explicitly requested unsent draft it supplies the exact text and allows only address resolution and saving the unchanged draft.
+Other helpers stay read-only, including for raw material and lookups that need more than three calls.
 You can keep talking while it works.
 For substantive project requests Global CEO checks only the owner, project and revision, live work and authority needed to route the request.
 It leaves diagnosis, audits, capacity checks, worker placement and cleanup planning to the manager.
@@ -678,7 +708,9 @@ For example, ask **“Work on catalog filters and checkout validation in paralle
 2. For each child, the manager verifies its machine, provider, title, project, parent and direct link, then posts the link with the placement reason.
    A remote link may open read-only until your client is connected.
 3. As each worker finishes, the manager checks the result and posts a short summary with the next step.
-   It investigates failures before new starts, keeps blocked tickets and promptly flags missing evidence.
+   The manager assigns builds, long tests, installations and reviews to workers.
+   Before ending a turn, it assigns each actionable blocker or reports why work cannot continue.
+   For pending PR checks and reviews, the manager uses T3's PR watch and ends the turn.
    Routine progress stays in the parent thread.
    The manager sends every owner decision to the verified private inbox and combines related results with the revision, checks, verified links and who acts next.
 
@@ -774,6 +806,31 @@ The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and 
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
 The [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) use no included minutes while this repository is public.
 After checks, `python -B release.py` writes a new versioned ZIP and SHA-256 sidecar in `dist` without replacing a previous archive.
+Before publishing, check the exact website install commands and the older public update syntax against the candidate script, ZIP and checksum in isolated profiles.
+
+1. Use Windows PowerShell 5.1, PowerShell 7 and Linux with an empty profile and a previous install with five hardlinks to edited instructions and custom companions.
+   Test both shared skills folders and separate folders where an older receipt records one linked Goblins folder for both providers.
+   In the second case, include linked personal companions and confirm each changed file is counted only once.
+   Include custom Codex and Claude folders, a redirected instructions directory, unreadable instructions and a non-UTF-8 console.
+   From the launch directory, set a relative Claude profile with a differently named link to the managed Goblins skill.
+   Confirm that install and update both stop before changing files, links or the receipt.
+   Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
+2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
+   Confirm the clean repeat prints one line and changes nothing.
+   Check that failed PowerShell commands return a failure status without adding an exit command to the pipeline.
+   Run the macOS and Linux command with default shell settings.
+   Simulate a failed first download with no bytes, a partial script and a complete script, then a successful but empty response.
+   Each must return a nonzero status without running the script or changing the profile.
+3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.
+   Check all five links immediately after rollback, before removal.
+   Test an unselected provider with a differently named link to a managed skill and a skipped provider with a linked custom skills folder.
+   Both must stop before changing any shared files.
+4. Verify removal with intact and unsafe older rules, then check optional routing consent and undo separately in a private T3 test session.
+
+Repeat the public commands in isolated profiles after publication and before any personal update.
+Verify release pins and back up managed files and the receipt privately.
+Stop if the preview would replace a custom file.
+
 For local edits, also run `git diff --check HEAD` and inspect new files with `git status --short`.
 If available, run `actionlint .github/workflows/validate.yml` and the installed skill validator against `goblins`.
 These checks cannot establish privacy, confirm external links or exercise live T3 delivery.
@@ -832,8 +889,8 @@ This includes a current PR that passed its checks and still needs a merge decisi
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
-Codex uses `request_user_input_async` and Claude Code uses `AskUserQuestion`.
-Only when you’re available and neither control is available does Global CEO offer plain options for you to type in words.
+Use the session’s native question tool, for example `request_user_input_async` on Codex or `AskUserQuestion` on Claude Code.
+If you’re available and no native question control is available, Global CEO offers plain options and invites you to type your choice.
 Answer in any order, or name the project and topic.
 For example, “Accept the Store layout and hold publication” leaves release on hold and changes nothing for Mobile app.
 Passing tests alone accepts no design.

@@ -4,5 +4,5 @@
   No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
   Promote or create managers only with approval or a standing setup grant and require explicit approval for other new chats and schedules.
   Project managers or direct task owners report completion and blockers.
-  Managers send all owner decisions to the configured private inbox, which uses `request_user_input_async` or `AskUserQuestion` unless away.
+  Managers send all owner decisions to the configured private inbox, which uses any native question control available, such as `request_user_input_async` or `AskUserQuestion`, otherwise plain text, unless away.
   Keep projects separate and leave secrets and approvals at source.

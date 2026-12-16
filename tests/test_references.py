@@ -51,30 +51,35 @@ class ReferenceTests(unittest.TestCase):
             [sys.executable, "-I", "-B", "install.py", *arguments],
             cwd=self.package,
             env=environment,
-            input="no\nyes\n",
+            input="",
             capture_output=True,
             text=True,
             timeout=20,
             check=False,
         )
-        self.assertEqual(result.returncode == 0, success, result.stderr)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        if not success:
+            self.assertIn("Setup stopped:", result.stderr)
 
     def snapshot(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
 
-    def test_each_provider_detects_stale_skill_missing_reference_and_rule_conflict(
-        self,
-    ):
-        self.run_install(*BOTH, "--activate", "--apply")
+    def test_verify_checks_installed_references_and_template_only(self):
+        self.run_install(*BOTH, "--apply")
+        for name in (".codex/AGENTS.md", ".claude/CLAUDE.md"):
+            rules = self.home / name
+            self.assertFalse(rules.exists())
+            rules.parent.mkdir(exist_ok=True)
+            rules.write_bytes(b"- In T3 Code, use my own Goblins rule.\n")
         original = self.snapshot()
-        for folder, rules in zip(
-            self.folders, (".codex/AGENTS.md", ".claude/CLAUDE.md"), strict=True
-        ):
+        self.run_install(*BOTH, "--verify")
+        self.assertEqual(self.snapshot(), original)
+        for folder in self.folders:
             for target, replacement in (
                 (folder / "SKILL.md", b"Earlier release without the linked references"),
                 (folder / "inbox.md", None),
-                (self.home / rules, b"- In T3 Code, use a conflicting Goblins rule.\n"),
+                (folder / "routing.txt", b"Edited routing template"),
             ):
                 with self.subTest(provider=folder.parent.parent.name, file=target.name):
                     if replacement is None:
@@ -82,10 +87,10 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         target.write_bytes(replacement)
                     changed = self.snapshot()
-                    self.run_install(*BOTH, "--activate", "--verify", success=False)
+                    self.run_install(*BOTH, "--verify", success=False)
                     self.assertEqual(self.snapshot(), changed)
                     target.write_bytes(original[target])
-        self.run_install(*BOTH, "--activate", "--verify")
+        self.run_install(*BOTH, "--verify")
         self.assertEqual(self.snapshot(), original)
 
     def test_partial_packages_cannot_pass_as_previous_releases(self):
@@ -154,9 +159,11 @@ class ReferenceTests(unittest.TestCase):
                 self.run_install("update", *BOTH)
                 self.assertEqual(self.snapshot(), installed)
                 existing.write_bytes(b"Personal setup")
+                edited = self.snapshot()
                 self.run_install(
-                    *BOTH, "--rollback", self.package, "--verify", success=False
+                    *BOTH, "--rollback", self.package, "--apply", success=False
                 )
+                self.assertEqual(self.snapshot(), edited)
                 existing.write_bytes(original[existing])
                 self.run_install(*BOTH, "--rollback", previous, "--apply")
                 self.run_install(*BOTH, "--rollback", previous, "--verify")
@@ -167,6 +174,7 @@ class ReferenceTests(unittest.TestCase):
                 del restored[self.home / install.RECEIPT]
                 self.assertEqual(restored, original)
                 self.run_install("update", *BOTH)
+                self.assertEqual(self.snapshot(), installed)
                 self.run_install("--uninstall", "--apply")
                 self.assertEqual(self.snapshot(), original)
 

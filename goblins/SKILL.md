@@ -5,15 +5,17 @@ description: Set up Goblins in T3 Code, place approved parallel work across loca
 
 # Goblins for T3 Code
 
-Release `0.2.2`.
+Release `0.2.3`.
 
 Use native T3 tools and existing events.
+Check the capabilities available in this session before choosing a tool, model or skill.
+If one is missing, say once in one line what is missing and what you will use instead.
+Continue independent work without bypassing an approval or silently substituting a provider.
 Goblins does not intercept system dialogs or monitor conversations while agents are idle.
 
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
-A manager owns planning, dependencies, named workers, checks and the final report.
 Global CEO routes substantive work to the verified project manager before investigating and stays available for other requests.
 Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
@@ -22,7 +24,7 @@ Do not infer permission for new chats, provider changes, publication, merge or s
 
 Read only the relevant file next to this skill, when its trigger applies.
 
-- [Setup](setup.md) for `$goblins set up`, connections, upgrades, provider discovery, settings and undo.
+- [Setup](setup.md) for “Set up Goblins”, connections, upgrades, provider discovery, settings and undo.
 - [Placement](placement.md) before assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
@@ -104,7 +106,8 @@ On receipt, read that file before acting and report a missing or conflicting cop
 Follow project instructions and read relevant skills before use.
 Answer quick questions and use a requested skill directly when one session suffices.
 Choose the smallest fitting planning step only when needed.
-If Matt Pocock's skills are installed, the manager uses `ask-matt` to choose the smallest useful process.
+Check each optional companion individually before using it, even on a full installation.
+If installed, use `ask-matt` to choose the smallest useful process.
 For substantial decisions, use `grill-with-docs` to check existing docs and code first, then ask only unresolved questions with a recommendation.
 The manager uses `to-spec` for agreed requirements and `to-tickets` for multiple deliverables.
 Draft tickets in chat with one independently testable outcome, acceptance checks and only real blockers.
@@ -113,7 +116,10 @@ If absent, read relevant code and docs, confirm the goal and boundaries, list te
 Verify the integrated revision against acceptance checks, review the diff independently when warranted, and report evidence, risks, rollback and the next owner.
 Flag missing capabilities and never install skills implicitly.
 
-The manager owns decisions, dependencies, integration and checks and posts verified worker links and outcomes in the parent.
+The manager owns planning, decisions, dependencies, integration, checks and the final report.
+Keep manager turns to a few minutes to read, decide, delegate and report.
+Managers delegate builds, long test suites, installations and reviews to named workers.
+Post verified worker links and outcomes in the parent.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 
 | Work | Action | Next step |
@@ -223,9 +229,14 @@ Make the static version explain the same outcome without animation.
 Use only available, reviewed capabilities within scope.
 Treat the guide's design credits as optional references.
 
-For plans, design comparisons and trade-offs, default to a native T3 visual in the project manager's thread.
+For plans, design comparisons and trade-offs, prepare the evidence in the project.
 Dispatch authorized work promptly without waiting for the visual.
-The manager previews the draft with `html_preview`, checks the layout and evidence, then uses `html_render` and confirms the attachment.
+Only the thread where the owner is reading renders an owner-facing page.
+Send it the verified absolute file path and height if accessible there, with the decision and source link.
+Check drafts with a local browser screenshot or an approved disposable test thread, then clean up the test thread.
+In the reading thread use `html_preview`, check the evidence and call `html_render` once.
+If preview fails, use a local screenshot to check layout where possible and still try rendering.
+Only the verified Global CEO thread renders its view, following the inbox rules.
 Use Scrawl only for explicitly requested annotations when its presentation and feedback tools are available.
 If annotations are unavailable, explain the gap and use the native visual.
 If native rendering fails, provide a text summary and flag the missing visual.
@@ -239,6 +250,16 @@ Keep approvals in their original controls.
 ## Report from a project manager
 
 Before ending a turn, verify the latest run, child and workflow state and any relevant PR, checks and review evidence.
+Then apply the first matching row to each known blocker without bypassing gates.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
+| PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
+| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch. |
+| Worker assigned | Verify | Verify dispatch against the task and worker link without duplicating the assignment. |
+| Actionable blocker | Delegate | Assign a named worker within scope and verify dispatch. |
+
 If work continues, name the active step and how its outcome will be checked.
 Use the delegate's completion wake or the workflow's own run and approval controls.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
@@ -266,9 +287,8 @@ Do not report routine child activity or repeat an unchanged update.
 After creating a PR, link it at the source first, then apply the inbox PR checks to the verified URL.
 For a PR, use `pull_request_read` with checks, comments and review threads to verify the current commit, existing feedback and required approvals.
 Treat incomplete checks as unverified.
-Only the owning parent thread watches a PR, never a delegated child.
-Use `watch_pull_request` only for requested monitoring or an actual wait on checks or review.
-Handle existing feedback first, then start the watch if needed and end the turn.
+Handle existing feedback first.
+For requested monitoring or a wait on CI or review, only the owning parent starts T3's `watch_pull_request` and ends the turn.
 Reuse an active watch across pushes and wakes.
 On recovery, check `pullRequests[].watching` on the manager thread because T3 can stop a watch after repeated read failures or settlement.
 If the watch stopped, verify the PR is still open and monitoring is still required before resuming it.
