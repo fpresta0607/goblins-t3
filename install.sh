@@ -39,7 +39,7 @@ from zipfile import BadZipFile, ZipFile, ZIP_STORED
 release = 'goblins-0.2.5'
 url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '8d6c8e61cbaa35db271caa88a5e7407bcff42d6a97ce04a3212c196f0ec87a30'
+layout = 'c00c17fd09e1feb73dc4d22f19d3d96f371b6ff11b57552ab3d451a4e16e93e8'
 
 def download(address, limit):
     try:

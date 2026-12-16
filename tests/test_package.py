@@ -1817,8 +1817,6 @@ class ReleaseTests(unittest.TestCase):
                     "GUIDE.md",
                     "assets/flow.svg",
                     "assets/lantern.webp",
-                    "assets/question.png",
-                    "assets/result.png",
                     "goblins/icon.png",
                     "goblins/status.html",
                     "goblins/fill_status.py",

@@ -14,8 +14,6 @@ FILES = (
     "GUIDE.md",
     "assets/flow.svg",
     "assets/lantern.webp",
-    "assets/question.png",
-    "assets/result.png",
     "install.py",
     *(f"goblins/{name}" for name in CORE_FILES),
     "companions/pocock/LICENSE",
