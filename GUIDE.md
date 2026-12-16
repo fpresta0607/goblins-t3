@@ -330,7 +330,8 @@ To choose a different scope, cancel and use `python -B install.py install --agen
 A custom `CODEX_HOME` does not move shared skills.
 With an unsupported custom `CLAUDE_CONFIG_DIR`, the installer skips only Claude Code and keeps its existing managed files and records.
 If one default skills folder links directly to the other, select both providers so the installer can manage one copy.
-The installer stops before writing if it cannot safely skip a provider sharing that folder or if a link redirects an affected skill or file.
+If an earlier installation recorded both paths to a shared Goblins folder, the update counts each changed file once and leaves personal companions in place.
+The installer stops before writing if a skipped provider shares an affected skill or if it cannot verify where a link points.
 Check the effective skill location before a manual install.
 Automatic discovery depends on the client version, profile and project overrides.
 File checks cannot confirm sign-in, tool access or discovery in a running session.
@@ -805,6 +806,8 @@ After checks, `python -B release.py` writes a new versioned ZIP and SHA-256 side
 Before publishing, check the exact website install commands and the older public update syntax against the candidate script, ZIP and checksum in isolated profiles.
 
 1. Use Windows PowerShell 5.1, PowerShell 7 and Linux with an empty profile and a previous install with five hardlinks to edited instructions and custom companions.
+   Test both shared skills folders and separate folders where an older receipt records one linked Goblins folder for both providers.
+   In the second case, include linked personal companions and confirm each changed file is counted only once.
    Include custom Codex and Claude folders, a redirected instructions directory, unreadable instructions and a non-UTF-8 console.
    Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.

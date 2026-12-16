@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -327,21 +328,32 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.assertEqual(result.stdout, expected)
 
     def snapshot(self, root, *, instructions_only=False):
-        paths = set(root.rglob("*"))
-        if instructions_only:
-            names = {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md"}
-            paths = {path for path in paths if path.name in names}
-            # rglob does not necessarily descend into redirected directories.
-            paths.update(path for path in self.links if path.exists())
+        names = {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md"}
+        paths = list(root.iterdir())
         snapshot = {}
-        for path in paths:
+        while paths:
+            path = paths.pop()
             info = path.lstat()
+            is_link = stat.S_ISLNK(info.st_mode) or bool(
+                getattr(info, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            )
+            if not is_link and stat.S_ISDIR(info.st_mode):
+                paths.extend(path.iterdir())
+            if instructions_only and path.name not in names and not is_link:
+                continue
+            content = None
+            if is_link:
+                content = os.readlink(path)
+            elif stat.S_ISREG(info.st_mode):
+                content = path.read_bytes()
             snapshot[path] = (
                 info.st_dev,
                 info.st_ino,
                 info.st_nlink,
+                info.st_mode,
                 info.st_mtime_ns,
-                path.read_bytes() if path.is_file() else None,
+                content,
             )
         return snapshot
 
@@ -368,18 +380,19 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.addCleanup(folder.unlink)
         self.assertTrue(folder.samefile(target))
 
-    def missing_folders(self):
+    def missing_folders(self, linked_skills=()):
         return sorted(
             {
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
                 for name in self.skills
+                if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (folder / name).parents
                 if self.home in parent.parents and not parent.exists()
             }
         )
 
-    def seed_previous(self, *, has_custom):
+    def seed_previous(self, *, has_custom, linked_skills=()):
         rules = self.links[0]
         rule = (
             PREVIOUS["goblins/routing.txt"].decode().rstrip("\n").replace("\n", "\r\n")
@@ -407,17 +420,18 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             existing.parent.mkdir(parents=True)
             existing.write_bytes(b"Pre-existing companion")
             self.custom[existing] = existing.read_bytes()
-        folders = self.missing_folders()
+        folders = self.missing_folders(linked_skills)
         for folder in (self.shared, self.claude):
             for name, content in (self.skills | PREVIOUS).items():
                 path = folder / name
-                if path in self.custom:
+                is_linked = path.parent.name in linked_skills
+                if path in self.custom or (is_linked and folder == self.claude):
                     continue
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
                 key = path.relative_to(self.home).as_posix()
                 records[key] = {
-                    "aliases": [key],
+                    "aliases": [key, f".claude/skills/{name}"] if is_linked else [key],
                     "digest": sha256(content).hexdigest(),
                     "prior": None,
                 }
@@ -553,6 +567,59 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             )
             self.assertEqual(self.snapshot(self.profile), installed)
 
+    def check_linked_upgrade(self):
+        personal = set(release.companions("essentials")) - {"rea-design"}
+        self.assertEqual(len(personal), 16)
+        linked_skills = personal | {"goblins", "local-notes", "local-tools"}
+        self.shared.mkdir(parents=True)
+        self.claude.mkdir(parents=True)
+        for skill in sorted(linked_skills):
+            target = self.shared / skill
+            target.mkdir()
+            if skill != "goblins":
+                path = target / "SKILL.md"
+                self.custom[path] = f"Personal {skill}\n".encode()
+                path.write_bytes(self.custom[path])
+            self.redirect_folder(self.claude / skill, target)
+
+        state = self.seed_previous(has_custom=False, linked_skills=linked_skills)
+        rules = self.links[0]
+        rules.write_bytes(rules.read_bytes() + b"  Personal policy\r\n")
+        for provider, count in ((".agents", 36), (".claude", 28)):
+            self.assertEqual(
+                sum(key.startswith(f"{provider}/skills/") for key in state["files"]),
+                count,
+            )
+        before = self.snapshot(self.profile)
+        kept = "Kept 16 custom companion files.\n"
+        update = (
+            f"Update Goblins {VERSION} for Codex, Claude Code "
+            "(4 skill files and a private receipt).\n"
+        )
+        self.run_pipeline(kept + update + VERIFIED + PRESERVED + NEXT_STEP)
+
+        installed = self.snapshot(self.profile)
+        self.assertEqual(installed.keys(), before.keys())
+        for name, previous in PREVIOUS.items():
+            path = self.shared / name
+            self.assertNotEqual(previous, self.skills[name])
+            self.assertEqual(before[path][-1], previous)
+            self.assertEqual(installed[path][-1], self.skills[name])
+            state["files"][f".agents/skills/{name}"]["digest"] = sha256(
+                self.skills[name]
+            ).hexdigest()
+        self.assertEqual(json.loads(installed[self.receipt][-1]), state)
+        changed = {self.shared / name for name in PREVIOUS} | {self.receipt}
+        for path in before.keys() - changed:
+            # Atomic replacement can change the parent directory timestamps.
+            if path in (self.home, self.shared / "goblins"):
+                self.assertEqual(installed[path][:-2], before[path][:-2], path)
+            else:
+                self.assertEqual(installed[path], before[path], path)
+
+        self.run_pipeline(kept + CURRENT)
+        self.assertEqual(self.snapshot(self.profile), installed)
+
     def check_rejected(self, scenario):
         self.links[0].parent.mkdir()
         self.links[0].write_bytes(b"Local policy.\n")
@@ -609,6 +676,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             "details",
             "managed",
             "edited",
+            "linked skills",
             "redirected Codex",
             "unknown alias",
             "custom Claude",
@@ -620,6 +688,8 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 self.environment = environment.copy()
                 if scenario in ("fresh", "details"):
                     self.check_fresh(should_show_details=scenario == "details")
+                elif scenario == "linked skills":
+                    self.check_linked_upgrade()
                 elif scenario in failures:
                     self.check_rejected(scenario)
                 else:

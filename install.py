@@ -345,9 +345,9 @@ def skill_link_target(path, info):
     raise ValueError(f"Review redirected destination manually: {path}")
 
 
-def shared_skill_root(home):
+def shared_skill_directory(home, name):
     for agent, (folder, _) in PROVIDERS.items():
-        root = home / folder
+        root = home / folder / name
         if not checked_path(home, root.parent, directory=True):
             continue
         try:
@@ -356,12 +356,12 @@ def shared_skill_root(home):
             continue
         if not is_redirect(link):
             continue
-        # Only accept a direct link to the other known root. Never resolve its target.
+        # Compare the link itself with the other known path, never resolve it.
         other = "claude-code" if agent == "codex" else "codex"
-        destination = home / PROVIDERS[other][0]
+        destination = home / PROVIDERS[other][0] / name
         if skill_link_target(root, link) == destination:
             physical = checked_path(home, destination, directory=True)
-            if physical:
+            if physical and link.st_ino and physical.st_ino:
                 return (
                     other,
                     (link.st_dev, link.st_ino),
@@ -370,25 +370,46 @@ def shared_skill_root(home):
         raise ValueError(f"Review redirected destination manually: {root}")
 
 
+def shared_skill_directories(home, names):
+    # An empty suffix represents the entire skills root.
+    root = shared_skill_directory(home, "")
+    if root:
+        return {"": root}
+    return {
+        name: link
+        for name in names
+        if name and (link := shared_skill_directory(home, name))
+    }
+
+
 def skill_redirects(folder, *, include_skills):
     # Inspect only skills and their direct entries, without opening files or links.
     with os.scandir(folder) as entries:
         for entry in entries:
             info = entry.stat(follow_symlinks=False)
             if is_redirect(info):
-                yield skill_link_target(Path(entry.path), info)
+                path = Path(entry.path)
+                yield path, skill_link_target(path, info)
             elif include_skills and stat.S_ISDIR(info.st_mode):
                 yield from skill_redirects(entry.path, include_skills=False)
 
 
 def check_skill_destinations(home, shared, paths, custom_claude):
-    if shared_skill_root(home) != shared:
+    if shared_skill_directories(home, shared) != shared:
         raise ValueError("Shared skill destinations changed during setup.")
-    if shared or not paths:
+    if "" in shared or not paths:
         return
     roots = {home / folder for folder, _ in PROVIDERS.values()}
+    allowed = {
+        home / folder / name: home / PROVIDERS[physical][0] / name
+        for name, (physical, _, _) in shared.items()
+        for agent, (folder, _) in PROVIDERS.items()
+        if agent != physical
+    }
     siblings = {
-        root for root in roots if any(path.parent.parent != root for path in paths)
+        root
+        for root in roots
+        if shared or any(path.parent.parent != root for path in paths)
     }
     if custom_claude:
         siblings.add(custom_claude / "skills")
@@ -398,7 +419,9 @@ def check_skill_destinations(home, shared, paths, custom_claude):
             base = home if root in roots else Path(root.anchor)
             if not checked_path(base, root, directory=True):
                 continue
-            for target in skill_redirects(root, include_skills=True):
+            for alias, target in skill_redirects(root, include_skills=True):
+                if allowed.get(alias) == target:
+                    continue
                 # Only direct links into known, unchanged skills can be verified.
                 if str(target).casefold() in affected:
                     raise ValueError
@@ -418,12 +441,13 @@ def check_skill_destinations(home, shared, paths, custom_claude):
 
 
 def skill_aliases(key, shared):
-    if not shared:
+    name, file = key.split("/")[2:]
+    link = shared.get("") or shared.get(name)
+    if not link:
         return [key]
-    if not key.startswith(PROVIDERS[shared[0]][0] + "/"):
+    if not key.startswith(PROVIDERS[link[0]][0] + "/"):
         raise ValueError("Shared skill destination changed. Check the setup receipt.")
-    file = key.split("/", 2)[2]
-    return sorted(f"{folder}/{file}" for folder, _ in PROVIDERS.values())
+    return sorted(f"{root}/{name}/{file}" for root, _ in PROVIDERS.values())
 
 
 def select_scope(home, args, records, custom_claude, shared):
@@ -431,24 +455,28 @@ def select_scope(home, args, records, custom_claude, shared):
     def destination(client):
         return "claude-code" if client == "claude-code" else "codex"
 
+    aliases = {alias for entry in records.values() for alias in entry["aliases"]}
     recorded = {
         agent
         for agent, (folder, _) in PROVIDERS.items()
-        if any(key.startswith(folder + "/") for key in records)
+        if any(key.startswith(folder + "/") for key in aliases)
     }
     candidates = (
         {destination(client) for client in args.agent}
         if args.agent
         else recorded or PROVIDERS
     )
-    if shared:
-        candidates = [shared[0]]
+    core = shared.get("") or shared.get("goblins")
+    if core:
+        candidates = [core[0]]
     installed = {
         agent
         for agent in candidates
         if not (agent == "claude-code" and custom_claude)
         and checked_path(home, home / PROVIDERS[agent][0] / "goblins/SKILL.md")
     }
+    if core and installed:
+        installed = set(PROVIDERS)
 
     args.clients = args.agent
     if not args.clients:
@@ -458,7 +486,7 @@ def select_scope(home, args, records, custom_claude, shared):
                 return True
             root = home / CLIENT_ROOTS[client]
             if client in PROVIDERS:
-                return bool(shared) or root in home.iterdir()
+                return bool(core) or root in home.iterdir()
             candidates = [root]
             if client == "antigravity":
                 candidates.append(home / ".gemini/config/skills")
@@ -475,7 +503,7 @@ def select_scope(home, args, records, custom_claude, shared):
             for client, (_, tool) in PROVIDER_TOOLS.items()
             if shutil.which(tool) or has_profile(client)
         ]
-        existing = PROVIDERS if shared else recorded or installed
+        existing = PROVIDERS if core else recorded or installed
         args.clients = [
             client
             for client in detected
@@ -494,10 +522,10 @@ def select_scope(home, args, records, custom_claude, shared):
         if not args.clients:
             raise ValueError("No eligible provider selected.")
     args.agent = list(dict.fromkeys(destination(client) for client in args.clients))
-    if shared:
-        if set(args.agent) != PROVIDERS.keys():
-            raise ValueError("Select both providers sharing the skill directory.")
-        args.agent = [shared[0]]
+    if core and set(args.agent) != PROVIDERS.keys():
+        raise ValueError("Select both providers sharing the skill directory.")
+    if "" in shared:
+        args.agent = [core[0]]
     fresh = set(args.agent) - installed
     if fresh and (args.command == "update" or args.rollback or fresh & recorded):
         raise ValueError(
@@ -512,7 +540,7 @@ def select_scope(home, args, records, custom_claude, shared):
         bundles[agent] = "core"
         for group, bundle in ((ESSENTIALS, "essentials"), (EXTRAS, "all")):
             if any(
-                f"{folder}/{name}/SKILL.md" in records
+                f"{folder}/{name}/SKILL.md" in aliases
                 for names in group.values()
                 for name in names
             ):
@@ -548,6 +576,12 @@ def plan_setup(home, args, records, custom_claude, shared):
         old = read_package(args.previous, allow_legacy=True) if args.previous else {}
         if args.rollback:
             old, current = current, read_package(args.rollback, allow_legacy=True)
+        if "goblins" in shared:
+            folder = PROVIDERS[shared["goblins"][0]][0]
+            if any(f"{folder}/goblins/{name}" not in records for name in current):
+                raise ValueError(
+                    "Incomplete shared Goblins receipt. Review it manually."
+                )
         version = release_version(current["SKILL.md"])
         if args.command and not version:
             raise ValueError("Check the release version in goblins/SKILL.md.")
@@ -555,7 +589,21 @@ def plan_setup(home, args, records, custom_claude, shared):
         selected = {}
         for bundle in set(bundles.values()):
             selected.update(companions(bundle, args.rollback or ROOT))
+        has_both_providers = bundles.keys() == PROVIDERS.keys()
+        unmanaged_links = {}
         for name, source in selected.items():
+            if name in shared and not has_both_providers:
+                raise ValueError("Select both providers sharing the skill directory.")
+            if (
+                has_both_providers
+                and not fresh
+                and not any(
+                    f"{folder}/{name}/SKILL.md" in records
+                    for folder, _ in PROVIDERS.values()
+                )
+                and (link := shared_skill_directory(home, name))
+            ):
+                unmanaged_links[name] = link
             if not checked_path(args.rollback or ROOT, source):
                 raise ValueError(f"Missing reviewed companion: {name}")
             value = source.read_text(encoding="utf-8")
@@ -568,13 +616,19 @@ def plan_setup(home, args, records, custom_claude, shared):
         requested = {}
         for agent, bundle in bundles.items():
             folder = PROVIDERS[agent][0]
-            for name in CORE_FILES if args.rollback else current:
-                file = f"goblins/{name}"
-                requested[home / folder / file] = file
+            if "goblins" not in shared or shared["goblins"][0] == agent:
+                for name in CORE_FILES if args.rollback else current:
+                    file = f"goblins/{name}"
+                    requested[home / folder / file] = file
             for name in companions(bundle):
+                link = shared.get(name) or unmanaged_links.get(name)
+                if link and link[0] != agent:
+                    continue
                 file = f"{name}/SKILL.md"
                 path = home / folder / file
-                if not args.bundle and agent not in fresh:
+                if not args.verify and (
+                    name in unmanaged_links or (not args.bundle and agent not in fresh)
+                ):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
@@ -744,6 +798,8 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         return path.read_bytes()
 
     def restore(path):
+        if verify_roots:
+            verify_roots(recovering=True)
         before, after = plan[path]
         if read_current(path) != before:
             write_change(path, after, before, linked_file)
@@ -906,15 +962,6 @@ def install(home, args):
     check_roots = not args.uninstall or bool(
         state["files"].keys() - LEGACY_INSTRUCTIONS
     )
-    shared = shared_skill_root(home) if check_roots else None
-    if check_roots and custom_claude:
-        profile = Path(os.path.abspath(custom_claude))
-        codex = home / PROVIDERS["codex"][0]
-        if shared or profile == codex.parent or profile.is_relative_to(codex):
-            raise ValueError(
-                "Cannot skip Claude Code when both providers share skills."
-            )
-
     records = {}
     legacy = {}
     for key, entry in state["files"].items():
@@ -924,13 +971,27 @@ def install(home, args):
         if key not in permitted or (
             not isinstance(entry, dict)
             or set(entry) != {"prior", "digest", "aliases"}
-            or entry["aliases"] != skill_aliases(key, shared)
             or not isinstance(entry["digest"], str)
             or not re.fullmatch("[a-f0-9]{64}", entry["digest"])
             or (entry["prior"] is not None and not isinstance(entry["prior"], str))
         ):
             raise ValueError("Invalid receipt entry. Review it manually.")
         records[key] = entry
+    paired = {
+        key.split("/")[2] for key, entry in records.items() if entry["aliases"] != [key]
+    }
+    shared = shared_skill_directories(home, paired) if check_roots else {}
+    if any(
+        entry["aliases"] != skill_aliases(key, shared) for key, entry in records.items()
+    ):
+        raise ValueError("Invalid receipt entry. Review it manually.")
+    if check_roots and custom_claude:
+        profile = Path(os.path.abspath(custom_claude))
+        codex = home / PROVIDERS["codex"][0]
+        if shared or profile == codex.parent or profile.is_relative_to(codex):
+            raise ValueError(
+                "Cannot skip Claude Code when both providers share skills."
+            )
     folders = set(state["folders"])
     parents = {
         parent.as_posix()
@@ -958,9 +1019,9 @@ def install(home, args):
     def verify_roots(*, recovering=False):
         if recovering:
             # A detached alias is harmless for recovery only while the physical root remains.
-            if shared:
-                agent, _, identity = shared
-                root = checked_path(home, home / PROVIDERS[agent][0], directory=True)
+            for name, (agent, _, identity) in shared.items():
+                folder = home / PROVIDERS[agent][0] / name
+                root = checked_path(home, folder, directory=True)
                 if not root or (root.st_dev, root.st_ino) != identity:
                     raise ValueError("Physical skill directory changed during setup.")
         elif check_roots:

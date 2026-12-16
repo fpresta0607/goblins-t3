@@ -535,9 +535,9 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), {self.rules: original})
 
-    def link_symbolically(self, alias, target):
+    def link_symbolically(self, alias, target, *, is_directory=False):
         try:
-            alias.symlink_to(target)
+            alias.symlink_to(target, target_is_directory=is_directory)
         except OSError as error:
             if getattr(error, "winerror", None) == 1314:
                 self.skipTest("This account cannot create Windows symbolic links")
@@ -575,6 +575,245 @@ try {{
         self.link_directory(link, root)
         self.environment.update(HOME=str(home), USERPROFILE=str(home))
         return home, root, link
+
+    def share_recorded_skills(self, *names, unmanaged=()):
+        receipt = self.home / install.RECEIPT
+        state = json.loads(receipt.read_bytes())
+        for root in (self.codex, self.claude):
+            state["folders"].remove(root.relative_to(self.home).as_posix())
+            state["folders"].remove(root.parent.name)
+        for name in (*names, *unmanaged):
+            physical = self.codex / name
+            alias = self.claude / name
+            for path in alias.iterdir():
+                key = (physical / path.name).relative_to(self.home).as_posix()
+                other = path.relative_to(self.home).as_posix()
+                del state["files"][other]
+                if name in unmanaged:
+                    del state["files"][key]
+                else:
+                    state["files"][key]["aliases"] = [key, other]
+                path.unlink()
+            for folder in (physical, alias):
+                state["folders"].remove(folder.relative_to(self.home).as_posix())
+            alias.rmdir()
+            self.link_symbolically(alias, physical, is_directory=True)
+        receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
+
+    def test_shared_core_preserves_independent_and_unmanaged_companions(self):
+        previous = self.install_previous(bundle="all")
+        unmanaged = list(install.companions("all"))[-16:]
+        self.share_recorded_skills("goblins", unmanaged=unmanaged)
+        (self.codex / unmanaged[0] / "SKILL.md").write_bytes(b"Custom companion")
+        for root, other in ((self.codex, self.claude), (self.claude, self.codex)):
+            folder = root / root.parent.name
+            folder.mkdir()
+            (folder / "SKILL.md").write_bytes(b"Unrelated skill")
+            self.link_symbolically(other / folder.name, folder, is_directory=True)
+        receipt = self.home / install.RECEIPT
+        original = self.snapshot()
+        records = json.loads(original[receipt])["files"]
+        self.assertEqual(len(records), 64)
+        self.assertEqual(sum(key.startswith(".agents/") for key in records), 36)
+        links = [self.claude / name for name in ("goblins", *unmanaged)]
+        links.extend((self.claude / ".agents", self.codex / ".claude"))
+        identities = {path: path.lstat().st_ino for path in links}
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
+            output = stack.enter_context(redirect_stdout(StringIO()))
+            stack.enter_context(patch.object(sys, "argv", ["install.py", "update"]))
+            forbidden = {self.rules, self.claude.parent / "CLAUDE.md"}
+            forbidden.update(
+                self.claude / "goblins" / name for name in install.CORE_FILES
+            )
+            forbidden.update(
+                root / name / "SKILL.md"
+                for root in (self.codex, self.claude)
+                for name in (".agents", ".claude")
+            )
+            forbidden.update(self.claude / name / "SKILL.md" for name in unmanaged)
+            attempts = self.guard_paths(stack, forbidden)
+            install.main()
+            self.assertEqual(attempts, [])
+
+        self.assertEqual(
+            output.getvalue(),
+            "Kept 1 custom companion file.\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (2 skill files and a private receipt).\n"
+            "Verified the installed files.\n"
+            "Existing Goblins rules were left unchanged.\n"
+            f"{NEXT_STEP}\n",
+        )
+        expected = dict(original)
+        state = json.loads(original[receipt])
+        for name in install.LEGACY_FILES:
+            path = self.codex / "goblins" / name
+            expected[path] = (self.package / "goblins" / name).read_bytes()
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key]["digest"] = sha256(expected[path]).hexdigest()
+        expected[receipt] = json.dumps(state, indent=2, sort_keys=True).encode()
+        self.assertEqual(self.snapshot(), expected)
+        self.assertEqual(
+            self.run_command("install").stdout,
+            "Kept 1 custom companion file.\n"
+            f"Goblins {PUBLISHED_VERSION} is already up to date.\n",
+        )
+        self.assertEqual(self.snapshot(), expected)
+        flags = ("--agent", "codex", "claude-code", "--bundle", "all")
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.run_command(*flags, "--rollback", previous, "--verify")
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("--uninstall", "--apply")
+        for path in (receipt, *(self.home / key for key in records)):
+            del original[path]
+        self.assertEqual(self.snapshot(), original)
+        self.assertEqual({path: path.lstat().st_ino for path in links}, identities)
+
+    def test_shared_core_requires_both_providers_and_exact_recorded_aliases(self):
+        self.install_previous()
+        self.share_recorded_skills("goblins")
+        receipt = self.home / install.RECEIPT
+        original = self.snapshot()
+        for client in ("codex", "claude-code", "pi"):
+            with self.subTest(client=client):
+                result = self.run_command("update", "--agent", client, success=False)
+                self.assertIn("both providers", result.stderr)
+                self.assertEqual(self.snapshot(), original)
+        self.environment["CLAUDE_CONFIG_DIR"] = str(self.base / "custom")
+        for args in (("install",), ("--uninstall", "--apply")):
+            result = self.run_command(*args, success=False)
+            self.assertIn("Cannot skip Claude Code", result.stderr)
+            self.assertEqual(self.snapshot(), original)
+        del self.environment["CLAUDE_CONFIG_DIR"]
+        for change in ("missing", "single", "reversed", "duplicate"):
+            with self.subTest(change=change):
+                state = json.loads(original[receipt])
+                key = ".agents/skills/goblins/setup.md"
+                entry = state["files"][key]
+                if change == "missing":
+                    del state["files"][key]
+                elif change == "single":
+                    entry["aliases"] = [key]
+                elif change == "reversed":
+                    entry["aliases"].reverse()
+                else:
+                    state["files"][entry["aliases"][1]] = entry
+                receipt.write_bytes(json.dumps(state).encode())
+                before = self.snapshot()
+                result = self.run_command("update", success=False)
+                self.assertIn("receipt", result.stderr)
+                self.assertEqual(self.snapshot(), before)
+        receipt.write_bytes(original[receipt])
+        target = self.codex / "goblins"
+        self.link_symbolically(self.claude / "team", target, is_directory=True)
+        result = self.run_command("install", success=False)
+        self.assertIn("redirected destination", result.stderr)
+        self.assertEqual(self.snapshot(), original)
+
+    def test_single_provider_cannot_skip_an_unrecorded_companion_redirect(self):
+        self.install_previous(bundle="essentials")
+        self.share_recorded_skills(unmanaged=("pr",))
+        original = self.snapshot()
+
+        result = self.run_command("update", "--agent", "claude-code", success=False)
+
+        self.assertIn("redirected destination", result.stderr)
+        self.assertEqual(self.snapshot(), original)
+
+    def test_shared_companion_changes_once_only_with_both_providers(self):
+        previous = self.install_previous(bundle="essentials")
+        self.share_recorded_skills("pr")
+        source = previous / "companions/pocock/pr/SKILL.md"
+        source.write_bytes(source.read_bytes() + b"Earlier version.\n")
+        path = self.codex / "pr/SKILL.md"
+        path.write_bytes(source.read_bytes())
+        receipt = self.home / install.RECEIPT
+        state = json.loads(receipt.read_bytes())
+        key = path.relative_to(self.home).as_posix()
+        state["files"][key]["digest"] = sha256(path.read_bytes()).hexdigest()
+        receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
+        original = self.snapshot()
+
+        for client in ("codex", "claude-code"):
+            with self.subTest(client=client):
+                result = self.run_command("update", "--agent", client, success=False)
+                self.assertIn("both providers", result.stderr)
+                self.assertEqual(self.snapshot(), original)
+        result = self.run_command("update")
+
+        self.assertIn("(5 skill files", result.stdout)
+        self.assertNotIn("?", result.stdout)
+        self.assertEqual(
+            path.read_bytes(),
+            (self.package / "companions/pocock/pr/SKILL.md").read_bytes(),
+        )
+        updated = json.loads(receipt.read_bytes())
+        self.assertEqual(
+            updated["files"][key]["aliases"], state["files"][key]["aliases"]
+        )
+        self.run_command(
+            "--agent", "codex", "claude-code", "--rollback", previous, "--apply"
+        )
+        self.assertEqual(self.snapshot(), original)
+
+    def test_shared_core_link_replacement_stops_consent_and_rolls_back_writes(self):
+        self.install_previous()
+        self.share_recorded_skills("goblins")
+        for phase in ("consent", "write", "physical replacement"):
+            with self.subTest(phase=phase):
+                self.check_shared_core_replacement(phase)
+
+    def check_shared_core_replacement(self, phase):
+        original = self.snapshot()
+        alias = self.claude / "goblins"
+        physical = self.codex / "goblins"
+        write = install.write_change
+        detached = self.base / phase
+        writes = []
+
+        def replace_link():
+            alias.rename(detached)
+            self.link_symbolically(alias, physical, is_directory=True)
+
+        def confirm(prompt):
+            if phase == "consent":
+                replace_link()
+            return "yes"
+
+        def change(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            writes.append(path)
+            if len(writes) == 1:
+                if phase == "physical replacement":
+                    physical.rename(detached)
+                    shutil.copytree(detached, physical)
+                else:
+                    replace_link()
+
+        error = (
+            "Could not verify rollback"
+            if phase == "physical replacement"
+            else "changed"
+        )
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(
+                sys, "argv", ["install.py", "update", "--bundle", "essentials"]
+            ),
+            patch.object(install, "ask", side_effect=confirm),
+            patch.object(install, "write_change", side_effect=change),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, error),
+        ):
+            install.main()
+        if phase == "physical replacement":
+            self.assertEqual(len(writes), 1)
+            self.assertEqual(
+                writes[0].read_bytes(), (detached / writes[0].name).read_bytes()
+            )
+        else:
+            self.assertEqual(len(writes), 0 if phase == "consent" else 2)
+            self.assertEqual(self.snapshot(), original)
 
     def test_shared_skill_roots_require_both_providers_and_one_physical_install(self):
         for provider in (".agents", ".claude"):
