@@ -60,7 +60,6 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 On every turn, use `t3_thread_list` once across authorized projects with `includeSubagents: false` and look at live threads under `fallback.md` before answering or writing any status.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
-Act on missed decisions immediately, respecting away mode, prior answers and newer holds.
 If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
 While away, add it to the same private list instead.
 Keep approvals at source and never treat green checks as authority to merge.
@@ -234,12 +233,8 @@ Match the answer to the original question and source, redact again and suppress 
 ### Optional work requests and steering
 
 For substantive project work check only the owner, project and revision, live work and authority needed to route it.
-Check current instructions, pending sends and completed effects to avoid duplicating work.
 Apply the release scope and project mapping rules in the entry skill, then immediately hand off to the verified manager, including for read-only investigations.
-Leave technical work and placement in the owning project thread.
 Consolidate only compatible instructions for that owner, project and revision.
-State which choices are superseded, retain unrelated constraints and send other projects their own independent instructions.
-Use the following rules on intake, including changes that arrive mid-turn.
 
 | Situation | Response |
 | --- | --- |
@@ -249,22 +244,16 @@ Use the following rules on intake, including changes that arrive mid-turn.
 | Project investigation | Immediately assign the manager any diagnosis, audits, cleanup planning, capacity checks or placement without investigating here. |
 
 Send each verified project manager the Goblins load instruction, project outcome, revision, limits and live work links once via `t3_thread_send` with `mode: "auto"`.
-Route independent authorized outcomes in parallel.
-Keep client details separate and let managers coordinate directly under the entry skill's handoff rules.
-Never forward routine peer messages.
 Never attach `outputSchema` to steering.
 Reserve it for a deliberate separate result on supported calls and retrieve that result via `t3_thread_wait` outside routine routing.
 After each verified dispatch, Global CEO reports the destination link and delivery state, including queued, then ends the turn.
 No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
 Project managers and direct task owners report completion and blockers for their own work.
-A queued request counts as sent, never as completion.
-For a batch, report each verified link and delivery state together after issuing the independent requests once.
 If delivery is uncertain, inspect the target run and `t3_queue` in list mode before considering another send.
 Never promote, reorder, cancel or restart queued work to force delivery.
 Stay responsive and never launch project workers or implement changes here.
 On receipt, the manager checks the latest direction against work in flight and completed effects before continuing or publishing.
 Distinguish steered, started or queued delivery from a change applied at a revision and verified by checks.
-On a later report, reconcile project evidence, revisions and outstanding gates before confirming completion.
 
 ### On-demand status
 
@@ -277,8 +266,7 @@ Keep the snapshot scoped to this project and label it as a snapshot, with no liv
 Use the same rendering and fallback rules below.
 
 For “Where is work stuck right now?” take one look under `fallback.md` across authorized projects without acting on it.
-Timestamp it with a time zone and note missing or stale evidence.
-For each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
+Timestamp it, note missing evidence and for each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
 Check it with `html_preview`, render it once with `html_render` or fall back to text, with no server, dashboard, timer, watch or follow-up job.
 
 For “Show Global CEO”, verify the destination before collecting data.
@@ -471,15 +459,10 @@ Never add a watch just to prevent settlement.
   Check origin, current status and whether a decision is still needed.
   Maintain one private list keyed by verified project ID, topic and current revision, bound to the verified originating thread and evidence.
   Track approved unfinished work as **Working** or **Waiting** from the current look.
-  Keep a reference to the source for each item and remove verified completions without treating an outdated entry as a stall.
+  Keep a reference to the source for each item and remove verified completions.
   Update each item in place with the question, latest owner direction, delivery state and next owner.
-  Reconcile duplicate reports, pending requests, queued messages and later corrections on intake, briefing, wake and resume.
-  Retain unresolved choices even after the source turn finishes or its question control disappears.
-  If origins disagree, verify the current owner before asking or forwarding.
-  Surface verified completions and blockers here without sending an acknowledgment back.
   Before closing an update, recheck authorized dependencies across projects against the verified result and gates.
   Route newly unblocked outcomes once to each verified project manager under the steering rules above.
-  If no owner decision remains, stop there.
   When prompting is allowed, group independent decisions here with one selectable question per decision and 2 to 4 plain-language options, recommended action first.
   Include the project, topic, revision, verified source link, evidence, relevant safe image path, recommendation, trade-off and consequence of waiting.
   Apply the first matching presentation rule to every owner question, including clarification and setup.

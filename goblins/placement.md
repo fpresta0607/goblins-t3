@@ -10,7 +10,6 @@ Reassess ready work on authorized intake, worker completion or failure, dependen
 Apply the provider recovery rules below first, and start new work on the first usable entry of any approved fallback list.
 Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
 Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
-Use native events without a background scheduling loop.
 
 ### Choose a machine
 
@@ -127,16 +126,12 @@ Never replace the verified link, provider or model with a nickname.
 Before sending, match the owner, project, ticket, revision and attempt against native runs, queued requests and completed effects across machines.
 Keep a stable `clientRequestId` for the same dispatch and retain the returned task and child references in the parent.
 After a disconnect or ambiguous response, reconcile native evidence and pending retries before retrying anywhere, including locally.
-Resume only confirmed unfinished work once it is safe, keep unrelated work moving locally and follow native wakes without polling.
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Check for overlapping work and avoid duplicate threads or orchestration services.
-   Group tickets by deliverable and dependency.
    Start only approved, ready tickets with disjoint ownership as capacity permits.
    Start dependent tickets as soon as their prerequisites are verified and their files are free.
-   Send the short brief below.
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
-   Reuse valid results within native limits and exclude any target whose eligibility cannot be established.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
    Inherit by default or use supported `target.model` and `target.options` for an authorized child selection.
    If a requested model or option is unavailable, pause that assignment and report the gap without substituting a provider or model.
@@ -153,12 +148,9 @@ Resume only confirmed unfinished work once it is safe, keep unrelated work movin
    Verify requested model and reasoning options with a read-only `t3_thread_configure` where supported.
    If T3 assigned a generic title, pass the verified child's `threadId` to `t3_thread_update` to rename it and read it back before sharing.
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread, grouped by deliverable and dependency.
-   Report missing or mismatched details there and withhold unverified links.
 5. Follow each delegation's `next` instructions and completion notifications without polling.
-   As children finish, verify their work and post concise outcomes and next steps in the parent thread.
-   Inspect the actual changes, test the integrated result and check PR status.
+   As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff.
-   Recheck affected evidence after changes.
    Preserve all required checks and approvals and never merge automatically.
 
 Use a durable workflow only when explicitly requested.

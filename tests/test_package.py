@@ -1339,7 +1339,7 @@ class PackageTests(unittest.TestCase):
         setup = read_policy().split("### Fallback accounts\n")[1].split("\n### ")[0]
         self.assertRegex(setup, r"Ask once per owner.*ordered.*last resort")
         self.assertRegex(setup, r"never pay-per-use.*bought credits")
-        self.assertRegex(setup, r"Without an answer.*stays on hold")
+        self.assertRegex(setup, r"Without a list, a stopped thread stays on hold")
         self.assertRegex(setup, r"checker.*off by default.*may move.*only report")
         self.assertRegex(setup, r"say plainly.*nobody can rescue")
         self.assertIn("**Fallback model**", setup)

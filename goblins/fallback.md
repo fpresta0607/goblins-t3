@@ -24,9 +24,10 @@ The newest run failed with **Usage limit reached** and text naming a usage limit
 A paused Claude turn stays `running` with “This turn is paused until” as its newest item.
 Sign-in errors, request rate limits, other provider errors and resets within ten minutes are not this row.
 
-Run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` and check with `orchestrator_capabilities` that each entry is enabled and signed in.
-Report unreadable limits as unknown, never a guess.
-Put the evidence in a private temporary file and run `fallback.py plan ~/.goblins-fallback.json state.json`, which sends nothing and returns one action per thread, where new work starts and any notice due.
+Run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json ~/.goblins-usage.json` for what is left and when it may run out, and check with `orchestrator_capabilities` that each entry is enabled and signed in.
+Report unreadable limits as unknown.
+Put the evidence in a private temporary file and run `fallback.py plan ~/.goblins-fallback.json state.json`.
+It sends nothing and returns one action per thread, where new work starts and any notice due.
 
 ```json
 {"now": "2030-01-02T07:00:00Z", "role": "ceo", "reported": [],
@@ -39,6 +40,7 @@ Put the evidence in a private temporary file and run `fallback.py plan ~/.goblin
 ```
 
 Add true flags only when verified: `finished`, `pinned`, `pinned_provider`, `needs_owner`, `replaced`, `returned`, `message_due`, or `paused` with `resets_at` on a run.
+Under `told`, record the last warning’s `instance`, `threshold` and `pause`.
 
 1. For a paused turn, use `t3_thread_interrupt` without `stop`, which would also end its workers.
    For a delegate, save the text of its `t3_queue` and use `task_cancel`.
@@ -63,9 +65,15 @@ Look at your own stopped workers, then finish only unfinished work.
   Try an unknown earlier entry first, and hold if one is disabled or signed out.
 - **Idle threads.** Never switch one ahead of time.
   Whoever messages a thread checks its account first, then switches and sends together if it is out.
-  Switch the same way if it is low, or on the last resort, and a regular entry is verified available.
+  Switch the same way when leaving the last resort for a regular entry verified available.
+- **Running low.** Send each planned `save` or `pause` once, as a message only.
+  For `save` say “N% is left on your account. Commit locally and leave a next-step note after every step. Below 5%, start nothing that cannot be cut off, such as a merge, database change or release.”
+  With `stop_early`, also ask it to end its turn at the next safe point.
+  For `pause`, on the last account with room, say “Stop at a safe step, commit locally, note what is done, next and where it lives, then end your turn.”
+  Keep those list items marked `paused`, start nothing new, and after a verified reset resume each once in list order unless it is already running.
 - **Replaced work.** If a replacement verifiably has the work, settle the stopped thread instead, or T3 may wake it at the reset.
-- **Hold.** With no list or no usable entry, leave the thread stopped and give the owner one notice with every known reset and its time zone.
+- **Tell the owner.** Send each planned notice once, naming the account, likely run-out or reset with time zone and where its work goes.
+  Hold a thread with no usable entry.
 - **Limits of permission.** Never use an account outside the list, bought credits or a pay-per-use provider, replace a pinned provider or reviewer, or repeat completed effects.
 
 ### Finished and reported

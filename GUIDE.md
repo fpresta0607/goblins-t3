@@ -879,6 +879,10 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
 - **Same thread, same work.** A thread that failed on a usage limit moves to the next account and continues once.
   It keeps its conversation, worktree and uncommitted edits, and checks what already finished before doing more.
   Idle threads stay where they are until someone messages them.
+- **Before an account runs out.** Goblins estimates when each readable account will run out and tells you once.
+  At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.
+  They move when the account is empty, or earlier at a safe point if you choose that in setup.
+  On the last account with room they pause at 10%, and the checker resumes them once after a verified reset.
 - **Who does it.** A manager moves its workers and Global CEO moves managers.
   A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may move Global CEO and managers.
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
@@ -889,7 +893,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   Agents cannot read either setting.
   A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.
 
-Moving a paused Claude turn is based on T3's code and has not been tried live.
+Moving a paused Claude turn, and phone alerts for checker messages, are based on T3's code and have not been tried live.
 
 ## Report a Goblins issue
 

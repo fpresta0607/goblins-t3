@@ -21,7 +21,6 @@ Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
-While away, keep routing approved work and hold questions until the owner's explicit return.
 Do not infer permission for new chats, provider changes outside the approved fallback list, publication, merge or schedules.
 
 Read only the relevant file next to this skill, when its trigger applies.
@@ -97,7 +96,6 @@ Never add a path to a minimal privacy notice.
 For an AFK control send only the reference and control specified in the inbox rules, without a work brief or path.
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
-Never assume the sender's path or a default applies.
 If the path is unverified, hold that dispatch and report the gap locally.
 Check the receiver's account first under `fallback.md`, and switch only together with a message.
 
@@ -276,17 +274,13 @@ Report each open item in the project thread with exactly one status.
 - **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
 
 End the turn after reporting, without waiting for workers, reviews or checks.
-Use the delegate's completion wake or the workflow's own run and approval controls.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 
-Use native plan and thread updates for the checklist and timeline.
 At delegation, a blocker, verification or handoff, record the time, task, verified worker link, status, revision and evidence or gap.
-Link each outcome to its check or artifact.
 Notify the waiting manager directly of a tracked prerequisite's completion or failure even when no decision is pending.
 If Global CEO explicitly tracks the outcome too, include it once in the requested report with revision, evidence and verified source.
 Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, requested or ready outcome, cross-project blocker or material failure and its recovery to the verified private Global CEO via `t3_thread_send`.
 Follow the inbox rules and confirm the report was delivered or queued.
-When privacy is unknown, send only the minimal safe notice to the verified destination.
 Without a configured inbox, report locally and use the native selector for any pending decision unless away.
 A local summary or finished turn does not notify the inbox.
 For blockers, review-ready work, completion or recovery, give status, revision, checks, outstanding decision, next owner and action with verified links.

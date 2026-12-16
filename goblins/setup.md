@@ -321,27 +321,25 @@ For new threads, a configured project default takes precedence over T3's remembe
 A model mention requests a delegation target, while a thread mention references context.
 Neither changes the current model.
 Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
-Optional presets include lightweight monitoring, medium effort for managers, task-specific workers and high effort for independent review.
 Keep existing selections unless the owner opts in for that scope, including any explicit child target.
 If a pinned workflow reviewer would block recovery, flag it for the owner to resolve before the run.
 Leave provider settings, workflow definitions and recovery controls unchanged.
 Verify provider support, apply only authorized options and read back the effective selection.
-Never guess a per-message switch or broaden permissions.
 
 ### Fallback accounts
 
-Ask once per owner for the ordered provider instances and models that can stand in for each other, and which, if any, is only a last resort.
+Ask once per owner for the ordered provider instances and models that can stand in for each other, and which is only a last resort.
 Offer only enabled, signed-in subscriptions, never pay-per-use providers or accounts that would spend bought credits.
-Without an answer, a thread that hits a limit stays on hold.
+Ask whether threads move only when an account is empty, the default, or early at a safe point, saved as `move` set to `early`.
+Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may move Global CEO and managers or only report.
-It may be a last resort for work.
-Recommend one that neither Global CEO nor regular work uses.
-If it has none or shares one, say plainly that when that account runs out nobody can rescue the threads until it resets or someone messages a working thread.
-Say the same for a single approved account.
+Recommend one that neither Global CEO nor regular work uses, even a last resort for work.
+If it has none or shares one, or only one account is approved, say plainly that nobody can rescue the threads when that account runs out.
 
-With consent, save `approvedOn`, `entries` and `checker` in `~/.goblins-fallback.json`, outside projects and covered by undo.
-Each entry has `instance`, `model`, optional `options`, `driver` (`claude`, `codex` or another name), `home` (its own absolute sign-in folder, or null for the default) and `last_resort`.
+With consent, save `approvedOn`, `move`, `entries` and `checker` in `~/.goblins-fallback.json`, outside projects and covered by undo.
+Entries have `instance`, `model`, optional `options` and `last_resort`, `driver` (`claude`, `codex` or another name) and `home` (its absolute sign-in folder, or null for the default).
 The checker has `instance`, `model` and `may_move`.
-Agents cannot read T3's own recovery settings.
-Ask the owner to check that **Fallback model** for new threads is an approved entry, automatic resume after usage limits is on and device alerts cover failures.
+Agents cannot read T3's own recovery settings, so ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
+Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
+Ask the owner to confirm once that a checker reply arrives.

@@ -8,7 +8,6 @@ Check waitingForInput, pending questions and unresolved decisions here.
 Where supported, check `t3 workflow list`, `show` and `questions` for paused or failed steps, missed completions and gates without exposing raw output.
 Look at live threads under `fallback.md`, including failed turns and outstanding reviews without an inbox question.
 Use manager reports for child status and leave child final results to the owning manager.
-Distinguish confirmed blockers from stale or unavailable evidence.
 Lead with open decisions, then changes and up to three priorities.
 While away, summarize status without asking questions or presenting options.
 Group quiet projects and report coverage.
@@ -52,10 +51,7 @@ Configure each only on explicit request from the verified private inbox, normall
 Give each new schedule its own private thread, never an inbox subagent or an inbox turn.
 Keep existing bindings unless the owner approves migration.
 Where supported, compare an approved light model on two real read-only checks alongside the current model without duplicate reports and obtain permission before switching.
-Compare sources, missed alerts, false alarms and privacy.
-Keep the current choice if evidence or native model selection is missing.
 Limit lightweight checks to facts and leave decisions, prices, customer messages and code to the authorized owner.
-Each run uses provider capacity, even when silent.
 Use `list_scheduled_tasks` across relevant projects including **No project** and inspect candidates by `scheduledTaskId` without exposing prompts or webhook URLs.
 Compare purpose, trigger, destination, session mode and enabled state with existing tasks, webhook routes, workflow triggers and PR watches.
 Reuse a match even under a different title.
@@ -63,7 +59,6 @@ On repeat setup, preserve the verified checker binding even if a quiet run settl
 If inventory is incomplete, a match is disabled or automation overlaps, report the conflict and leave it unchanged until resolved.
 For approved changes update the existing task by ID and re-list after an uncertain response before retrying.
 Distinguish Chat follow-ups, agent delivery and the schedule's own delivery choices where supported.
-Check run status and destination before treating a busy or queued run as missed.
 
 - **Daily briefing.** For a new briefing use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true` and a `fixed_time` schedule at the owner's chosen time.
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
@@ -75,12 +70,9 @@ Check run status and destination before treating a busy or queued run as missed.
   The first run creates its thread and later runs reuse it with fresh context and that thread's account.
   Once it is idle, set the [chosen account](setup.md#fallback-accounts) on it with `t3_thread_configure` and read it back.
   Never run it in the inbox or a manager chat.
-- **Migration.** Record the existing inbox monitor's schedule and enabled state.
-  If enabled, obtain permission to pause that task temporarily and set `enabled: false`.
-  Confirm it is paused and idle with no queued run before changing its binding.
+- **Migration.** With permission, pause an existing inbox monitor and confirm it is idle with no queued run.
   On the same `scheduledTaskId`, set only `bindToCurrentThread: false`, confirm it is unbound, then set `freshSession: true` in a second call.
-  Verify both changes, the standalone prompt and unchanged schedule before restoring service.
-  Restore the original enabled state only after verification and report any incomplete migration promptly.
+  Verify both changes, the prompt and unchanged schedule, then restore its original enabled state.
 
 Read back the task list to verify uniqueness, project, cadence, enabled state, session mode, binding and `nextRunAt`.
 Check `blockedByPolicy` and the bound thread's latest run before reporting success, since `lastRunStatus` shows `succeeded` once a run starts.
@@ -111,5 +103,6 @@ Report that check as pending until observed.
 > Include only safe project labels, changes, next actions and exact verified source links.
 > For decisions include the verified revision, question, 2 to 4 options, recommendation, trade-off and relevant safe image path when available.
 > Keep secrets, access, sign-in and approvals at source, and credentials, private details, logs and transcripts out of reports.
-> When nothing qualifies, send no message, produce no reply and settle this thread.
+> End a run that has a planned notice with that notice as a visible reply.
+> When nothing qualifies, send no message and produce no reply.
 > Never approve, edit files, take over a watch, start another monitor or take any other project action.
