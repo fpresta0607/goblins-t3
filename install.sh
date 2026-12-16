@@ -31,33 +31,57 @@ import io
 import subprocess
 import sys
 import tempfile
-from http.client import HTTPException
 from pathlib import Path
-from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.5'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/' + release + '.zip'
+release = 'goblins-0.2.6'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = 'c00c17fd09e1feb73dc4d22f19d3d96f371b6ff11b57552ab3d451a4e16e93e8'
+layout = 'b21ab6257c6ce97cc16449bf913714651c7ad53f21f105c466268a4cbedc3d24'
 
+offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
+insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'
+missing = 'This Goblins release was not found on GitHub - copy the current command from https://github.com/fpresta0607/goblins-t3 (Nothing installed).'
+failed = 'Goblins download failed - wait a few minutes and run the command again (Nothing installed).'
+oversized = 'Unexpected release size - get a fresh copy from GitHub (Nothing installed).'
+
+# Only this download step differs between install.sh and install.ps1.
 def download(address, limit):
+    # Python from python.org has no certificates on a new Mac, but curl does.
+    # Skip the personal curl settings because they can turn off certificate checks.
+    command = [
+        'curl', '-q', '-fsL', '--proto', '=https', '--proto-redir', '=https',
+        '--connect-timeout', '30', '--speed-limit', '1', '--speed-time', '30',
+        '--write-out', '%{http_code}', address,
+    ]
     try:
-        with urlopen(address, timeout=30) as response:
-            if getattr(response, 'status', None) == 206:
-                raise HTTPException('Partial content')
-            data = response.read(limit + 1)
-            if len(data) > limit:
-                sys.exit('Unexpected release size - get a fresh copy from GitHub.')
-            length = getattr(response, 'headers', {}).get('Content-Length')
-            if length is not None and len(data) != int(length):
-                raise HTTPException('Incorrect download length')
-    except (HTTPException, OSError, ValueError):
-        sys.exit('Goblins download failed - check your connection and retry (Nothing installed).')
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as curl:
+            # curl adds the three-digit HTTP status after the content.
+            output = curl.stdout.read(limit + 4)
+            if len(output) > limit + 3:
+                curl.kill()
+                sys.exit(oversized)
+    except OSError:
+        sys.exit('Goblins needs curl to download - install curl and run the command again (Nothing installed).')
+    data, status = output[:-3], output[-3:]
+    if status >= b'400':
+        sys.exit(missing if status == b'404' else failed)
+    # No proxy, host or connection, a partial file, a timeout, or no reply, sending or receiving.
+    if curl.returncode in (5, 6, 7, 18, 28, 52, 55, 56):
+        sys.exit(offline)
+    # A failed handshake, an untrusted certificate (51 before curl 7.62) or no certificate file.
+    if curl.returncode in (35, 51, 60, 77):
+        sys.exit(insecure)
+    if curl.returncode or status != b'200':
+        sys.exit(failed)
     return data
 
-checksum = download(url + '.sha256', 256)
-data = download(url, 64 * 1024 * 1024)
+# Every step below is identical in install.sh and install.ps1.
+try:
+    checksum = download(url + '.sha256', 256)
+    data = download(url, 64 * 1024 * 1024)
+except KeyboardInterrupt:
+    sys.exit('Goblins download stopped - run the command again when you are ready (Nothing installed).')
 if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip\n'.encode():
     sys.exit('Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed).')
 with tempfile.TemporaryDirectory() as folder:

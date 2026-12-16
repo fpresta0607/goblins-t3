@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.5 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.6 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,7 +20,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.2.5** release folder and Python 3.10 or newer.
+Use the verified **0.2.6** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -71,6 +71,12 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.2.6** · Fixed installation on Macs
+
+- On a Mac with Python from python.org, the install command could stop with `Goblins download failed - check your connection and retry (Nothing installed).` even when the connection was fine.
+  Run the current [install command](README.md#install) again to fix it.
+- If a download fails, the message now says whether the connection, the secure connection or the release is the problem and what to do next.
 
 **0.2.5** · Keep working when an account runs out
 
@@ -397,7 +403,7 @@ Use `python -B install.py install --preview --details` to list tools and planned
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.2.5.zip` and `goblins-0.2.5.zip.sha256` from the [0.2.5 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5).
+To inspect the release before running anything, download `goblins-0.2.6.zip` and `goblins-0.2.6.zip.sha256` from the [0.2.6 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -487,7 +493,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.5 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.6 folder.
 A download URL that names an older release still downloads that version.
 Goblins design replaces the old `rea-design` companion only when the installer can verify its unchanged, managed copy.
 Your edits and personal copies stay in place.
@@ -499,7 +505,7 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.2.5 is already up to date.`
+A clean repeat prints only `Goblins 0.2.6 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
@@ -507,9 +513,9 @@ Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
 For rollback to [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.5 folder.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.6 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
-Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5, because its rules are not in those releases.
+Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.

@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZipInfo
 from install import CORE_FILES, companions, read_package
 
 ROOT = Path(__file__).resolve().parent
-NAME = "goblins-0.2.5"
+NAME = "goblins-0.2.6"
 FILES = (
     "LICENSE",
     "README.md",
