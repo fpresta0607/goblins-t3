@@ -17,8 +17,9 @@ Check reachability, identity and access, then use `t3_environment_read` locally 
 
 - **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
 - **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
-- **Unknown** means unreachable or missing one of these figures, and is never idle.
+- **Unknown** means off, unreachable or missing one of these figures, and is never idle.
 
+Never start or rent a machine without the owner's yes, because it can cost money.
 Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.

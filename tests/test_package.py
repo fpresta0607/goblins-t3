@@ -844,7 +844,7 @@ class PackageTests(unittest.TestCase):
                 facts.add("Machine the owner did not allow")
             states = {load(here), load(there)}
             if "unknown" in states:
-                facts.add("Machine unreadable")
+                facts.add("Machine off or unreadable")
             if not movable:
                 facts.add("No approved unstarted work that could move")
             if told:
@@ -881,6 +881,27 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(prompt, r"Never approve.*start a worker")
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
+
+    def test_environment_that_is_off_is_never_offered_as_idle(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        section = look.split("### Busy machine beside an idle one\n")[1]
+        section = section.split("\n### ")[0]
+        off = "Machine off or unreadable"
+        for facts in (
+            {off},
+            {off, "One machine busy and an allowed one idle"},
+            {off, "Owning manager already told"},
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(section, facts), "Skip")
+        self.assertRegex(place, r"\*\*Unknown\*\* means off, unreachable.*never idle")
+        self.assertRegex(place, r"Never start or rent a machine without the owner's yes")
+        guide = GUIDE.read_text(encoding="utf-8")
+        linked = guide.split("### How a linked machine qualifies\n")[1]
+        linked = linked.split("\n### ")[0]
+        self.assertRegex(linked, r"(?s)Add environment > SSH.*Linked environments > Link")
+        self.assertRegex(linked, r"off.*unavailable, never idle.*cost money.*your yes")
 
     def issue_step(self, *facts):
         """Read the published issue table for one project that may have opted in."""

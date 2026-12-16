@@ -102,7 +102,7 @@ Apply the first matching row to each pair of machines and each item of approved 
 | What the readings show | Action | Next step |
 | --- | --- | --- |
 | Machine the owner did not allow | Skip | Never read or suggest it. |
-| Machine unreadable | Skip | Unknown is never idle. |
+| Machine off or unreadable | Skip | Unknown is never idle. |
 | No approved unstarted work that could move | Skip | Keep every placement limit, and leave running work and work whose brief says why it stays. |
 | Owning manager already told | Skip | Look for this work and busy machine in its messages and queue. |
 | One machine busy and an allowed one idle | Tell | Send the manager or direct task that owns the work one line naming it and both machines. |

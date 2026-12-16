@@ -792,6 +792,13 @@ Goblins uses existing [T3 links](https://t3.codes/docs/remote-access) and [named
 T3's separate **Load balancing** preference covers new threads in shared projects.
 Goblins leaves it alone and respects **Manual only** and stricter host restrictions.
 
+To add a server or cloud machine, make it a [T3 environment](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md).
+Run `t3 up` on it and sign in to T3 Connect, or in the desktop app choose **Settings > Environments > Add environment > SSH** for a Linux or Apple Silicon Mac host.
+Then let agents use it under **Settings > Environments > Linked environments > Link**.
+Work there appears as normal T3 chats, wakes the manager when it finishes and can be stopped.
+A machine can run only when needed, but it must stay awake while it works, and its link expires after 30 days without use.
+While it is off it counts as unavailable, never idle, and because a rented machine can cost money, Goblins starts or rents one only with your yes.
+
 | Check | Evidence needed |
 | --- | --- |
 | Machine | Trusted identity, reachable link, sufficient access and current CPU, pressure, memory, disk and in-flight work across projects. |
@@ -902,6 +909,7 @@ Stop if the preview would replace a custom file.
 For local edits, also run `git diff --check HEAD` and inspect new files with `git status --short`.
 If available, run `actionlint .github/workflows/validate.yml` and the installed skill validator against `goblins`.
 These checks cannot establish privacy, confirm external links or exercise live T3 delivery.
+T3 cannot start or show Claude or Codex cloud sessions ([all providers](https://github.com/pingdotgg/t3code/issues/15644), [Codex](https://github.com/pingdotgg/t3code/issues/52994)), so look at this again if T3 supports them itself.
 
 ## Switch accounts when usage runs out
 
