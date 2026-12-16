@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 import release
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
@@ -49,8 +49,13 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
-HELPERS = {"goblins/fill_status.py", "goblins/github_pulls.py"}
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
+HELPERS = {
+    "goblins/fill_status.py",
+    "goblins/github_pulls.py",
+    "goblins/fallback.md",
+    "goblins/fallback.py",
+}
 AFK = "afk/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
@@ -514,7 +519,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
         expected = COMPANIONS if has_custom else ""
-        count = 14
+        count = 18
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -541,7 +546,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
             expected = SKIPPED_CLAUDE
-            count = 7
+            count = 9
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
@@ -600,7 +605,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(8 skill files and a private receipt).\n"
+            "(10 skill files and a private receipt).\n"
         )
         self.run_pipeline(
             kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP, answer="yes\n"
@@ -730,7 +735,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 55)
+        self.assertEqual(len(self.skills), 57)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")

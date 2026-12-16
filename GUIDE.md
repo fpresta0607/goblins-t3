@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.4 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.5 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,11 +20,11 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.2.4** release folder and Python 3.10 or newer.
+Use the verified **0.2.5** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-The same command offers Goblins, 45 companion skills, an icon, a status template and two dashboard helpers on a fresh install or updates your existing selection.
+The same command offers Goblins, 45 companion skills, an icon, a status template and three helpers on a fresh install or updates your existing selection.
 
 ```sh
 python -B install.py install
@@ -60,7 +60,7 @@ Unsupported features are skipped and reported so independent steps can continue.
 
 | Where it happens | What you get |
 | --- | --- |
-| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html), dashboard helpers and a private receipt. |
+| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html), helpers and a private receipt. |
 | Guided setup | Review the [routing rule](goblins/routing.txt), inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
 | Guided setup with T3 tools | Approve separate briefing and monitor threads that report to the inbox, a supported thread group or a private local project with the icon. |
 | You click in T3 | Confirm guest sharing is off, check thread visibility and auto-settle, and choose device preferences, Labs, alerts, project moves or a manual icon where needed. |
@@ -104,7 +104,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - Managers agree on what will unblock a handoff and who will send the result.
   They report unclear or unconfirmed waits and continue independent work.
   During a release, new ideas wait for the next version unless the owner explicitly adds them.
-- The entry skill loads [setup](goblins/setup.md), [placement](goblins/placement.md), [inbox procedures](goblins/inbox.md) and [schedules](goblins/schedules.md) only when needed.
+- The entry skill loads [setup](goblins/setup.md), [placement](goblins/placement.md), [inbox procedures](goblins/inbox.md), [schedules](goblins/schedules.md) and [live threads](goblins/fallback.md) only when needed.
   Shayan Rais’s [Claude Code Best Practice](https://github.com/shanraisshan/claude-code-best-practice/blob/9d8d16f92459397eede125699e3bf15c2a889055/README.md#L288-L292) inspired this organization ([MIT](https://github.com/shanraisshan/claude-code-best-practice/blob/9d8d16f92459397eede125699e3bf15c2a889055/LICENSE)).
 - For each project, check only required connections using authorized read-only metadata.
   Remember an explicit **Not needed** choice privately for that project and revisit it only at the owner's request.
@@ -200,7 +200,7 @@ Other new chats, changes to existing threads, pins and schedules require separat
 | “What changed since yesterday?” | A read-only briefing across accessible projects and subagents, with blockers, up to three priorities, and gaps in coverage. |
 | “What stopped while I was away?” | Failed managers, paused workflow steps and missed completions, checked against current activity. |
 | “Give me a daily briefing here at [time and time zone].” | A read-only summary in this inbox. |
-| “Create a separate private monitor thread to check every 15 minutes and report only changes.” | One reusable thread that sends only missed material changes to this inbox. |
+| “Create a separate private checker thread that runs every 15 minutes on the account I choose.” | One reusable thread that reports missed changes here and, with your permission, gets stopped threads working again. |
 
 ### Away mode
 
@@ -353,7 +353,7 @@ File checks cannot confirm sign-in, tool access or discovery in a running sessio
 
 ### Choose the scope once
 
-The **core** option installs Goblins with its routing template, icon, status template and dashboard helpers.
+The **core** option installs Goblins with its routing template, icon, status template and helpers.
 The advanced commands below default to **essentials**, with Goblins and 18 companions.
 
 - The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#away-mode) in Goblins.
@@ -375,7 +375,7 @@ Use `python -B install.py install --preview --details` to list tools and planned
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.2.4.zip` and `goblins-0.2.4.zip.sha256` from the [0.2.4 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4).
+To inspect the release before running anything, download `goblins-0.2.5.zip` and `goblins-0.2.5.zip.sha256` from the [0.2.5 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -465,7 +465,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.4 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.5 folder.
 A download URL that names an older release still downloads that version.
 If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
 It keeps your other selections, including any companions you skipped.
@@ -474,16 +474,17 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.2.4 is already up to date.`
+A clean repeat prints only `Goblins 0.2.5 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.4 folder.
+For rollback to [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.5 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
+Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5, because its rules are not in those releases.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
@@ -590,17 +591,15 @@ Goblins leaves conflicts or incomplete inventories for review.
 | Choice | Where it runs | Native schedule settings |
 | --- | --- | --- |
 | Daily briefing | A separate private thread that sends the summary to the inbox | `fixed_time`, `bindToCurrentThread: false`, `freshSession: true` |
-| Changes-only monitor | One separate private thread in the inbox's chosen location, created on the first run and reused | `interval`, `everyMs: 900000` (15 minutes), `bindToCurrentThread: false`, `freshSession: true` |
+| Checker | One separate private thread in the inbox's chosen location, created on the first run and reused | `interval`, `everyMs: 900000` (15 minutes), `bindToCurrentThread: false`, `freshSession: true` |
 
 These defaults apply to new schedules only.
 Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
-The [monitor prompt](goblins/schedules.md#monitor-prompt) is a fallback for missed reports.
-It compares verified changes with recent and queued inbox updates and revisits older items whose delivery was uncertain.
-It checks child status through thread metadata and manager reports, leaving final results for the manager.
-It sends one summary only when something material was missed and never retries work or takes over a PR watch.
-Otherwise it produces no reply.
-A successful quiet run can move the monitor to **Settled** without an alert.
+The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
+It sends one summary only when something material was missed, leaves final results for the manager and never takes over a PR watch.
+With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
+A quiet run settles its own thread.
 Keep the existing binding.
 
 Fixed-time schedules use the target machine's time zone.
@@ -870,32 +869,36 @@ For local edits, also run `git diff --check HEAD` and inspect new files with `gi
 If available, run `actionlint .github/workflows/validate.yml` and the installed skill validator against `goblins`.
 These checks cannot establish privacy, confirm external links or exercise live T3 delivery.
 
-## Does Goblins switch models when usage runs low?
+## Switch accounts when usage runs out
 
-No automatic switch is implied.
-Goblins checks provider availability at assignment, after failures and on native wakes.
-The manager keeps independent work moving while the blocked task waits.
+Only along a list you approve in setup.
+Without one, a stopped thread stays on hold and you get one notice with the reset time.
 
-- **Check the cause.** Use the run error and [Usage > Limits](https://t3.codes/docs/usage) to distinguish confirmed quota exhaustion from sign-in, subscription or network errors.
-  If the provider is exhausted, stop sending it work and report its verified reset time with time zone, or mark the time unknown.
-  The same account can share a limit across machines.
-- **Choose a recovery policy at setup.** Keep the default hold or explicitly authorize one backup for a particular role, provider, model and scope.
-  Check native recovery and the reviewer selected by each workflow before a run.
-  An eligible new thread can use a configured [T3 fallback](https://github.com/pingdotgg/t3code/blob/v0.1.16/packages/shared/src/usageLimits.ts#L81-L118).
-  A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) can prevent that choice.
-  Pick an available reviewer when configuring a workflow or keep the required reviewer and wait.
-- **Avoid duplicate work.** Check completed effects, queued delivery, [workflow retries](https://t3.codes/docs/workflows) and any pending **Resume after usage limits** first.
-  Leave a pending recovery with T3.
-  On a wake, recheck provider availability, scope and revision before resuming unfinished work.
-  A reset time alone does not start a new turn.
-- **Use a backup only when allowed.** A fresh independent worker must be preauthorized, available and compatible with T3 and the workflow.
-  Keep the same revision, scope, checks and approvals.
-  Outside reviews cannot satisfy a pinned step, and finding a defect is a valid review.
-  Recovery never authorizes paid credentials, credit use, repeated builds or a provider change in an existing thread.
+- **Your list.** Put the accounts that can stand in for each other in order and mark any account to keep as a last resort.
+  A stopped thread may try, once, an account whose limit can't be read.
+  Goblins uses the last resort only when every earlier account is confirmed out, by a reading or by a thread that stopped there.
+  It never uses an account outside the list, bought credits or a pay-per-use provider.
+- **Same thread, same work.** A thread that failed on a usage limit moves to the next account and continues once.
+  It keeps its conversation, worktree and uncommitted edits, and checks what already finished before doing more.
+  Idle threads stay where they are until someone messages them.
+  A thread that stopped over a day ago and was never on the work list is only reported, so dropped work does not restart by itself.
+- **Before an account runs out.** Goblins tells you once when a readable account is low and when it may run out.
+  That estimate uses your average pace since the last reset, so it runs late when work speeds up.
+  At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.
+  They move when the account is empty, or earlier at a safe point if you choose that in setup.
+  On the last usable account they pause at 10% and resume once a reading shows more than 10% left again.
+  If the limit can't be read after its reset, work stays paused and you get one notice.
+- **Who does it.** A manager moves its workers, and Global CEO moves managers and top-level task threads.
+  A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may switch, settle and return work for Global CEO and managers.
+  If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
+  Recovery then waits for the reset or for you to message a working thread.
+- **What it can see.** Goblins reads Codex and Claude Code limits from their own commands without a model call.
+  Other providers and limits it does not recognise show as unknown, and an unknown reading alone never resumes paused work or uses the last resort.
+- **Settings to check.** In T3, choose an approved **Fallback model** for new threads and turn on automatic resume after usage limits.
+  Agents cannot read either setting.
+  A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.
 
-Without a supported backup or wake, the manager reports the hold once with a source link, next owner and action.
-After reset, ask the owning thread to recheck the provider and continue only unfinished work.
-Goblins cannot check while idle and creates no recovery schedule.
+Moving a paused Claude turn, and phone alerts for checker messages, are based on T3's code and have not been tried live.
 
 ## Report a Goblins issue
 

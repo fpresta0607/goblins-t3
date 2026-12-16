@@ -1,0 +1,97 @@
+## Look at live threads
+
+Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
+With an approved list, first run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` for what is left and the likely run-out.
+Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
+With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
+
+- A listed item covers its thread, settled or not, and its workers.
+  It is **Working** while one of them runs, even after the manager's turn ends.
+  A stopped worker's own work has nobody on it, even beside a healthy sibling.
+- A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
+- Write **Working** only from this look, never an earlier report.
+- Approved, ready work found only in a manager's checklist counts as listed.
+- If a thread is not listed and stopped over a day ago with unfinished work, report it once and restart it only if the owner asks.
+- If evidence is missing or conflicts, or a machine is unreachable, change nothing there and report a gap, never a stall or idle.
+
+Apply the first matching row per thread.
+
+| What the look shows | Action | Next step |
+| --- | --- | --- |
+| Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
+| Finished and reported | Settle | Settle the top-level thread. |
+| Marked Working, unfinished, with nobody on it | Return | Send the approved work back to its manager once. |
+| Working, idle, or waiting on the owner or a date | Leave | Change nothing. |
+
+Only a thread's owner acts on it.
+A manager owns its workers, and Global CEO owns managers and top-level task threads.
+If a worker's manager is not running, act on that manager instead, but send a low-account message straight to the running worker.
+While Global CEO is not working, the checker acts for it and moves a stopped Global CEO last.
+Nobody moves the checker.
+
+### Stopped by a limit
+
+The newest run failed with **Usage limit reached** and text naming a usage limit or quota, or a Claude turn is paused.
+If the reset is within ten minutes, wait for it.
+Report a sign-in failure once and leave that work until it is fixed.
+
+- **Room** means a reading shows more than 10% left.
+- **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
+  A second stop before that reset outweighs the reading.
+  Hold it on every machine sharing it.
+- **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
+  An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
+- **Order.** Stay on its own account if that has room again, otherwise use the first other entry that is not out, or hold.
+  List a held thread as **Waiting** for the reset.
+- **T3's own resume.** With a list, switch now, which ends T3's pending resume.
+  After the reset time, read the thread first and leave it if T3 already woke it.
+  Without a list, leave it to T3.
+
+1. For a paused turn, use `t3_thread_interrupt` without `stop`, which would also end its workers.
+   For a delegate, save the text of its `t3_queue` and use `task_cancel`.
+2. Read the thread again.
+   If a newer run or a verified replacement has the work, stop.
+3. Set the entry with `t3_thread_configure`, once no turn is active.
+4. Send this message at once, also used to return work, with `mode: "auto"`, then read back the new run.
+   If the reply is lost, read before any retry.
+
+```text
+Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
+Run <run ID> stopped because <reason> and you run on <entry>. Ignore this if that run's work already continued.
+First check git status, live workers, sent messages and finished effects. Messages queued before a move stay tied to the old account, so read each in your own `t3_queue`, cancel it, then handle it.
+Look at your own stopped workers, then finish only unfinished work.
+```
+
+- **Idle threads.** Never switch one ahead of time.
+  Before messaging or returning work to a thread, check its account and switch and send together if it is out.
+  Switch the same way when leaving the last resort for a regular entry with room.
+- **Running low.** At 10% left, tell each running thread “N% is left on <account> until <reset>. Commit locally and leave a next-step note after every step. Below 5%, start nothing that cannot be cut off, such as a merge, database change or release.”
+  With `move` set to `early` and room on a regular entry, also ask it to end its turn at the next safe point, then switch it.
+- **Last account low.** If every other entry is out, say instead “N% is left on <account> until <reset>. Stop at a safe step, commit locally, note what is done, next and where it lives, then end your turn.”
+  Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset.
+  Once it has room, return them in list order.
+- **Once per event.** Sent messages are the only record.
+  Before sending, check that thread, its queue and the inbox for the same kind of message, account and reset.
+  Match a continue or return message only on its stopped run.
+  If returned work fails the same way again, report it instead.
+- **Tell the owner.** Global CEO, or the checker acting for it, says once when an account runs low or out or needs a sign-in, the last resort starts, no entry is usable, a limit stays unreadable after its reset so work stays paused, or the checker failed or last ran over 35 minutes ago.
+  Name the account, likely run-out or reset with time zone and where its work goes.
+  In the last-resort notice, say if the checker shares that account.
+  The checker replies visibly in its own thread and also tells the inbox if Global CEO's account has room.
+- **Limits of permission.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
+
+### Finished and reported
+
+Use `t3_thread_organize` with `action: "settle"` on a manager or task thread, including your own at the end of a turn.
+Its result must be delivered, with no worker running or queued, open question or approval there, approved work left, active PR watch or unsaved files in its worktree.
+Never settle Global CEO or a pinned thread, or drop a PR watch.
+Settle a failed thread only if a replacement verifiably has its work.
+A message or child result reopens a settled thread.
+If the last message is not the report, read one earlier.
+
+### Compact at a safe point
+
+Compact when the provider warns that context is nearly full or the owner asks.
+Finish the current step, then record decisions, open work and live worker links.
+Send exactly `/compact` with `mode: "queue"`, then the continue message separately.
+Never use `freshContext`, which erases the conversation.

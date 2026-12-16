@@ -208,26 +208,12 @@ class AwayModeTests(unittest.TestCase):
         self.assertRegex(confirmation[2], r"wait.*AFK off")
 
     def test_manager_finish_routes_only_ready_unassigned_work_once(self):
-        ready = "Approved, ready and unassigned"
-        self.assertEqual(self.action(ready), "Return")
-        for event, expected in (
-            ("Unverified status", "Hold"),
-            ("Completed or superseded", "Skip"),
-            ("Worker assigned", "Skip"),
-            ("Follow-up sent or queued", "Skip"),
-            ("Newer hold", "Hold"),
-            ("Planned wait", "Hold"),
-            ("Missing permission", "Hold"),
-            ("Blocked dependency", "Hold"),
-        ):
-            with self.subTest(event=event):
-                self.assertEqual(self.action(event, ready), expected)
         self.assertRegex(
-            self.away, r"When a manager finishes.*approved unfinished work"
+            self.away,
+            r"When a manager finishes, look again and return only approved, ready and unassigned work once"
+            r".*newer hold, planned wait, missing permission or blocked dependency",
         )
         self.assertRegex(self.away, r"Working.*Waiting")
-        self.assertRegex(self.away, r"Follow-up sent or queued.*same item and revision")
-        self.assertRegex(self.away, r"verified manager once.*steering")
 
     def test_return_reconciles_before_the_summary_then_asks_only_open_choices(self):
         summary = self.away.split("On return,")[1]

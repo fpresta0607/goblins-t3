@@ -119,7 +119,9 @@ PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
 REFERENCE_FILES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
 PREVIOUS_CORE = (*PREVIOUS_FILES, *REFERENCE_FILES)
 DASHBOARD_FILES = ("fill_status.py", "github_pulls.py")
-CORE_FILES = (*PREVIOUS_CORE, *DASHBOARD_FILES)
+DASHBOARD_CORE = (*PREVIOUS_CORE, *DASHBOARD_FILES)
+FALLBACK_FILES = ("fallback.md", "fallback.py")
+CORE_FILES = (*DASHBOARD_CORE, *FALLBACK_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -176,7 +178,7 @@ def read_package(root, *, allow_legacy=False):
     checked_path(Path(absolute.anchor), absolute, directory=True)
     names = {p.name for p in folder.iterdir()}
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
-    is_previous = allow_legacy and names == set(PREVIOUS_CORE)
+    is_previous = allow_legacy and names in (set(PREVIOUS_CORE), set(DASHBOARD_CORE))
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
     files = {}
@@ -189,9 +191,9 @@ def read_package(root, *, allow_legacy=False):
             else path.read_text(encoding="utf-8").encode()
         )
     skill = files["SKILL.md"].decode()
-    if is_previous and not has_previous_core(files["SKILL.md"]):
-        raise ValueError("Missing dashboard helpers in goblins/")
-    for name in names.intersection(DASHBOARD_FILES):
+    if is_previous and names != previous_core(files["SKILL.md"]):
+        raise ValueError("Missing helpers in goblins/")
+    for name in names.intersection((*DASHBOARD_FILES, "fallback.py")):
         if not files[name].strip():
             raise ValueError(f"Incomplete {name}")
         try:
@@ -210,7 +212,7 @@ def read_package(root, *, allow_legacy=False):
         return files
     if not is_legacy:
         links = re.findall(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)", skill)
-        for name in REFERENCE_FILES:
+        for name in names.intersection((*REFERENCE_FILES, "fallback.md")):
             if name not in links:
                 raise ValueError(f"Missing link to {name} in SKILL.md")
             text = files[name].decode()
@@ -392,8 +394,11 @@ def release_version(skill):
     return tuple(map(int, match[1].split(b"."))) if match else ()
 
 
-def has_previous_core(skill):
-    return (0, 2, 0) <= release_version(skill) < (0, 2, 4)
+def previous_core(skill):
+    version = release_version(skill)
+    if (0, 2, 0) <= version < (0, 2, 4):
+        return set(PREVIOUS_CORE)
+    return set(DASHBOARD_CORE) if version == (0, 2, 4) else set()
 
 
 def skill_link_target(path, info):
@@ -653,8 +658,8 @@ def plan_setup(home, args, records, custom_claude, shared):
             }
             core = home / folder / "goblins"
             if missing and (
-                missing != set(DASHBOARD_FILES)
-                or not has_previous_core((core / "SKILL.md").read_bytes())
+                current.keys() - missing
+                != previous_core((core / "SKILL.md").read_bytes())
                 or any(checked_path(home, core / name) for name in missing)
             ):
                 raise ValueError(
@@ -742,7 +747,7 @@ def plan_setup(home, args, records, custom_claude, shared):
             key in records
             and before is None
             and (
-                path.name in REFERENCE_FILES + DASHBOARD_FILES
+                path.name in REFERENCE_FILES + DASHBOARD_FILES + FALLBACK_FILES
                 or path.parent.name == "afk"
             )
         ):
