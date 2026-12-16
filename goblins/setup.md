@@ -22,18 +22,14 @@ Apply only explicitly approved changes, then read back and repeat discovery.
 During authorized setup complete all permitted prerequisites in one pass, recheck after each fix and consolidate only the remaining owner actions once.
 Never expand access, install software silently, change provider or create project copies to make a machine eligible.
 A matching setup needs no changes, test sends, new threads or restarts.
-Finish with one everyday example such as “What’s blocking this project? Show me the threads that need a decision.”
 
 ### Guided setup and undo
 
 Show one preview covering each selected provider, existing matches, exact changes, required clicks, skips, costs and how to undo.
 Include direct use, inbox and pin, manager scope and names, grouping or private project and icon, status snapshots, away behavior, briefing, checker, models, linked machines and Labs.
 Use the owner decision rules in [Inbox](inbox.md) in the verified private inbox, or in the initiating private setup thread before an inbox exists.
-Use any native question control available in this session, such as `request_user_input_async` or `AskUserQuestion`, otherwise plain text.
 Group independent choices and include a no-change option.
-During declared absence keep the preview pending without prompting.
 Separate grants for each write, schedule, manager, machine and standing preference from native approvals.
-If already matched or requested read-only, report findings and stop.
 
 Apply the first matching rule per item, then proceed with independent items.
 
@@ -236,7 +232,6 @@ Reuse them and stop on ambiguous matches.
   Reuse the verified group ID or create one UUID if absent.
   Stop if there are unrelated members or conflicting groups.
   Keep only the inbox pinned and use individual thread controls for authorized pin changes.
-  The same group can appear in both **Pinned** and **Active**.
   Recheck membership, links, projects, pins and unchanged schedule bindings.
 - **Optional private project.** For a dedicated icon, offer a local-only **Goblins CEO** Git project outside the public skill and client repositories.
   Reuse a matching folder and project after verifying the Git root and absence of remotes.
@@ -288,7 +283,6 @@ If unavailable, identify the native control or prerequisite and leave the depend
 
 - **Visibility.** Check project folders versus Working, thread groups, proactive panels, Subagents, pop-outs and mobile access where supported.
   Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
-  A notification is a cue to verify the run.
 - **Continuity.** Check background activity, restart recovery, compaction, usage limits and pinned workflow models.
   Verify the default workspace, worktree base and cleanup policy before assigning writers.
   Check auto-settle and archive status before relying on a persistent thread.
@@ -306,8 +300,6 @@ Report a mismatch or inaccessible device for verification.
 
 Read the active thread with `t3_thread_configure` without a selection.
 For new threads, a configured project default takes precedence over T3's remembered selection.
-A model mention requests a delegation target, while a thread mention references context.
-Neither changes the current model.
 Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
 Offer the worker effort levels in [Placement](placement.md#choose-reasoning-effort) as an opt-in.
 Keep existing selections unless the owner opts in for that scope, including any explicit child target.

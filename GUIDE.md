@@ -627,6 +627,8 @@ Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
 The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
 It sends one summary only when something material was missed, leaves final results for the manager and never takes over a PR watch.
+It also compares this machine with the linked ones you allow.
+If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
 A quiet run settles its own thread.
 Keep the existing binding.
@@ -961,6 +963,9 @@ Each decision includes the project, topic, revision, question, 2 to 4 options, r
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
 Use the session’s native question tool, for example `request_user_input_async` on Codex or `AskUserQuestion` on Claude Code.
 If you’re available and no native question control is available, Global CEO offers plain options and invites you to type your choice.
+Closing a card leaves only that question open for a typed answer, and the next decision gets its own card.
+A status report arrives before the card, never mixed into it.
+Every Global CEO, manager and direct task checks its reply for an unasked decision before ending a turn.
 Answer in any order, or name the project and topic.
 For example, “Accept the Store layout and hold publication” leaves release on hold and changes nothing for Mobile app.
 Passing tests alone accepts no design.

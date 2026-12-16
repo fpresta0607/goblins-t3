@@ -168,6 +168,7 @@ def check_monitor(text):
         "may_move",
         "pull_request_read",
         "t3_thread_send",
+        "t3_environment_read",
     }
     tools = re.findall(r"`([a-z][a-z0-9]*_\w+|AskUserQuestion)`", prompt)
     if (
@@ -708,7 +709,11 @@ class PackageTests(unittest.TestCase):
 
     def test_inbox_uses_selectable_questions_before_plain_text(self):
         skill = read_policy()
-        policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        inbox = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        self.assertRegex(inbox, r"every owner question.*closing check in the entry")
+        self.assertRegex(inbox, r"New actionable choice \| Ask \|.*closing check")
+        policy = skill.split("## Check every reply before ending a turn\n")[1]
+        policy = policy.split("\n## ")[0]
         for controls, expected in (
             ({"Native question available"}, "Select"),
             ({"No native question available"}, "Text"),
@@ -733,6 +738,149 @@ class PackageTests(unittest.TestCase):
             self.assertIn("AskUserQuestion", text)
             self.assertRegex(text, r"(?i)no native question.*plain.*type")
             self.assertNotRegex(text, r"\b\d+[A-Z]\b|numbered replies")
+
+    def closing_check(self, *facts):
+        """Read the published end-of-turn table for one decision in a draft reply."""
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("## Check every reply before ending a turn\n", skill)
+        check = skill.split("## Check every reply before ending a turn\n")[1]
+        return first_action(check.split("\n## ")[0], set(facts))
+
+    def test_reply_with_an_open_decision_cannot_end_the_turn_without_a_card(self):
+        card = "Native question available"
+        self.assertEqual(self.closing_check("No open decision", card), "End")
+        self.assertEqual(self.closing_check(card), "Select")
+        self.assertEqual(
+            self.closing_check(card, "Approved work ready to route"), "Route"
+        )
+        self.assertEqual(
+            self.closing_check(card, "Secret, access, sign-in or native approval"),
+            "Source",
+        )
+        check = SKILL.read_text(encoding="utf-8").split(
+            "## Check every reply before ending a turn\n"
+        )[1]
+        self.assertRegex(check, r"\A\nGlobal CEO, managers and direct tasks.*every")
+        self.assertRegex(check, r"context first.*up to four")
+        for role in ("## Start with the request\n", "## Report from a project manager\n"):
+            part = read_policy().split(role)[1].split("\n## ")[0]
+            self.assertRegex(part, r"(?i)before ending.*turn(?s:.*)closing check")
+        ceo = read_policy().split("## In Global CEO\n")[1].split("\n### ")[0]
+        self.assertRegex(ceo, r"Before ending it, run the closing check")
+        self.assertRegex(check, r"`AskUserQuestion` blocks.*`request_user_input_async`")
+
+    def test_closed_card_ends_only_its_own_question(self):
+        card = "Native question available"
+        closed = "New decision after a closed card"
+        self.assertEqual(self.closing_check(closed), "Select")
+        self.assertEqual(self.closing_check(card, closed), "Select")
+        own = "Already asked or its own card closed"
+        self.assertEqual(self.closing_check(card, own), "Keep")
+        self.assertEqual(self.closing_check(closed, "Owner away"), "Defer")
+        self.assertEqual(
+            self.closing_check(closed, "No native question available"), "Text"
+        )
+
+    def test_closing_check_never_prompts_an_away_owner_and_falls_back_to_words(self):
+        for control in ("Native question available", "No native question available"):
+            with self.subTest(control=control):
+                for pause in ("Owner away", "Return awaiting reconciliation"):
+                    self.assertEqual(self.closing_check(control, pause), "Defer")
+        self.assertEqual(self.closing_check("No native question available"), "Text")
+
+    def test_manager_decision_goes_to_the_inbox_in_the_same_turn(self):
+        manager = "Managed child or manager with an inbox"
+        for fact in (
+            "Native question available",
+            "Owner away",
+            "Already asked or its own card closed",
+        ):
+            with self.subTest(fact=fact):
+                self.assertEqual(self.closing_check(manager, fact), "Pass")
+
+    def test_report_and_decision_are_split_before_the_card(self):
+        mixed = "Report and decision in one message"
+        for control in ("Native question available", "No native question available"):
+            with self.subTest(control=control):
+                self.assertEqual(self.closing_check(mixed, control), "Split")
+        self.assertEqual(self.closing_check(mixed, "Owner away"), "Defer")
+        self.assertEqual(self.closing_check("Native question available"), "Select")
+
+    def test_busy_machine_beside_an_idle_allowed_one_is_reported_once(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        self.assertIn("### Busy machine beside an idle one\n", look)
+        section = look.split("### Busy machine beside an idle one\n")[1]
+        section = section.split("\n### ")[0]
+
+        # Read the published limits instead of repeating them here.
+        busy = re.search(
+            r"\*\*Busy\*\*.*CPU at (\d+)% or more.*under (\d+)% of memory", place
+        )
+        idle = re.search(
+            r"\*\*Idle\*\*.*CPU under (\d+)%.*at least (\d+)% of memory and (\d+) GB",
+            place,
+        )
+        self.assertTrue(busy and idle)
+        self.assertRegex(place, r"\*\*Unknown\*\*.*never idle")
+
+        def load(reading):
+            if not reading or None in reading:
+                return "unknown"
+            cpu, free, total, pressure = reading
+            share = 100 * free / total
+            if pressure or cpu >= int(busy[1]) or share < int(busy[2]):
+                return "busy"
+            if cpu < int(idle[1]) and share >= int(idle[2]) and free >= int(idle[3]):
+                return "idle"
+            return "between"
+
+        pc = (78, 4, 34, False)
+        server = (3, 6.5, 8.3, False)
+
+        def check(here, there, allowed=True, movable=True, told=False):
+            facts = set()
+            if not allowed:
+                facts.add("Machine the owner did not allow")
+            states = {load(here), load(there)}
+            if "unknown" in states:
+                facts.add("Machine unreadable")
+            if not movable:
+                facts.add("No approved unstarted work that could move")
+            if told:
+                facts.add("Owning manager already told")
+            if states == {"busy", "idle"}:
+                facts.add("One machine busy and an allowed one idle")
+            return first_action(section, facts)
+
+        self.assertEqual(check(pc, server), "Tell")
+        self.assertEqual(check(server, pc), "Tell")
+        self.assertEqual(check((20, 20, 34, True), server), "Tell")
+        for case, silent in {
+            "already told": check(pc, server, told=True),
+            "no movable work": check(pc, server, movable=False),
+            "not allowed": check(pc, server, allowed=False),
+            "unreadable": check(pc, None),
+            "partly unreadable": check(pc, (3, None, 8.3, False)),
+        }.items():
+            with self.subTest(case=case):
+                self.assertEqual(silent, "Skip")
+        for case, silent in {
+            "both busy": check(pc, pc),
+            "both idle": check(server, server),
+            "other machine half used": check(pc, (50, 6, 8, False)),
+        }.items():
+            with self.subTest(case=case):
+                self.assertIsNone(silent)
+
+        self.assertRegex(section, r"`t3_environment_read`")
+        self.assertRegex(section, r"Start no worker")
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(prompt, r"`t3_environment_read`.*busy machine")
+        self.assertRegex(prompt, r"Never approve.*start a worker")
+        launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
+        self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
 
     def test_away_mode_keeps_routing_and_reconciles_before_asking_on_return(self):
         skill = read_policy()
@@ -773,9 +921,9 @@ class PackageTests(unittest.TestCase):
                 if action in {"Ask", "Clarify"}:
                     controls = {"Native question available"}
                     self.assertEqual(
-                        first_action(policy, controls | {"Owner away"}), "Defer"
+                        self.closing_check(*controls, "Owner away"), "Defer"
                     )
-                    self.assertEqual(first_action(policy, controls), "Select")
+                    self.assertEqual(self.closing_check(*controls), "Select")
 
     def test_owner_answers_take_one_verified_return_path_even_during_active_work(self):
         policy = (

@@ -1,6 +1,5 @@
 ## Delegate from the owning project thread
 
-Each task lead is responsible for its own children.
 Direct task owners and project managers automatically choose the best eligible machine for approved independent work, including work routed through Global CEO.
 Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
@@ -15,13 +14,17 @@ Preserve blocked tickets and completed effects, identify the unblock condition a
 Before each batch, discover machines with `t3_environment_links`.
 For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
+
+- **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
+- **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
+- **Unknown** means unreachable or missing one of these figures, and is never idle.
+
 Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
-Treat unknown capacity conservatively and account for other users of a shared VPS.
+Account for other users of a shared VPS.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
 Under pressure, reduce or pause new starts and finish work that unblocks other tickets first.
-Report what is queued, why, what will allow it to start and any action the owner needs to take.
 
 For ordinary work, check every authorized candidate against the same ticket, including the approved provider, current sign-in, shared limits and worker proof below.
 Page through `t3_project_list` and use `t3_project_read` with the destination `environmentId` to match an existing trusted project ID, repository identity and workspace.
@@ -55,7 +58,6 @@ If none qualifies, continue eligible work locally within the same approvals or r
 Use the target environment's `orchestrator_capabilities` evidence within T3's lookup limits.
 Require `canRunChildTask: true` and respect provider constraints and runtime permissions.
 For an explicitly authorized cross-provider request also require `canRunCrossProviderChildTask: true`.
-Check current authentication, quota and availability separately under Provider recovery.
 Never infer readiness from a link, Full access, an installed binary, a version or an accepted dispatch.
 Reuse current native evidence for the same verified environment and provider instance only.
 Use the owning thread's verified outcome or native run metadata without consuming another parent's child result or importing project details.
@@ -71,10 +73,8 @@ Check the latest relevant attempt and any later invalidation in this order.
 | No matching run | Missing | Keep normal remote assignments off this pair. |
 
 Only Proven qualifies for ordinary linked work.
-After a relevant change require fresh execution evidence, even if an earlier run succeeded.
 Project access, clean revision, scope and checks must still pass independently for each assignment.
 Read-only setup never runs a probe.
-Reuse a valid result across eligible projects without repeating the check on every request.
 
 ### Prepare for linked work
 
@@ -82,7 +82,6 @@ Evaluate project preparation and proof of execution independently, applying the 
 One explicitly authorized minimal worker test can run without prior proof or project readiness.
 Use an existing, explicitly approved non-sensitive project on that machine, which may be different from the intended work project.
 Verify the test workspace identity, access and permission to run there, with all machine, provider, privacy and dispatch gates intact.
-The test needs no work ticket, clean target revision, project dependencies or project checks.
 
 | Condition | Action | Next step |
 | --- | --- | --- |
@@ -97,7 +96,6 @@ The test needs no work ticket, clean target revision, project dependencies or pr
 
 Use only the Goblins load instruction and public test task in the brief.
 Verify the actual child as above and record only machine and provider proof.
-For real work return to the full placement checks, including the intended project's clean exact revision, dependencies and checks.
 
 ### Optional goblin names
 
@@ -135,12 +133,11 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Check for overlapping work and avoid duplicate threads or orchestration services.
    Start only approved, ready tickets with disjoint ownership as capacity permits.
-   Start dependent tickets as soon as their prerequisites are verified and their files are free.
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
-   Apply the optional goblin name to that title when enabled.
+   If you start it on a busy machine, the brief says why in a few words, such as “needs files only on this PC” or “project isn't set up there”.
    Use `isolation: "worktree"` for each independent writer and let T3 allocate the worktrees.
    Before launch, verify the parent commit contains all dependencies because worktrees exclude uncommitted edits.
    Have each writer confirm its starting commit before editing.
@@ -209,4 +206,3 @@ For a thread a usage limit stopped use only `fallback.md`, otherwise the first m
 Never replace a reviewer because they found defects or repeat a completed send, review or build on a delivery failure.
 Never substitute for a requested provider against T3’s rules, silently switch models, spend credits, use paid credentials, rerun builds or bypass approvals.
 Goblins cannot act while idle and installs no timer, polling loop or schedule without a request.
-Continue independent authorized work during a hold and report only changed status.

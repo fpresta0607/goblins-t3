@@ -19,6 +19,7 @@ Work directly in the verified project thread without a required manager or inbox
 Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
 Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
+Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
 Do not infer permission for new chats, provider changes outside the approved fallback list, publication, merge or schedules.
@@ -121,7 +122,6 @@ The manager uses `to-spec` for agreed requirements and `to-tickets` for multiple
 Draft tickets in chat with one independently testable outcome, acceptance checks and only real blockers.
 Use `implement-spec` for approved work, `pr` for review evidence, `handoff` for authorized transfers and `retro` for lessons when helpful.
 If absent, read relevant code and docs, confirm the goal and boundaries, list testable outcomes and split only independent work with real dependencies.
-Verify the integrated revision against acceptance checks, review the diff independently when warranted, and report evidence, risks, rollback and the next owner.
 Flag missing capabilities and never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
@@ -139,9 +139,7 @@ Apply the first matching row per deliverable and explain any choice to run seque
 | Parallel execution unavailable | Sequence | Respect owner limits, capacity and tool restrictions. |
 | Independent manager work | Delegate | Default to named interactive T3 children via `delegate_task` with disjoint scopes. |
 
-Direct task owners can also split approved independent work when useful.
 Follow T3's rules for background tasks, requested providers and when to use native subagents for same-provider work.
-Provider-native subagents are read-only, so direct follow-ups to the parent.
 
 ### Optional local execution skills
 
@@ -287,12 +285,9 @@ End the turn after reporting, without waiting for workers, reviews or checks.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 
 At delegation, a blocker, verification or handoff, record the time, task, verified worker link, status, revision and evidence or gap.
-Notify the waiting manager directly of a tracked prerequisite's completion or failure even when no decision is pending.
-If Global CEO explicitly tracks the outcome too, include it once in the requested report with revision, evidence and verified source.
 Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, requested or ready outcome, cross-project blocker or material failure and its recovery to the verified private Global CEO via `t3_thread_send`.
-Follow the inbox rules and confirm the report was delivered or queued.
-Without a configured inbox, report locally and use the native selector for any pending decision unless away.
-A local summary or finished turn does not notify the inbox.
+Follow the inbox rules, confirm the report was delivered or queued and run the closing check below.
+Without a configured inbox, report locally.
 For blockers, review-ready work, completion or recovery, give status, revision, checks, outstanding decision, next owner and action with verified links.
 Claim completion only when the requested outcome and required checks are verified.
 Distinguish a finished turn, a running preview server, a completed build, an independent review and a release.
@@ -309,8 +304,29 @@ Report unavailable watch controls or unresolved failures without adding a pollin
 On wake, re-read the PR and inspect failures with `ci_logs` before considering an authorized `ci_rerun`.
 Use `unwatch_pull_request` when handing back the PR.
 Surface the PR link, migration impact, rollback plan, outstanding gates and a merge recommendation.
-Send any outstanding merge choice to Global CEO before ending the turn and recheck the revision and native gates before acting.
+Recheck the revision and native gates before acting.
 Neither a wake nor a passing review authorizes publication, migration, merge or deployment.
+
+## Check every reply before ending a turn
+
+Global CEO, managers and direct tasks read every draft reply for anything the owner must choose or approve, even in passing.
+Apply the first matching row to each such decision, and check again after Route or Split.
+
+| Decision in the draft | Action | Next step |
+| --- | --- | --- |
+| No open decision | End | Send the reply. |
+| Secret, access, sign-in or native approval | Source | Link the original control. |
+| Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
+| Managed child or manager with an inbox | Pass | Send it on under `inbox.md` this turn, even if already asked here, and show no card. |
+| Owner away | Defer | Save it under **Waiting** without a card or a typed question. |
+| Return awaiting reconciliation | Defer | Verify which decisions still need the owner first. |
+| Already asked or its own card closed | Keep | Leave it open for a typed answer and never ask twice. |
+| Report and decision in one message | Split | Send the report first, on its own. |
+| No native question available | Text | Give plain options and invite the owner to type their choice in words. |
+| New decision after a closed card | Select | Ask as below, because a closed card covers only its own question. |
+| Native question available | Select | Send the context first, then one card with up to four questions. Claude's `AskUserQuestion` blocks the chat while open, and Codex's `request_user_input_async` does not. |
+
+Text before a card can stay hidden, so send it with T3's `send_to_user` where available.
 
 ## Report a Goblins issue
 

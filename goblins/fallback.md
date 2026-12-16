@@ -93,6 +93,23 @@ Settle a failed thread only if a replacement verifiably has its work.
 A message or child result reopens a settled thread.
 If the last message is not the report, read one earlier.
 
+### Busy machine beside an idle one
+
+Only the scheduled check runs this, using `t3_environment_read` here and on each linked machine the owner allowed.
+Judge the readings by the limits under [Choose a machine](placement.md#choose-a-machine).
+Apply the first matching row to each pair of machines and each item of approved work.
+
+| What the readings show | Action | Next step |
+| --- | --- | --- |
+| Machine the owner did not allow | Skip | Never read or suggest it. |
+| Machine unreadable | Skip | Unknown is never idle. |
+| No approved unstarted work that could move | Skip | Keep every placement limit, and leave running work and work whose brief says why it stays. |
+| Owning manager already told | Skip | Look for this work and busy machine in its messages and queue. |
+| One machine busy and an allowed one idle | Tell | Send the manager or direct task that owns the work one line naming it and both machines. |
+
+Start no worker and move nothing, because the owner of the work decides under `placement.md`.
+This notice needs no `may_move`, but hold it while the receiver's account is out.
+
 ### Compact at a safe point
 
 Compact when the provider warns that context is nearly full or the owner asks.
