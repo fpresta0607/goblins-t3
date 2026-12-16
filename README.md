@@ -20,17 +20,17 @@ Install and update leave your personal instructions alone.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.sh | bash
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.sh) installer for **0.2.4**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4) and [install it manually](GUIDE.md#preview-and-install).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.5/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.5/install.sh) installer for **0.2.5**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5) and [install it manually](GUIDE.md#preview-and-install).
 
 ## First request
 

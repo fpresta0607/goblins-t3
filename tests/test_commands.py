@@ -26,7 +26,7 @@ import release
 
 HELPERS = ("fill_status.py", "github_pulls.py", "fallback.md", "fallback.py")
 ASSETS = ("icon.png", "status.html", *HELPERS)
-PUBLISHED_VERSION = "0.2.4"
+PUBLISHED_VERSION = "0.2.5"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -482,6 +482,9 @@ try {{
             "--apply",
             source=previous,
         )
+        if version == "0.2.4":
+            # This release already had the helpers and the AFK shortcut.
+            return previous
         receipt = self.home / install.RECEIPT
         state = json.loads(receipt.read_bytes())
         for name in HELPERS:
@@ -573,6 +576,31 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assert_linked(links, original)
         self.assertEqual(self.snapshot(), dict.fromkeys(links, original))
+
+    def test_upgrade_from_024_adds_the_fallback_files_and_rolls_back(self):
+        for bundle in ("core", "essentials"):
+            with self.subTest(bundle=bundle):
+                previous = self.install_previous(bundle=bundle, version="0.2.4")
+                old = self.snapshot()
+
+                output = self.run_command("install").stdout
+
+                self.assertIn("(8 skill files and a private receipt)", output)
+                self.assertNotIn("?", output)
+                for folder in (self.codex, self.claude):
+                    for name in install.CORE_FILES:
+                        self.assertEqual(
+                            (folder / "goblins" / name).read_bytes(),
+                            (self.package / "goblins" / name).read_bytes(),
+                        )
+                flags = ("--agent", "codex", "claude-code", "--bundle", bundle)
+                self.run_command(*flags, "--verify")
+                self.run_command(*flags, "--rollback", previous, "--apply")
+                self.assertEqual(self.snapshot(), old)
+                self.run_command(*flags, "--rollback", previous, "--verify")
+                self.run_command("--uninstall", "--apply")
+                self.assertEqual(self.snapshot(), {})
+                shutil.rmtree(previous)
 
     def test_skills_only_update_leaves_an_unrecorded_release_rule_unmanaged(self):
         self.install_previous()
@@ -2713,7 +2741,11 @@ try {{
     def test_rollback_checks_unmanaged_target_core_but_skips_custom_companions(self):
         old = shutil.copytree(self.package, self.base / "previous")
         entry = old / "goblins/SKILL.md"
-        entry.write_bytes(earlier_skill(entry.read_bytes()))
+        entry.write_bytes(
+            earlier_skill(entry.read_bytes()).replace(
+                PUBLISHED_VERSION.encode(), b"0.2.4"
+            )
+        )
         for name in install.FALLBACK_FILES:
             (old / "goblins" / name).unlink()
         folder = shutil.copytree(self.package / "goblins", self.codex / "goblins")

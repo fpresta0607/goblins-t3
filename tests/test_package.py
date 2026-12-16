@@ -1556,7 +1556,7 @@ class ReleaseTests(unittest.TestCase):
             (core / name).unlink()
         skill = core / "SKILL.md"
         earlier = re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.2.4", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.2.5", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -1702,7 +1702,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.2.4 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.2.5 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},

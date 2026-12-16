@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 import release
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
