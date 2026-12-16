@@ -901,22 +901,25 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             queued,
             r"still queued or did not arrive, report at once.*not taken effect"
+            r".*running workers continue"
             r".*answering an open question may let the old work continue",
         )
+        self.assertRegex(entry, r"For a paused turn, queue it once under `inbox.md`")
         self.assertNotIn("neither gets through", hold)
         self.assertRegex(hold, r"`thread_not_sendable`.*Claude turn is paused.*queue")
         self.assertRegex(
-            entry, r"(?s)account is out.*T3 may resume the old work at the reset.*room"
+            entry, r"(?s)account is out.*room.*T3 may resume the old work at the reset"
         )
         self.assertRegex(
             inbox, r"manager passes a hold on to its running workers at once"
         )
         self.assertRegex(inbox, r"answer, including one in a correction, the recipient")
-        self.assertRegex(entry, r"before dispatch, except the clear part of a stop")
+        self.assertRegex(entry, r"before dispatch, except the clear part of a hold")
         self.assertRegex(
             look,
-            r"owner stopped or withdrew permission for is \*\*Waiting\*\*.*never"
-            r" unfinished.*switches it except to deliver the stop",
+            r"(?s)withdrew permission for is \*\*Waiting\*\* once the stop is read\."
+            r".*Until then report the stop as not in effect"
+            r".*switches it except to deliver the stop",
         )
 
     def test_hold_rule_reads_the_same_everywhere(self):
@@ -957,7 +960,7 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(
             (PACKAGE / "fallback.md").read_text("utf-8"),
-            r"owner stopped or withdrew.* is \*\*Waiting\*\*, never unfinished.*continue",
+            r"(?s)owner stopped or withdrew.* is \*\*Waiting\*\* once.*nobody.*continue",
         )
         for text in (inbox, entry, guide):
             self.assertNotRegex(text, r"(?i)urgent hold|corrections never")

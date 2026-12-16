@@ -50,7 +50,7 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 | --- | --- | --- |
 | Simple inbox question | Answer | Apply the inbox lookup rules first, even for one lookup. |
 | No owner request | Stop | Never promote or create a manager from a status report or setup scan. |
-| Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch, except the clear part of a stop. |
+| Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch, except the clear part of a hold. |
 | Direct project work | Direct | Reuse the verified task thread for that feature or PR, including small tasks. |
 | Verified active manager | Reuse | Send to the active top-level `Manager: <project>` even when a task thread holds live work. |
 | Verified settled manager | Reuse | A message reopens the thread without changing who owns the project. |
@@ -98,7 +98,9 @@ Check the receiver's account first under `fallback.md`.
 A hold never waits for either check.
 Without a verified path send it without the load line.
 If the account is out, switch and send together.
-If that fails or the turn is paused, tell the owner at once that it has not taken effect and T3 may resume the old work at the reset, and deliver it once there is room.
+If that fails, deliver it once there is room.
+For a paused turn, queue it once under `inbox.md`.
+Either way tell the owner at once that it has not taken effect and T3 may resume the old work at the reset.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
