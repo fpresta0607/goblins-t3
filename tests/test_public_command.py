@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import release
+from offline_github import OFFLINE_CURL
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
@@ -174,10 +175,11 @@ class PublicCommandTests(unittest.TestCase):
 
         script = "install.ps1" if os.name == "nt" else "install.sh"
         source = (ROOT / script).read_text(encoding="utf-8")
-        transport = "from urllib.request import urlopen"
-        if source.count(transport) != 1:
-            raise AssertionError("Cannot isolate the bootstrap download")
-        mock = f"""def urlopen(address, timeout):
+        if os.name == "nt":
+            transport = "from urllib.request import urlopen"
+            if source.count(transport) != 1:
+                raise AssertionError("Cannot isolate the bootstrap download")
+            mock = f"""def urlopen(address, timeout):
     import os
     expected = '{DOWNLOAD}/{release.NAME}.zip'
     if address not in (expected, expected + '.sha256'):
@@ -187,7 +189,7 @@ class PublicCommandTests(unittest.TestCase):
     if 'INSTALL_TEST_SHORT_CHECKSUM' in os.environ and address.endswith('.sha256'):
         return io.BytesIO(Path(address.split('/')[-1]).read_bytes()[:-1])
     return open(address.split('/')[-1], 'rb')"""
-        source = source.replace(transport, mock)
+            source = source.replace(transport, mock)
         (cls.base / script).write_bytes(source.encode())
         launch = "'install.py', *args"
         if source.count(launch) != 1:
@@ -214,6 +216,12 @@ class PublicCommandTests(unittest.TestCase):
         else:
             for tool in ("bash", "cat"):
                 (self.work / tool).symlink_to(shutil.which(tool))
+            curl = self.work / "curl"
+            curl.write_text(
+                OFFLINE_CURL.format(address=f"{DOWNLOAD}/{release.NAME}.zip"),
+                encoding="ascii",
+            )
+            curl.chmod(0o755)
             (self.work / "python3").symlink_to(sys.executable)
         self.environment.update(
             PATH=os.pathsep.join(search_path),
@@ -695,9 +703,11 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             error = "Install Python 3.10+ from https://www.python.org/downloads/ and reopen your terminal."
         elif scenario == "failed download":
             self.environment["INSTALL_TEST_DOWNLOAD_FAILURE"] = "1"
-            error = "Goblins download failed - check your connection and retry (Nothing installed)."
+            error = "The connection to GitHub failed - check your internet connection and run the command again (Nothing installed)."
         elif scenario == "short checksum":
-            self.environment["INSTALL_TEST_SHORT_CHECKSUM"] = "1"
+            self.environment["INSTALL_TEST_SHORT_CHECKSUM"] = (
+                f"{release.NAME}.zip.sha256"
+            )
             error = "Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed)."
         elif scenario == "redirected skills":
             self.shared.parent.mkdir()
