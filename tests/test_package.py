@@ -2176,6 +2176,46 @@ class PackageTests(unittest.TestCase):
             any(".goblins-fallback.json" in path for path in release.FILES)
         )
 
+    def test_old_dropped_thread_answers_the_owner_without_resuming_its_work(self):
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        limit = look.split("### Stopped by a limit\n")[1].split("\n### ")[0]
+        outage = look.split("### Stopped by a service failure\n")[1].split("\n### ")[0]
+        message = limit.split("```text\n")[1].split("\n```")[0]
+        last = message.splitlines()[-1]
+        self.assertIn("finish only unfinished work", last)
+        self.assertRegex(
+            outage,
+            r"kept off the work list, also replace its last line with"
+            r" “Then stop and do nothing else\.”",
+        )
+        self.assertRegex(outage, r"for this order only, never as a reason to restart")
+        self.assertRegex(outage, r"read the queue again.*still there.*press Resume")
+        self.assertRegex(outage, r"account is out by now, follow the limit rules")
+
+    def test_only_a_reply_proves_that_a_provider_works_after_its_own_error(self):
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        self.assertRegex(
+            look,
+            r"a run that got a reply or, for a network error only, a fresh limit reading",
+        )
+
+    def test_local_only_work_and_public_issues_stay_private(self):
+        entry = SKILL.read_text("utf-8")
+        self.assertIn("\nStop local-only work before external writes.\n", entry)
+        clean = next(
+            line for line in entry.splitlines() if line.startswith("| Private detail")
+        )
+        for private in (
+            "client names",
+            "account names",
+            "secrets",
+            "attachments",
+            "paths on someone's computer",
+            "transcripts",
+        ):
+            with self.subTest(private=private):
+                self.assertIn(private, clean)
+
     def test_verified_completion_is_reported_only_once(self):
         skill = read_policy()
         manager = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]

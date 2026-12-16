@@ -353,7 +353,7 @@ Write `owner/repo#n` for an issue in another repository.
 | Issue and work | Action | Next step |
 | --- | --- | --- |
 | Option off, no record or small chat job | Skip | Write nothing. |
-| Private detail for a public repository | Clean | Take out client names and data, secrets, private links, logs and transcripts, then continue down this table. If you can't, write nothing. |
+| Private detail for a public repository | Clean | Take out client names and data, account names, secrets, private links and attachments, paths on someone's computer, logs and transcripts, then continue down this table. If you can't, write nothing. |
 | Someone else on the issue | Leave | Check assignees, label, pull requests and threads first. |
 | Work starts on an issue | Mark | Use `link_issue` and label it “in progress”, creating that label if missing. |
 | Pull request finishes only part | Refs | Write “Refs #n” there and in commits. |

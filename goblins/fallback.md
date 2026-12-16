@@ -94,7 +94,7 @@ Apply the first matching row.
 | --- | --- | --- |
 | Owner's stop, declined permission, sign-in failure or usage limit | Skip | That is no service failure, so follow its own rule. |
 | Newer run, or T3 is retrying | Leave | The work already goes on. |
-| Failed again after its continue message | Report | Say so once and leave it. |
+| Failed the same way on its continued run | Report | Say so once and leave it. |
 | Checker without `may_move` | Report | Say once what stopped and that nobody restarted it. |
 | Service not shown to work again | Wait | Report it once and look again next time. |
 | Service works again | Continue | Send the message once. |
@@ -102,14 +102,17 @@ Apply the first matching row.
 - **Proof.** The checker's own run proves its own provider works on its machine.
   Another provider or machine needs its own proof from after the failure: a run that got a reply or, for a network error only, a fresh limit reading.
 - **Order.** First a thread with an unanswered owner message, then Global CEO, managers and other top-level threads.
+  If you cannot tell who wrote a queued message, count it as the owner's for this order only, never as a reason to restart an old thread that is not listed.
   A limit moves Global CEO last because the checker acts only until it works, but here the checker finishes its list anyway.
 - **Sending.** T3 holds what the owner queued before a failure, and an agent's message does not release it.
   A held message is not a newer run.
   Follow steps 2 and 4 above, but replace the message's sentence about queued messages with the text below.
+  For a thread kept off the work list, also replace its last line with “Then stop and do nothing else.”
+  If its account is out by now, follow the limit rules instead.
 - **Reports.** While Global CEO is stopped and may not be continued, send it nothing, because any message would restart it, and reply visibly in your own thread.
 
 ```text
-First answer the owner's unanswered messages, once each. If one is still in your `t3_queue`, use `promote_to_steer` into this run and never copy or cancel it. If that fails, leave it and tell the owner to press Resume. Never answer an open question for the owner.
+First answer the owner's unanswered messages, once each. If one is still in your `t3_queue`, use `promote_to_steer` into this run and never copy or cancel it. Then read the queue again, and if it is still there, leave it and tell the owner to press Resume. Never answer an open question for the owner.
 ```
 
 ### Finished and reported
