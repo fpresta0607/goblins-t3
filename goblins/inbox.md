@@ -2,7 +2,7 @@
 
 Check instructions, decisions, work in progress and docs before asking for input.
 Resolve choices within delegated authority and apply the first matching row to every decision the owner must make.
-Never ask in a manager thread while a private inbox is configured.
+Never ask in a manager thread while a private inbox is configured, or in a direct task that sends the decision there.
 Even while the owner is away, managers route decisions once as usual and continue unrelated authorized work.
 
 | Situation | Action | Where to handle it |
@@ -154,7 +154,6 @@ Leave existing automations unchanged.
 Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.
 Route that explicit choice first under the owner decision rules and close it only after source confirmation.
 Answer ordinary owner messages and earlier question replies, then end with “AFK is still on. Say **AFK off** when you're back.”
-Keep replies to agent reports to one or two lines.
 
 When a manager finishes, look again and return only approved, ready and unassigned work once, never bypassing a newer hold, planned wait, missing permission or blocked dependency.
 
@@ -284,7 +283,6 @@ Use only two totals, Needs you and Open PRs.
    The bundled [reader](github_pulls.py) checks the current login and account type through the existing authenticated GitHub CLI, deduplicates the scopes and pages through fresh results for each, counting each repository and PR number once.
    Never sign in, change access, read credentials or log raw replies.
    Without approval or with `"is_sample": true`, skip all GitHub requests.
-   Never count from memory or a supplied list.
    Supply active `pulls` with `project` and `title` for display and `owner`, `repository` and `number` copied from current structured GitHub PR evidence.
    Match only those three identity fields, never a project label or address.
    Omit `url` unless it exactly matches the GitHub link for that identity.
@@ -294,7 +292,7 @@ Use only two totals, Needs you and Open PRs.
    If lookup is off or the CLI or identity is unavailable, show a dash and a short Unavailable note.
    If any owner fails, has no verifiable repositories or returns partial or inconsistent pages, show a dash and an Incomplete note without a subtotal.
    Show 0 only after a complete search verifies zero.
-   Distinguish unverified hints from confirmed results and explain that inaccessible repositories are outside the count.
+   Explain that inaccessible repositories are outside the count.
 
 Run `python -B "<installed skill>/fill_status.py" input.json output.html` with the [filler](fill_status.py) beside the installed template.
 It escapes each field once and builds the plain text version from the same facts.

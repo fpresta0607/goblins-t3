@@ -454,7 +454,7 @@ Other chats may need the same request.
    Check the thread menu for [guest sharing](https://t3.codes/docs/guest-links) on the inbox and any monitor without creating a link.
    Guests can see messages and activity.
    Confirm inbox privacy once in the setup selector and check any monitor separately.
-   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`.
+   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`, plus the linked machines and issue projects you approve.
    Managers use that answer until you correct it or evidence of sharing appears.
    Undo setup to remove the matching record.
 4. In Global CEO, ask **“Use Goblins to verify my existing project managers without changing anything.”**
@@ -629,7 +629,7 @@ Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
 The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
 It sends one summary only when something material was missed, leaves final results for the manager and never takes over a PR watch.
-It also compares this machine with the linked ones you allow.
+It also compares this machine with the linked ones you allow in setup, and skips that if none are recorded.
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
 With that same permission it continues a chat that a network or provider outage stopped, once per failure and on the same account, after its provider works again.
@@ -638,6 +638,7 @@ If the chat fails the same way again, the checker reports it and leaves it.
 It never does this for a sign-in problem, a chat you stopped or a permission you declined.
 A computer that is asleep or off runs nothing, including the checker, so chats stay stopped until a check runs after it wakes.
 Keep it awake and online while you are away, or keep the private inbox and checker on a machine that stays on.
+An existing checker keeps its saved prompt until you approve an update, so ask for one after updating Goblins.
 A quiet run settles its own thread.
 Keep the existing binding.
 
@@ -803,6 +804,7 @@ Goblins leaves it alone and respects **Manual only** and stricter host restricti
 To add a server or cloud machine, make it a [T3 environment](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md).
 Run `t3 up` on it and sign in to T3 Connect, or in the desktop app choose **Settings > Environments > Add environment > SSH** for a Linux or Apple Silicon Mac host.
 Then let agents use it under **Settings > Environments > Linked environments > Link**.
+Make that link on the machine that sends the work, because it goes one way.
 Work there appears as normal T3 chats, wakes the manager when it finishes and can be stopped.
 A machine can run only when needed, but it must stay awake while it works, and its link expires after 30 days without use.
 While it is off it counts as unavailable, never idle, and because a rented machine can cost money, Goblins starts or rents one only with your yes.
@@ -966,8 +968,9 @@ Without a signed-in writer, check for duplicates manually if needed and use the 
 ## Keep GitHub issues in step
 
 Off by default, because it writes to GitHub.
-Say yes once per project in setup and Goblins marks an issue “in progress” when work starts, writes “Closes #n” or “Refs #n” in the pull request, and takes the label off with a short note if work stops.
-The checker tells the manager about a label with nobody on it or an issue left open after a merge, and writes nothing itself.
+Say yes once per project in setup and Goblins marks an issue “in progress” when work starts, creating that label if the repository lacks it.
+It writes “Closes #n” or “Refs #n” in the pull request and takes the label off when work stops, with a short note, or when the work reaches the default branch.
+The checker tells the owner of the work about a label with nobody on it or an issue left open or labelled after such a merge, and writes nothing itself.
 T3 cannot label an existing issue, so labels need a signed-in GitHub CLI.
 Small jobs you ask for in chat need no issue, and you can turn this off at any time.
 

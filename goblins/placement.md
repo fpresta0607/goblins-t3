@@ -6,7 +6,7 @@ Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
 Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
-Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
+Preserve blocked tickets and completed effects, and escalate missing required evidence promptly.
 
 ### Choose a machine
 
@@ -15,6 +15,7 @@ For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
 
 - **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
+  If only CPU is high, read it again about a minute later in the same run first.
 - **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
 - **Unknown** means off, unreachable or missing one of these figures, and is never idle.
 
@@ -24,7 +25,7 @@ Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
 Account for other users of a shared VPS.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
-Under pressure, reduce or pause new starts and finish work that unblocks other tickets first.
+On a busy machine, start a job that must stay there only if it is urgent or unblocks others, otherwise wait for room.
 
 Page through `t3_project_list` and use `t3_project_read` with the destination `environmentId` to match an existing trusted project ID, repository identity and workspace.
 Require current checkout evidence of a clean destination at the exact approved commit with all dependencies and required checks available.
@@ -77,9 +78,9 @@ Read-only setup never runs a probe.
 
 ### Prepare for linked work
 
-Evaluate project preparation and proof of execution independently, applying the first matching row separately to each setup action.
+Apply the first matching row separately to each setup action.
 One explicitly authorized minimal worker test can run without prior proof or project readiness.
-Use an existing, explicitly approved non-sensitive project on that machine, which may be different from the intended work project.
+Use an existing, explicitly approved non-sensitive project on that machine.
 Verify the test workspace identity, access and permission to run there, with all machine, provider, privacy and dispatch gates intact.
 
 | Condition | Action | Next step |
@@ -111,7 +112,7 @@ Pass the choice to the relevant manager and apply the first matching row for eac
 
 Keep names unique among active siblings.
 Compare short first names without regard to case across running, paused and queued siblings and choose a job title from the actual assignment.
-Use a short title with the deliverable first, for example `Goblins page | Nib, builder`.
+For example, `Goblins page | Nib, builder`.
 The manager uses the name in steering and updates but targets the verified child ID.
 Verify the title and direct link before sharing.
 Never replace the verified link, provider or model with a nickname.

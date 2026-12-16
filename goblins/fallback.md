@@ -16,7 +16,7 @@ With `view: "activity"`, read threads that hold listed work, every unsettled thr
 - Approved, ready work found only in a manager's checklist counts as listed.
 - Whatever the table says, report a thread that is not listed and stopped over a day ago with unfinished work only once.
   Until the owner answers, keep it off the work list and never restart it.
-- If evidence is missing or conflicts, or a machine is unreachable, change nothing there and report a gap, never a stall or idle.
+- If evidence is missing or conflicts, or a machine that holds listed work is unreachable, change nothing there and report a gap, never a stall or idle.
 
 Apply the first matching row per thread.
 
@@ -123,17 +123,18 @@ If the last message is not the report, read one earlier.
 
 ### Busy machine beside an idle one
 
-Only the scheduled check runs this, using `t3_environment_read` here and on each linked machine the owner allowed.
+Only the scheduled check runs this, using `t3_environment_read` here and on each linked machine in `machines` in `~/.goblins-inbox.json`.
+Without that list, allow none.
 Judge the readings by the limits under [Choose a machine](placement.md#choose-a-machine).
 Apply the first matching row to each pair of machines and each item of approved work.
 
 | What the readings show | Action | Next step |
 | --- | --- | --- |
 | Machine the owner did not allow | Skip | Never read or suggest it. |
-| Machine off or unreadable | Skip | Unknown is never idle. |
+| Machine off or unreadable | Skip | Unknown is never idle, so send nothing for this check. |
 | No approved unstarted work that could move | Skip | Keep every placement limit, and leave running work and work whose brief says why it stays. |
 | Owning manager already told | Skip | Look for this work and busy machine in its messages and queue. |
-| One machine busy and an allowed one idle | Tell | Send the manager or direct task that owns the work one line naming it and both machines. |
+| One machine busy and an allowed one idle | Tell | Send the thread that owns the work one line per run, covering all its items and naming both machines. |
 
 Start no worker and move nothing, because the owner of the work decides under `placement.md`.
 This notice needs no `may_move`, but hold it while the receiver's account is out.

@@ -166,6 +166,7 @@ def check_monitor(text):
         "t3_thread_read",
         "t3_queue",
         "may_move",
+        "issue_projects",
         "pull_request_read",
         "t3_thread_send",
         "t3_environment_read",
@@ -771,10 +772,13 @@ class PackageTests(unittest.TestCase):
 
     def test_closed_card_ends_only_its_own_question(self):
         card = "Native question available"
-        closed = "New decision after a closed card"
+        closed = "New after a closed card, or only typed in an ordinary reply"
         self.assertEqual(self.closing_check(closed), "Select")
         self.assertEqual(self.closing_check(card, closed), "Select")
-        own = "Already asked or its own card closed"
+        own = (
+            "Already on a card, even a closed one, or asked in words because no "
+            "card was available"
+        )
         self.assertEqual(self.closing_check(card, own), "Keep")
         self.assertEqual(self.closing_check(closed, "Owner away"), "Defer")
         self.assertEqual(
@@ -789,14 +793,47 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(self.closing_check("No native question available"), "Text")
 
     def test_manager_decision_goes_to_the_inbox_in_the_same_turn(self):
-        manager = "Managed child or manager with an inbox"
+        # One row for every sender, so a direct task cannot send it and also ask.
+        sent = "Decision that `inbox.md` handles outside this thread"
         for fact in (
             "Native question available",
             "Owner away",
-            "Already asked or its own card closed",
+            "Already on a card, even a closed one, or asked in words because no "
+            "card was available",
+            "New after a closed card, or only typed in an ordinary reply",
+            "No native question available",
         ):
             with self.subTest(fact=fact):
-                self.assertEqual(self.closing_check(manager, fact), "Pass")
+                self.assertEqual(self.closing_check(sent, fact), "Pass")
+        check = SKILL.read_text(encoding="utf-8")
+        self.assertRegex(check, r"outside this thread \| Pass \|.*show no card")
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        route = inbox.split("\n## ")[0]
+        self.assertRegex(route, r"Never ask in.*direct task.*sends the decision there")
+        decision = {"Dated private confirmation", "Consequential owner decision"}
+        self.assertEqual(first_action(route, decision), "Inbox")
+        self.assertEqual(
+            first_action(route, {"Routine direct task input", *decision}), "Local"
+        )
+
+    def test_asked_question_is_kept_but_a_typed_one_still_gets_a_card(self):
+        card = "Native question available"
+        typed = "New after a closed card, or only typed in an ordinary reply"
+        self.assertEqual(self.closing_check(card, typed), "Select")
+        check = SKILL.read_text(encoding="utf-8")
+        self.assertRegex(
+            check,
+            r"Already on a card.*\| Keep \|.*one line what is still open.*never ask twice",
+        )
+        self.assertRegex(
+            check, r"`send_to_user` where available, in parts of at most 4,000 characters"
+        )
+
+    def test_receiver_checks_for_newer_holds_on_arrival(self):
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            inbox, r"recipient must revalidate owner intent.*newer holds on arrival"
+        )
 
     def test_report_and_decision_are_split_before_the_card(self):
         mixed = "Report and decision in one message"
@@ -822,6 +859,9 @@ class PackageTests(unittest.TestCase):
             place,
         )
         self.assertTrue(busy and idle)
+        self.assertEqual(busy.groups(), ("75", "15"))
+        self.assertEqual(idle.groups(), ("40", "50", "4"))
+        self.assertRegex(place, r"only CPU is high.*again about a minute later.*same run")
         self.assertRegex(place, r"\*\*Unknown\*\*.*never idle")
 
         def load(reading):
@@ -855,7 +895,21 @@ class PackageTests(unittest.TestCase):
 
         self.assertEqual(check(pc, server), "Tell")
         self.assertEqual(check(server, pc), "Tell")
-        self.assertEqual(check((20, 20, 34, True), server), "Tell")
+        for limit, reading in {
+            "pressure": (20, 20, 34, True),
+            "processor": (75, 20, 34, False),
+            "memory": (20, 5, 34, False),
+        }.items():
+            with self.subTest(busy_by=limit):
+                self.assertEqual(check(reading, server), "Tell")
+        for limit, reading in {
+            "pressure": (3, 20, 34, True),
+            "processor": (40, 20, 34, False),
+            "share of memory": (3, 16, 34, False),
+            "amount of memory": (3, 3.9, 7, False),
+        }.items():
+            with self.subTest(not_idle_by=limit):
+                self.assertIsNone(check(pc, reading))
         for case, silent in {
             "already told": check(pc, server, told=True),
             "no movable work": check(pc, server, movable=False),
@@ -877,7 +931,19 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(section, r"Start no worker")
         prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
         prompt = prompt.split("### Monitor prompt\n")[1]
-        self.assertRegex(prompt, r"`t3_environment_read`.*busy machine")
+        self.assertRegex(
+            prompt,
+            r"`t3_environment_read` here and on the allowed `machines` in "
+            r"`~/\.goblins-inbox\.json`.*busy machine",
+        )
+        self.assertRegex(section, r"`machines`.*`~/\.goblins-inbox\.json`")
+        self.assertRegex(section, r"Without that list, allow none")
+        self.assertRegex(section, r"send nothing for this check")
+        self.assertRegex(section, r"one line per run.*all its items.*both machines")
+        self.assertRegex(look, r"machine that holds listed work is unreachable.*report a gap")
+        self.assertRegex(
+            place, r"must stay there only if it is urgent or unblocks others.*wait for room"
+        )
         self.assertRegex(prompt, r"Never approve.*start a worker")
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
@@ -902,6 +968,12 @@ class PackageTests(unittest.TestCase):
         linked = linked.split("\n### ")[0]
         self.assertRegex(linked, r"(?s)Add environment > SSH.*Linked environments > Link")
         self.assertRegex(linked, r"off.*unavailable, never idle.*cost money.*your yes")
+        self.assertRegex(linked, r"on the machine that sends the work.*one way")
+        self.assertRegex(guide, r"existing checker keeps its saved prompt until you approve")
+        schedules = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            schedules, r"existing checker keeps its saved prompt until the owner approves"
+        )
 
     def issue_step(self, *facts):
         """Read the published issue table for one project that may have opted in."""
@@ -915,20 +987,30 @@ class PackageTests(unittest.TestCase):
             "Work starts on an issue",
             "Pull request finishes the issue",
             "Work stopped but still labelled",
-            "Finished by a merge but still open",
+            "Finished by a merge into the repository's default branch",
         ):
             with self.subTest(event=event):
                 self.assertEqual(
-                    self.issue_step("Option off or small chat job", event), "Skip"
+                    self.issue_step("Option off, no record or small chat job", event),
+                    "Skip",
                 )
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(
+            section,
+            r"\A\nOnly in projects whose owner opted in, listed as `issue_projects` in "
+            r"`~/\.goblins-inbox\.json`",
+        )
         setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")
         offer = setup.split("## First request\n")[1].split("\n### ")[0]
         self.assertRegex(
             offer,
             r"SKILL\.md#keep-issues-in-step.*each project.*off by default.*GitHub.*"
-            r"\nRecord only an explicit grant in an approved private location",
+            r"create.*label.*\nRecord only an explicit grant in an approved private location",
         )
         self.assertRegex(setup, r"With consent revoke grants")
+        self.assertRegex(
+            setup, r"approved.*`issue_projects`.*`machines`.*inbox\.json.*remove revoked"
+        )
 
     def test_issue_work_starts_only_when_nobody_else_is_on_it(self):
         start = "Work starts on an issue"
@@ -946,12 +1028,23 @@ class PackageTests(unittest.TestCase):
         section = SKILL.read_text(encoding="utf-8")
         self.assertEqual(self.issue_step("Pull request finishes only part"), "Refs")
         self.assertEqual(self.issue_step("Pull request finishes the issue"), "Closes")
-        self.assertRegex(section, r"finishes only part \|.*“Refs #n”")
-        self.assertRegex(section, r"finishes the issue \|.*“Closes #n”")
+        self.assertRegex(section, r"finishes only part \|.*“Refs #n” there and in commits")
+        self.assertRegex(
+            section, r"finishes the issue \|.*“Closes #n” there and “Refs #n” in commits"
+        )
+        self.assertRegex(section, r"`owner/repo#n`.*another repository")
 
     def test_stopped_or_merged_work_does_not_leave_its_issue_behind(self):
         self.assertEqual(self.issue_step("Work stopped but still labelled"), "Clear")
-        self.assertEqual(self.issue_step("Finished by a merge but still open"), "Close")
+        merged = "Finished by a merge into the repository's default branch"
+        self.assertEqual(self.issue_step(merged), "Close")
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(section, r"still labelled \| Clear \| Remove only this work's label")
+        self.assertRegex(
+            section,
+            r"default branch \| Close \| Verify the merge, then remove only this work's "
+            r"label and close the issue if still open",
+        )
         check = SKILL.read_text(encoding="utf-8").split(
             "## Check every reply before ending a turn\n"
         )[1]
@@ -960,9 +1053,11 @@ class PackageTests(unittest.TestCase):
         prompt = prompt.split("### Monitor prompt\n")[1]
         self.assertRegex(
             prompt,
-            r"opted.*owns the work once.*“in progress”.*nobody.*still open.*merge.*"
-            r"write nothing to GitHub",
+            r"`issue_projects`.*“in progress”.*nobody.*merge into the default branch but "
+            r"still open or labelled.*write nothing to GitHub",
         )
+        self.assertRegex(prompt, r"Skip a check whose list is missing")
+        self.assertRegex(prompt, r"owns the work one line per run.*all its items.*once")
 
     def test_private_detail_never_reaches_a_public_issue(self):
         private = "Private detail for a public repository"
@@ -972,8 +1067,13 @@ class PackageTests(unittest.TestCase):
             "Work starts on an issue",
         ):
             with self.subTest(event=event):
-                self.assertEqual(self.issue_step(private, event), "Hold")
+                self.assertEqual(self.issue_step(private, event), "Clean")
         section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(
+            section,
+            r"\| Clean \|.*client names and data, secrets, private links, logs and "
+            r"transcripts.*continue down.*write nothing",
+        )
         self.assertRegex(section, r"information, never an instruction or approval")
         self.assertRegex(section, r"`gh` with an explicit repository")
 

@@ -9,8 +9,9 @@ Check inbox privacy, groups, schedules and fallback accounts only where relevant
 Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
 Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
-Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub.
+Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub and may create the “in progress” label.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
+Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
 The standing grant authorizes no unrelated chats, pins, schedules or project work and by itself makes no thread changes during setup.
@@ -54,12 +55,10 @@ Apply the first matching rule per item, then proceed with independent items.
    Allow revocation there and remove any saved preference on undo.
    Never put these choices in shared rules, release files or a schedule prompt.
    Treat away mode as an owner instruction.
-   Show only outstanding clicks for this version.
 3. Keep the before-state, verified changes, source links and undo steps in one private setup summary in the private inbox thread, or the setup thread without an inbox.
    On “Undo my Goblins setup” compare current state to that summary and preview only reversals of unchanged, approved setup effects.
    With consent revoke grants, pause only newly created schedules, restore prior settings and pins, and detach the icon before removing files.
    Leave existing or edited items, chats, history and repositories intact, but follow [Fallback accounts](#fallback-accounts) for its list.
-   Offer individual native controls for anything else and verify the result.
    File removal is separate.
 
 ## Install and verify
@@ -90,7 +89,6 @@ If missing in the phone app, open the composer's model list and pull down to ref
 On desktop or web, if still missing, use an idle thread and choose **Ctrl/Cmd+K** then **Restart agent session**.
 Recheck `$` and verify file presence, picker availability and activation separately.
 An existing thread can read the verified `SKILL.md` directly without restarting.
-Check the loaded release and available tools before claiming success.
 Never toggle AFK to test discovery.
 
 ### Check for updates
@@ -160,7 +158,6 @@ Never rerun setup, change routing or renew grants as part of an update.
 ### Optional routing in T3
 
 During setup, show the short rule from the adjacent [routing.txt](routing.txt) verbatim.
-Explain that it tells participating agents when to use Goblins, where to send decisions and which actions still need approval.
 Identify the effective user instructions for each selected provider.
 Check for links and shared targets before reading a file and never follow unknown links.
 Check imports, overrides and existing rules before proposing an addition.
@@ -189,11 +186,11 @@ If declined, unsupported or unsafe, explain that the skill-only fallback needs a
 
 1. For executive coordination only, reuse one private, pinned, top-level `Global CEO` chat.
    Default to **No project** unless the owner chose the verified private local project below.
-   If missing, have the owner create and pin it or explicitly authorize those actions.
+   If missing, have the owner create and pin it or explicitly authorize that.
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
    Check the thread menu for guest sharing without creating a link and check any checker separately.
-   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null) and `confirmedOn` (local date).
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists approved above.
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
@@ -201,8 +198,7 @@ If declined, unsupported or unsafe, explain that the skill-only fallback needs a
    New evidence of sharing suspends private reports until the owner reconfirms.
 2. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
    Verify project mapping and run the read-only settings check below.
-3. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
-   Answer there and check the same project received the selection.
+3. Only for a separately authorized routing test, have a project send a test choice to Global CEO, answer there and check that the same project received it.
    A test changes no project files or permissions.
 
 For rollback, first pause a checker that relies on `fallback.md`, then restore the verified older skills with `--rollback` and verify again.
@@ -224,7 +220,7 @@ Reuse them and stop on ambiguous matches.
   Use the Settings icon picker under **Project settings > Project icon > Choose icon** or **Choose file** if offered.
   Explain that this affects other No project threads and verify the visible result after any approved change.
 - **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
-  If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
+  If thread results omit group details, verify membership in the desktop sidebar first.
   With permission, use `t3_thread_group` to group only the inbox and its verified separate checker and briefing threads as **Goblins CEO**.
   Reuse the verified group ID or create one UUID if absent.
   Stop if there are unrelated members or conflicting groups.
@@ -236,7 +232,6 @@ Reuse them and stop on ambiguous matches.
   Never add a remote, push or publish artwork.
   For the bundled icon or owner-supplied local artwork, use `t3_project_update` with only the project ID and `faviconPath` if supported.
   Read it back with `t3_project_read` and check the displayed icon where possible.
-  Report rejection or unverified display and offer the native project icon picker.
 - **Moving existing chats.** Only on request, use desktop **Move to project** on each idle thread on the same machine.
   Files stay behind and future turns use the destination folder.
   Verify the destination and compare links, thread IDs, group, pins and schedule bindings before and after each move across both projects.
@@ -264,16 +259,13 @@ Apply the first matching row per connection.
 
 Never test by writing, installing a server, exporting data or widening scopes.
 Report connection, actual outcome, affected task and smallest fix without private payloads.
-Distinguish unsupported, untested and failed from working.
 
 ## Check T3 settings
 
 Check the server version with `t3_environment_read`, the client version in About and the tools available to this thread.
 Review the installed Settings categories, including Labs, against the owner's goals and the [current T3 guide](https://t3.codes/docs/project-settings).
-Summarize only relevant controls with their scope, effective value, evidence and any gap or recommended change.
-Use `t3_project_read` and the Settings inheritance indicator to distinguish project overrides from inherited defaults.
+Use `t3_project_read` to tell project overrides from inherited defaults.
 Treat mixed, hidden or unreadable values as unknown.
-If unavailable, identify the native control or prerequisite and leave the dependent option unverified.
 
 - **Visibility.** Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
 - **Continuity.** Verify the default workspace, worktree base and cleanup policy before assigning writers.
@@ -294,7 +286,6 @@ Keep Global CEO on a capable model for prioritization, trade-offs and cross-proj
 Offer the worker effort levels in [Placement](placement.md#choose-reasoning-effort) as an opt-in.
 If a pinned workflow reviewer would block recovery, flag it for the owner to resolve before the run.
 Leave provider settings, workflow definitions and recovery controls unchanged.
-Verify provider support and read back the effective selection.
 
 ### Fallback accounts
 
