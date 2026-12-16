@@ -519,7 +519,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
         expected = COMPANIONS if has_custom else ""
-        count = 14
+        count = 18
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -546,7 +546,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
             expected = SKIPPED_CLAUDE
-            count = 7
+            count = 9
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
@@ -735,7 +735,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 55)
+        self.assertEqual(len(self.skills), 57)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")
