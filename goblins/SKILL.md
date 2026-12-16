@@ -97,7 +97,7 @@ If the path is unverified, hold that dispatch and report the gap locally.
 Check the receiver's account first under `fallback.md`.
 A hold never waits for either check.
 Without a verified path send it without the load line.
-If the account is out, switch and send together.
+If the account is out and no turn is paused, switch and send together.
 If that fails, deliver it once there is room.
 For a paused turn, queue it once under `inbox.md`.
 Either way tell the owner at once that it has not taken effect and T3 may resume the old work at the reset.
@@ -272,7 +272,7 @@ Apply the first matching row to each open item without bypassing gates.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
+| Owner action required | Report | Notify Global CEO immediately, including any question asked only in this thread, and leave the action at source. |
 | PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
 | Dependency, retry or delivery pending | Track | Confirm the next event and avoid duplicate dispatch. |
 | Worker dispatch impossible | Report | Tell Global CEO immediately what prevents it and keep the follow-up. |

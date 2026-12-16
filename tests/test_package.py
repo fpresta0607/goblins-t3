@@ -904,6 +904,7 @@ class PackageTests(unittest.TestCase):
             r".*running workers continue"
             r".*answering an open question may let the old work continue",
         )
+        self.assertRegex(entry, r"out and no turn is paused, switch and send together")
         self.assertRegex(entry, r"For a paused turn, queue it once under `inbox.md`")
         self.assertNotIn("neither gets through", hold)
         self.assertRegex(hold, r"`thread_not_sendable`.*Claude turn is paused.*queue")
@@ -917,9 +918,11 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(entry, r"before dispatch, except the clear part of a hold")
         self.assertRegex(
             look,
-            r"(?s)withdrew permission for is \*\*Waiting\*\* once the stop is read\."
+            r"(?s)withdrew permission for is \*\*Waiting\*\* once its thread and every"
+            r" unfinished worker it covers have read the stop\."
             r".*Until then report the stop as not in effect"
-            r".*switches it except to deliver the stop",
+            r".*switches it except to deliver the stop, and never a paused turn"
+            r" without the owner's permission",
         )
 
     def test_hold_rule_reads_the_same_everywhere(self):
@@ -1176,6 +1179,11 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(report, r"each open item without bypassing gates")
         self.assertRegex(report, rf"{ready}.*named worker.*verify dispatch")
+        self.assertRegex(
+            report,
+            r"Owner action required \| Report \| Notify Global CEO immediately,"
+            r" including any question asked only in this thread",
+        )
         for gate in ("Owner action required", "Worker dispatch impossible"):
             self.assertRegex(report, rf"{gate}.*Global CEO immediately")
         self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
