@@ -50,7 +50,7 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 | --- | --- | --- |
 | Simple inbox question | Answer | Apply the inbox lookup rules first, even for one lookup. |
 | No owner request | Stop | Never promote or create a manager from a status report or setup scan. |
-| Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch. |
+| Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch, except the clear part of a stop. |
 | Direct project work | Direct | Reuse the verified task thread for that feature or PR, including small tasks. |
 | Verified active manager | Reuse | Send to the active top-level `Manager: <project>` even when a task thread holds live work. |
 | Verified settled manager | Reuse | A message reopens the thread without changing who owns the project. |
@@ -62,7 +62,6 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 For promotion, use `t3_thread_update` with `action: "rename"` on the verified thread ID to change only the title to `Manager: <project>`.
 Use `t3_thread_read` to confirm the same thread ID, project, top-level status, exact title, link and live work before sending.
 If the change or readback is uncertain, stop and reconcile without launching a replacement.
-Give the manager the verified live work links so it can continue existing assignments without duplicating them.
 
 | Situation | What to do |
 | --- | --- |
@@ -96,7 +95,10 @@ Verify the readable Goblins `SKILL.md` on the receiving machine for its provider
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 If the path is unverified, hold that dispatch and report the gap locally.
 Check the receiver's account first under `fallback.md`.
-A hold never waits for either check. Without a verified path send it without the load line, and if the account is out, switch and send together or report at once that it did not arrive.
+A hold never waits for either check.
+Without a verified path send it without the load line.
+If the account is out, switch and send together.
+If that fails or the turn is paused, tell the owner at once that it has not taken effect and T3 may resume the old work at the reset, and deliver it once there is room.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
@@ -166,7 +168,7 @@ The waiting manager writes the dependency in its own thread and asks the produci
 Both record what is waiting, the exact observable event that releases it, who sends the notice and who receives it.
 The producer confirms those terms in a reply, checks for an event that already happened and sends the result or failure once with scoped evidence.
 For example, “shipped” is unclear until both managers agree on a check such as downloading the named version and verifying its checksum.
-Sent or queued is not confirmation.
+An event that already happened counts as confirmation once proven, but sent or queued does not.
 Use the first matching row at intake, before ending a waiting turn and on each relevant native wake.
 
 | State | Action | Next step |
@@ -198,6 +200,7 @@ Apply the first matching row when a request arrives in any thread.
 | Owner explicitly requests it now | Include | Reconfirm scope and gates, even after final review starts, then rerun checks and review on the changed revision. |
 | New idea | Defer | Record it once for the next release and keep it out of the current handoff, however urgent an agent says it is. |
 
+Review the list after release.
 Neither urgency nor adding an item grants permission to publish.
 
 ## Verify the candidate
@@ -253,7 +256,6 @@ For plans, design comparisons and trade-offs, prepare the evidence in the projec
 Only the thread where the owner is reading renders an owner-facing page, and only the verified Global CEO thread renders its own view.
 Send the reading thread the verified absolute file path and height if accessible there, with the decision and source link.
 In it use `html_preview`, check the evidence and call `html_render` once.
-If preview fails, check a local screenshot and still try rendering.
 If rendering fails, give a text summary and say the visual is missing.
 Use Scrawl only for explicitly requested annotations when its tools are available.
 

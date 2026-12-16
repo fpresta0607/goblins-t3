@@ -882,14 +882,42 @@ class PackageTests(unittest.TestCase):
         for expected in (
             r'If it queued.*`t3_queue`.*`action: "promote_to_steer"` once.*read back',
             (
-                r"`thread_not_sendable`.*waiting on a question"
+                r"waiting on a question.*`thread_not_sendable`"
                 r'.*`mode: "queue"`.*never answer'
             ),
-            r"neither gets through, report at once.*not taken effect",
             r"Never interrupt or restart.*without the owner's permission",
         ):
             with self.subTest(expected=expected):
                 self.assertRegex(hold, expected)
+
+    def test_stop_that_is_only_queued_is_reported_as_not_in_effect(self):
+        inbox = (PACKAGE / "inbox.md").read_text("utf-8")
+        entry = SKILL.read_text("utf-8")
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        hold = next(line for line in inbox.splitlines() if line.startswith("| Hold |"))
+        # The manager waits on a question and the queue send succeeds.
+        queued = hold.partition('`mode: "queue"`')[2]
+        self.assertRegex(queued, r"queued hold is not in effect until it is read")
+        self.assertRegex(
+            queued,
+            r"still queued or did not arrive, report at once.*not taken effect"
+            r".*answering an open question may let the old work continue",
+        )
+        self.assertNotIn("neither gets through", hold)
+        self.assertRegex(hold, r"`thread_not_sendable`.*Claude turn is paused.*queue")
+        self.assertRegex(
+            entry, r"(?s)account is out.*T3 may resume the old work at the reset.*room"
+        )
+        self.assertRegex(
+            inbox, r"manager passes a hold on to its running workers at once"
+        )
+        self.assertRegex(inbox, r"answer, including one in a correction, the recipient")
+        self.assertRegex(entry, r"before dispatch, except the clear part of a stop")
+        self.assertRegex(
+            look,
+            r"owner stopped or withdrew permission for is \*\*Waiting\*\*.*never"
+            r" unfinished.*switches it except to deliver the stop",
+        )
 
     def test_hold_rule_reads_the_same_everywhere(self):
         inbox = (PACKAGE / "inbox.md").read_text("utf-8")
@@ -919,8 +947,8 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(
             entry,
-            r"hold never waits.*without the load line.*account is out, switch and send"
-            r" together.*did not arrive",
+            r"(?s)hold never waits.*without the load line.*account is out.*switch and send"
+            r" together.*tell the owner at once.*not taken effect",
         )
         self.assertRegex(
             guide,
@@ -929,7 +957,7 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(
             (PACKAGE / "fallback.md").read_text("utf-8"),
-            r"owner put on hold is \*\*Waiting\*\*, never unfinished.*continue",
+            r"owner stopped or withdrew.* is \*\*Waiting\*\*, never unfinished.*continue",
         )
         for text in (inbox, entry, guide):
             self.assertNotRegex(text, r"(?i)urgent hold|corrections never")

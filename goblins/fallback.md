@@ -9,7 +9,7 @@ With `view: "activity"`, read threads that hold listed work, every unsettled thr
   It is **Working** while one of them runs, even after the manager's turn ends.
   A stopped worker's own work has nobody on it, even beside a healthy sibling.
 - A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
-- Work the owner put on hold is **Waiting**, never unfinished work, so nobody switches, returns or continues it.
+- Work the owner stopped or withdrew permission for is **Waiting**, never unfinished work, so nobody returns or continues it, or switches it except to deliver the stop.
 - Write **Working** only from this look, never an earlier report.
 - Approved, ready work found only in a manager's checklist counts as listed.
 - Whatever the table says, report a thread that is not listed and stopped over a day ago with unfinished work only once.

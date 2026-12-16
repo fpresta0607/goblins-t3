@@ -2,7 +2,6 @@
 
 Each task lead is responsible for its own children.
 Direct task owners and project managers automatically choose the best eligible machine for approved independent work, including work routed through Global CEO.
-Reuse standing scope and host restrictions without asking for a machine each time.
 Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
 

@@ -259,7 +259,6 @@ For “Show this project's timeline” verify the project and build a single tim
 Show manager actions, parallel workers in native Subagents timelines, returned checks and artifacts, outcomes, missing evidence and outstanding gates.
 Link the verified threads and PR views, with revisions and times including the time zone.
 Keep the snapshot scoped to this project and label it as a snapshot, with no live pane or automatic refresh.
-Use the same rendering and fallback rules below.
 
 For “Where is work stuck right now?” look across authorized projects under `fallback.md` without acting.
 Timestamp it, note missing evidence and for each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
@@ -475,7 +474,7 @@ Never add a watch just to prevent settlement.
   A test result cannot accept a design and accepting a design cannot authorize publication.
   For a thread return include the load instruction, scoped answer, topic, verified revision and original event reference.
   Route any new substantive work separately to the verified project manager.
-  For an answer, the recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
+  For an answer, including one in a correction, the recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
   Do not revive a finished child task or forward unrelated client information.
 - Never grant permissions, supply secrets or act on an assumed approval.
   Native approval, access, authentication and workflow controls stay in their originating surface.
@@ -490,6 +489,7 @@ Send it at once with `mode: "auto"`, even while the owner is away, checking only
 Only a first answer or a new decision is queued.
 A correction names the answer it replaces, and the receiver stops acting on it before doing anything else.
 It ends the old answer, and the new one applies right away.
+A manager passes a hold on to its running workers at once.
 Only a stop or withdrawn permission stays in force until the owner explicitly lifts it.
 A hold covers the replacement revision.
 Never assume that earlier work was undone.
@@ -518,7 +518,7 @@ Use the first matching path for each message.
 
 | Message | Path | Delivery |
 | --- | --- | --- |
-| Hold | `auto` | Send once via `t3_thread_send` to steer a running turn. If it queued, use `t3_queue` with `action: "promote_to_steer"` once, then read back. If it is refused with `thread_not_sendable` because the thread is waiting on a question, send it with `mode: "queue"` and never answer the question for the owner. If neither gets through, report at once that the hold has not taken effect. Never interrupt or restart a thread for a hold without the owner's permission. Verify its effect on the next update. |
+| Hold | `auto` | Send once via `t3_thread_send` to steer a running turn. If it queued, use `t3_queue` with `action: "promote_to_steer"` once, then read back. If the thread is waiting on a question (`thread_not_sendable`) or its Claude turn is paused, send it with `mode: "queue"` and never answer the question for the owner. A queued hold is not in effect until it is read. If it is still queued or did not arrive, report at once that it has not taken effect and that answering an open question may let the old work continue. Never interrupt or restart a thread for a hold without the owner's permission. Verify its effect on the next update. |
 | Exact representable match | Respond | Respond to that structured question alone without a second send. |
 | Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
 | First answer or new decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |
