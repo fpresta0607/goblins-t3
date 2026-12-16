@@ -403,6 +403,46 @@ class ScriptTests(unittest.TestCase):
                 self.assertEqual(original.read_bytes(), before)
                 self.assertTrue(output.samefile(original))
 
+    def test_regenerating_a_snapshot_preserves_other_hardlinked_copies(self):
+        self.source.write_text(json.dumps(SNAPSHOT), encoding="utf-8")
+        self.assertEqual(self.run_script(self.source, self.target).returncode, 0)
+        earlier = self.target.with_name("earlier.html")
+        earlier.hardlink_to(self.target)
+        before = earlier.read_bytes()
+
+        self.source.write_text(json.dumps(sample_data()), encoding="utf-8")
+        result = self.run_script(self.source, self.target)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("choose a separate .html file", result.stderr)
+        self.assertEqual(earlier.read_bytes(), before)
+        self.assertTrue(earlier.samefile(self.target))
+        self.target.unlink()
+        self.assertEqual(self.run_script(self.source, self.target).returncode, 0)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), page(sample_data()))
+        self.assertEqual(earlier.read_bytes(), before)
+
+    def test_output_linked_during_github_lookup_is_not_truncated(self):
+        self.source.write_text(json.dumps(scoped_data()), encoding="utf-8")
+        self.target.write_bytes(b"Previous snapshot")
+        earlier = self.target.with_name("earlier.html")
+        reader = github()
+
+        def collect(scopes):
+            earlier.hardlink_to(self.target)
+            return open_pulls(4)
+
+        reader.collect_open_pulls.side_effect = collect
+        with (
+            mock.patch.dict(sys.modules, {"github_pulls": reader}),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as errors,
+        ):
+            result = fill_status.main([str(self.source), str(self.target)])
+        self.assertEqual(result, 1)
+        self.assertIn("choose a separate .html file", errors.getvalue())
+        self.assertTrue(earlier.samefile(self.target))
+        self.assertEqual(earlier.read_bytes(), b"Previous snapshot")
+
     def test_script_loads_the_github_reader_only_for_a_chosen_scope(self):
         self.source.write_text(json.dumps(scoped_data()), encoding="utf-8")
         for source, count, warning in (
@@ -703,6 +743,15 @@ class CollectorIntegrationTests(unittest.TestCase):
         wrong_url = backend | {"project": "https://github.com/example/frontend"}
         failed = backend | {"passed": 2, "failed": 1}
         missing = failed | {"url": None}
+        clone_hints = [
+            missing | {"project": address}
+            for address in (
+                "git@github.com:example/backend.git",
+                "https://github.com/example/backend.git",
+                "ssh://git@github.com/Example/Backend.git",
+                "git+ssh://git@github.com:22/example/backend.git",
+            )
+        ]
         subpage = failed | {"url": backend["url"] + "/files"}
         alias = backend | {"project": "Backend service"}
         other = backend | {"project": "Other service"}
@@ -716,6 +765,8 @@ class CollectorIntegrationTests(unittest.TestCase):
                 [backend, wrong_url],
                 [missing, backend],
                 [backend, missing],
+                *([clone, backend] for clone in clone_hints),
+                *([backend, clone] for clone in clone_hints),
                 [subpage, backend],
                 [backend, subpage],
                 [wrong, backend],

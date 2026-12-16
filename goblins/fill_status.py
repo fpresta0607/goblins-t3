@@ -4,7 +4,9 @@ Only approved, non-sample snapshots use the signed-in GitHub account.
 """
 
 import json
+import os
 import re
+import stat
 import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -35,8 +37,9 @@ REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}/(?!\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}"
 )
 REPOSITORY_URL = re.compile(
-    r"(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:|https://api\.github\.com/repos/)"
-    rf"({REPOSITORY.pattern})(?:[/?#].*)?"
+    r"(?:(?:(?:https?|git)://)?(?:www\.)?github\.com/|git@github\.com:"
+    r"|(?:ssh|git\+ssh)://git@github\.com(?::22)?/|https://api\.github\.com/repos/)"
+    r"([^/?#]+/[^/?#]+)(?:[/?#].*)?"
 )
 PULL_URL = re.compile(
     r"https://github\.com/" + REPOSITORY.pattern + r"/pull/([1-9][0-9]{0,9})(?=$|[/?#])"
@@ -321,7 +324,9 @@ def read_listed_pulls(value: object) -> list[dict] | None:
             "checks": check_facts(pull, path),
         }
         if address := REPOSITORY_URL.fullmatch(row["PR_PROJECT"].casefold()):
-            row["PR_PROJECT"] = address[1]
+            repository = address[1].removesuffix(".git")
+            if REPOSITORY.fullmatch(repository):
+                row["PR_PROJECT"] = repository
         if pull.get("number") is not None:
             row["PR_NUMBER"] = str(read_count(pull["number"], f"{path}.number"))
         if pull.get("url") is not None:
@@ -851,9 +856,15 @@ def main(arguments: list[str]) -> int:
         return 2
     source, target = map(Path, arguments)
     try:
+        previous = target.lstat() if target.exists() else None
         if target.suffix.lower() != ".html" or (
-            target.exists()
-            and (target.samefile(TEMPLATE_PATH) or target.samefile(source))
+            previous
+            and (
+                not stat.S_ISREG(previous.st_mode)
+                or previous.st_nlink != 1
+                or target.samefile(TEMPLATE_PATH)
+                or target.samefile(source)
+            )
         ):
             raise InputError("output: choose a separate .html file")
         data = json.loads(
@@ -863,7 +874,16 @@ def main(arguments: list[str]) -> int:
             object_pairs_hook=read_unique_keys,
         )
         facts, show = build(data)
-        target.write_text(document(facts, show), encoding="utf-8", newline="\n")
+        content = document(facts, show).encode("utf-8")
+        # A lookup can take time. Check the open file before changing any bytes.
+        with target.open("r+b" if previous else "xb") as output:
+            current = os.fstat(output.fileno())
+            if current.st_nlink != 1 or (
+                previous and not os.path.samestat(previous, current)
+            ):
+                raise InputError("output: choose a separate .html file")
+            output.write(content)
+            output.truncate()
     except json.JSONDecodeError as error:
         print(f"input: invalid JSON on line {error.lineno}", file=sys.stderr)
         return 1
