@@ -34,16 +34,27 @@ For example, keep the selected time beside Retry but use the project's inline er
 ## Compare two layouts
 
 Compare two layouts and the reference side by side at equal scale on phone and desktop.
+In a full redesign, do this only for pages where two structures are really possible.
 Vary the reading order but use the same realistic copy, synthetic data and long labels.
 Check visual hierarchy by asking what stands out first and whether it leads to one primary action.
 Align text, vary type weight and leave more space between groups than within them.
 
 - In apps, keep feedback near the control and the decision beside its evidence.
-- On dashboards, align comparable figures and label units, period and baseline.
+- On dashboards, put amounts, totals included, in one right-aligned column and label units, period and baseline.
 - On websites, show the offering, support claims with evidence and check image loading and crops.
 
 Choose the clearer path and explain the trade-off.
 Only implement authorized changes using project components, accessible native controls and original artwork.
+
+## Tables, filters and dense screens
+
+Count the rows visible per screen and note the row height before and after.
+Give each row one strong weight, on what the user scans for.
+Make an active filter say what it shows and how to clear it.
+When tabs become filters, keep counts that need action in plain sight, such as overdue or on hold.
+Test the longest name, number and warning together at the narrowest width.
+After removing or moving anything, list what a person can no longer find and check it against each job they do.
+To settle a disagreement, compare clicks, tabs, sections and words before and after.
 
 ## React projects only
 

@@ -76,6 +76,18 @@ class DesignSkillTests(unittest.TestCase):
                 self.assertRegex(text, r"difference.*reason.*remove")
                 self.assertRegex(text, r"whole page or group, never only the changed")
 
+    def test_counts_hidden_by_a_filter_menu_are_caught(self):
+        skill = SKILL.read_text("utf-8")
+        section = skill.split("## Tables, filters and dense screens\n")[1].split("\n## ")[0]
+        for expected in (
+            r"tabs become filters, keep counts that need action in plain sight",
+            r"list what a person can no longer find and check it against each job",
+            r"active filter say what it shows and how to clear it",
+            r"longest name, number and warning together at the narrowest width",
+        ):
+            with self.subTest(expected=expected):
+                self.assertRegex(section, expected)
+
     def test_observation_leads_to_an_original_design_and_a_tested_choice(self):
         for requirement in (
             r"project's screens.*authorized template",
