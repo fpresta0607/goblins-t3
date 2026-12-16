@@ -478,7 +478,7 @@ Never add a watch just to prevent settlement.
   Check pending and queued delivery first and use exactly one return path.
   Without an open structured request, send the load instruction and only the scoped answer, topic and verified revision to the verified origin using the same automatic delivery.
   Route any new substantive work separately to the verified project manager.
-    For a still-open structured decision, inspect `t3_pending_request` with list and read, then use respond only if the owner's explicit answer maps exactly.
+  For a still-open structured decision, inspect `t3_pending_request` with list and read, then use respond only if the owner's explicit answer maps exactly.
   The recipient must revalidate the pending topic, revision and scope on arrival, including after a queue delay.
   Treat queued as sent once, never as resolution.
   Report delivery and end the turn under the dispatch rule above.

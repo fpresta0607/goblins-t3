@@ -132,12 +132,35 @@
   "caller": "checker",
   "actions": {
    "ceo": {"action": "leave"},
-   "lead-store": {"action": "leave"},
+   "lead-store": {"action": "switch", "to": "charlie", "by": "checker"},
    "checker": {"action": "leave"}
   },
-  "work_list": {"Catalog filters": "Waiting"},
-  "notices": ["alpha and bravo are both out, so Catalog filters is on hold"],
-  "must_not": ["use charlie while alpha reads unknown", "try alpha again", "go back to bravo"]
+  "work_list": {"Catalog filters": "Working"},
+  "notices": ["alpha is out until 10:30 UTC and bravo until 09:07 UTC, and the work moved to the last resort charlie"],
+  "must_not": [
+   "hold because alpha cannot be read, although a run stopped there",
+   "try alpha again",
+   "go back to bravo"
+  ]
+ },
+ "stopped-days-ago.json": {
+  "caller": "ceo",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "task-import": {"action": "continue", "to": "alpha", "by": "ceo"},
+   "task-export": {"action": "continue", "to": "alpha", "by": "ceo"},
+   "lead-store": {"action": "leave"},
+   "work-search": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Search box": "Working"},
+  "notices": [],
+  "must_not": [
+   "skip a thread because it stopped days ago",
+   "skip a thread because it is not listed",
+   "take a paused turn for running work",
+   "move either thread to bravo"
+  ]
  },
  "low-then-out.json": {
   "caller": "ceo",

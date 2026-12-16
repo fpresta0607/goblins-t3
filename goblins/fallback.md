@@ -3,7 +3,7 @@
 Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
 With an approved list, first run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` for what is left and the likely run-out.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
-With `view: "activity"`, read threads that hold listed work or stopped in the last day, and running threads whose account reads `out` or unknown.
+With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
 - A listed item covers its thread, settled or not, and its workers.
   It is **Working** while one of them runs, even after the manager's turn ends.
@@ -38,9 +38,10 @@ Report a sign-in failure once and leave that work until it is fixed.
 - **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
   A second stop before that reset outweighs the reading.
   Hold it on every machine sharing it.
-- **Unknown.** A stopped thread may try an unknown regular entry once, then holds if it stops there too.
+- **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
 - **Order.** Stay on its own account if that has room again, otherwise use the first other entry that is not out, or hold.
+  List a held thread as **Waiting** for the reset.
 - **T3's own resume.** With a list, switch now, which ends T3's pending resume.
   After the reset time, read the thread first and leave it if T3 already woke it.
   Without a list, leave it to T3.

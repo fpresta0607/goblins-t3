@@ -162,7 +162,6 @@ Report skips and failures, reconcile partial effects before retrying and never r
 For rollback preview `python -B install.py --agent <original providers> --bundle <original bundle> --rollback <verified old folder>` from the new package.
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
-Installed 0.2.2 and 0.2.3 copies lack these triggers until updated through the verified public install and reloaded.
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
 Preserve skipped profiles, custom companions and local edits.
 Leave user instructions unread and unchanged, including linked files and edited rules.
@@ -220,7 +219,7 @@ Make no other changes without separate approval.
    Answer there and check the same project received the selection.
    A test changes no project files or permissions.
 
-For rollback, restore the verified older skills with `--rollback` and verify again.
+For rollback, first pause a checker that relies on `fallback.md`, then restore the verified older skills with `--rollback` and verify again.
 Undo T3 setup changes separately.
 Preview `python -B install.py --uninstall` and repeat with `--apply` only after approval.
 After skill removal, the installer tries to remove intact rules recorded by older releases and restores prior text only when verified.

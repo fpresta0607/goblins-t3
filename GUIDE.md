@@ -484,6 +484,7 @@ Never pass an edited installation as the trusted previous release.
 For rollback to [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
 Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.5 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
+Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5, because its rules are not in those releases.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
@@ -875,7 +876,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
 
 - **Your list.** Put the accounts that can stand in for each other in order and mark any account to keep as a last resort.
   A stopped thread may try, once, an account whose limit can't be read.
-  Goblins uses the last resort only when every earlier account is confirmed out, so an account it can never read keeps the last resort closed.
+  Goblins uses the last resort only when every earlier account is confirmed out, by a reading or by a thread that stopped there.
   It never uses an account outside the list, bought credits or a pay-per-use provider.
 - **Same thread, same work.** A thread that failed on a usage limit moves to the next account and continues once.
   It keeps its conversation, worktree and uncommitted edits, and checks what already finished before doing more.
@@ -891,7 +892,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
   Recovery then waits for the reset or for you to message a working thread.
 - **What it can see.** Goblins reads Codex and Claude Code limits from their own commands without a model call.
-  Other providers and limits it does not recognise show as unknown, and an unknown reading never resumes paused work or uses the last resort.
+  Other providers and limits it does not recognise show as unknown, and an unknown reading alone never resumes paused work or uses the last resort.
 - **Settings to check.** In T3, choose an approved **Fallback model** for new threads and turn on automatic resume after usage limits.
   Agents cannot read either setting.
   A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.

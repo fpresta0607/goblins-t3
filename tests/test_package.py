@@ -1309,7 +1309,8 @@ class PackageTests(unittest.TestCase):
         for text in (ceo, manager, monitor):
             self.assertIn("`fallback.md`", text)
         self.assertRegex(monitor, r"only the one action its row gives")
-        self.assertRegex(monitor, r"Unconfirmed privacy limits.*never blocks an action")
+        self.assertRegex(monitor, r"sign of guest sharing.*never blocks an action")
+        self.assertNotIn("authorized local projects", monitor)
         self.assertRegex(monitor, r"`may_move` to true, otherwise report")
         self.assertRegex(monitor, r"Never approve, edit files.*other project action")
         self.assertRegex(monitor, r"Never read a child's final result")
@@ -1318,7 +1319,10 @@ class PackageTests(unittest.TestCase):
             r"covers its thread, settled or not, and its workers",
             r"even after the manager's turn ends",
             r"Global CEO owns managers and top-level task threads",
-            r"may try an unknown regular entry once, then holds",
+            r"may try an unknown regular entry once.*stop there proves it out until its reset",
+            r"every unsettled thread that stopped",
+            r"running threads.*not updated in the last hour",
+            r"held thread as \*\*Waiting\*\*",
             r"unknown reading never resumes paused work, ends a pause or opens a last resort",
             r"leave it if T3 already woke it",
             r"Sent messages are the only record.*same kind of message, account and reset",
