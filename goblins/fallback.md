@@ -3,7 +3,7 @@
 Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
 With an approved list, first run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` for what is left and the likely run-out.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
-With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
+With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
 - A listed item covers its thread, settled or not, and its workers.
   It is **Working** while one of them runs, even after the manager's turn ends.
@@ -11,6 +11,7 @@ With `view: "activity"`, read threads that hold listed work, every unsettled thr
 - A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
 - Write **Working** only from this look, never an earlier report.
 - Approved, ready work found only in a manager's checklist counts as listed.
+- If a thread is not listed and stopped over a day ago with unfinished work, report it once and restart it only if the owner asks.
 - If evidence is missing or conflicts, or a machine is unreachable, change nothing there and report a gap, never a stall or idle.
 
 Apply the first matching row per thread.

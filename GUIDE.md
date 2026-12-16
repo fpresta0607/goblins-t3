@@ -881,6 +881,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
 - **Same thread, same work.** A thread that failed on a usage limit moves to the next account and continues once.
   It keeps its conversation, worktree and uncommitted edits, and checks what already finished before doing more.
   Idle threads stay where they are until someone messages them.
+  A thread that stopped over a day ago and was never on the work list is only reported, so dropped work does not restart by itself.
 - **Before an account runs out.** Goblins tells you once when a readable account is low and when it may run out.
   That estimate uses your average pace since the last reset, so it runs late when work speeds up.
   At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.

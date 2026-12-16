@@ -1321,6 +1321,8 @@ class PackageTests(unittest.TestCase):
             r"Global CEO owns managers and top-level task threads",
             r"may try an unknown regular entry once.*stop there proves it out until its reset",
             r"every unsettled thread that stopped",
+            r"settled ones that stopped in the last day or since Global CEO's previous turn",
+            r"not listed and stopped over a day ago.*report it once.*only if the owner asks",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
             r"unknown reading never resumes paused work, ends a pause or opens a last resort",

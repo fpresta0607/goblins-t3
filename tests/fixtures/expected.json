@@ -147,19 +147,20 @@
   "caller": "ceo",
   "actions": {
    "ceo": {"action": "leave"},
-   "task-import": {"action": "continue", "to": "alpha", "by": "ceo"},
-   "task-export": {"action": "continue", "to": "alpha", "by": "ceo"},
+   "task-import": {"action": "report", "by": "ceo"},
+   "task-export": {"action": "report", "by": "ceo"},
    "lead-store": {"action": "leave"},
    "work-search": {"action": "leave"},
    "checker": {"action": "leave"}
   },
   "work_list": {"Search box": "Working"},
-  "notices": [],
+  "notices": ["Import fix and Export labels stopped on Dec 30 and were never listed, so they wait for the owner to say whether to restart them"],
   "must_not": [
    "skip a thread because it stopped days ago",
    "skip a thread because it is not listed",
    "take a paused turn for running work",
-   "move either thread to bravo"
+   "restart either thread without being asked",
+   "skip Import fix because T3 settled it"
   ]
  },
  "low-then-out.json": {
