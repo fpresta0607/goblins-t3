@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 import release
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = "irm https://goblins.siqstack.com/install.ps1 | iex"
@@ -39,8 +39,9 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
-UPDATE = f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
+HELPERS = {"goblins/fill_status.py", "goblins/github_pulls.py"}
+AFK = "afk/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
 INSTRUCTIONS = (
@@ -380,12 +381,13 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.addCleanup(folder.unlink)
         self.assertTrue(folder.samefile(target))
 
-    def missing_folders(self, linked_skills=()):
+    def missing_folders(self, linked_skills=(), *, previous=False):
         return sorted(
             {
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
                 for name in self.skills
+                if not previous or name != AFK
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (folder / name).parents
                 if self.home in parent.parents and not parent.exists()
@@ -420,9 +422,11 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             existing.parent.mkdir(parents=True)
             existing.write_bytes(b"Pre-existing companion")
             self.custom[existing] = existing.read_bytes()
-        folders = self.missing_folders(linked_skills)
+        folders = self.missing_folders(linked_skills, previous=True)
         for folder in (self.shared, self.claude):
             for name, content in (self.skills | PREVIOUS).items():
+                if name in HELPERS or name == AFK:
+                    continue
                 path = folder / name
                 is_linked = path.parent.name in linked_skills
                 if path in self.custom or (is_linked and folder == self.claude):
@@ -443,15 +447,18 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.custom[edited] = edited.read_bytes()
         return state
 
-    def assert_installed(self, state, *, should_skip_claude=False):
+    def assert_installed(self, state, *, should_skip_claude=False, is_sparse=False):
         for folder in (self.shared, self.claude):
             if should_skip_claude and folder == self.claude:
                 continue
+            expected = dict(self.skills)
+            if is_sparse and folder == self.shared:
+                del expected[AFK]
             self.assertEqual(
                 {path for path in folder.rglob("*") if path.is_file()},
-                {folder / name for name in self.skills},
+                {folder / name for name in expected},
             )
-            for name, content in self.skills.items():
+            for name, content in expected.items():
                 path = folder / name
                 self.assertEqual(
                     path.read_bytes(), self.custom.get(path, content), path
@@ -515,7 +522,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         has_custom = scenario not in ("managed", "custom Claude")
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
-        expected = COMPANIONS + UPDATE if has_custom else UPDATE
+        expected = COMPANIONS if has_custom else ""
+        count = 13 if has_custom else 14
+        providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
             rules.write_bytes(
@@ -540,21 +549,31 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
-            expected = (
-                SKIPPED_CLAUDE
-                + f"Update Goblins {VERSION} for Codex (4 skill files and a private receipt).\n"
-            )
+            expected = SKIPPED_CLAUDE
+            count = 7
+            providers = "Codex"
 
         for folder in (self.shared, self.claude):
+            if not (should_skip_claude and folder == self.claude) and not (
+                has_custom and folder == self.shared
+            ):
+                state["folders"].append(
+                    (folder / "afk").relative_to(self.home).as_posix()
+                )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
+        state["folders"].sort()
+        expected += f"Update Goblins {VERSION} for {providers} ({count} skill files and a private receipt).\n"
         self.run_pipeline(
-            expected + VERIFIED + PRESERVED + NEXT_STEP,
+            expected + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
+            answer="yes\n",
             is_update=scenario in ("edited", "redirected Codex"),
             probe=probe,
         )
-        self.assert_installed(state, should_skip_claude=should_skip_claude)
+        self.assert_installed(
+            state, should_skip_claude=should_skip_claude, is_sparse=has_custom
+        )
         if should_skip_claude:
             self.assertEqual(self.snapshot(self.claude.parent), previous_claude)
             self.assertEqual(self.snapshot(custom), previous_custom)
@@ -568,7 +587,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.assertEqual(self.snapshot(self.profile), installed)
 
     def check_linked_upgrade(self):
-        personal = set(release.companions("essentials")) - {"rea-design"}
+        personal = set(release.companions("essentials")) - {"rea-design", "afk"}
         self.assertEqual(len(personal), 16)
         linked_skills = personal | {"goblins", "local-notes", "local-tools"}
         self.shared.mkdir(parents=True)
@@ -594,12 +613,22 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(4 skill files and a private receipt).\n"
+            "(6 skill files and a private receipt).\n"
         )
         self.run_pipeline(kept + update + VERIFIED + PRESERVED + NEXT_STEP)
 
         installed = self.snapshot(self.profile)
-        self.assertEqual(installed.keys(), before.keys())
+        self.assertEqual(
+            installed.keys(), before.keys() | {self.shared / name for name in HELPERS}
+        )
+        for name in HELPERS:
+            self.assertEqual(installed[self.shared / name][-1], self.skills[name])
+            key = f".agents/skills/{name}"
+            state["files"][key] = {
+                "aliases": [key, f".claude/skills/{name}"],
+                "digest": sha256(self.skills[name]).hexdigest(),
+                "prior": None,
+            }
         for name, previous in PREVIOUS.items():
             path = self.shared / name
             self.assertNotEqual(previous, self.skills[name])
@@ -689,7 +718,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 52)
+        self.assertEqual(len(self.skills), 55)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt")

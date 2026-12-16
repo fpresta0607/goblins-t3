@@ -11,7 +11,7 @@ Goblins is an independent, unofficial project for T3 Code.
 ## Install
 
 Run the same command to install Goblins or update it.
-A new install offers 44 companion skills, an icon and a status template alongside Goblins.
+A new install offers 45 companion skills, an icon, a status template and two dashboard helpers alongside Goblins.
 
 You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
 Review the detected providers and choose `yes` to install the skills or `details` to see the files first.
@@ -20,17 +20,17 @@ Install and update leave your personal instructions alone.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/install.sh) && bash -c "${script:?Empty Goblins download}")
+(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh) && bash -c "${script:?Empty Goblins download}")
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.3/install.sh) installer for **0.2.3**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3) and [install it manually](GUIDE.md#preview-and-install).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.sh) installer for **0.2.4**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4) and [install it manually](GUIDE.md#preview-and-install).
 
 ## First request
 
@@ -82,9 +82,12 @@ Questions use the session's native controls or plain text.
 
 Choose the parts you want in [guided setup](GUIDE.md#what-setup-can-do).
 You can work directly or pin a private **Global CEO** thread for decisions.
-In that inbox, ask **“Show Global CEO”** for your next actions, all managers, diagnostics and open pull requests.
-An optional [GitHub usage summary](GUIDE.md#private-github-usage) is available only in that private inbox.
-If you're away, the inbox holds questions together until you return.
+Ask **“Show Global CEO”** in that inbox to see what needs you, open pull requests and machine status.
+You can opt into account limits and a [GitHub cost summary](GUIDE.md#private-github-usage) separately.
+
+With Goblins loaded, type **AFK on** to hold questions and **AFK off** to catch up.
+You can [reply while away](GUIDE.md#away-mode) without turning AFK off.
+Typing the words works independently of T3’s skill menu.
 
 In T3, setup can show you the optional [routing rule](goblins/routing.txt) that tells agents when to use Goblins.
 It asks before adding the rule and leaves [shared, linked or edited instructions](GUIDE.md#optional-routing-in-t3) for you to review.
@@ -93,9 +96,14 @@ T3 handles execution, worktrees, questions and approvals.
 
 ## Update
 
-Run the [install command](#install) again.
+With Goblins 0.2.4 or later loaded, ask **“Is Goblins up to date?”** for a read-only check.
+Say **“Update Goblins”** to review the changes before approving installation.
+An approved daily briefing can mention a new release once.
+It never installs updates.
+
+If you have 0.2.2 or 0.2.3, run the current [install command](#install) first and reload Goblins.
 The installer still accepts `update`.
-If a saved command names an older release, use the command above to get 0.2.3.
+Saved commands that name an older release still download that version.
 Remove routing and instruction alias options from older scripts.
 See the [upgrade guide](GUIDE.md#update-and-roll-back) for manual installs or rollback.
 
@@ -114,5 +122,6 @@ Removal keeps pre-existing skills and leaves T3 conversations, settings and sche
 ## Credits
 
 Built for [T3 Code](https://t3.codes/) by SIQstack.
-The companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md), [Theo Browne’s tstack](companions/tstack/CATALOG.md) and [morluto’s REA](companions/rea/rea-design/SKILL.md).
+The bundled [AFK shortcut](companions/goblins/afk/SKILL.md) uses the same away rules as Goblins.
+The other companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md), [Theo Browne’s tstack](companions/tstack/CATALOG.md) and [morluto’s REA](companions/rea/rea-design/SKILL.md).
 See the [license](LICENSE) and [guide](GUIDE.md) for attribution, optional tools and the complete setup.

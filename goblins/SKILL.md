@@ -1,11 +1,11 @@
 ---
 name: goblins
-description: Set up Goblins in T3 Code, place approved parallel work across local and linked machines from direct tasks or managers, coordinate project threads, or use a private inbox for decisions, priorities, briefings and missed failures.
+description: Set up, check or update Goblins in T3 Code, place approved parallel work across local and linked machines from direct tasks or managers, coordinate project threads, or use a private inbox for decisions, priorities, briefings and missed failures. Handle AFK, AFK on, AFK off, I'm away, stepping out and I'm back.
 ---
 
 # Goblins for T3 Code
 
-Release `0.2.3`.
+Release `0.2.4`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -19,14 +19,16 @@ Work directly in the verified project thread without a required manager or inbox
 Global CEO routes substantive work to the verified project manager before investigating and stays available for other requests.
 Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
-While the owner is away, route work but hold questions together until their return.
+Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
+Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
+While away, keep routing approved work and hold questions until the owner's explicit return.
 Do not infer permission for new chats, provider changes, publication, merge or schedules.
 
 Read only the relevant file next to this skill, when its trigger applies.
 
-- [Setup](setup.md) for “Set up Goblins”, connections, upgrades, provider discovery, settings and undo.
+- [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, connections, provider discovery, settings and undo.
 - [Placement](placement.md) before assigning workers or handling a dependency, failure, retry or wake.
-- [Inbox](inbox.md) on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
+- [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
 
 If a required reference is absent or belongs to a different installation, hold only the affected operation.
@@ -90,6 +92,7 @@ Leave other work untouched.
 
 Prepend the instruction below to `t3_thread_send` work briefs, including manager requests, steering, child tasks, reviews, handoffs and follow-ups.
 Never add a path to a minimal privacy notice.
+For an AFK control send only the reference and control specified in the inbox rules, without a work brief or path.
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 Never assume the sender's path or a default applies.
@@ -105,6 +108,8 @@ On receipt, read that file before acting and report a missing or conflicting cop
 
 Follow project instructions and read relevant skills before use.
 Answer quick questions and use a requested skill directly when one session suffices.
+Before substantial work, quote the owner's exact words separately where privacy permits.
+Label agent suggestions and assumptions as undecided.
 Choose the smallest fitting planning step only when needed.
 Check each optional companion individually before using it, even on a full installation.
 If installed, use `ask-matt` to choose the smallest useful process.
@@ -124,6 +129,7 @@ Apply the first matching row per deliverable and explain any choice to run seque
 
 | Work | Action | Next step |
 | --- | --- | --- |
+| Undecided change to scope, pricing, payment terms or deliverable | Ask | Ask first under the inbox rules, holding only dependent drafting or coding while independent work continues. |
 | Blocked or unapproved | Hold | Preserve the gate and continue unrelated work. |
 | Small direct task | Direct | Finish in the current project thread. |
 | Shared files or dependency | Sequence | Order conflicting edits and verify prerequisites before starting dependent work. |
@@ -249,25 +255,34 @@ Keep approvals in their original controls.
 
 ## Report from a project manager
 
-Before ending a turn, verify the latest run, child and workflow state and any relevant PR, checks and review evidence.
-Then apply the first matching row to each known blocker without bypassing gates.
+Before ending each turn, reconcile one short private checklist of approved unfinished work in the owning project thread.
+Verify the revision, active runs, latest worker results, workflow state, pending deliveries, retries, approvals, PR checks and reviews.
+Apply the first matching row to each known blocker and checklist item without bypassing gates.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
+| Verified completion | Close | Remove the item and keep its evidence in the project timeline. |
 | Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
 | PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
-| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch. |
-| Worker assigned | Verify | Verify dispatch against the task and worker link without duplicating the assignment. |
+| Dependency, retry or delivery pending | Track | Confirm the next event and avoid duplicate dispatch. |
+| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch and retain responsibility for follow-up. |
+| Worker assigned | Verify | Verify dispatch against the task and worker link and reassess any lapsed assignment as unowned. |
 | Actionable blocker | Delegate | Assign a named worker within scope and verify dispatch. |
+| Ready work without a worker | Start | Start approved work now under the splitting rules and verify ownership. |
 
-If work continues, name the active step and how its outcome will be checked.
+Report each open item in the project thread with exactly one status.
+
+- **Working** names the verified active worker, their link and the next check.
+- **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
+
+End the turn after reporting, without waiting for workers, reviews or checks.
 Use the delegate's completion wake or the workflow's own run and approval controls.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 If no native completion path is available, explain what remains to check without adding a polling schedule.
 
-Keep a short timeline and checklist per project in its owning T3 thread, using the native plan and thread updates.
+Use native plan and thread updates for the checklist and timeline.
 At delegation, a blocker, verification or handoff, record the time, task, verified worker link, status, revision and evidence or gap.
-Link each outcome to its check or artifact, update the remaining steps and name the next owner.
+Link each outcome to its check or artifact.
 Consolidate changes without duplicating child logs or promising a persistent dashboard.
 Use the verified inbox for every manager question requiring the owner, requested reports, cross-project blockers or missed material failures and their recovery.
 Notify the waiting manager directly of a tracked prerequisite's completion or failure even when no decision is pending.

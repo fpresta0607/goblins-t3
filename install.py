@@ -61,7 +61,12 @@ RELEASE_RULES = {
 }
 
 
+AFK_FILE = "afk/SKILL.md"
+AFK_PROTOTYPE_SHA256 = (
+    "4a58e5fb2e9a2f03d7a5438d979b8ab49f7ad32f0ea431c8f19acf484fa0fefe"
+)
 ESSENTIALS = {
+    "goblins": ["afk"],
     "pocock": [
         "ask-matt",
         "grilling",
@@ -116,7 +121,9 @@ RECEIPT = ".goblins-install.json"
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
 REFERENCE_FILES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
-CORE_FILES = (*PREVIOUS_FILES, *REFERENCE_FILES)
+PREVIOUS_CORE = (*PREVIOUS_FILES, *REFERENCE_FILES)
+DASHBOARD_FILES = ("fill_status.py", "github_pulls.py")
+CORE_FILES = (*PREVIOUS_CORE, *DASHBOARD_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -173,7 +180,8 @@ def read_package(root, *, allow_legacy=False):
     checked_path(Path(absolute.anchor), absolute, directory=True)
     names = {p.name for p in folder.iterdir()}
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
-    if not is_legacy and names != set(CORE_FILES):
+    is_previous = allow_legacy and names == set(PREVIOUS_CORE)
+    if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
     files = {}
     for name in sorted(names):
@@ -185,6 +193,15 @@ def read_package(root, *, allow_legacy=False):
             else path.read_text(encoding="utf-8").encode()
         )
     skill = files["SKILL.md"].decode()
+    if is_previous and not has_previous_core(files["SKILL.md"]):
+        raise ValueError("Missing dashboard helpers in goblins/")
+    for name in names.intersection(DASHBOARD_FILES):
+        if not files[name].strip():
+            raise ValueError(f"Incomplete {name}")
+        try:
+            compile(files[name].decode(), name, "exec")
+        except SyntaxError:
+            raise ValueError(f"Incomplete {name}") from None
     if (
         not skill.startswith("---\nname: goblins\ndescription: ")
         or not skill.partition("\n---\n")[2].strip()
@@ -270,6 +287,16 @@ def write_change(path, before, after, linked_file=None):
     info = checked_path(Path(path.anchor), path, linked=bool(linked_file))
     if (path.read_bytes() if info else None) != before:
         raise ValueError(f"Destination changed during setup: {path}")
+    is_private = os.name == "posix" and path.name == RECEIPT
+
+    def create(destination):
+        if is_private:
+            mode = info.st_mode & 0o600 if info else 0o600
+            return open(
+                destination, "xb", opener=lambda name, flags: os.open(name, flags, mode)
+            )
+        return destination.open("xb")
+
     if linked_file:
         # Atomic replacement would split the verified instruction links.
         with path.open("r+b") as file:
@@ -295,7 +322,7 @@ def write_change(path, before, after, linked_file=None):
                 raise
     elif before is None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        file = path.open("xb")
+        file = create(path)
         try:
             with file:
                 file.write(after)
@@ -307,8 +334,10 @@ def write_change(path, before, after, linked_file=None):
     else:
         with tempfile.TemporaryDirectory(dir=path.parent) as directory:
             staged = Path(directory) / path.name
-            staged.write_bytes(after)
-            staged.chmod(info.st_mode & 0o777)
+            with create(staged) as file:
+                file.write(after)
+            if not is_private:
+                staged.chmod(info.st_mode & 0o777)
             staged.replace(path)
 
 
@@ -325,6 +354,10 @@ def undo(path, content, entry):
 def release_version(skill):
     match = re.search(rb"(?m)^Release `(\d+\.\d+\.\d+)`\.", skill)
     return tuple(map(int, match[1].split(b"."))) if match else ()
+
+
+def has_previous_core(skill):
+    return (0, 2, 0) <= release_version(skill) < (0, 2, 4)
 
 
 def skill_link_target(path, info):
@@ -450,12 +483,11 @@ def skill_aliases(key, shared):
     return sorted(f"{root}/{name}/{file}" for root, _ in PROVIDERS.values())
 
 
-def select_scope(home, args, records, custom_claude, shared):
+def select_scope(home, args, aliases, custom_claude, shared):
     # The receipt tracks physical installations. Eight clients can share one.
     def destination(client):
         return "claude-code" if client == "claude-code" else "codex"
 
-    aliases = {alias for entry in records.values() for alias in entry["aliases"]}
     recorded = {
         agent
         for agent, (folder, _) in PROVIDERS.items()
@@ -568,17 +600,27 @@ def show_details(plan, preserved):
 
 def plan_setup(home, args, records, custom_claude, shared):
     preserved = []
+    prototypes = set()
     if args.uninstall:
         requested = {home / key: key for key in records}
     else:
-        bundles, fresh = select_scope(home, args, records, custom_claude, shared)
+        managed = {alias for entry in records.values() for alias in entry["aliases"]}
+        bundles, fresh = select_scope(home, args, managed, custom_claude, shared)
         current = read_package(ROOT)
         old = read_package(args.previous, allow_legacy=True) if args.previous else {}
         if args.rollback:
             old, current = current, read_package(args.rollback, allow_legacy=True)
         if "goblins" in shared:
             folder = PROVIDERS[shared["goblins"][0]][0]
-            if any(f"{folder}/goblins/{name}" not in records for name in current):
+            missing = {
+                name for name in current if f"{folder}/goblins/{name}" not in records
+            }
+            core = home / folder / "goblins"
+            if missing and (
+                missing != set(DASHBOARD_FILES)
+                or not has_previous_core((core / "SKILL.md").read_bytes())
+                or any(checked_path(home, core / name) for name in missing)
+            ):
                 raise ValueError(
                     "Incomplete shared Goblins receipt. Review it manually."
                 )
@@ -604,6 +646,8 @@ def plan_setup(home, args, records, custom_claude, shared):
                 and (link := shared_skill_directory(home, name))
             ):
                 unmanaged_links[name] = link
+            if args.rollback and name == "afk" and version < (0, 2, 4):
+                continue
             if not checked_path(args.rollback or ROOT, source):
                 raise ValueError(f"Missing reviewed companion: {name}")
             value = source.read_text(encoding="utf-8")
@@ -620,19 +664,35 @@ def plan_setup(home, args, records, custom_claude, shared):
                 for name in CORE_FILES if args.rollback else current:
                     file = f"goblins/{name}"
                     requested[home / folder / file] = file
-            for name in companions(bundle):
+            choices = companions(bundle)
+            is_implicit = not args.bundle and agent not in fresh
+            for name in choices:
                 link = shared.get(name) or unmanaged_links.get(name)
                 if link and link[0] != agent:
                     continue
                 file = f"{name}/SKILL.md"
                 path = home / folder / file
-                if not args.verify and (
-                    name in unmanaged_links or (not args.bundle and agent not in fresh)
-                ):
+                if is_implicit and file == AFK_FILE and name not in unmanaged_links:
+                    # Only complete older bundles can offer a new shortcut by default.
+                    if (
+                        f"{folder}/{file}" not in records
+                        and not checked_path(home, path)
+                        and not all(
+                            f"{folder}/{skill}/SKILL.md" in managed
+                            for skill in choices
+                            if skill != "afk"
+                        )
+                    ):
+                        continue
+                elif not args.verify and (name in unmanaged_links or is_implicit):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
-                        if path.read_bytes().replace(b"\r\n", b"\n") != sources[file]:
+                        if (
+                            file in sources
+                            and path.read_bytes().replace(b"\r\n", b"\n")
+                            != sources[file]
+                        ):
                             preserved.append(path)
                         continue
                 requested[path] = file
@@ -641,7 +701,14 @@ def plan_setup(home, args, records, custom_claude, shared):
     for path, name in requested.items():
         before = path.read_bytes() if checked_path(home, path) else None
         key = path.relative_to(home).as_posix()
-        if key in records and path.name in REFERENCE_FILES and before is None:
+        if (
+            key in records
+            and before is None
+            and (
+                path.name in REFERENCE_FILES + DASHBOARD_FILES
+                or path.parent.name == "afk"
+            )
+        ):
             raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
         if args.uninstall or (args.rollback and name not in sources):
             if key in records:
@@ -657,7 +724,11 @@ def plan_setup(home, args, records, custom_claude, shared):
             if name.startswith("goblins/") and installed != after:
                 raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
             continue
-        recorded = records.get(key) if args.command or args.rollback else None
+        recorded = (
+            records.get(key)
+            if args.command or args.rollback or name == AFK_FILE
+            else None
+        )
         if before is not None:
             if (
                 name == "goblins/SKILL.md"
@@ -678,6 +749,10 @@ def plan_setup(home, args, records, custom_claude, shared):
             else:
                 if recorded:
                     is_previous = sha256(before).hexdigest() == recorded["digest"]
+                elif name == AFK_FILE:
+                    is_previous = sha256(before).hexdigest() == AFK_PROTOTYPE_SHA256
+                    if is_previous:
+                        prototypes.update(skill_aliases(key, shared))
                 elif name.startswith("goblins/"):
                     is_previous = installed == old.get(path.name)
                 else:
@@ -721,9 +796,26 @@ def plan_setup(home, args, records, custom_claude, shared):
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
         check_skill_destinations(home, shared, changed, custom_claude)
+    if prototypes:
+        locations = [
+            "shared skills" if agent == "codex" else "Claude Code"
+            for agent, (folder, _) in PROVIDERS.items()
+            if f"{folder}/{AFK_FILE}" in prototypes
+        ]
+        print(
+            f"Replace the exact AFK prototype in {', '.join(locations)}. "
+            "The private receipt will save the original for rollback or removal."
+        )
     if args.details or not args.command:
         show_details(plan, preserved)
     if not args.command:
+        if (
+            prototypes
+            and args.apply
+            and ask("Replace the AFK prototype? [y/N] ") not in ("y", "yes")
+        ):
+            print("Cancelled. No changes made.")
+            return
         return plan, changed, False
     if preserved:
         noun = "file" if len(preserved) == 1 else "files"
@@ -746,7 +838,7 @@ def plan_setup(home, args, records, custom_claude, shared):
             skills = 1 + len(companions(args.bundle or "all"))
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
-        if not args.preview and (fresh or has_additions):
+        if not args.preview and (fresh or has_additions or prototypes):
             prompt = "Apply these changes? [yes], [details], [N] cancel "
             answer = ask(prompt)
             if answer in ("d", "details"):
@@ -1043,6 +1135,13 @@ def install(home, args):
         state["folders"] = sorted(kept)
     else:
         state["files"] = records | legacy
+        if args.rollback:
+            removed = folders & {
+                path.parent.relative_to(home).as_posix()
+                for path, (_, after) in plan.items()
+                if after is None and path.parent.name == "afk"
+            }
+            folders -= removed
         for path, (before, after) in plan.items():
             if before is None and after is not None:
                 new_folders.update(
@@ -1084,6 +1183,8 @@ def install(home, args):
         return
 
     apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
+    if args.rollback:
+        remove_folders(home, removed)
     if args.uninstall:
         legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
         remove_folders(home, folders - legacy_folders)
