@@ -123,6 +123,24 @@ The manager uses the name in steering and updates but targets the verified child
 Verify the title and direct link before sharing, following the launch checks below.
 Never replace the verified link, provider or model with a nickname.
 
+### Choose reasoning effort
+
+Follow [setup.md](setup.md#optional-models-and-reasoning) for each new worker.
+Use only the approved model's supported `target.options` for authorized reasoning effort changes.
+Apply the first matching row, using role defaults only within the owner's opt-in.
+
+| Assignment | Effort | Guidance |
+| --- | --- | --- |
+| Unsupported setting | Hold | Pause this assignment and report any unavailable model or option without substituting a setting, model or provider. |
+| No effort opt-in | Keep | Inherit the existing selection unchanged. |
+| Explicit effort | Use | Honor the owner's scoped choice before role defaults. |
+| Final review | Extra high | Review the integrated candidate. |
+| Risky installer work | Extra high | Check changes that could overwrite or remove user files. |
+| Building | High | Implement the deliverable, including its tests. |
+| Tests, packaging or small fixes | Medium | Verify a bounded change or fix a known defect. |
+
+For other roles keep the authorized default.
+
 ### Launch and reconcile
 
 Before sending, match the owner, project, ticket, revision and attempt against native runs, queued requests and completed effects across machines.
@@ -139,8 +157,7 @@ Resume only confirmed unfinished work once it is safe, keep unrelated work movin
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
    Reuse valid results within native limits and exclude any target whose eligibility cannot be established.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
-   Inherit by default or use supported `target.model` and `target.options` for an authorized child selection.
-   If a requested model or option is unavailable, pause that assignment and report the gap without substituting a provider or model.
+   Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
    Apply the optional goblin name to that title when enabled.
    Use `isolation: "worktree"` for each independent writer and let T3 allocate the worktrees.
@@ -167,6 +184,52 @@ T3 hides workflow agent threads from the sidebar and they may be absent from **A
 Verify each agent step with `t3_thread_read` and post its direct link in the owning thread when available.
 If a link cannot be verified, report the gap and use the native run view.
 Give the owner the path **Ctrl+K > Open workflows > All runs**, then the run and step.
+
+### Bounded T3 goals
+
+Require explicit authority from the original owner for both T3's [`/goal`](https://t3.codes/docs/composer#goals) and the work.
+Keep this control separate from approvals, owner messages and worker assignments.
+Make the objective a report on the first verified result, gate, supersession or limit reached.
+Include the scope, verifiable result and finite limit.
+Verify before activation that the receiver can truthfully finish this report and stop automatic continuation with a permitted native control at every boundary.
+If any boundary lacks that guarantee, skip `/goal` and use ordinary event-driven work.
+
+Before sending, on receipt and on every continuation, verify the receiving project, thread, revision, provider capabilities, latest owner instructions at source, goal, queue, effects and gates.
+At the first boundary, report once and use the native control to finish only the matching reporting objective, leaving unfinished work open.
+Verify the stop before relying on it and report any failure without retrying or crossing the gate.
+Never assume permission to pause, mark blocked, abandon another goal or mark the underlying work done.
+Apply the first matching row to the dependent step only, preserving unrelated work and native approvals.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Newer owner hold | Stop | Disregard earlier clearance until the owner explicitly lifts the hold. |
+| Changed authority | Stop | Recheck permission before any further work. |
+| Withdrawn scope | Stop | Drop the withdrawn work from consideration. |
+| Replaced revision | Stop | Never carry clearance to the replacement. |
+| Agent relay alone | Hold | Verify the original grant at source. |
+| Unverified intent or scope | Hold | Resolve mismatches before acting. |
+| Owner input or approval pending | Report | Leave the control at source and follow inbox rules once. |
+| PR checks or PR review pending | Watch | Only the owning parent starts or reuses `watch_pull_request`. |
+| Local review pending | Wait | For review without a PR, await native completion. |
+| Wait unresolved | Hold | Preserve any dependency or wait with missing or stale proof. |
+| Verified result | Stop | Keep the proof. |
+| Limit reached | Stop | Report unfinished work without renewing the limit. |
+| Uncertain delivery or effects | Reconcile | Check native state before another action. |
+| Conflicting goal or active work | Keep | Leave other goals, threads and runs untouched. |
+| Release already applied | Keep | Never repeat an effect on duplicate receipt. |
+| Verified release on receipt | Continue | The receiver matches prerequisite evidence to the current revision and all gates, then resumes authorized unfinished work once without resending or reopening a goal. |
+| Receiver continuing a matching goal | Continue | Resume only authorized unfinished work within the original remaining limit. |
+| Matching goal or queued send | Reuse | The sender counts queued as sent and never dispatches twice. |
+| Written stop only | Skip | A written wait cannot enforce a stop. |
+| Work completion required | Skip | A gate or limit can leave the work incomplete. |
+| No permitted native finish | Skip | Use ordinary event-driven work even if activation is supported. |
+| Unsupported control or missing bound | Skip | Follow ordinary rules without a CLI or provider workaround. |
+| Authorized bounded work | Set | Only for a verified reporting objective with an enforceable finish, send `/goal <objective>` once via `t3_thread_send` with `mode: "queue"` without attachments or `outputSchema`. |
+
+Keep `/goal ` first and start the objective with the verified Goblins load instruction.
+On delivery verify the native goal matches the objective without resending or waiting.
+At a gate, defer to native events and end the turn without polling or automatic retries.
+Never reset the limit on wake.
 
 ### Keep context in the same project
 

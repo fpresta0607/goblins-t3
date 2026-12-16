@@ -123,5 +123,6 @@ Removal keeps pre-existing skills and leaves T3 conversations, settings and sche
 
 Built for [T3 Code](https://t3.codes/) by SIQstack.
 The bundled [AFK shortcut](companions/goblins/afk/SKILL.md) uses the same away rules as Goblins.
-The other companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md), [Theo Browne’s tstack](companions/tstack/CATALOG.md) and [morluto’s REA](companions/rea/rea-design/SKILL.md).
+[Goblins design](companions/goblins/goblins-design/SKILL.md) adapts guidance from Taste Skill and VoltAgent’s awesome-design-md for websites, apps and dashboards.
+The other companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md) and [Theo Browne’s tstack](companions/tstack/CATALOG.md).
 See the [license](LICENSE) and [guide](GUIDE.md) for attribution, optional tools and the complete setup.

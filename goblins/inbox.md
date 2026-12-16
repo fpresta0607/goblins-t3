@@ -37,7 +37,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
   Global CEO asks once if unanswered, deferring while away, then reconciles pending notices against the current sources.
   Never ask the privacy question in the manager thread.
   Never send to yourself, a lookalike, a different environment or an unverified recipient.
-- Use `t3_thread_send` with `mode: "auto"` once per decision or consolidated report.
+- Use `t3_thread_send` with `mode: "auto"` once per question or consolidated report to the inbox.
   This lets T3 steer an active turn where supported, start an idle inbox or queue when necessary.
   Only if Global CEO explicitly refuses `auto` because it is waiting for the owner, send the full report once with `mode: "queue"`, verify it queued and continue, never retrying accepted, uncertain or already queued sends.
   Treat a queued delivery as sent and never restart a turn to push an update through.
@@ -61,7 +61,8 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 On every turn, use `t3_thread_list` once across authorized projects with `titleContains: "Manager:"` and `includeSubagents: false`, paging and reusing the verified managers for routing.
 Check managers that finished since their last report for unreported decisions, ready work or blockers against inbox and queue evidence.
 Read only the relevant manager outcomes, never consume child results.
-Act on missed decisions immediately, respecting away mode, prior answers and newer holds.
+Reconcile prior answers, pending deliveries and newer holds before routing.
+Route all approved ready work once before asking any remaining questions.
 If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
 While away, add it to the same private list instead.
 Keep approvals at source and never treat green checks as authority to merge.
@@ -217,13 +218,14 @@ The three-call limit covers other quick lookups and excludes the manager check.
 | Lookup plus decision | Split | Delegate only safe facts. Global CEO or the manager judges. |
 | Draft | Helper | For a requested unsent draft, Global CEO writes the exact text. The helper may only resolve the intended address and save that text as a draft, never send it. |
 | Connector | Helper | Delegate mail, calendar, chat and document work before the first call, even a single address lookup. |
+| Investigation | Helper | Delegate digging into causes or reconciling conflicting facts even if it looks quick. |
 | Raw content | Helper | Delegate mail, documents, logs, web pages and long thread lists before reading them. |
 | Over three calls | Helper | Hand off immediately if expected to exceed the limit. |
 | Three calls used | Helper | If unresolved, pass the known facts before a fourth call. |
 | Quick fact | Answer | Use at most three short metadata calls, such as a PR state check. |
 
 For one authorized question outside a project, use `delegate_task` with `mode: "async"` and an available, approved lightweight model from T3's current catalog.
-Verify the inbox child and link, announce it in one line and end the turn without waiting or polling.
+Verify the inbox child and link, report it in one line with the other dispatches and end the turn without waiting or polling.
 Completion wakes the parent.
 Answer new messages independently.
 Use a unique title like **Email lookup | Pip, helper** and keep it under Subagents without creating or pinning a top-level thread.
@@ -253,7 +255,8 @@ Apply the release scope and project mapping rules in the entry skill, then immed
 Leave technical work and placement in the owning project thread.
 Consolidate only compatible instructions for that owner, project and revision.
 State which choices are superseded, retain unrelated constraints and send other projects their own independent instructions.
-Use the following rules on intake, including changes that arrive mid-turn.
+Use the following rules for work requests, including changes that arrive mid-turn.
+Return owner decisions, corrections to answers and holds under Reports and owner decisions below, outside ordinary steering.
 
 | Situation | Response |
 | --- | --- |
@@ -269,11 +272,10 @@ Keep client details separate and let managers coordinate directly under the entr
 Track reported stalls and explicitly requested outcomes without forwarding routine peer messages.
 Never attach `outputSchema` to steering.
 Reserve it for a deliberate separate result on supported calls and retrieve that result via `t3_thread_wait` outside routine routing.
-After each verified dispatch, Global CEO reports the destination link and delivery state, including queued, then ends the turn.
+After routing the whole batch, Global CEO reports each destination link and delivery state, including queued, asks only unresolved questions when allowed, then ends the turn.
 No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
 Project managers and direct task owners report completion and blockers for their own work.
 A queued request counts as sent, never as completion.
-For a batch, report each verified link and delivery state together after issuing the independent requests once.
 If delivery is uncertain, inspect the target run and `t3_queue` in list mode before considering another send.
 Never promote, reorder, cancel or restart queued work to force delivery.
 Stay responsive and never launch project workers or implement changes here.
@@ -508,6 +510,7 @@ Never add a watch just to prevent settlement.
 
   | Availability | Action | Presentation |
   | --- | --- | --- |
+  | Approved work ready to route | Route | Dispatch all independent ready items first, even while away, then reassess remaining choices. |
   | Owner away | Defer | Update the list without calling a selector or asking in text. |
   | Return awaiting reconciliation | Defer | Verify which decisions still need the owner first. |
   | Native question available | Select | Use the session's native question control, for example Codex `request_user_input_async` or Claude `AskUserQuestion`. |
@@ -517,17 +520,18 @@ Never add a watch just to prevent settlement.
   A default selection grants no permission.
   Ask dependent follow-ups only after reconciling prerequisites.
   Do not relay the question back or create a second inbox.
-- On an explicit answer from the owner, match it to one current question and verify the source again.
+- Verify the original human owner's intent and event order at source as for AFK controls.
+  A relay, suggestion or quoted answer alone cannot establish intent.
+  Match each explicit answer to one current question and verify the source again.
   Match out-of-order replies by project, topic, source and revision, never by position.
   Split mixed replies by topic and authorized scope, clarify ambiguous parts and keep other choices open.
   For each scoped decision, return the owner's exact words where privacy permits and label any interpretation separately.
   Testing, design acceptance and publication are separate decisions.
   A test result cannot accept a design and accepting a design cannot authorize publication.
-  Check pending and queued delivery first and use exactly one return path.
-  Without an open structured request, send the load instruction and only the scoped answer, topic and verified revision to the verified origin using the same automatic delivery.
+  Check pending and queued delivery first and use exactly one return path after applying the event rules below.
+  For a thread return include the load instruction, scoped answer, topic, verified revision and original event reference.
   Route any new substantive work separately to the verified project manager.
-  For a still-open structured decision, inspect `t3_pending_request` with list and read, then use respond only if the owner's explicit answer maps exactly.
-  The recipient must revalidate the pending topic, revision and scope on arrival, including after a queue delay.
+  The recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
   Treat queued as sent once, never as resolution.
   Report delivery and end the turn under the dispatch rule above.
   Do not revive a finished child task or forward unrelated client information.
@@ -540,18 +544,36 @@ Never add a watch just to prevent settlement.
 Apply the first matching rule to each decision independently, using the latest verified instructions in source order.
 Check the current source and revision before any return, including corrections and holds.
 Treat an already relayed direction as a duplicate, and keep a hold in force until the owner explicitly lifts it.
-If a queued answer conflicts with a newer hold, alert the source once and verify effects on the next update.
+Apply the hold to older answers immediately and process the verified new hold itself as a separate owner decision.
+Reconcile delivery against that hold's own event reference, even if an older answer was queued.
+Verify effects on the next update without sending a second alert.
 Do not assume that a queue entry can be recalled or that earlier work was undone.
 Keep the other questions and project details out of each return.
 
 | Event | Action | Effect on this decision |
 | --- | --- | --- |
-| Newer hold | Hold | Block older answers and relay the explicit hold once for the affected scope only. |
+| Native approval or credential | Source | Never forward the approval or sensitive input. |
+| Unverified owner intent | Hold | Withhold the direction until verified. |
+| Newer hold | Hold | Block the superseded answer for the affected scope only. |
 | Changed origin or revision | Recheck | Withhold the old answer, verify the replacement and retain only current choices. |
 | Unclear or mixed authority | Clarify | Withhold the uncertain part, preserve native gates and defer clarification while away. |
+| Delivery uncertain | Reconcile | Check the originating run and `t3_queue` before any retry. |
 | Later correction | Recheck | Supersede even a confirmed answer and verify actual effects before routing the correction once. |
 | Source confirms current answer or withdrawal | Close | Record evidence for this choice only and check dependent work separately. |
 | Duplicate, queued or delivered | Keep | Preserve the last verified state without another send or reopening a closed choice. |
+| Verified new hold | Return | Send only the scoped hold once, even without a matching question. |
 | Explicit current answer | Return | Send only this scoped answer once and await source evidence on a later update. |
 | New actionable choice | Ask | Apply the presentation rules above, deferring the question while away. |
 | Source turn ends | Keep | Carry unresolved choices into the next reconciliation. |
+
+For each permitted owner decision, inspect open questions with `t3_pending_request` list and read.
+Never answer an unrelated control or approximate a hold with an available option.
+Only a question matching the origin, topic, revision and scope that can express the exact decision qualifies.
+Use the first matching path for each message.
+
+| Message | Path | Delivery |
+| --- | --- | --- |
+| Exact representable match | Respond | Respond to that structured question alone without a second send. |
+| Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
+| Owner decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |
+| Ordinary message | `auto` | Use `mode: "auto"` for work requests, steering and reports. |

@@ -16,7 +16,7 @@ Goblins does not intercept system dialogs or monitor conversations while agents 
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
-Global CEO routes substantive work to the verified project manager before investigating and stays available for other requests.
+Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
 Keep unrelated clients separate and approvals and sign-in at source.
 Stop local-only work before external writes.
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
@@ -27,7 +27,7 @@ Do not infer permission for new chats, provider changes, publication, merge or s
 Read only the relevant file next to this skill, when its trigger applies.
 
 - [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, connections, provider discovery, settings and undo.
-- [Placement](placement.md) before assigning workers or handling a dependency, failure, retry or wake.
+- [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
 
@@ -48,7 +48,7 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Simple inbox question | Answer | Follow the inbox lookup limit before reading anything. |
+| Simple inbox question | Answer | Apply the inbox lookup rules first, even for one lookup. |
 | No owner request | Stop | Never promote or create a manager from a status report or setup scan. |
 | Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch. |
 | Direct project work | Direct | Reuse the verified task thread for that feature or PR, including small tasks. |
@@ -92,6 +92,7 @@ Leave other work untouched.
 ### Every dispatch
 
 Prepend the instruction below to `t3_thread_send` work briefs, including manager requests, steering, child tasks, reviews, handoffs and follow-ups.
+For a goal brief, put the load instruction immediately after `/goal ` inside the objective.
 Never add a path to a minimal privacy notice.
 For an AFK control send only the reference and control specified in the inbox rules, without a work brief or path.
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
@@ -108,7 +109,7 @@ On receipt, read that file before acting and report a missing or conflicting cop
 ## Choose skills and split the work
 
 Follow project instructions and read relevant skills before use.
-Answer quick questions and use a requested skill directly when one session suffices.
+In project threads, answer quick questions and use a requested skill directly when one session suffices.
 Before substantial work, quote the owner's exact words separately where privacy permits.
 Label agent suggestions and assumptions as undecided.
 Choose the smallest fitting planning step only when needed.
@@ -192,13 +193,15 @@ If no inbox is configured, report a possible stall locally.
 
 From preparation through verification, the release manager takes fixes to the agreed release only.
 Keep one short next-release list in the owning thread without assigning unrelated work to the active release.
+Freeze scope from the start of final review through release, including during fixes and rechecks.
 Apply the first matching row when a request arrives in any thread.
 
 | Incoming request | Action | Scope |
 | --- | --- | --- |
 | Unclear scope or authority | Hold | Clarify only the affected choice and continue independent checks. |
-| Owner explicitly requests it now | Include | Reconfirm scope and gates, then rerun checks and review on the changed revision. |
+| New idea after final review starts | Defer | Record it once for the next version even if requested now. |
 | Fix for this release | Fix | Send the verified manager the failing case and required outcome once. |
+| Owner explicitly requests it now | Include | Before the freeze, reconfirm scope and gates, then rerun checks and review on the changed revision. |
 | New idea | Defer | Record it once for the next release and keep it out of the current handoff. |
 
 Review the list after the release or at the owner's request.
@@ -219,12 +222,37 @@ Recheck the candidate after integration and rerun affected checks if it changed.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 Keep every required gate even when a narrower local check passes.
 
+### Ready to push
+
+Integrate the approved changes and run all local checks.
+Once they pass, request one consolidated independent review of the whole candidate diff before push.
+Report every finding as **blocking** or **next version**, with evidence.
+Fix blockers, verify each fix with regression checks and recheck the changed diff and affected gates.
+Readiness grants no push, merge or release permission.
+
+Reserve costly release matrices and package checks for the reviewed immutable candidate.
+Apply the first matching row per job and exact revision.
+
+| Evidence | Action | Next step |
+| --- | --- | --- |
+| Human approval pending | Hold | Leave the dependent action at its original control. |
+| Cancellation unauthorized or unsafe | Keep | Leave shared, required or uncertain runs alone and report the gap. |
+| Obsolete live job on a replaced revision | Cancel | Verify the run and replacement, cancel within authority and confirm its status. |
+| Review incomplete | Hold | Wait for review and verified fixes on this revision. |
+| Already queued, running or complete | Reuse | Check the existing result and investigate failures before any authorized retry. |
+| Reviewed immutable candidate | Run | Run release matrices and package checks once for this exact commit and inputs. |
+
+Preserve every required gate and never carry a replaced revision's results forward.
+
 ## Choose the review format
 
 Keep routine updates in text in the owning thread.
-For owner-requested UI comparisons, use `rea-design` when present or compare the supplied reference with the owned UI directly.
+Before visual work, every goblin reads the project's existing design rules, including `DESIGN.md` if present.
+Keep one source current with approved decisions and ask before creating a design file.
+Use `goblins-design` when present or follow the comparison steps below.
+Compare the rendered interface with an authorized reference side by side at the same size and state.
 Record visible layout, behavior and unknowns separately from proposed changes.
-This path permits design observation only, with no external analysis engine, system or binary inspection.
+Keep observation separate from permission to edit, install tools or share material.
 
 For a design change, name the user's next action and sketch two routes before coding.
 For example, compare a decision beside its evidence with a sequence of project map, checklist and decision.
