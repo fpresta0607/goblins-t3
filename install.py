@@ -954,11 +954,11 @@ def install(home, args):
         f"{folder}/{file}" for folder, _ in PROVIDERS.values() for file in known
     }
     override = os.environ.get("CLAUDE_CONFIG_DIR")
-    custom_claude = (
-        Path(override).absolute()
-        if override and Path(override) != home / ".claude"
-        else None
-    )
+    custom_claude = Path(override) if override else None
+    if custom_claude and not custom_claude.is_absolute():
+        raise ValueError("Set CLAUDE_CONFIG_DIR to an absolute path and try again.")
+    if custom_claude == home / ".claude":
+        custom_claude = None
     check_roots = not args.uninstall or bool(
         state["files"].keys() - LEGACY_INSTRUCTIONS
     )

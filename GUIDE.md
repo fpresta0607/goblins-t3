@@ -73,6 +73,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - Install skills in the terminal and choose optional routing in T3.
 - Keep existing rules, shared links and custom companions on updates.
 - Use the question control available in the current session and show the Global CEO view in the private inbox.
+- Setup stops before writing if `CLAUDE_CONFIG_DIR` is relative or the installer cannot verify that a skipped provider's skills will stay untouched.
 
 **0.2.2** · Global CEO on request
 
@@ -328,7 +329,9 @@ To choose a different scope, cancel and use `python -B install.py install --agen
 | [Cursor](https://docs.grok.com/build/agents-window/skills), [fx](https://fx.sh/docs/capabilities/skills), [Kiro](https://kiro.dev/docs/skills/), [Muse](https://dev.meta.ai/docs/muse-code/extending), [OpenCode](https://opencode.ai/docs/skills/), [Pi](https://github.com/earendil-works/pi/blob/v0.84.3/packages/coding-agent/docs/skills.md) | Same shared path as Codex | Untested |
 
 A custom `CODEX_HOME` does not move shared skills.
-With an unsupported custom `CLAUDE_CONFIG_DIR`, the installer skips only Claude Code and keeps its existing managed files and records.
+If you set `CLAUDE_CONFIG_DIR`, use the absolute path to the profile.
+The installer stops before writing if the path is relative because the public command runs from a temporary folder.
+When `CLAUDE_CONFIG_DIR` points to a separate custom profile, the installer skips only Claude Code and keeps its existing managed files and records.
 If one default skills folder links directly to the other, select both providers so the installer can manage one copy.
 If an earlier installation recorded both paths to a shared Goblins folder, the update counts each changed file once and leaves personal companions in place.
 The installer stops before writing if a skipped provider shares an affected skill or if it cannot verify where a link points.
@@ -809,6 +812,8 @@ Before publishing, check the exact website install commands and the older public
    Test both shared skills folders and separate folders where an older receipt records one linked Goblins folder for both providers.
    In the second case, include linked personal companions and confirm each changed file is counted only once.
    Include custom Codex and Claude folders, a redirected instructions directory, unreadable instructions and a non-UTF-8 console.
+   From the launch directory, set a relative Claude profile with a differently named link to the managed Goblins skill.
+   Confirm that install and update both stop before changing files, links or the receipt.
    Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
    Confirm the clean repeat prints one line and changes nothing.

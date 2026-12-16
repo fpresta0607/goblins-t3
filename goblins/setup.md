@@ -79,7 +79,8 @@ Preview the requested providers with `--preview --details`, adding `--bundle all
 Preserve custom companions and local edits, show conflicts and obtain approval before applying.
 Install, update, preview, details, verification and rollback handle skills and the receipt without reading or changing user instructions.
 A custom `CODEX_HOME` does not move shared skills.
-With an unsupported custom `CLAUDE_CONFIG_DIR`, skip only Claude Code and preserve its files and records.
+If `CLAUDE_CONFIG_DIR` is relative, stop before writing and ask the person to specify the absolute path to that profile.
+If `CLAUDE_CONFIG_DIR` points to a separate custom profile, skip only Claude Code and preserve its files and records.
 Never install dependencies or change providers implicitly.
 
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.

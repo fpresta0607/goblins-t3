@@ -620,6 +620,30 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.run_pipeline(kept + CURRENT)
         self.assertEqual(self.snapshot(self.profile), installed)
 
+    def check_relative_claude(self):
+        self.seed_previous(has_custom=False)
+        custom = self.base / "custom"
+        skills = custom / "skills"
+        skills.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, custom)
+        (custom / "CLAUDE.md").write_bytes(b"Private Claude instructions\n")
+        self.redirect_folder(skills / "team-goblins", self.shared / "goblins")
+        self.environment["CLAUDE_CONFIG_DIR"] = "custom"
+        before = self.snapshot(self.profile)
+        previous_custom = self.snapshot(custom)
+
+        for is_update in (False, True):
+            with self.subTest(is_update=is_update):
+                self.run_pipeline(
+                    "",
+                    answer="yes\n",
+                    is_update=is_update,
+                    error="Setup stopped: Set CLAUDE_CONFIG_DIR to an absolute path and try again.\n",
+                    probe="blocked",
+                )
+                self.assertEqual(self.snapshot(self.profile), before)
+                self.assertEqual(self.snapshot(custom), previous_custom)
+
     def check_rejected(self, scenario):
         self.links[0].parent.mkdir()
         self.links[0].write_bytes(b"Local policy.\n")
@@ -680,6 +704,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             "redirected Codex",
             "unknown alias",
             "custom Claude",
+            "relative Claude",
             "unreadable",
             *failures,
         ):
@@ -690,6 +715,8 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                     self.check_fresh(should_show_details=scenario == "details")
                 elif scenario == "linked skills":
                     self.check_linked_upgrade()
+                elif scenario == "relative Claude":
+                    self.check_relative_claude()
                 elif scenario in failures:
                     self.check_rejected(scenario)
                 else:
