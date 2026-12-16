@@ -1318,7 +1318,10 @@ class PackageTests(unittest.TestCase):
             look, r"(?s)sends nothing.*```json.*needs_owner.*Read the thread again"
         )
         self.assertRegex(look, r"Never use an account outside the list, bought credits")
-        self.assertRegex(look, r"Never settle Global CEO, a pinned or failed thread")
+        self.assertRegex(
+            look,
+            r"Never settle Global CEO, a pinned thread or a failed one whose work was not replaced",
+        )
         self.assertRegex(look, r"active PR watch or unsaved files")
 
     def test_documented_evidence_runs_through_the_planner(self):

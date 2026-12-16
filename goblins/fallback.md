@@ -78,9 +78,9 @@ Look at your own stopped workers, then finish only unfinished work.
 
 ### Finished and reported
 
-Use `t3_thread_organize` with `action: "settle"` on a manager, task thread or quiet checker, including your own at the end of a turn.
+Use `t3_thread_organize` with `action: "settle"` on a manager or task thread, including your own at the end of a turn.
 Its result must be delivered, with no worker running or queued, open question or approval there, approved work left, active PR watch or unsaved files in its worktree.
-Never settle Global CEO, a pinned or failed thread, or drop a PR watch to do it.
+Never settle Global CEO, a pinned thread or a failed one whose work was not replaced, or drop a PR watch.
 T3 settles delegated children itself, and a message or child result reopens a settled thread.
 If the last message is not the report, read one earlier.
 
