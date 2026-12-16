@@ -54,7 +54,8 @@ class InterruptTests(unittest.TestCase):
                 self.assertNotIn("Verified", output.getvalue())
             else:
                 install.main()
-                self.assertIn("Verified", output.getvalue())
+                expected = "Preview only" if "--preview" in arguments else "Verified"
+                self.assertIn(expected, output.getvalue())
 
     def snapshot(self):
         self.assertTrue(self.rules.samefile(self.alias))
@@ -68,12 +69,77 @@ class InterruptTests(unittest.TestCase):
     def test_interrupted_install_restores_prototype_and_removes_new_files(self):
         self.check_adoption("install", self.snapshot())
 
+    def test_interrupted_staging_cleanup_restores_empty_home(self):
+        base = self.home
+        core = ("--agent", "codex", "--bundle", "core")
+        operations = ("rmdir",) if os.name == "nt" else ("unlink", "rmdir")
+        for name in (".agents/skills/goblins/SKILL.md", install.RECEIPT):
+            for operation in operations:
+                for when in ("before", "after"):
+                    with self.subTest(name=name, operation=operation, when=when):
+                        self.home = base / f"{Path(name).name}-{operation}-{when}"
+                        self.home.mkdir()
+                        self.interrupt_cleanup(
+                            self.home / name, operation, when, "install", *core
+                        )
+                        self.assertEqual(list(self.home.iterdir()), [])
+                        self.run_setup("install", *core, "--preview")
+                        self.run_setup("install", *core)
+                        self.run_setup(*core, "--verify")
+                        self.run_setup("--uninstall", "--apply")
+                        self.assertEqual(list(self.home.iterdir()), [])
+
+    def interrupt_cleanup(self, target, operation, when, *arguments):
+        remove = getattr(os, operation)
+        hits = []
+
+        def interrupt(path, *args, **kwargs):
+            if hits or not target.exists():
+                return remove(path, *args, **kwargs)
+            if operation == "unlink":
+                published = target.stat()
+                self.assertEqual(published.st_nlink, 2)
+                self.assertTrue(os.path.samestat(os.stat(path, **kwargs), published))
+            elif Path(path).parent != target.parent:
+                return remove(path, *args, **kwargs)
+            hits.append(when)
+            if when == "after":
+                remove(path, *args, **kwargs)
+            raise KeyboardInterrupt
+
+        with patch.object(os, operation, interrupt):
+            self.run_setup(*arguments, error="Interrupted.*rolled back")
+        self.assertEqual(hits, [when])
+
+    def test_interrupted_cleanup_preserves_replaced_staging_entry(self):
+        original = self.snapshot()
+        remove = os.rmdir
+        replacement = None
+
+        def interrupt(path, *args, **kwargs):
+            nonlocal replacement
+            if replacement is None and self.receipt.exists():
+                replacement = Path(path) / install.RECEIPT
+                replacement.write_bytes(b"Owner data")
+                raise KeyboardInterrupt
+            return remove(path, *args, **kwargs)
+
+        with patch.object(os, "rmdir", interrupt):
+            self.run_setup("install", *ESSENTIALS, error="Could not verify rollback")
+        self.assertIsNotNone(replacement)
+        original[replacement.parent] = None
+        original[replacement] = b"Owner data"
+        self.assertEqual(self.snapshot(), original)
+
     def test_interrupted_upgrade_restores_managed_files_and_receipt(self):
         original = self.snapshot()
         previous = install.read_package(ROOT)
         previous["SKILL.md"] += b"\nPrevious release\n"
         with patch.object(install, "read_package", return_value=previous):
             self.run_setup("install", "--agent", "codex", "--bundle", "core")
+        prior = self.snapshot()
+        self.interrupt_cleanup(self.receipt, "rmdir", "before", "update", *ESSENTIALS)
+        self.assertEqual(self.snapshot(), prior)
         self.check_adoption("update", original)
 
     def check_adoption(self, command, original):

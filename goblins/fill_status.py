@@ -34,8 +34,12 @@ LARGEST_NUMBER = 10**12
 REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}/(?!\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}"
 )
+REPOSITORY_URL = re.compile(
+    r"(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:|https://api\.github\.com/repos/)"
+    rf"({REPOSITORY.pattern})(?:[/?#].*)?"
+)
 PULL_URL = re.compile(
-    r"https://github\.com/" + REPOSITORY.pattern + r"/pull/([1-9][0-9]{0,9})"
+    r"https://github\.com/" + REPOSITORY.pattern + r"/pull/([1-9][0-9]{0,9})(?=$|[/?#])"
 )
 INCOMPLETE = "Incomplete. Some GitHub results could not be verified."
 UNSAFE_TEXT = re.compile(
@@ -316,12 +320,28 @@ def read_listed_pulls(value: object) -> list[dict] | None:
             "PR_TITLE": read_text(pull["title"], f"{path}.title"),
             "checks": check_facts(pull, path),
         }
+        if address := REPOSITORY_URL.fullmatch(row["PR_PROJECT"].casefold()):
+            row["PR_PROJECT"] = address[1]
         if pull.get("number") is not None:
             row["PR_NUMBER"] = str(read_count(pull["number"], f"{path}.number"))
         if pull.get("url") is not None:
             row["PR_URL"] = read_text(pull["url"], f"{path}.url")
         rows.append(row)
     return rows
+
+
+def hint_address(row: dict, aliases: dict) -> str | None:
+    """Group evidence before filtering. Only an exact, verified URL can be shown."""
+    if target := PULL_URL.match(row.get("PR_URL", "").casefold()):
+        return target[0]
+    project = row["PR_PROJECT"].casefold()
+    number = row.get("PR_NUMBER")
+    if number and REPOSITORY.fullmatch(project):
+        return f"https://github.com/{project}/pull/{number}"
+    matches = aliases.get((project, number), ())
+    if len(matches) == 1:
+        return next(iter(matches))
+    return None
 
 
 def collect_pulls(
@@ -394,14 +414,21 @@ def pull_facts(
             status = "incomplete" if note == INCOMPLETE else "unavailable"
             warnings.append(f"pulls: GitHub list {status}, no total shown")
 
+    aliases = {}
+    for row in listed or []:
+        key = row.get("PR_URL", "").casefold()
+        if is_verified("PR_URL", row) and (verified is None or key in verified):
+            label = (row["PR_PROJECT"].casefold(), row["PR_NUMBER"])
+            aliases.setdefault(label, set()).add(key)
+
     active, conflicts = {}, set()
     for index, row in enumerate(listed or []):
-        key = row.get("PR_URL", "").casefold()
+        key = hint_address(row, aliases)
         if verified is not None and key not in verified:
             warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
             continue
         if not is_verified("PR_URL", row):
-            if PULL_URL.fullmatch(key):
+            if key is not None:
                 conflicts.add(key)
             else:
                 key = index
@@ -423,6 +450,12 @@ def pull_facts(
             active[key]["PR_PROJECT"] = (
                 verified[key]["PR_PROJECT"] if verified is not None else repository
             )
+    for addresses in aliases.values():
+        if len(addresses) > 1:
+            for key in addresses:
+                active[key]["PR_PROJECT"] = "/".join(
+                    active[key]["PR_URL"].split("/")[3:5]
+                )
     if conflicts:
         warnings.append(
             "pulls: conflicting identity or check results, affected checks withheld"

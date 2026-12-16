@@ -700,6 +700,10 @@ class CollectorIntegrationTests(unittest.TestCase):
             "title": "Older change",
         }
         wrong = backend | {"project": frontend["project"]}
+        wrong_url = backend | {"project": "https://github.com/example/frontend"}
+        failed = backend | {"passed": 2, "failed": 1}
+        missing = failed | {"url": None}
+        subpage = failed | {"url": backend["url"] + "/files"}
         alias = backend | {"project": "Backend service"}
         other = backend | {"project": "Other service"}
         failure = subprocess.CompletedProcess([], 1, "", "private")
@@ -707,13 +711,20 @@ class CollectorIntegrationTests(unittest.TestCase):
             ("off", "failed", "complete"),
             (
                 [wrong],
+                [wrong_url],
+                [wrong_url, backend],
+                [backend, wrong_url],
+                [missing, backend],
+                [backend, missing],
+                [subpage, backend],
+                [backend, subpage],
                 [wrong, backend],
                 [backend, wrong],
                 [alias, other],
                 [other, alias],
             ),
         ):
-            with self.subTest(lookup=lookup, names=[hint["project"] for hint in hints]):
+            with self.subTest(lookup=lookup, hints=hints):
                 self.data = SNAPSHOT | {
                     "github_pulls_approved": lookup != "off",
                     "pulls": [*hints, frontend],
@@ -727,6 +738,7 @@ class CollectorIntegrationTests(unittest.TestCase):
                 panel = section(snapshot, "Open pull requests")
                 text = snapshot.findtext("footer/details/pre")
                 self.assertIn("checks withheld", errors)
+                self.assertEqual(len(panel.findall("./li[@class='row pull']")), 2)
                 self.assertEqual(panel[0].findtext("div/span"), backend["project"])
                 self.assertEqual(panel[1].findtext("div/span"), frontend["project"])
                 self.assertEqual(panel[0].find(".//a").get("href"), backend["url"])
@@ -743,6 +755,71 @@ class CollectorIntegrationTests(unittest.TestCase):
                     self.assertEqual(panel.findtext(".//h3"), backend["project"])
                 else:
                     self.assertIn("Open PRs | -", text)
+
+    def test_repository_address_is_not_a_display_alias_or_a_pull_link(self):
+        pull = open_pulls(4)[0]
+        hint = scoped_data()["pulls"][0] | {
+            "project": "https://GitHub.com/Example/Booking-site/",
+        }
+        for url, is_linked in ((None, False), (pull["url"], True)):
+            with self.subTest(url=url):
+                self.data = SNAPSHOT | {"pulls": [hint | {"url": url}]}
+                snapshot, _ = self.run_fill(github_cli({}))
+                panel = section(snapshot, "Open pull requests")
+                text = snapshot.findtext("footer/details/pre")
+                self.assertEqual(panel[0].findtext("div/span"), pull["project"])
+                self.assertNotIn(hint["project"], text)
+                self.assertEqual(panel.find(".//a") is not None, is_linked)
+                self.assertEqual("9 passed, 2 failed" in text, is_linked)
+                self.assertEqual("Checks not available" in text, not is_linked)
+
+    def test_incomplete_hint_can_challenge_but_never_supply_a_friendly_match(self):
+        _, running, passed, _ = scoped_data()["pulls"]
+        for lookup, url, is_reversed in product(
+            ("off", "failed", "complete"),
+            (None, passed["url"] + "/files", "https://example.test/private"),
+            (False, True),
+        ):
+            with self.subTest(lookup=lookup, url=url, reversed=is_reversed):
+                conflict = passed | {"url": url, "failed": 1}
+                hints = [conflict, passed] if is_reversed else [passed, conflict]
+                data = SNAPSHOT | {
+                    "github_pulls_approved": lookup != "off",
+                    "pulls": [*hints, running],
+                }
+                source = github(
+                    open_pulls(4), "offline" if lookup == "failed" else None
+                )
+                snapshot = fill(data, source)
+                panel = section(snapshot, "Open pull requests")
+                self.assertEqual(len(panel.findall("./li[@class='row pull']")), 2)
+                self.assertEqual(panel[0].find(".//a").get("href"), passed["url"])
+                self.assertIsNone(panel[0].find(".//svg"))
+                for text in (words(panel), snapshot.findtext("footer/details/pre")):
+                    self.assertNotRegex(text, "12 passed|1 failed|private|/files")
+                    self.assertIn("Checks not available", text)
+                    self.assertIn("4 passed, 8 running", text)
+
+    def test_shared_label_and_number_do_not_conflate_two_linked_repositories(self):
+        first, second, *_ = scoped_data()["pulls"]
+        second = second | {
+            "project": first["project"],
+            "number": first["number"],
+            "url": "https://github.com/example/online-store/pull/31",
+        }
+        for hints in ([first, second], [second, first]):
+            with self.subTest(first=hints[0]["url"]):
+                rows = fill_status.pull_facts(hints, None, None)["pull"]
+                self.assertEqual(
+                    {row["PR_PROJECT"]: row["PR_STATE"] for row in rows},
+                    {
+                        "example/booking-site": "Failing",
+                        "example/online-store": "Running",
+                    },
+                )
+                self.assertEqual(
+                    [row["PR_URL"] for row in rows], [h["url"] for h in hints]
+                )
 
     def test_user_and_org_pages_give_one_exact_total_with_every_link(self):
         cli = github_cli(self.scopes)

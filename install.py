@@ -118,6 +118,7 @@ EXTRAS = {
     "tstack": ["catch-up", "file-pr", "leaving-pr-comments", "modernize"],
 }
 RECEIPT = ".goblins-install.json"
+ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
 REFERENCE_FILES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
@@ -328,11 +329,42 @@ def write_change(path, before, after, linked_file=None):
     else:
         if before is None:
             path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
-            staged = Path(directory) / path.name
-            with create(staged) as file:
+        directory = directory_info = None
+        file = staged_info = None
+
+        def remove_stage():
+            if directory is None:
+                return
+            try:
+                identity = staged_info
+                if file is not None and not file.closed:
+                    # An interrupt can precede the first identity check.
+                    with file:
+                        identity = os.stat(file.fileno())
+                current = checked_path(Path(path.anchor), directory, directory=True)
+                if current is None:
+                    return
+                if directory_info and not os.path.samestat(current, directory_info):
+                    raise ValueError("Staging directory changed.")
+                entry = identity and checked_path(directory, staged, linked=True)
+                if entry:
+                    if not os.path.samestat(entry, identity):
+                        raise ValueError("Staging file changed.")
+                    staged.unlink()
+                directory.rmdir()
+            except (OSError, ValueError) as error:
+                raise SetupFailure(ROLLBACK_FAILURE) from error
+
+        with ExitStack() as recovery:
+            recovery.callback(remove_stage)
+            directory = Path(tempfile.mkdtemp(dir=path.parent))
+            directory_info = directory.lstat()
+            staged = directory / path.name
+            file = create(staged)
+            staged_info = os.fstat(file.fileno())
+            with file:
                 if before is None and record_creation:
-                    record_creation(path, file)
+                    record_creation(path, file, staged_info)
                 if file.write(after) != len(after):
                     raise OSError("Incomplete write")
             if before is None:
@@ -345,6 +377,9 @@ def write_change(path, before, after, linked_file=None):
                 if not is_private:
                     staged.chmod(info.st_mode & 0o777)
                 staged.replace(path)
+            # Keep cleanup armed until our POSIX link and staging directory are gone.
+            remove_stage()
+            recovery.pop_all()
 
 
 def undo(path, content, entry):
@@ -889,8 +924,8 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
     created = {}
     handles = ExitStack()
 
-    def record_creation(path, file):
-        created[path] = os.fstat(file.fileno())
+    def record_creation(path, file, info):
+        created[path] = info
         if os.name == "posix":
             # Pin the inode until rollback finishes, even if the owner unlinks it.
             handles.callback(os.close, os.dup(file.fileno()))
@@ -952,12 +987,10 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 for destination in attempted:
                     rollback.callback(restore, destination)
         except (Exception, KeyboardInterrupt) as error:
-            raise SetupFailure(
-                "Could not verify rollback. Check files and receipt before retrying."
-            ) from error
+            raise SetupFailure(ROLLBACK_FAILURE) from error
         if isinstance(failure, KeyboardInterrupt):
             raise SetupFailure("Interrupted. Changes rolled back.") from None
-        if path == receipt:
+        if path == receipt and not isinstance(failure, SetupFailure):
             raise SetupFailure(
                 "Could not update the setup receipt. Changes rolled back."
             ) from None
