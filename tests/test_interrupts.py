@@ -69,6 +69,135 @@ class InterruptTests(unittest.TestCase):
     def test_interrupted_install_restores_prototype_and_removes_new_files(self):
         self.check_adoption("install", self.snapshot())
 
+    def test_interrupted_afk_replacement_restores_the_prototype(self):
+        original = self.snapshot()
+        publish = "rename" if os.name == "nt" else "link"
+
+        def interrupt(path, *args, **kwargs):
+            if hits or not matches(path):
+                return operation(path, *args, **kwargs)
+            hits.append(when)
+            if when == "after":
+                operation(path, *args, **kwargs)
+            raise KeyboardInterrupt
+
+        def is_displaced(path):
+            return path.parent.parent == self.afk.parent and path.name == "original"
+
+        for owner, name, matches in (
+            (os, "rename", lambda path: path == self.afk),
+            (Path, "read_bytes", is_displaced),
+            (os, publish, lambda path: path.parent.parent == self.afk.parent),
+            (os, "unlink", is_displaced),
+            (os, "rmdir", lambda path: path.parent == self.afk.parent),
+        ):
+            operation = getattr(owner, name)
+            for when in ("before", "after"):
+                hits = []
+                with (
+                    self.subTest(name=name, when=when),
+                    patch.object(owner, name, interrupt),
+                ):
+                    self.run_setup(
+                        "install", *ESSENTIALS, error="Interrupted.*rolled back"
+                    )
+                    self.assertEqual(hits, [when])
+                    self.assertEqual(self.snapshot(), original)
+
+        self.run_setup("install", *ESSENTIALS)
+        self.run_setup(*ESSENTIALS, "--verify")
+        self.run_setup("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), original)
+
+    def test_afk_publication_and_rollback_leave_editor_replacements_alone(self):
+        original = self.snapshot()
+        publish = os.rename if os.name == "nt" else os.link
+        bundled = (
+            install.companions("essentials")["afk"].read_text(encoding="utf-8").encode()
+        )
+        write = install.write_change
+
+        def save():
+            temporary = self.afk.with_suffix(".tmp")
+            temporary.write_bytes(content)
+            temporary.replace(self.afk)
+            saves.append(self.afk.stat())
+
+        def race(source, destination):
+            if destination != self.afk or saves:
+                return publish(source, destination)
+            if when == "before":
+                save()
+            publish(source, destination)
+            if when == "rollback":
+                raise KeyboardInterrupt
+            save()
+
+        def rollback(path, before, after, linked_file):
+            if when == "rollback" and path == self.afk and after == PROTOTYPE:
+                save()
+            write(path, before, after, linked_file)
+
+        for when in ("before", "after", "rollback"):
+            for content in (b"Editor save", bundled):
+                saves = []
+                self.afk.write_bytes(PROTOTYPE)
+                with (
+                    self.subTest(when=when, identical=content == bundled),
+                    patch.object(os, publish.__name__, race),
+                    patch.object(install, "write_change", rollback),
+                ):
+                    self.run_setup(
+                        "install", *ESSENTIALS, error="Could not verify rollback"
+                    )
+                    self.assertEqual(len(saves), 1)
+                    self.assertTrue(os.path.samestat(self.afk.stat(), saves[0]))
+                    self.assertEqual(self.snapshot(), original | {self.afk: content})
+
+    def test_conflicting_afk_saves_keep_both_copies_and_report_failed_recovery(self):
+        original = self.snapshot()
+        rename = os.rename
+        displaced = []
+
+        def save_twice(source, destination):
+            rename(source, destination)
+            if source == self.afk:
+                displaced.append(destination)
+                destination.write_bytes(b"First edit")
+                self.afk.write_bytes(b"Second edit")
+
+        with patch.object(os, "rename", save_twice):
+            self.run_setup("install", *ESSENTIALS, error="Could not verify rollback")
+        (backup,) = displaced
+        original.update(
+            {backup.parent: None, backup: b"First edit", self.afk: b"Second edit"}
+        )
+        self.assertEqual(self.snapshot(), original)
+
+    def test_afk_adoption_refuses_a_new_hardlink_before_reading_it(self):
+        original = self.snapshot()
+        alias = self.home / "new link"
+        rename = os.rename
+        read = Path.read_bytes
+
+        def add_link(source, destination):
+            if source == self.afk:
+                alias.hardlink_to(source)
+            return rename(source, destination)
+
+        def guard(path):
+            if alias.exists():
+                self.assertFalse(path.samefile(alias))
+            return read(path)
+
+        with (
+            patch.object(os, "rename", add_link),
+            patch.object(Path, "read_bytes", guard),
+        ):
+            self.run_setup("install", *ESSENTIALS, error="Could not verify rollback")
+        self.assertTrue(self.afk.samefile(alias))
+        self.assertEqual(self.snapshot(), original | {alias: PROTOTYPE})
+
     def test_interrupted_staging_cleanup_restores_empty_home(self):
         base = self.home
         core = ("--agent", "codex", "--bundle", "core")

@@ -339,8 +339,11 @@ Use only two totals, Needs you and Open PRs.
    Never sign in, change access, read credentials or log raw replies.
    Without approval or with `"is_sample": true`, skip all GitHub requests.
    Never count from memory or a supplied list.
-   Supply `pulls` only as active work hints with `project`, `title`, verified `url` and `number`, plus `passed`, `failed` and `running` together only for checks verified at the current head.
-   Withhold checks for a missing or mismatched identity or conflicting hints for the same PR, even when lookup is unavailable.
+   Supply active `pulls` with `project` and `title` for display and `owner`, `repository` and `number` copied from current structured GitHub PR evidence.
+   Match only those three identity fields, never a project label or address.
+   Omit `url` unless it exactly matches the GitHub link for that identity.
+   Supply `passed`, `failed` and `running` together only for checks verified at the current head, using three zeros for verified absence of checks.
+   Show “Not verified” without check figures or bars for missing or conflicting evidence or without a match in a fresh, complete lookup.
    Show the project first, active matches first and older entries grouped by project in an expandable list.
    If lookup is off or the CLI or identity is unavailable, show a dash and a short Unavailable note.
    If any owner fails, has no verifiable repositories or returns partial or inconsistent pages, show a dash and an Incomplete note without a subtotal.

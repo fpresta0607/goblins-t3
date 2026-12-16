@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import sys
+from collections import Counter
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from html import escape
@@ -30,20 +31,10 @@ STATES = {
     "is-unknown",
 }
 UNKNOWN = "Not available"
-CHECKS_UNKNOWN = "Checks not available"
+CHECKS_UNKNOWN = "Not verified"
 LIMITS_POINTER = "See T3 Usage for details."
 LARGEST_NUMBER = 10**12
-REPOSITORY = re.compile(
-    r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}/(?!\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}"
-)
-REPOSITORY_URL = re.compile(
-    r"(?:(?:(?:https?|git)://)?(?:www\.)?github\.com/|git@github\.com:"
-    r"|(?:ssh|git\+ssh)://git@github\.com(?::22)?/|https://api\.github\.com/repos/)"
-    r"([^/?#]+/[^/?#]+)(?:[/?#].*)?"
-)
-PULL_URL = re.compile(
-    r"https://github\.com/" + REPOSITORY.pattern + r"/pull/([1-9][0-9]{0,9})(?=$|[/?#])"
-)
+PullKey = tuple[str, str, int]
 INCOMPLETE = "Incomplete. Some GitHub results could not be verified."
 UNSAFE_TEXT = re.compile(
     r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff\ufffe\uffff]"
@@ -65,8 +56,7 @@ def is_verified(field: str, values: dict) -> bool:
             re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]+)?", value) and Decimal(value) <= 100
         )
     if field.endswith("_URL"):
-        target = PULL_URL.fullmatch(value)
-        return bool(target and target[1] == values.get("PR_NUMBER"))
+        return value.startswith("https://github.com/")
     return bool(value)
 
 
@@ -308,51 +298,31 @@ def count_of(amount: int, noun: str) -> str:
     return f"{amount:,} {noun}" + ("" if amount == 1 else "s")
 
 
-def read_listed_pulls(value: object) -> list[dict] | None:
-    """Read the pull requests supplied as active priorities."""
-    pulls = read_list(value, "pulls")
-    if pulls is None:
-        return None
-    optional = {"number", "url", "passed", "failed", "running"}
-    rows = []
-    for index, pull in enumerate(pulls):
-        path = f"pulls[{index}]"
-        pull = read_object(pull, path, {"project", "title"}, optional)
-        row = {
-            "PR_PROJECT": read_text(pull["project"], f"{path}.project"),
-            "PR_TITLE": read_text(pull["title"], f"{path}.title"),
-            "checks": check_facts(pull, path),
-        }
-        if address := REPOSITORY_URL.fullmatch(row["PR_PROJECT"].casefold()):
-            repository = address[1].removesuffix(".git")
-            if REPOSITORY.fullmatch(repository):
-                row["PR_PROJECT"] = repository
-        if pull.get("number") is not None:
-            row["PR_NUMBER"] = str(read_count(pull["number"], f"{path}.number"))
-        if pull.get("url") is not None:
-            row["PR_URL"] = read_text(pull["url"], f"{path}.url")
-        rows.append(row)
-    return rows
-
-
-def hint_address(row: dict, aliases: dict) -> str | None:
-    """Group evidence before filtering. Only an exact, verified URL can be shown."""
-    if target := PULL_URL.match(row.get("PR_URL", "").casefold()):
-        return target[0]
-    project = row["PR_PROJECT"].casefold()
-    number = row.get("PR_NUMBER")
-    if number and REPOSITORY.fullmatch(project):
-        return f"https://github.com/{project}/pull/{number}"
-    matches = aliases.get((project, number), ())
-    if len(matches) == 1:
-        return next(iter(matches))
+def pull_key(pull: dict) -> PullKey | None:
+    owner, repository, number = map(pull.get, ("owner", "repository", "number"))
+    if (
+        isinstance(owner, str)
+        and re.fullmatch(
+            r"(?=.{1,39}\Z)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]{3,8})?", owner
+        )
+        and isinstance(repository, str)
+        and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repository)
+        and repository not in (".", "..")
+        and type(number) is int
+        and 0 < number <= 2**31 - 1
+    ):
+        return owner.lower(), repository.lower(), number
     return None
+
+
+def pull_link(pull: dict) -> str:
+    return "https://github.com/{owner}/{repository}/pull/{number}".format_map(pull)
 
 
 def collect_pulls(
     owners: list[str], source: ModuleType | SimpleNamespace | None
-) -> dict[str, dict]:
-    """Return every open pull request in scope by address, or raise CoverageError."""
+) -> dict[PullKey, dict]:
+    """Return every open pull request in scope, or raise CoverageError."""
     if source is None:
         try:
             source = import_module("github_pulls")
@@ -377,39 +347,67 @@ def collect_pulls(
         raise CoverageError(INCOMPLETE) from None
     logins = {scope.split(":")[1] for scope in scopes}
     verified = {}
-    for pull in pulls if isinstance(pulls, list) else [None]:
-        row = verify_pull(pull, logins)
-        if row is None:
+    if not isinstance(pulls, list):
+        raise CoverageError(INCOMPLETE)
+    for pull in pulls:
+        key = pull_key(pull) if isinstance(pull, dict) else None
+        if not key or key[0] not in logins or key in verified:
             raise CoverageError(INCOMPLETE)
-        verified.setdefault(row["PR_URL"].casefold(), row)
+        url = pull_link(pull)
+        title = pull.get("title")
+        if (
+            not isinstance(title, str)
+            or not title.strip()
+            or pull.get("url", url) != url
+        ):
+            raise CoverageError(INCOMPLETE)
+        verified[key] = {
+            "PR_PROJECT": f"{pull['owner']}/{pull['repository']}",
+            "PR_NUMBER": str(key[2]),
+            "PR_URL": url,
+            "PR_TITLE": " ".join(UNSAFE_TEXT.sub(" ", title).split()) or "Untitled",
+        }
     return verified
-
-
-def verify_pull(pull: object, logins: set[str]) -> dict | None:
-    """Accept a collected entry only if its address, project and number agree."""
-    if not isinstance(pull, dict):
-        return None
-    project, title, number, url = map(pull.get, ("project", "title", "number", "url"))
-    if not all(isinstance(value, str) for value in (project, title, url)):
-        return None
-    row = {"PR_NUMBER": str(number), "PR_URL": url}
-    if isinstance(number, bool) or not is_verified("PR_URL", row):
-        return None
-    owner, repository = url.split("/")[3:5]
-    if owner.casefold() not in logins or (
-        project.casefold() != f"{owner}/{repository}".casefold()
-    ):
-        return None
-    clean_title = " ".join(UNSAFE_TEXT.sub(" ", title).split())
-    return row | {"PR_PROJECT": project, "PR_TITLE": clean_title or "Untitled"}
 
 
 def pull_facts(
     value: object, owners: list[str] | None, source: ModuleType | SimpleNamespace | None
 ) -> dict:
-    listed = read_listed_pulls(value)
-    note = "Unavailable. GitHub lookup is off."
+    listed = read_list(value, "pulls")
     warnings = []
+    hints = {}
+    conflicts = set()
+    optional = {"owner", "repository", "number", "url", "passed", "failed", "running"}
+    for index, pull in enumerate(listed or []):
+        path = f"pulls[{index}]"
+        pull = read_object(pull, path, {"project", "title"}, optional)
+        key = pull_key(pull)
+        label = read_text(pull["project"], f"{path}.project")
+        if re.search(r"[/\\@]", label):
+            label = "/".join(key[:2]) if key else UNKNOWN
+        row = {
+            "PR_PROJECT": label,
+            "PR_TITLE": read_text(pull["title"], f"{path}.title"),
+            "PR_STATE": CHECKS_UNKNOWN,
+        }
+        checks = check_facts(pull, path)
+        if pull.get("url") is not None:
+            if key and pull["url"] == (url := pull_link(pull)):
+                row.update(PR_URL=url, PR_NUMBER=str(key[2]))
+            else:
+                warnings.append(f"{path}.url: not verified, link left out")
+                if key:
+                    conflicts.add(key)
+        if not key or key not in hints:
+            hints[key or index] = index, row, checks
+            continue
+        _, previous, results = hints[key]
+        if checks != results:
+            conflicts.add(key)
+        if label != previous["PR_PROJECT"]:
+            previous["PR_PROJECT"] = "/".join(key[:2])
+
+    note = "Unavailable. GitHub lookup is off."
     verified = None
     if owners is not None:
         try:
@@ -419,60 +417,37 @@ def pull_facts(
             status = "incomplete" if note == INCOMPLETE else "unavailable"
             warnings.append(f"pulls: GitHub list {status}, no total shown")
 
-    aliases = {}
-    for row in listed or []:
-        key = row.get("PR_URL", "").casefold()
-        if is_verified("PR_URL", row) and (verified is None or key in verified):
-            label = (row["PR_PROJECT"].casefold(), row["PR_NUMBER"])
-            aliases.setdefault(label, set()).add(key)
-
-    active, conflicts = {}, set()
-    for index, row in enumerate(listed or []):
-        key = hint_address(row, aliases)
-        if verified is not None and key not in verified:
-            warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
-            continue
-        if not is_verified("PR_URL", row):
-            if key is not None:
-                conflicts.add(key)
-            else:
-                key = index
-            if verified is None:
-                if row.pop("PR_URL", None):
-                    warnings.append(f"pulls[{index}].url: not verified, link left out")
-                active.setdefault(key, row)
-            continue
-        if key not in active or "PR_URL" not in active[key]:
+    active = {}
+    for key, (index, row, checks) in hints.items():
+        if verified is None:
+            if key in conflicts:
+                row.pop("PR_URL", None)
             active[key] = row
-        elif row["checks"] != active[key]["checks"]:
-            conflicts.add(key)
-        project = row["PR_PROJECT"].casefold()
-        repository = "/".join(key.split("/")[3:5])
-        if project != active[key]["PR_PROJECT"].casefold() or (
-            REPOSITORY.fullmatch(project) and project != repository
-        ):
-            conflicts.add(key)
-            active[key]["PR_PROJECT"] = (
-                verified[key]["PR_PROJECT"] if verified is not None else repository
+        elif key in verified:
+            current = verified[key] | {"PR_PROJECT": row["PR_PROJECT"]}
+            active[key] = current | (
+                {"PR_STATE": CHECKS_UNKNOWN} if key in conflicts else checks
             )
-    for addresses in aliases.values():
-        if len(addresses) > 1:
-            for key in addresses:
-                active[key]["PR_PROJECT"] = "/".join(
-                    active[key]["PR_URL"].split("/")[3:5]
-                )
+        else:
+            warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
+    labels = {
+        (key[:2], row["PR_PROJECT"].casefold())
+        for key, row in active.items()
+        if isinstance(key, tuple)
+    }
+    uses = Counter(label for _, label in labels)
+    for key, row in active.items():
+        if isinstance(key, tuple) and uses[row["PR_PROJECT"].casefold()] > 1:
+            row["PR_PROJECT"] = "/".join(key[:2])
     if conflicts:
         warnings.append(
             "pulls: conflicting identity or check results, affected checks withheld"
         )
-    for key, row in active.items():
-        checks = row.pop("checks")
-        if key in conflicts or "PR_URL" not in row:
-            row["PR_STATE"] = CHECKS_UNKNOWN
-        else:
-            row.update(checks)
     if verified is not None:
-        return scope_facts(active, verified, warnings)
+        facts = scope_facts(active, verified, warnings)
+        if len(active) != len(hints):
+            facts["PR_SCOPE"] += " Unmatched hints (Not verified) were left out."
+        return facts
     facts = {
         "pull": list(active.values()),
         "OPEN_PR_COUNT": "-",
@@ -485,20 +460,19 @@ def pull_facts(
     return facts
 
 
-def scope_facts(active: dict, verified: dict[str, dict], warnings: list[str]) -> dict:
+def scope_facts(
+    active: dict, verified: dict[PullKey, dict], warnings: list[str]
+) -> dict:
     """Put active work first, then every other open pull request by project."""
     names = {}
-    for key, row in active.items():
-        current = verified[key]
-        names.setdefault(current["PR_PROJECT"].casefold(), row["PR_PROJECT"])
-        row["PR_TITLE"] = current["PR_TITLE"]
-        row["PR_URL"] = current["PR_URL"]
     groups = {}
     for key, row in verified.items():
-        if key not in active:
-            groups.setdefault(row["PR_PROJECT"].casefold(), []).append(row)
+        if key in active:
+            names.setdefault(key[:2], active[key]["PR_PROJECT"])
+        else:
+            groups.setdefault(key[:2], []).append(row)
     remaining = len(verified) - len(active)
-    projects = {row["PR_PROJECT"].casefold() for row in verified.values()}
+    projects = {key[:2] for key in verified}
     coverage = count_of(len(projects), "visible project")
     scope = "Counts only repositories the connected GitHub account can see."
     note = f"In {coverage}" if verified else ""

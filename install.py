@@ -284,9 +284,16 @@ def check_write(home, path, *, linked=False):
         raise ValueError(f"Cannot update {path}")
 
 
+def should_publish_exclusively(path, before, after):
+    return before is None or (
+        after is not None and path.match(AFK_FILE) and before != after
+    )
+
+
 def write_change(path, before, after, linked_file=None):
-    if before is None:
-        # New links supply their identity for rollback. Legacy links already have one.
+    is_exclusive = should_publish_exclusively(path, before, after)
+    if is_exclusive:
+        # New files and AFK replacements supply their identity for rollback.
         record_creation, linked_file = linked_file, None
     info = checked_path(Path(path.anchor), path, linked=bool(linked_file))
     if (path.read_bytes() if info else None) != before:
@@ -331,6 +338,16 @@ def write_change(path, before, after, linked_file=None):
             path.parent.mkdir(parents=True, exist_ok=True)
         directory = directory_info = None
         file = staged_info = None
+        displaced = None
+
+        def check_displaced():
+            original = checked_path(Path(path.anchor), displaced)
+            if (
+                not original
+                or not os.path.samestat(original, info)
+                or displaced.read_bytes() != before
+            ):
+                raise ValueError(f"Destination changed during setup: {path}")
 
         def remove_stage():
             if directory is None:
@@ -346,11 +363,25 @@ def write_change(path, before, after, linked_file=None):
                     return
                 if directory_info and not os.path.samestat(current, directory_info):
                     raise ValueError("Staging directory changed.")
+                if (
+                    displaced is not None
+                    and os.path.lexists(displaced)
+                    and not os.path.lexists(path)
+                ):
+                    # Restore an interrupted move without overwriting a later save.
+                    if os.name == "nt":
+                        os.rename(displaced, path)
+                    else:
+                        os.link(displaced, path, follow_symlinks=False)
+                        displaced.unlink()
                 entry = identity and checked_path(directory, staged, linked=True)
                 if entry:
                     if not os.path.samestat(entry, identity):
                         raise ValueError("Staging file changed.")
                     staged.unlink()
+                if displaced is not None and os.path.lexists(displaced):
+                    check_displaced()
+                    displaced.unlink()
                 directory.rmdir()
             except (OSError, ValueError) as error:
                 raise SetupFailure(ROLLBACK_FAILURE) from error
@@ -363,19 +394,24 @@ def write_change(path, before, after, linked_file=None):
             file = create(staged)
             staged_info = os.fstat(file.fileno())
             with file:
-                if before is None and record_creation:
-                    record_creation(path, file, staged_info)
+                if is_exclusive and record_creation:
+                    record_creation(path, file, staged_info, info)
                 if file.write(after) != len(after):
                     raise OSError("Incomplete write")
-            if before is None:
+            if before is not None and not is_private:
+                staged.chmod(info.st_mode & 0o777)
+            if is_exclusive and before is not None:
+                # Check the actual file we displaced, not a name an editor can replace.
+                displaced = directory / "original"
+                path.rename(displaced)
+                check_displaced()
+            if is_exclusive:
                 # Only Windows rename refuses to replace an existing destination.
                 if os.name == "nt":
                     os.rename(staged, path)
                 else:
                     os.link(staged, path)
             else:
-                if not is_private:
-                    staged.chmod(info.st_mode & 0o777)
                 staged.replace(path)
             # Keep cleanup armed until our POSIX link and staging directory are gone.
             remove_stage()
@@ -924,7 +960,9 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
     created = {}
     handles = ExitStack()
 
-    def record_creation(path, file, info):
+    def record_creation(path, file, info, previous):
+        if path in created and not os.path.samestat(previous, created[path]):
+            raise ValueError(f"Destination changed during setup: {path}")
         created[path] = info
         if os.name == "posix":
             # Pin the inode until rollback finishes, even if the owner unlinks it.
@@ -934,7 +972,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         info = checked_path(home, path)
         if (
             info
-            and plan[path][0] is None
+            and should_publish_exclusively(path, *plan[path])
             and (path not in created or not os.path.samestat(info, created[path]))
         ):
             raise ValueError(f"Destination changed during setup: {path}")
@@ -952,10 +990,18 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         if verify_roots:
             verify_roots(recovering=True)
         before, after = plan[path]
+        if (
+            before is not None
+            and should_publish_exclusively(path, before, after)
+            and checked_path(home, path)
+            and path.read_bytes() == before
+        ):
+            return
         current = read_current(path)
         if current != before:
             if before is not None:
-                write_change(path, after, before, linked_file)
+                link = record_creation if path in created else linked_file
+                write_change(path, after, before, link)
             elif current != after or read_current(path) != after:
                 raise ValueError(f"Destination changed during setup: {path}")
             elif checked_destination(path):
@@ -970,7 +1016,11 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 if verify_roots:
                     verify_roots()
                 attempted.append(path)
-                link = record_creation if before is None else linked_file
+                link = (
+                    record_creation
+                    if should_publish_exclusively(path, before, after)
+                    else linked_file
+                )
                 write_change(path, before, after, link)
         for path, (_, after) in plan.items():
             if read_current(path) != after:

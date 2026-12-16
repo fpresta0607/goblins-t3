@@ -6,10 +6,13 @@ import subprocess
 
 LOGIN = r"(?=.{1,39}\Z)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
 SCOPE = re.compile(rf"org:{LOGIN}|user:{LOGIN}" r"(?:_[A-Za-z0-9]{3,8})?")
-REPOSITORY = re.compile(
-    r"https://api\.github\.com/repos/([A-Za-z0-9_-]+)/([A-Za-z0-9_.-]+)"
-)
-PAGE_SIZE = 100
+PULL_QUERY = """query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { number title state repository { name owner { login } } } }
+  }
+}"""
 
 
 class PullCoverageError(Exception):
@@ -17,16 +20,9 @@ class PullCoverageError(Exception):
 
 
 def _request(endpoint, *arguments):
-    command = [
-        "gh",
-        "api",
-        endpoint,
-        "--hostname",
-        "github.com",
-        "--method",
-        "GET",
-        *arguments,
-    ]
+    method = "POST" if endpoint == "graphql" else "GET"
+    command = ["gh", "api", endpoint, "--hostname", "github.com"]
+    command.extend(["--method", method, "--include", *arguments])
     try:
         result = subprocess.run(
             command,
@@ -45,43 +41,7 @@ def _request(endpoint, *arguments):
             raise PullCoverageError("GitHub rate limit reached")
         raise PullCoverageError("GitHub request failed")
 
-    return result.stdout
-
-
-def signed_in_owner() -> str:
-    """Resolve only the current github.com account, without prompting for access."""
-    response = _request("user", "--jq", "[.login,.type]")
-    try:
-        identity = json.loads(response)
-    except (ValueError, RecursionError):
-        raise PullCoverageError("Invalid GitHub identity") from None
-    match identity:
-        case [str(login), "User"] if SCOPE.fullmatch(f"user:{login}"):
-            return f"user:{login.lower()}"
-    raise PullCoverageError("Invalid GitHub identity")
-
-
-def _search(endpoint, query, page, size):
-    arguments = [
-        "--include",
-        "-f",
-        f"q={query}",
-        "-f",
-        f"per_page={size}",
-        "-f",
-        f"page={page}",
-    ]
-    if endpoint == "issues":
-        arguments.extend(["-f", "sort=created", "-f", "order=asc"])
-        fields = "{state,number,title,repository_url,html_url,pull_request:{html_url:.pull_request.html_url}}"
-    else:
-        fields = "{owner:(.owner | {login,type})}"
-    projection = (
-        "{total_count,incomplete_results,errors:(.errors | length),"
-        "items:(.items | arrays | map(" + fields + "))}"
-    )
-    response = _request(f"search/{endpoint}", *arguments, "--jq", projection)
-    headers, _, body = response.partition("\n\n")
+    headers, _, body = result.stdout.partition("\n\n")
     headers = headers.lower()
     if (
         not re.match(r"http/\d+(?:\.\d+)? 200\b", headers)
@@ -92,49 +52,97 @@ def _search(endpoint, query, page, size):
         data = json.loads(body)
     except (ValueError, RecursionError):
         raise PullCoverageError("Invalid GitHub response") from None
+    if isinstance(data, dict) and data.get("errors"):
+        raise PullCoverageError("Incomplete GitHub response")
+    return data, headers
+
+
+def signed_in_owner() -> str:
+    """Resolve only the current github.com account, without prompting for access."""
+    identity, _ = _request("user", "--jq", "[.login,.type]")
+    match identity:
+        case [str(login), "User"] if SCOPE.fullmatch(f"user:{login}"):
+            return f"user:{login.lower()}"
+    raise PullCoverageError("Invalid GitHub identity")
+
+
+def _coverage(endpoint, query):
+    """REST exposes incomplete_results, which GraphQL search lacks."""
+    fields = "{state}" if endpoint == "issues" else "{owner:(.owner | {login,type})}"
+    data, headers = _request(
+        f"search/{endpoint}",
+        "-f",
+        f"q={query}",
+        "-f",
+        "per_page=1",
+        "--jq",
+        "{total_count,incomplete_results,errors:(.errors | length),"
+        "items:(.items | arrays | map(" + fields + "))}",
+    )
     match data:
         case {
             "incomplete_results": False,
             "total_count": total,
             "items": list(items),
-        } if type(total) is int and total >= 0 and not data.get("errors"):
-            remaining = total - (page - 1) * size
-            if len(items) != min(size, remaining) or (
-                remaining <= size and 'rel="next"' in headers
+        } if type(total) is int and total >= 0:
+            if len(items) == min(1, total) and (
+                total > 1 or 'rel="next"' not in headers
             ):
-                raise PullCoverageError("Inconsistent GitHub pagination")
-            return total, items
-        case _:
-            raise PullCoverageError("Incomplete GitHub search")
+                return total, items[0] if items else None
+    raise PullCoverageError("Incomplete GitHub search")
+
+
+def _open_pulls(query, total):
+    fields = ("-f", f"query={PULL_QUERY}", "-f", f"q={query} sort:created-asc")
+    cursors = set()
+    after = []
+    for start in range(0, total or 1, 100):
+        data, _ = _request("graphql", *fields, *after)
+        match data:
+            case {
+                "data": {
+                    "search": {
+                        "issueCount": count,
+                        "nodes": list(nodes),
+                        "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+                    }
+                }
+            } if type(count) is int and count == total:
+                remaining = total - start
+                if len(nodes) != min(100, remaining) or more is not (remaining > 100):
+                    raise PullCoverageError("Inconsistent GitHub pagination")
+                if more:
+                    if not isinstance(cursor, str) or not cursor or cursor in cursors:
+                        raise PullCoverageError("Invalid GitHub cursor")
+                    cursors.add(cursor)
+                    after = ["-f", f"after={cursor}"]
+                yield from nodes
+            case _:
+                raise PullCoverageError("Incomplete GitHub search")
 
 
 def _pull_row(item, login):
     match item:
         case {
-            "state": "open",
-            "repository_url": str(repository),
+            "state": "OPEN",
+            "repository": {"name": str(repository), "owner": {"login": str(owner)}},
             "number": number,
             "title": str(title),
-            "html_url": str(url),
-            "pull_request": {"html_url": pull_url},
-        }:
-            source = REPOSITORY.fullmatch(repository)
-            if (
-                source
-                and source[1].lower() == login
-                and source[2] not in (".", "..")
-                and type(number) is int
-                and number > 0
-                and title.strip()
-            ):
-                project = f"{source[1]}/{source[2]}"
-                if url == pull_url == f"https://github.com/{project}/pull/{number}":
-                    return {
-                        "project": project,
-                        "title": title,
-                        "number": number,
-                        "url": url,
-                    }
+        } if (
+            owner.lower() == login
+            and owner.isascii()
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repository)
+            and repository not in (".", "..")
+            and type(number) is int
+            and 0 < number <= 2**31 - 1
+            and title.strip()
+        ):
+            return {
+                "owner": owner,
+                "repository": repository,
+                "number": number,
+                "title": title,
+            }
     raise PullCoverageError("Invalid GitHub pull request")
 
 
@@ -153,41 +161,38 @@ def collect_open_pulls(owners: list[str]) -> list[dict]:
     for scope in dict.fromkeys(owner.lower() for owner in owners):
         kind, login = scope.split(":")
         # Search only considers up to 4,000 repositories, even for a small PR result.
-        count, sample = _search("repositories", f"{scope} fork:true", 1, 1)
+        count, sample = _coverage("repositories", f"{scope} fork:true")
         if count >= 4000:
             raise PullCoverageError("GitHub repository search limit reached")
-        if not sample:
-            raise PullCoverageError("An owner has no visible repositories to verify")
-        match sample[0]:
-            case {"owner": {"login": str(name), "type": account_type}}:
-                expected = "User" if kind == "user" else "Organization"
+        expected = "User" if kind == "user" else "Organization"
+        match sample:
+            case None:
+                raise PullCoverageError(
+                    "An owner has no visible repositories to verify"
+                )
+            case {"owner": {"login": str(name), "type": account_type}} if (
+                name.isascii()
+            ):
                 if name.lower() != login or account_type != expected:
                     raise PullCoverageError("GitHub owner mismatch")
             case _:
                 raise PullCoverageError("Unknown GitHub owner")
 
-        total = None
-        page = 1
-        seen = set()
-        while True:
-            current, items = _search(
-                "issues", f"{scope} is:pr is:open", page, PAGE_SIZE
-            )
-            if current >= 1000:
-                raise PullCoverageError("GitHub pull search limit reached")
-            if total is not None and total != current:
-                raise PullCoverageError("GitHub search total changed")
-            total = current
-            for item in items:
-                row = _pull_row(item, login)
-                key = row["project"].lower(), row["number"]
-                seen.add(key)
-                rows[key] = row
-            if len(seen) != min(page * PAGE_SIZE, total):
+        query = f"{scope} is:pr is:open"
+        total, sample = _coverage("issues", query)
+        if total >= 1000:
+            raise PullCoverageError("GitHub pull search limit reached")
+        if total and sample != {"state": "open"}:
+            raise PullCoverageError("Invalid GitHub pull sample")
+        repositories = set()
+        for item in _open_pulls(query, total):
+            row = _pull_row(item, login)
+            repository = row["repository"].lower()
+            key = login, repository, row["number"]
+            if key in rows:
                 raise PullCoverageError("Duplicate GitHub search results")
-            if len(seen) == total:
-                break
-            page += 1
-        if len({project for project, _ in seen}) > count:
+            rows[key] = row
+            repositories.add(repository)
+        if len(repositories) > count:
             raise PullCoverageError("Inconsistent GitHub repository count")
     return [rows[key] for key in sorted(rows)]

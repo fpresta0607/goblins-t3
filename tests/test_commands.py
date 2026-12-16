@@ -445,12 +445,12 @@ try {{
             self.assertTrue(path.samefile(self.rules))
             self.assertEqual(path.read_bytes(), content)
 
-    def install_previous(self, links=(), *, bundle="core"):
+    def install_previous(self, links=(), *, bundle="core", version="0.2.2"):
         previous = self.base / "previous"
         shutil.copytree(self.package, previous)
         skill = previous / "goblins/SKILL.md"
         skill.write_bytes(
-            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.2")
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), version.encode())
             + b"\nEarlier instructions\n"
         )
         (previous / "goblins/routing.txt").write_bytes(PREVIOUS_RULE.encode() + b"\n")
@@ -824,6 +824,59 @@ try {{
         self.assertEqual(paths[1].read_bytes(), installed[paths[1]])
         self.run_command("--uninstall", "--apply", source=candidate)
         self.assertEqual(self.snapshot(), dict.fromkeys(paths, prototype))
+
+    def test_afk_adoption_preserves_saves_during_staging_and_on_retry(self):
+        self.install_previous(bundle="essentials", version="0.2.3")
+        prototype = b"---\r\nname: afk\r\ndescription: Test draft\r\n---\r\nDraft.\r\n"
+        edited = prototype + b"Personal changes.\r\n"
+        key = ".agents/skills/afk/SKILL.md"
+        (self.home / key).parent.mkdir()
+        (self.home / key).write_bytes(prototype)
+        template = self.home
+        open_file = Path.open
+
+        def save_while_staging(path, mode="r", *args, **kwargs):
+            if mode == "xb" and path.parent.parent == target.parent and not saves:
+                if method == "in place":
+                    target.write_bytes(edited)
+                else:
+                    temporary = target.with_suffix(".tmp")
+                    temporary.write_bytes(edited)
+                    temporary.replace(target)
+                saves.append(target.stat())
+            return open_file(path, mode, *args, **kwargs)
+
+        for method in ("in place", "atomic"):
+            with self.subTest(method=method):
+                self.home = shutil.copytree(template, self.base / method)
+                self.environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
+                target = self.home / key
+                expected = self.snapshot() | {target: edited}
+                saves = []
+                with (
+                    patch.dict(os.environ, self.environment, clear=True),
+                    patch.object(sys, "argv", ["install.py", "update"]),
+                    patch.object(
+                        install, "AFK_PROTOTYPE_SHA256", sha256(prototype).hexdigest()
+                    ),
+                    patch.object(install, "ask", return_value="yes") as consent,
+                    patch.object(Path, "open", save_while_staging),
+                    redirect_stdout(StringIO()) as output,
+                    self.assertRaisesRegex(SystemExit, "Setup stopped"),
+                ):
+                    install.main()
+                consent.assert_called_once_with(PROMPT)
+                self.assertNotIn("Verified", output.getvalue())
+                self.assertEqual(len(saves), 1)
+                self.assertTrue(os.path.samestat(target.stat(), saves[0]))
+                self.assertEqual(self.snapshot(), expected)
+                retry = self.run_command("update", answers="yes\n")
+                self.assertIn("Kept 1 custom companion file.", retry.stdout)
+                self.assertIn("Verified the installed files.", retry.stdout)
+                receipt = self.home / install.RECEIPT
+                self.assertNotIn(key, json.loads(receipt.read_bytes())["files"])
+                self.run_command("--uninstall", "--apply")
+                self.assertEqual(target.read_bytes(), edited)
 
     def test_shared_core_only_adds_helpers_to_an_intact_previous_receipt(self):
         self.install_previous()
