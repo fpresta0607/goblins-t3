@@ -31,6 +31,7 @@ Include direct use, inbox and pin, manager scope and names, grouping or private 
 Use the owner decision rules in [Inbox](inbox.md) in the verified private inbox, or in the initiating private setup thread before an inbox exists.
 Group independent choices and include a no-change option.
 Separate grants for each write, schedule, manager, machine and standing preference from native approvals.
+If already matched or requested read-only, report findings and stop.
 
 Apply the first matching rule per item, then proceed with independent items.
 

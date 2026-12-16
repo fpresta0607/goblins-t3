@@ -1912,6 +1912,10 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(look, r"active PR watch or unsaved files")
 
     def test_fallback_accounts_are_asked_once_and_never_assumed(self):
+        self.assertIn(
+            "requested read-only, report findings and stop",
+            (PACKAGE / "setup.md").read_text("utf-8"),
+        )
         setup = read_policy().split("### Fallback accounts\n")[1].split("\n### ")[0]
         self.assertRegex(setup, r"Ask once per owner.*ordered.*last resort")
         self.assertRegex(setup, r"never pay-per-use.*bought credits")
