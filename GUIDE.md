@@ -525,6 +525,7 @@ After removing skills, the installer tries to remove only intact rules recorded 
 It preserves links and restores prior rule text only when it can verify the original.
 If a rule is unreadable, edited, ambiguous or linked to an unknown or unsafe target, removal leaves it alone and names the file for review.
 This does not undo skill removal.
+If a program is using a skill folder, removal finishes the rest and names the folder for you to delete.
 If there is no receipt, compare against your original backup and remove only additions you can identify.
 
 ### Keep the inbox and monitor together

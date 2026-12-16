@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 from base64 import b64decode
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -980,19 +980,14 @@ try {{
         ):
             install.main()
 
-        self.assertIn(
-            f"Could not remove the old skill folder {folder}.", output.getvalue()
-        )
+        self.assertIn(f"Could not remove the folder {folder}.", output.getvalue())
         self.assertIn("Verified the installed files.", output.getvalue())
         self.assertFalse((self.claude / OLD_DESIGN).parent.exists())
         self.assertEqual(list(folder.iterdir()), [])
         self.assertIn("already up to date", self.run_command("update").stdout)
 
-    @unittest.skipUnless(os.name == "nt", "Windows locks a process's folder")
-    def test_upgrade_succeeds_while_a_process_uses_the_old_design_folder(self):
-        previous = self.install_previous(bundle="essentials", version="0.2.4")
-        original = self.snapshot()
-        folder = (self.codex / OLD_DESIGN).parent
+    @contextmanager
+    def hold_folder(self, folder):
         with subprocess.Popen(
             [sys.executable, "-c", "print(flush=True); input()"],
             cwd=folder,
@@ -1000,10 +995,55 @@ try {{
             stdout=subprocess.PIPE,
         ) as process:
             process.stdout.readline()
-            result = self.run_command("update", answers="yes\n")
-            process.communicate(b"\n")
+            try:
+                yield
+            finally:
+                process.communicate(b"\n")
 
-        self.assertIn(f"Could not remove the old skill folder {folder}.", result.stdout)
+    @unittest.skipUnless(os.name == "nt", "Windows locks a process's folder")
+    def test_removal_finishes_rule_cleanup_while_a_process_uses_a_skill_folder(self):
+        for scenario in ("intact rule", "edited rule", "personal file"):
+            with self.subTest(scenario=scenario):
+                self.setUp()
+                original = b"Local preferences\n"
+                links = self.link_instructions(original)
+                self.install_previous(links)
+                held = self.codex / "goblins"
+                expected = original
+                if scenario == "edited rule":
+                    expected = self.rules.read_bytes().replace(b"direct", b"my own")
+                    self.rules.write_bytes(expected)
+                notes = held / "notes.md"
+                if scenario == "personal file":
+                    notes.write_bytes(b"Personal notes")
+
+                with self.hold_folder(held):
+                    output = self.run_command("--uninstall", "--apply").stdout
+
+                self.assert_linked(links, expected)
+                self.assertFalse((self.home / install.RECEIPT).exists())
+                self.assertFalse(self.claude.exists())
+                self.assertEqual(
+                    list(held.iterdir()), [notes] if notes.exists() else []
+                )
+                for folder in (held, self.codex):
+                    self.assertIn(f"Could not remove the folder {folder}.", output)
+                self.assertNotIn(f"folder {self.codex.parent}.", output)
+                self.assertEqual(
+                    "Skipped legacy cleanup" in output, scenario == "edited rule"
+                )
+                if scenario == "personal file":
+                    self.assertEqual(notes.read_bytes(), b"Personal notes")
+
+    @unittest.skipUnless(os.name == "nt", "Windows locks a process's folder")
+    def test_upgrade_succeeds_while_a_process_uses_the_old_design_folder(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        original = self.snapshot()
+        folder = (self.codex / OLD_DESIGN).parent
+        with self.hold_folder(folder):
+            result = self.run_command("update", answers="yes\n")
+
+        self.assertIn(f"Could not remove the folder {folder}.", result.stdout)
         self.assertTrue((self.codex / DESIGN).is_file())
         self.assertEqual(list(folder.iterdir()), [])
         rollback = ("--agent", "codex", "claude-code", "--rollback", previous)

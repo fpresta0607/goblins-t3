@@ -1024,14 +1024,33 @@ def legacy_identity(home, paths):
 
 
 def remove_folders(home, folders):
+    """Remove empty folders, returning any that could not be removed."""
+    blocked = []
     for name in sorted(folders, key=lambda name: name.count("/"), reverse=True):
         folder = home / name
         try:
             if checked_path(home, folder, directory=True):
                 folder.rmdir()
-        except OSError as error:
-            if error.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
-                raise
+        except (OSError, ValueError) as error:
+            number = getattr(error, "errno", None)
+            if number == errno.ENOENT:
+                continue
+            # Report a parent only when nothing but blocked folders keeps it in place.
+            if number in (errno.ENOTEMPTY, errno.EEXIST) and not (
+                any(child.parent == folder for child in blocked)
+                and all(child in blocked for child in folder.iterdir())
+            ):
+                continue
+            blocked.append(folder)
+    return blocked
+
+
+def finish_folders(home, folders):
+    for folder in remove_folders(home, folders):
+        print(
+            f"Could not remove the folder {folder}. "
+            "Close any program using it, then delete it if it is empty."
+        )
 
 
 def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
@@ -1079,6 +1098,10 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         if read_current(path) != before:
             raise ValueError("Restored content differs.")
 
+    def restore_folders():
+        if remove_folders(home, new_folders):
+            raise ValueError("New folders remain.")
+
     attempted = []
     try:
         for path, (before, after) in plan.items():
@@ -1099,7 +1122,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
             if verify_roots:
                 verify_roots(recovering=True)
             with ExitStack() as rollback:
-                rollback.callback(remove_folders, home, new_folders)
+                rollback.callback(restore_folders)
                 for destination in attempted:
                     rollback.callback(restore, destination)
         except (Exception, KeyboardInterrupt) as error:
@@ -1378,30 +1401,28 @@ def install(home, args):
         return
 
     apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
-    if not args.uninstall:
-        for name in sorted(removed):
-            try:
-                remove_folders(home, {name})
-            except (OSError, ValueError):
-                print(
-                    f"Could not remove the old skill folder {home / name}. "
-                    "Close any program using it, then delete it if it is empty."
-                )
     if args.uninstall:
         legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
-        remove_folders(home, folders - legacy_folders)
-        for key, entry in legacy.items():
-            try:
-                remove_legacy_rule(home, key, entry, legacy)
-                remove_folders(home, legacy_folders & {Path(key).parent.as_posix()})
-            except SetupFailure as error:
-                raise SetupFailure(
-                    f"Legacy cleanup failed after updating the receipt. {error}"
-                ) from None
-            except (OSError, ValueError, RuntimeError):
-                print(
-                    f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
-                )
+        removed = folders - legacy_folders
+        # Retry blocked folders after the rules, so none can stop that cleanup.
+        remove_folders(home, removed)
+        try:
+            for key, entry in legacy.items():
+                try:
+                    remove_legacy_rule(home, key, entry, legacy)
+                    removed |= legacy_folders & {Path(key).parent.as_posix()}
+                except SetupFailure as error:
+                    raise SetupFailure(
+                        f"Legacy cleanup failed after updating the receipt. {error}"
+                    ) from None
+                except (OSError, ValueError, RuntimeError):
+                    print(
+                        f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
+                    )
+        finally:
+            finish_folders(home, removed)
+    else:
+        finish_folders(home, removed)
     if args.command:
         print("Verified the installed files.")
         if is_upgrade:
