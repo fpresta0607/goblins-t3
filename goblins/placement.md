@@ -156,7 +156,6 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 Use a durable workflow only when explicitly requested.
 Verify each agent step with `t3_thread_read` and post its direct link in the owning thread when available.
-If a link cannot be verified, report the gap and use the native run view.
 Give the owner the path **Ctrl+K > Open workflows > All runs**, then the run and step.
 
 ### Bounded T3 goals

@@ -947,6 +947,14 @@ Keep projects, clients, code, paths, links to threads, transcripts, accounts and
 If the problem cannot be explained safely, keep it private.
 Without a signed-in writer, check for duplicates manually if needed and use the prepared comment or prefilled new-issue link.
 
+## Keep GitHub issues in step
+
+Off by default, because it writes to GitHub.
+Say yes once per project in setup and Goblins marks an issue “in progress” when work starts, writes “Closes #n” or “Refs #n” in the pull request, and takes the label off with a short note if work stops.
+The checker tells the manager about a label with nobody on it or an issue left open after a merge, and writes nothing itself.
+T3 cannot label an existing issue, so labels need a signed-in GitHub CLI.
+Small jobs you ask for in chat need no issue, and you can turn this off at any time.
+
 ## Privacy and approvals
 
 For direct project work, routine questions stay in that task thread.

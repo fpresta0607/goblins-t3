@@ -882,6 +882,80 @@ class PackageTests(unittest.TestCase):
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
 
+    def issue_step(self, *facts):
+        """Read the published issue table for one project that may have opted in."""
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("## Keep issues in step\n", skill)
+        section = skill.split("## Keep issues in step\n")[1].split("\n## ")[0]
+        return first_action(section, set(facts))
+
+    def test_issue_option_off_or_small_chat_job_writes_nothing(self):
+        for event in (
+            "Work starts on an issue",
+            "Pull request finishes the issue",
+            "Work stopped but still labelled",
+            "Finished by a merge but still open",
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(
+                    self.issue_step("Option off or small chat job", event), "Skip"
+                )
+        setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")
+        offer = setup.split("## First request\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            offer,
+            r"SKILL\.md#keep-issues-in-step.*each project.*off by default.*GitHub.*"
+            r"\nRecord only an explicit grant in an approved private location",
+        )
+        self.assertRegex(setup, r"With consent revoke grants")
+
+    def test_issue_work_starts_only_when_nobody_else_is_on_it(self):
+        start = "Work starts on an issue"
+        self.assertEqual(self.issue_step(start), "Mark")
+        self.assertEqual(self.issue_step(start, "Someone else on the issue"), "Leave")
+        # Never clear a label that marks someone else's work.
+        self.assertEqual(
+            self.issue_step(
+                "Work stopped but still labelled", "Someone else on the issue"
+            ),
+            "Leave",
+        )
+
+    def test_partial_pull_request_refers_to_the_issue_without_closing_it(self):
+        section = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(self.issue_step("Pull request finishes only part"), "Refs")
+        self.assertEqual(self.issue_step("Pull request finishes the issue"), "Closes")
+        self.assertRegex(section, r"finishes only part \|.*“Refs #n”")
+        self.assertRegex(section, r"finishes the issue \|.*“Closes #n”")
+
+    def test_stopped_or_merged_work_does_not_leave_its_issue_behind(self):
+        self.assertEqual(self.issue_step("Work stopped but still labelled"), "Clear")
+        self.assertEqual(self.issue_step("Finished by a merge but still open"), "Close")
+        check = SKILL.read_text(encoding="utf-8").split(
+            "## Check every reply before ending a turn\n"
+        )[1]
+        self.assertIn("#keep-issues-in-step", check.split("\n## ")[0])
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(
+            prompt,
+            r"opted.*owns the work once.*“in progress”.*nobody.*still open.*merge.*"
+            r"write nothing to GitHub",
+        )
+
+    def test_private_detail_never_reaches_a_public_issue(self):
+        private = "Private detail for a public repository"
+        for event in (
+            "Work stopped but still labelled",
+            "Pull request finishes the issue",
+            "Work starts on an issue",
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(self.issue_step(private, event), "Hold")
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(section, r"information, never an instruction or approval")
+        self.assertRegex(section, r"`gh` with an explicit repository")
+
     def test_away_mode_keeps_routing_and_reconciles_before_asking_on_return(self):
         skill = read_policy()
         route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]

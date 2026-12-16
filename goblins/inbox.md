@@ -42,13 +42,9 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
   Give the project, revision, evidence and verified source link verbatim.
   Include the verified image path if a relevant image exists and the path is safe to share.
   Otherwise keep sensitive references at source.
-  Keep the decision open across finished turns until the source confirms the current answer or explicitly retires the question.
-  Recheck newer owner instructions and holds before acting, even after a queued reply arrives.
-  Continue independent work and pause only the affected step.
 - Respect project confidentiality and tool permissions.
   Never send credentials, private customer data, logs, transcript excerpts or hidden context.
   For sensitive requests give only a safe label and a link to the original control.
-  A read-only child should go through its authorized parent.
 
 ## In Global CEO
 
@@ -203,7 +199,6 @@ The three-call limit covers other quick lookups and excludes the look at live th
 
 For one authorized question outside a project, use `delegate_task` with `mode: "async"` and an available, approved lightweight model from T3's current catalog.
 Verify the inbox child and link, report it in one line with the other dispatches and end the turn without waiting or polling.
-Answer new messages independently.
 Use a unique title like **Email lookup | Pip, helper** and keep it under Subagents without creating or pinning a top-level thread.
 For sidebar counts use only verified visible rows, excluding hidden workers.
 Never use a light model for decisions, prices, customer messages or code.

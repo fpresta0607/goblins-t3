@@ -94,6 +94,7 @@ Report that check as pending until observed.
 > Read all pages with `allProjects` and take only the one action its row gives each authorized thread.
 > Act on threads only if the approved list sets the checker's `may_move` to true, otherwise report.
 > Then compare `t3_environment_read` here and on allowed linked machines under its busy machine rules, and send that one line only to the thread that owns the work.
+> In projects opted into issue updates, tell the thread that owns the work once about an issue “in progress” with nobody on it or still open after a finishing merge, and write nothing to GitHub.
 > Never read a child's final result or acknowledge its delivery.
 > Where available, check workflow gates with `t3 workflow list`, `show` and `questions`, and use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.

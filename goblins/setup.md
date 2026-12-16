@@ -10,6 +10,7 @@ Offer PR visibility separately from routing and explain the scope of reverse lin
 Follow the inbox PR checks without linking anything during discovery.
 Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
+Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
@@ -80,7 +81,6 @@ Never install dependencies or change providers implicitly.
 
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
 Verify the entry, five linked references, routing template, icon, status template and three helpers in the same installation.
-Repeat the preview and check discovery separately for each provider, environment and project.
 
 ### Check newly installed skills
 
@@ -88,11 +88,9 @@ For each newly installed skill, type `$` followed by the skill name in the inten
 On clients with a five-minute workspace cache, try typing again after it expires.
 If missing in the phone app, open the composer's model list and pull down to refresh.
 On desktop or web, if still missing, use an idle thread and choose **Ctrl/Cmd+K** then **Restart agent session**.
-This keeps the conversation and restarts the agent on the next message.
 Recheck `$` and verify file presence, picker availability and activation separately.
 An existing thread can read the verified `SKILL.md` directly without restarting.
 Check the loaded release and available tools before claiming success.
-Loaded Goblins handles **AFK on** and **AFK off** without a menu.
 Never toggle AFK to test discovery.
 
 ### Check for updates
@@ -269,7 +267,6 @@ Apply the first matching row per connection.
 Never test by writing, installing a server, exporting data or widening scopes.
 Report connection, actual outcome, affected task and smallest fix without private payloads.
 Distinguish unsupported, untested and failed from working.
-Recheck only the affected read after an authorized fix and continue independent work.
 
 ## Check T3 settings
 
