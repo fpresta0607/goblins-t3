@@ -734,11 +734,11 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                     self.environment, HOME=str(self.home), USERPROFILE=str(self.home)
                 )
                 before = self.snapshot(self.base)
-                for body, status in (
+                for body, curl_status in (
                     ("return 22", 22),
                     ('script=$(<install.sh); printf %s "${script%?}"; return 18', 18),
                     ("cat install.sh; return 22", 22),
-                    ("return 0", 1),
+                    ("return 0", 0),
                 ):
                     with self.subTest(invocation=invocation, body=body):
                         command = (
@@ -756,14 +756,18 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                             timeout=30,
                             check=False,
                         )
-                        self.assertEqual(result.returncode, status, result.stderr)
                         self.assertEqual(result.stdout, "")
-                        if status == 1:
+                        if curl_status == 0:
+                            # Empty parameter expansion fails with 127 on macOS Bash and 1 on Ubuntu.
+                            self.assertIn(result.returncode, (1, 127), result.stderr)
                             self.assertRegex(
                                 result.stderr,
                                 r"\A[^\n]+: script: Empty Goblins download\n\Z",
                             )
                         else:
+                            self.assertEqual(
+                                result.returncode, curl_status, result.stderr
+                            )
                             self.assertEqual(result.stderr, "")
                         self.assertEqual(self.snapshot(self.base), before)
 
