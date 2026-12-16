@@ -330,7 +330,10 @@ class PackageTests(unittest.TestCase):
         section = read_policy().split("## Verify the candidate")[1].split("\n### ")[0]
         for rule in (
             r"full suites.*public repository.*GitHub's standard hosted runners",
-            r"private one.*linked machine approved for that project.*pull request checks",
+            (
+                r"private one.*linked machine approved for that project.*pull request checks"
+                r" after checking the cost.*paid minutes"
+            ),
             r"owner's PC last.*few tests for the change",
             r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
             r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
@@ -379,7 +382,7 @@ class PackageTests(unittest.TestCase):
         placement = (PACKAGE / "placement.md").read_text("utf-8")
         goals = placement.partition("### Bounded T3 goals\n")[2].split("\n### ")[0]
         ready = "Authorized bounded work"
-        stop = "Newer owner hold, changed or withdrawn permission, or replaced revision"
+        stop = "Newer hold, changed permission or replaced revision"
         gate = "Unverified permission, unresolved gate or uncertain delivery"
         done = "Verified result or goal limit reached"
         matching = "Matching goal or queued send"
@@ -792,7 +795,7 @@ class PackageTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 self.assertEqual(first_action(policy, facts), expected)
         ordinary = {"Ordinary message"}
-        decision = ordinary | {"Owner decision"}
+        decision = ordinary | {"First answer or new decision"}
         for facts, expected in (
             (ordinary, "auto"),
             (decision, "queue"),
@@ -809,70 +812,98 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(first_action(policy, facts), expected)
         self.assertRegex(
             policy,
-            r'Owner decision.*verified origin.*mode: "queue".*separate turn.*without steer',
+            r'First answer.*verified origin.*mode: "queue".*separate turn.*without steer',
         )
         self.assertNotIn("same automatic delivery", policy)
 
-    def test_new_hold_reaches_the_origin_once_without_answering_other_controls(self):
-        policy = (PACKAGE / "inbox.md").read_text("utf-8")
-        events, paths = policy.split("### Reports and owner decisions\n")[1].split(
-            "| Message | Path |"
+    def test_changed_answer_stops_a_manager_already_acting_on_the_old_one(self):
+        events, paths = (
+            read_policy()
+            .split("| Event | Action | Effect on")[1]
+            .split("| Message | Path |")
         )
-        hold = {"Verified new hold"}
-        self.assertRegex(
-            events, r"delivery by its own event reference.*older answer was queued"
+        # The owner's first answer is delivered and running when they change it.
+        changed = {
+            "New hold",
+            "Duplicate, queued or delivered",
+            "New actionable choice",
+        }
+        for state in (
+            set(),
+            {"Changed origin or revision"},
+            {"Unclear or mixed authority"},
+            {"Source confirms current answer or withdrawal"},
+            {"Delivery uncertain"},
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(first_action(events, changed | state), "Return")
+        self.assertEqual(
+            first_action(events, {"Newer hold", "Explicit current answer"}), "Hold"
         )
-        self.assertRegex(events, r"Newer hold.*only the older answer.*hold itself.*row")
-        self.assertRegex(events, r"Only a question matching.*exact decision qualifies")
-        self.assertRegex(events, r"origin, topic, revision and scope.*exact decision")
         for state, expected in (
-            (set(), "Return"),
-            ({"Duplicate, queued or delivered"}, "Keep"),
-            ({"Delivery uncertain"}, "Reconcile"),
-            ({"Changed origin or revision"}, "Recheck"),
+            ({"Same hold already sent"}, "Keep"),
+            ({"Same hold's delivery uncertain"}, "Reconcile"),
             ({"Unverified owner intent"}, "Hold"),
         ):
             with self.subTest(state=state):
-                self.assertEqual(first_action(events, hold | state), expected)
+                self.assertEqual(first_action(events, changed | state), expected)
 
-        queued = {"Duplicate, queued or delivered"}
-        older_answer = queued | {"Explicit current answer", "Newer hold"}
-        self.assertEqual(first_action(events, older_answer), "Hold")
-        self.assertEqual(first_action(events, hold), "Return")
-        delivery = {"Owner decision", "Ordinary message"}
-        urgent = delivery | {"Hold, stop or withdrawn permission"}
-        for state in (
-            set(),
-            {"Owner decision queue unavailable"},
-            {"Exact representable match"},
+        first_answer = {"First answer or new decision", "Ordinary message"}
+        for state, expected in (
+            (set(), "queue"),
+            ({"Exact representable match"}, "Respond"),
+            ({"Owner decision queue unavailable"}, "Hold"),
+            ({"Hold"}, "auto"),
+            ({"Hold", "Exact representable match"}, "auto"),
+            ({"Hold", "Owner decision queue unavailable"}, "auto"),
         ):
-            with self.subTest(state=state):
-                self.assertEqual(first_action(paths, urgent | state), "auto")
+            with self.subTest(path=state):
+                self.assertEqual(first_action(paths, first_answer | state), expected)
+
+    def test_hold_rule_reads_the_same_everywhere(self):
+        inbox = (PACKAGE / "inbox.md").read_text("utf-8")
+        entry = SKILL.read_text("utf-8")
+        guide = GUIDE.read_text("utf-8")
+        rule = inbox.split("### Reports and owner decisions\n")[1]
+        for expected in (
+            (
+                r"\*\*hold\*\*.*stops or replaces something already sent.*stop, withdrawn"
+                r" permission or a correction"
+            ),
+            (
+                r'at once with `mode: "auto"`.*while the owner is away.*only that the owner'
+                r" said it.*right thread"
+            ),
+            r"Only a first answer or a new decision is queued",
+            r"correction names the answer it replaces.*stops acting on the old one before",
+            r"covers the replacement revision.*until the owner explicitly lifts it",
+            r"own event reference.*older answer was queued",
+            r"New hold.*clear part now",
+            r"delivery uncertain.*never treat it as received",
+            r"If it queued, report that it has not taken effect",
+        ):
+            with self.subTest(expected=expected):
+                self.assertRegex(rule, expected)
         self.assertRegex(
-            paths, r'Hold, stop or withdrawn.*mode: "auto".*steer.*running turn'
+            inbox.split("## In Global CEO\n")[1],
+            r"\A\n.*look at live threads.*send a new hold first",
         )
         self.assertRegex(
-            paths, r"Hold, stop or withdrawn.*uncertain.*reconcile.*never.*as received"
-        )
-        self.assertRegex(events, r"stop or withdrawal of permission as a hold")
-        steering = policy.split("### Optional work requests and steering\n")[1].split(
-            "\n### "
-        )[0]
-        self.assertRegex(
-            steering, r"(?s)holds under Reports.*Holds steer a running turn at once"
+            entry,
+            r"hold never waits.*without the load line.*account is out, switch and send"
+            r" together.*did not arrive",
         )
         self.assertRegex(
-            SKILL.read_text("utf-8"),
-            r"receiver's account first under `fallback\.md`.*hold.*at once",
+            guide,
+            r"stops or replaces something already sent.*at once.*\n.*first answer or"
+            r" a new decision",
         )
-        self.assertEqual(first_action(paths, delivery), "queue")
-        self.assertEqual(first_action(events, hold | queued), "Keep")
-        self.assertEqual(
-            first_action(paths, delivery | {"Exact representable match"}), "Respond"
+        self.assertRegex(
+            (PACKAGE / "fallback.md").read_text("utf-8"),
+            r"owner put on hold is \*\*Waiting\*\*, never unfinished.*continue",
         )
-        self.assertEqual(
-            first_action(paths, delivery | {"Owner decision queue unavailable"}), "Hold"
-        )
+        for text in (inbox, entry, guide):
+            self.assertNotRegex(text, r"(?i)urgent hold|corrections never")
 
     def test_executive_decisions_are_independent_and_scope_bound(self):
         skill = read_policy()
@@ -892,7 +923,7 @@ class PackageTests(unittest.TestCase):
         stale = "Changed origin or revision"
         repeated = "Duplicate, queued or delivered"
         confirmed = "Source confirms current answer or withdrawal"
-        correction = "Later correction"
+        correction = "New hold"
         ambiguous = "Unclear or mixed authority"
         ended = "Source turn ends"
         batches = [
@@ -919,7 +950,7 @@ class PackageTests(unittest.TestCase):
                 ("App/publish/7", [answer, ambiguous], "Clarify"),
             ],
             [("App/design/7", [confirmed, repeated, hold], "Hold")],
-            [("App/design/7", [confirmed, correction], "Recheck")],
+            [("App/design/7", [confirmed, correction], "Return")],
             [
                 ("Store/design/7", [stale, answer], "Recheck"),
                 ("Store/design/8", [new], "Ask"),

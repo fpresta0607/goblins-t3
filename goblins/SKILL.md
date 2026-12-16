@@ -95,7 +95,8 @@ For an AFK control send only the reference and control specified in the inbox ru
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 If the path is unverified, hold that dispatch and report the gap locally.
-Check the receiver's account first under `fallback.md`, but send an urgent hold at once.
+Check the receiver's account first under `fallback.md`.
+A hold never waits for either check. Without a verified path send it without the load line, and if the account is out, switch and send together or report at once that it did not arrive.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
@@ -166,7 +167,6 @@ The waiting manager writes the dependency in its own thread and asks the produci
 Both record what is waiting, the exact observable event that releases it, who sends the notice and who receives it.
 The producer confirms those terms in a reply, checks for an event that already happened and sends the result or failure once with scoped evidence.
 For example, “shipped” is unclear until both managers agree on a check such as downloading the named version and verifying its checksum.
-If the event has already happened, a verified completion with that proof can also confirm the agreement.
 Sent or queued is not confirmation.
 Use the first matching row at intake, before ending a waiting turn and on each relevant native wake.
 
@@ -199,7 +199,6 @@ Apply the first matching row when a request arrives in any thread.
 | Owner explicitly requests it now | Include | Reconfirm scope and gates, even after final review starts, then rerun checks and review on the changed revision. |
 | New idea | Defer | Record it once for the next release and keep it out of the current handoff, however urgent an agent says it is. |
 
-Review the list after the release or at the owner's request.
 Neither urgency nor adding an item grants permission to publish.
 
 ## Verify the candidate
@@ -212,7 +211,7 @@ For migrations, authentication or releases, verify failure and rollback paths in
 Record the commit and identify any uncommitted inputs, including new files.
 Run independent light checks concurrently on that same candidate, without extra agents for simple checks.
 Isolate or serialize checks that share mutable fixtures, ports or outputs.
-Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on a linked machine approved for that project or in its own pull request checks.
+Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on a linked machine approved for that project or in its own pull request checks after checking the cost, as they can use paid minutes.
 Use the owner's PC last, where only the few tests for the change run freely.
 Allow one heavy run at a time there across all projects, after reading its load with `t3_environment_read`.
 Treat a timeout on a busy machine as neither a pass nor a bug until the test has run on a quiet one.
@@ -259,10 +258,8 @@ If preview fails, check a local screenshot and still try rendering.
 If rendering fails, give a text summary and say the visual is missing.
 Use Scrawl only for explicitly requested annotations when its tools are available.
 
-Keep review artifacts in the project and use the inbox decision rules for owner choices, including visual feedback.
-For requested reviews and handoffs include the verified source link.
+Keep review artifacts in the project.
 Only describe a separate URL as shareable after verifying the destination and permission to share it.
-Keep approvals in their original controls.
 
 ## Report from a project manager
 

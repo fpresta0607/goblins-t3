@@ -574,12 +574,14 @@ It leaves diagnosis, audits, capacity checks, worker placement and cleanup plann
 3. Only if neither exists, create a manager with explicit permission for the requested work.
    Stop on ambiguity or missing authority and leave unrelated chats and schedules alone.
 
-Global CEO sends each manager its own project request or correction promptly, once via `t3_thread_send` with `mode: "auto"`.
+Global CEO sends each manager its own project request promptly, once via `t3_thread_send` with `mode: "auto"`.
+Anything that stops or replaces something already sent, such as a stop, withdrawn permission or a correction, goes at once the same way.
+Only a first answer or a new decision waits for the manager's next turn.
 It identifies what changed and links live work so the manager can avoid duplicate assignments.
 Every dispatch, including steering, child briefs and decision messages, tells the receiver to load Goblins by reading the verified skill path for its machine and provider.
 For example, after verifying the receiving Codex installation, start with **“Load Goblins now by reading `~/.agents/skills/goblins/SKILL.md` even if this session predates installation, then continue without restarting.”**
 For Claude Code verify `~/.claude/skills/goblins/SKILL.md` or the configured override on that machine.
-If the destination path cannot be verified, the sender holds the dispatch and reports the gap.
+If the destination path cannot be verified, the sender reports the gap and sends only a stop or correction.
 
 **Requested**, **delivered** and **completed** are separate states.
 A queued message has been sent and needs no repeat.
@@ -838,7 +840,7 @@ It runs independent light checks concurrently against the same revision and edit
 Use format, lint and type checks where available, regression tests for changed behavior, integration tests for connected components and browser tests for user flows.
 Keep required gates and report actual commands, counts, failures, skips, blocked or missing checks and zero-test runs separately.
 For migrations, authentication changes and releases, the manager escalates gaps in rollback evidence or approvals.
-Full suites run on GitHub's standard hosted runners for public repositories, and on an approved linked machine or in pull request checks for private ones.
+Full suites run on GitHub's standard hosted runners for public repositories, and on an approved linked machine or in pull request checks for private ones, after checking their cost.
 Your PC comes last, with one heavy run at a time.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
@@ -946,7 +948,7 @@ For example, “Accept the Store layout and hold publication” leaves release o
 Passing tests alone accepts no design.
 
 Goblins reconciles unanswered choices at the next update or briefing, even when the original turn ended.
-It checks for duplicates, later corrections, changed revisions and newer holds before returning only the scoped answer to its verified source.
+It checks for duplicates, changed revisions and newer holds before returning only the scoped answer to its verified source.
 Any new work you request in that reply goes to the verified project manager.
 The project checks again on receipt.
 An answer in the queue stays open until the source confirms it or withdraws the question.

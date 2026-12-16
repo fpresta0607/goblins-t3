@@ -205,7 +205,7 @@ Make no other changes without separate approval.
    If missing, have the owner create and pin it or explicitly authorize those actions.
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
-   Check the thread menu for guest sharing without creating a link and check a monitor separately.
+   Check the thread menu for guest sharing without creating a link and check any checker separately.
    With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null) and `confirmedOn` (local date).
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
@@ -214,7 +214,7 @@ Make no other changes without separate approval.
    New evidence of sharing suspends private reports until the owner reconfirms.
 2. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
    Verify project mapping and run the read-only settings check below.
-   Offer request routing, a daily briefing and a changes-only monitor as separate choices.
+   Offer request routing, a daily briefing and a checker as separate choices.
 3. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
    Answer there and check the same project received the selection.
    A test changes no project files or permissions.
@@ -231,9 +231,9 @@ Ask before disabling any schedules and leave chat history intact.
 ## Organize the private inbox
 
 Inspect all pages of projects and threads before proposing changes.
-Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing monitor and briefing by role, project, exact link, pin and task binding.
+Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing checker and briefing by role, project, exact link, pin and task binding.
 Reuse them and stop on ambiguous matches.
-Never create a monitor just to populate a group.
+Never create a checker just to populate a group.
 
 - **No project icon.** The built-in icon can override `faviconPath`.
   Use the Settings icon picker under **Project settings > Project icon > Choose icon** or **Choose file** if offered.
@@ -242,7 +242,7 @@ Never create a monitor just to populate a group.
 - **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
   If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
   If the group tool is unavailable, offer the desktop menu and leave membership unverified until checked.
-  With permission, use `t3_thread_group` to group only the inbox and its verified separate monitor and briefing threads as **Goblins CEO**.
+  With permission, use `t3_thread_group` to group only the inbox and its verified separate checker and briefing threads as **Goblins CEO**.
   Reuse the verified group ID or create one UUID if absent.
   Stop if there are unrelated members or conflicting groups.
   Keep only the inbox pinned and use individual thread controls for authorized pin changes.

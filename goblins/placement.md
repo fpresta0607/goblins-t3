@@ -174,7 +174,7 @@ Check the project, thread, revision, latest owner instructions, queue and finish
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Newer owner hold, changed or withdrawn permission, or replaced revision | Stop | Never reuse earlier clearance. |
+| Newer hold, changed permission or replaced revision | Stop | Never reuse earlier clearance. |
 | Unverified permission, unresolved gate or uncertain delivery | Hold | Check it at source and follow the manager checklist. |
 | Verified result or goal limit reached | Stop | Report the result and any unfinished work without renewing the limit. An account's usage limit follows `fallback.md` instead. |
 | Conflicting goal or active work | Keep | Leave other goals, threads and runs untouched. |

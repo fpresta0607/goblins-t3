@@ -56,7 +56,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 ## In Global CEO
 
-On every turn, look at live threads across authorized projects under `fallback.md` before answering or writing any status.
+On every turn, look at live threads across authorized projects under `fallback.md` before answering or writing any status, but send a new hold first.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
 While away, add it to the same private list instead.
@@ -233,8 +233,7 @@ Match the answer to the original question and source, redact again and suppress 
 For substantive project work check only the owner, project and revision, live work and authority needed to route it.
 Apply the release scope and project mapping rules in the entry skill, then immediately hand off to the verified manager, including for read-only investigations.
 Consolidate only compatible instructions for that owner, project and revision.
-Return owner decisions, corrections to answers and holds under Reports and owner decisions below.
-Holds steer a running turn at once, but decisions and corrections never do.
+Return owner answers and holds under Reports and owner decisions below.
 
 | Situation | Response |
 | --- | --- |
@@ -245,7 +244,6 @@ Holds steer a running turn at once, but decisions and corrections never do.
 
 Send each verified project manager the Goblins load instruction, project outcome, revision, limits and live work links once via `t3_thread_send` with `mode: "auto"`.
 Never attach `outputSchema` to steering.
-Reserve it for a deliberate separate result on supported calls and retrieve that result via `t3_thread_wait` outside routine routing.
 After routing the whole batch, Global CEO reports each destination link and delivery state, including queued, then ends the turn.
 No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
 Project managers and direct task owners report completion and blockers for their own work.
@@ -337,7 +335,6 @@ Never prompt while away, duplicate pending questions or move approvals into the 
 | Preview unavailable | Screenshot | Check locally where possible and still render in the reading thread. |
 | Approved snapshot | Render | Preview and attach once in the verified destination. |
 
-Subagents, files and diffs show the owning thread's work.
 Never settle or archive Global CEO on a project event.
 
 ### Optional GitHub costs
@@ -444,7 +441,6 @@ Compare host, repository, number, source, stack and watching state.
 Check `invalidUrls`, `linked` and `alreadyLinked`, then read back the inbox PR list.
 Report any uncertain result without repeating a write.
 Keep reviews, watches and merge permissions at source.
-Do not promise that linking suppresses device alerts.
 Never add a watch just to prevent settlement.
 
 ### Reports and owner decisions
@@ -479,11 +475,9 @@ Never add a watch just to prevent settlement.
   Split mixed replies by topic and authorized scope, clarify ambiguous parts and keep other choices open.
   For each scoped decision, return the owner's exact words where privacy permits and label any interpretation separately.
   A test result cannot accept a design and accepting a design cannot authorize publication.
-  Use exactly one return path after applying the event rules below.
   For a thread return include the load instruction, scoped answer, topic, verified revision and original event reference.
   Route any new substantive work separately to the verified project manager.
-  The recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
-  Treat queued as sent once, never as resolution.
+  For an answer, the recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
   Do not revive a finished child task or forward unrelated client information.
 - Never grant permissions, supply secrets or act on an assumed approval.
   Native approval, access, authentication and workflow controls stay in their originating surface.
@@ -492,8 +486,12 @@ Never add a watch just to prevent settlement.
   Demo buttons and visual attachments cannot approve or dispatch anything.
 
 Apply the first matching rule to each decision independently, using the latest verified instructions in source order.
-Treat a stop or withdrawal of permission as a hold.
-It stays in force until the owner explicitly lifts it.
+
+A **hold** is anything from the owner that stops or replaces something already sent, such as a stop, withdrawn permission or a correction.
+Send it at once with `mode: "auto"`, even while the owner is away, checking only that the owner said it and that it goes to the right thread.
+Only a first answer or a new decision is queued.
+A correction names the answer it replaces, and the receiver stops acting on the old one before doing anything else.
+A hold covers the replacement revision and stays in force until the owner explicitly lifts it.
 Track its delivery by its own event reference, even if an older answer was queued.
 Do not assume that a queue entry can be recalled or that earlier work was undone.
 Keep the other questions and project details out of each return.
@@ -502,14 +500,15 @@ Keep the other questions and project details out of each return.
 | --- | --- | --- |
 | Native approval or credential | Source | Never forward the approval or sensitive input. |
 | Unverified owner intent | Hold | Withhold the direction until verified. |
-| Newer hold | Hold | Block only the older answer it replaces, and send the hold itself under its own row below. |
+| Same hold's delivery uncertain | Reconcile | Check as below and never treat it as received. |
+| Same hold already sent | Keep | Never send it twice. |
+| New hold | Return | Send it at once. If its scope is partly unclear, send the clear part now and clarify the rest later. |
+| Newer hold | Hold | Block the older answer it replaces. |
 | Changed origin or revision | Recheck | Withhold the old answer, verify the replacement and retain only current choices. |
 | Unclear or mixed authority | Clarify | Withhold the uncertain part, preserve native gates and defer clarification while away. |
 | Delivery uncertain | Reconcile | Check the originating run and `t3_queue` before any retry. |
-| Later correction | Recheck | Supersede even a confirmed answer and verify actual effects before routing the correction once. |
 | Source confirms current answer or withdrawal | Close | Record evidence for this choice only and check dependent work separately. |
 | Duplicate, queued or delivered | Keep | Preserve the last verified state without another send or reopening a closed choice. |
-| Verified new hold | Return | Send only the scoped hold once, even without a matching question. |
 | Explicit current answer | Return | Send only this scoped answer once and await source evidence on a later update. |
 | New actionable choice | Ask | Apply the presentation rules above, deferring the question while away. |
 | Source turn ends | Keep | Carry unresolved choices into the next reconciliation. |
@@ -520,8 +519,8 @@ Use the first matching path for each message.
 
 | Message | Path | Delivery |
 | --- | --- | --- |
-| Hold, stop or withdrawn permission | `auto` | Send once to the verified origin via `t3_thread_send` with `mode: "auto"` to steer a running turn. If delivery is uncertain, reconcile it and never treat it as received. If it queued, report that it has not taken effect yet. Verify its effect on the next update. |
+| Hold | `auto` | Send once via `t3_thread_send` to steer a running turn. If it queued, report that it has not taken effect yet, and verify what changed on the next update. |
 | Exact representable match | Respond | Respond to that structured question alone without a second send. |
 | Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
-| Owner decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |
+| First answer or new decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |
 | Ordinary message | `auto` | Use `mode: "auto"` for work requests, steering and reports. |
