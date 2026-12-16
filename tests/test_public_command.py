@@ -67,6 +67,9 @@ CURRENT = f"Goblins {VERSION} is already up to date.\n"
 INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
 HELPERS = {"goblins/fill_status.py", "goblins/github_pulls.py"}
 AFK = "afk/SKILL.md"
+DESIGN = "goblins-design/SKILL.md"
+OLD_DESIGN = "rea-design/SKILL.md"
+KEEP_DESIGN = "Keep rea-design and add goblins-design in shared skills, Claude Code.\n"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
 INSTRUCTIONS = (
@@ -438,7 +441,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 for name in self.skills
                 if not previous or name != AFK
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
-                for parent in (folder / name).parents
+                for parent in (
+                    folder / (OLD_DESIGN if previous and name == DESIGN else name)
+                ).parents
                 if self.home in parent.parents and not parent.exists()
             }
         )
@@ -476,6 +481,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             for name, content in (self.skills | PREVIOUS).items():
                 if name in HELPERS or name == AFK:
                     continue
+                if name == DESIGN:
+                    name = OLD_DESIGN
+                    content = b"Personal edits to the old design skill.\n"
                 path = folder / name
                 is_linked = path.parent.name in linked_skills
                 if path in self.custom or (is_linked and folder == self.claude):
@@ -488,6 +496,12 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                     "digest": sha256(content).hexdigest(),
                     "prior": None,
                 }
+                if name == OLD_DESIGN:
+                    # Keep the published digest in the receipt, never ship the retired skill.
+                    records[key]["digest"] = (
+                        "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
+                    )
+                    self.custom[path] = content
         state = {"files": records, "folders": folders}
         self.receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
         if has_custom:
@@ -501,6 +515,8 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             if should_skip_claude and folder == self.claude:
                 continue
             expected = dict(self.skills)
+            if folder / OLD_DESIGN in self.custom:
+                expected[OLD_DESIGN] = self.custom[folder / OLD_DESIGN]
             if is_sparse and folder == self.shared:
                 del expected[AFK]
             self.assertEqual(
@@ -571,8 +587,10 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         has_custom = scenario not in ("managed", "custom Claude")
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
-        expected = COMPANIONS if has_custom else ""
-        count = 13 if has_custom else 14
+        expected = KEEP_DESIGN + (
+            "Kept 4 custom companion files.\n" if has_custom else COMPANIONS
+        )
+        count = 15 if has_custom else 16
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -598,17 +616,23 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
-            expected = SKIPPED_CLAUDE
-            count = 7
+            expected = (
+                SKIPPED_CLAUDE
+                + "Keep rea-design and add goblins-design in shared skills.\n"
+                "Kept 1 custom companion file.\n"
+            )
+            count = 8
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
-            if not (should_skip_claude and folder == self.claude) and not (
-                has_custom and folder == self.shared
-            ):
+            if not (should_skip_claude and folder == self.claude):
                 state["folders"].append(
-                    (folder / "afk").relative_to(self.home).as_posix()
+                    (folder / DESIGN).parent.relative_to(self.home).as_posix()
                 )
+                if not (has_custom and folder == self.shared):
+                    state["folders"].append(
+                        (folder / "afk").relative_to(self.home).as_posix()
+                    )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
@@ -636,7 +660,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.assertEqual(self.snapshot(self.profile), installed)
 
     def check_linked_upgrade(self):
-        personal = set(release.companions("essentials")) - {"rea-design", "afk"}
+        personal = set(release.companions("essentials")) - {"goblins-design", "afk"}
         self.assertEqual(len(personal), 16)
         linked_skills = personal | {"goblins", "local-notes", "local-tools"}
         self.shared.mkdir(parents=True)
@@ -662,14 +686,34 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(6 skill files and a private receipt).\n"
+            "(8 skill files and a private receipt).\n"
         )
-        self.run_pipeline(kept + update + VERIFIED + PRESERVED + NEXT_STEP)
+        self.run_pipeline(
+            KEEP_DESIGN
+            + "Kept 18 custom companion files.\n"
+            + update
+            + PROMPT
+            + VERIFIED
+            + PRESERVED
+            + NEXT_STEP,
+            answer="yes\n",
+        )
 
         installed = self.snapshot(self.profile)
-        self.assertEqual(
-            installed.keys(), before.keys() | {self.shared / name for name in HELPERS}
-        )
+        additions = {self.shared / name for name in HELPERS}
+        for folder in (self.shared, self.claude):
+            path = folder / DESIGN
+            additions.update((path, path.parent))
+            self.assertEqual(installed[path][-1], self.skills[DESIGN])
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key] = {
+                "aliases": [key],
+                "digest": sha256(self.skills[DESIGN]).hexdigest(),
+                "prior": None,
+            }
+            state["folders"].append(path.parent.relative_to(self.home).as_posix())
+        state["folders"].sort()
+        self.assertEqual(installed.keys(), before.keys() | additions)
         for name in HELPERS:
             self.assertEqual(installed[self.shared / name][-1], self.skills[name])
             key = f".agents/skills/{name}"
@@ -690,12 +734,13 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         changed = {self.shared / name for name in PREVIOUS} | {self.receipt}
         for path in before.keys() - changed:
             # Atomic replacement can change the parent directory timestamps.
-            if path == self.shared / "goblins":
-                # macOS also counts the two new files in the directory's link count.
+            if path in (self.shared / "goblins", self.shared, self.claude):
+                # Link counts can include new entries, depending on the filesystem.
                 device, inode, links, mode = before[path][:-2]
+                count = sum(added.parent == path for added in additions)
                 self.assertIn(
                     installed[path][:-2],
-                    {before[path][:-2], (device, inode, links + len(HELPERS), mode)},
+                    {before[path][:-2], (device, inode, links + count, mode)},
                     path,
                 )
             elif path == self.home:

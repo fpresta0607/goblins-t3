@@ -222,9 +222,12 @@ Keep every required gate even when a narrower local check passes.
 ## Choose the review format
 
 Keep routine updates in text in the owning thread.
-For owner-requested UI comparisons, use `rea-design` when present or compare the supplied reference with the owned UI directly.
+Before visual work, every goblin reads the project's existing design rules, including `DESIGN.md` if present.
+Keep one source current with approved decisions and ask before creating a design file.
+Use `goblins-design` when present or follow the comparison steps below.
+Compare the rendered interface with an authorized reference side by side at the same size and state.
 Record visible layout, behavior and unknowns separately from proposed changes.
-This path permits design observation only, with no external analysis engine, system or binary inspection.
+Keep observation separate from permission to edit, install tools or share material.
 
 For a design change, name the user's next action and sketch two routes before coding.
 For example, compare a decision beside its evidence with a sequence of project map, checklist and decision.

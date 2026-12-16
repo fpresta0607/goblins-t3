@@ -293,20 +293,24 @@ The feature changes no permissions, budgets or schedules.
 
 Ask **“Sketch two ways to present the evidence for a design decision. Compare phone and desktop layouts. Keep the result local.”**
 
-1. Start from your own screen or an authorized reference.
-   Use the bundled [REA design guidance](companions/rea/rea-design/SKILL.md) when installed to separate visible behavior from assumptions.
-   Sketch the comparison beside the question, then try a sequence of diagram, checklist and choice.
-2. Compare both at narrow phone and wide desktop sizes with realistic labels.
+1. Start with the project's design rules.
+   [Goblins design](companions/goblins/goblins-design/SKILL.md) uses the existing guide and keeps approved decisions there.
+   If none exists, Goblins asks before creating a single `DESIGN.md`.
+2. Compare each mock with a real, authorized reference side by side at the same phone and desktop widths.
+   Use fictional data and realistic labels.
    Check whether people can identify the source project and predict what the choice changes.
    Keep the explanation near the action and use a larger gap before unrelated activity.
-3. Critique the first render, remove distractions and retest.
+3. With permission, ask fresh reviewers to compare the renders without knowing which is yours.
+   Fix the differences that get in the way and repeat until reviewers find none.
+   Say which checks were unavailable.
    Try keyboard and touch, longer text, failed requests, contrast, focus after a choice and pause.
    With motion off, the same evidence, decision and outcome should remain clear.
 4. Share the comparison in the project with a recommendation, the tested revision and remaining gaps.
    Keep passing tests, owner acceptance and authorization to publish separate.
 
 The following are optional design references.
-No code, artwork or skills from these ten projects are included or fetched by setup.
+The companion credits Taste Skill and awesome-design-md and includes their license notices.
+Setup fetches no external design tools or brand files.
 Check availability, licenses and permission before using a tool or sharing material.
 
 | Design task | References and credits |
@@ -356,12 +360,12 @@ The advanced commands below default to **essentials**, with Goblins and 18 compa
 - The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#away-mode) in Goblins.
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
-- [REA design observation](companions/rea/rea-design/SKILL.md) is a restricted instructional adaptation with its pinned source and MIT notice.
-  Use supplied material, authorized visual references or owned UI.
-  No REA engine, service, binary inspection tools or third-party runtime comes with it.
+- [Goblins design](companions/goblins/goblins-design/SKILL.md) covers app screens, dashboards and websites.
+  It runs no hooks and requires no separate runtime.
+  Using the optional Dembrandt tool requires your permission.
 
 Choose `--bundle all` for 46 skills, or `--bundle core` to skip companions.
-All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, REA design, AFK and Goblins.
+All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, Goblins design, AFK and Goblins.
 The catalogs identify the six Pocock omissions, optional prerequisites and excluded provider metadata and scripts.
 Both upstream collections use the MIT license.
 These are fixed local selections, with no downloads or automatic upstream updates.
@@ -465,6 +469,8 @@ A download URL that names an older release still downloads that version.
 On macOS and Linux, replace any saved `curl ... | bash` command with the current install command.
 The old pipeline can report success when the first download fails.
 The current command waits for a successful, nonempty download before starting Bash.
+Goblins design replaces the old `rea-design` companion only when the installer can verify its unchanged, managed copy.
+Your edits and personal copies stay in place.
 An upgrade from a complete earlier bundle asks before adding the AFK shortcut.
 If you selected only some companions, the installer keeps that selection.
 If setup recognizes an exact copy of the earlier AFK prototype, it names the affected locations and asks before replacing it.

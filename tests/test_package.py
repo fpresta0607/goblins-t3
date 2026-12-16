@@ -1888,17 +1888,17 @@ class ReleaseTests(unittest.TestCase):
             self.run_install(*args, "--apply")
             self.run_install(*args, "--verify")
             expected = {"goblins", *install.companions(option)}
-            self.assertTrue({"afk", "ask-matt", "full-stop", "rea-design"} <= expected)
+            self.assertTrue(
+                {"afk", "ask-matt", "full-stop", "goblins-design"} <= expected
+            )
+            self.assertNotIn("rea-design", expected)
+            self.assertEqual(list(install.companions(option))[17], "goblins-design")
             for provider in (".agents", ".claude"):
                 root = self.home / provider / "skills"
                 for skill in sorted(expected):
                     content = (root / skill / "SKILL.md").read_text(encoding="utf-8")
-                    if skill in {"goblins", "afk"}:
+                    if skill in {"goblins", "afk", "goblins-design"}:
                         notice = ROOT / "LICENSE"
-                    elif skill == "rea-design":
-                        self.assertIn("Permission is hereby granted", content)
-                        self.assertIn("morluto", content)
-                        continue
                     else:
                         notice = install.companions("all")[skill].parents[1] / "LICENSE"
                     self.assertIn(

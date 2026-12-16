@@ -65,8 +65,14 @@ AFK_FILE = "afk/SKILL.md"
 AFK_PROTOTYPE_SHA256 = (
     "4a58e5fb2e9a2f03d7a5438d979b8ab49f7ad32f0ea431c8f19acf484fa0fefe"
 )
+DESIGN_FILE = "goblins-design/SKILL.md"
+LEGACY_DESIGN = "rea-design/SKILL.md"
+# All published releases from 0.1.0 through 0.2.3 installed the same bytes.
+LEGACY_DESIGN_SHA256 = (
+    "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
+)
 ESSENTIALS = {
-    "goblins": ["afk"],
+    "goblins": ["afk", "goblins-design"],
     "pocock": [
         "ask-matt",
         "grilling",
@@ -87,7 +93,6 @@ ESSENTIALS = {
         "babysit-pr",
         "takeover",
     ],
-    "rea": ["rea-design"],
 }
 EXTRAS = {
     "pocock": [
@@ -255,6 +260,9 @@ def companions(bundle, root=ROOT):
         for collection, names in group.items():
             for name in names:
                 sources[name] = root / "companions" / collection / name / "SKILL.md"
+        if group is ESSENTIALS:
+            # Keep the design slot last in essentials for the archive and preview.
+            sources["goblins-design"] = sources.pop("goblins-design")
     return sources if bundle != "core" else {}
 
 
@@ -606,13 +614,33 @@ def show_details(plan, preserved):
         print(action, path)
 
 
-def plan_setup(home, args, records, custom_claude, shared):
+def is_unchanged_design(name, content, entry):
+    return (
+        name != LEGACY_DESIGN or entry["digest"] == LEGACY_DESIGN_SHA256
+    ) and sha256(content).hexdigest() == entry["digest"]
+
+
+def skill_locations(aliases, file):
+    return ", ".join(
+        "shared skills" if agent == "codex" else "Claude Code"
+        for agent, (folder, _) in PROVIDERS.items()
+        if f"{folder}/{file}" in aliases
+    )
+
+
+def plan_setup(home, args, records, custom_claude, shared, folders):
     preserved = []
     prototypes = set()
+    replacements = set()
+    retained = set()
     if args.uninstall:
-        requested = {home / key: key for key in records}
+        requested = {home / key: key.split("/", 2)[2] for key in records}
     else:
-        managed = {alias for entry in records.values() for alias in entry["aliases"]}
+        managed = {
+            alias.replace(LEGACY_DESIGN, DESIGN_FILE)
+            for entry in records.values()
+            for alias in entry["aliases"]
+        }
         bundles, fresh = select_scope(home, args, managed, custom_claude, shared)
         current = read_package(ROOT)
         old = read_package(args.previous, allow_legacy=True) if args.previous else {}
@@ -639,6 +667,10 @@ def plan_setup(home, args, records, custom_claude, shared):
         selected = {}
         for bundle in set(bundles.values()):
             selected.update(companions(bundle, args.rollback or ROOT))
+        if "goblins-design" in selected and "rea-design" in shared:
+            raise ValueError(
+                "Review the linked rea-design folder manually before replacing it."
+            )
         has_both_providers = bundles.keys() == PROVIDERS.keys()
         unmanaged_links = {}
         for name, source in selected.items():
@@ -654,7 +686,11 @@ def plan_setup(home, args, records, custom_claude, shared):
                 and (link := shared_skill_directory(home, name))
             ):
                 unmanaged_links[name] = link
-            if args.rollback and name == "afk" and version < (0, 2, 4):
+            if (
+                args.rollback
+                and name in ("afk", "goblins-design")
+                and version < (0, 2, 4)
+            ):
                 continue
             if not checked_path(args.rollback or ROOT, source):
                 raise ValueError(f"Missing reviewed companion: {name}")
@@ -680,6 +716,9 @@ def plan_setup(home, args, records, custom_claude, shared):
                     continue
                 file = f"{name}/SKILL.md"
                 path = home / folder / file
+                is_replacement = (
+                    file == DESIGN_FILE and f"{folder}/{LEGACY_DESIGN}" in records
+                )
                 if is_implicit and file == AFK_FILE and name not in unmanaged_links:
                     # Only complete older bundles can offer a new shortcut by default.
                     if (
@@ -692,7 +731,9 @@ def plan_setup(home, args, records, custom_claude, shared):
                         )
                     ):
                         continue
-                elif not args.verify and (name in unmanaged_links or is_implicit):
+                elif not args.verify and (
+                    name in unmanaged_links or (is_implicit and not is_replacement)
+                ):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
@@ -714,14 +755,49 @@ def plan_setup(home, args, records, custom_claude, shared):
             and before is None
             and (
                 path.name in REFERENCE_FILES + DASHBOARD_FILES
-                or path.parent.name == "afk"
+                or name in (AFK_FILE, DESIGN_FILE)
             )
         ):
             raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
         if args.uninstall or (args.rollback and name not in sources):
-            if key in records:
-                after = undo(path, before, records.pop(key))
-                plan[path] = (before, after)
+            if key not in records:
+                continue
+            entry = records.pop(key)
+            if (
+                args.uninstall
+                and name in (LEGACY_DESIGN, DESIGN_FILE)
+                and (before is None or not is_unchanged_design(name, before, entry))
+            ):
+                if entry["prior"] is not None:
+                    raise ValueError(
+                        f"Reconcile {path} with the receipt backup before removal."
+                    )
+                if before is not None:
+                    preserved.append(path)
+                plan[path] = (before, before)
+                continue
+            plan[path] = (before, undo(path, before, entry))
+            if args.rollback and "rea_design_folder" in entry:
+                legacy = path.parent.parent / LEGACY_DESIGN
+                if checked_path(home, legacy):
+                    raise ValueError(
+                        f"Cannot restore rea-design over an existing file at {legacy}."
+                    )
+                source = args.rollback / "companions/rea" / LEGACY_DESIGN
+                if not checked_path(args.rollback, source):
+                    raise ValueError("Missing rollback companion: rea-design")
+                original = source.read_text(encoding="utf-8").encode()
+                if sha256(original).hexdigest() != LEGACY_DESIGN_SHA256:
+                    raise ValueError("Unexpected rollback companion: rea-design")
+                old_key = legacy.relative_to(home).as_posix()
+                records[old_key] = {
+                    "digest": LEGACY_DESIGN_SHA256,
+                    "prior": None,
+                    "aliases": skill_aliases(old_key, shared),
+                }
+                if entry["rea_design_folder"]:
+                    folders.add(legacy.parent.relative_to(home).as_posix())
+                plan[legacy] = (None, original)
             continue
         after = sources[name]
         is_icon = name == "goblins/icon.png"
@@ -755,7 +831,9 @@ def plan_setup(home, args, records, custom_claude, shared):
             if installed == sources[name]:
                 after = before
             else:
-                if recorded:
+                if name == DESIGN_FILE and not recorded:
+                    is_previous = False
+                elif recorded:
                     is_previous = sha256(before).hexdigest() == recorded["digest"]
                 elif name == AFK_FILE:
                     is_previous = sha256(before).hexdigest() == AFK_PROTOTYPE_SHA256
@@ -801,17 +879,43 @@ def plan_setup(home, args, records, custom_claude, shared):
                 "aliases": skill_aliases(key, shared),
             }
         plan[path] = (before, after)
+        if name == DESIGN_FILE and before is None:
+            legacy = path.parent.parent / LEGACY_DESIGN
+            old_key = legacy.relative_to(home).as_posix()
+            if old_key not in records:
+                continue
+            if not checked_path(home, legacy):
+                raise ValueError(
+                    f"Missing managed file at {legacy}. Reconcile manually."
+                )
+            original = legacy.read_bytes()
+            entry = records[old_key]
+            if entry["prior"] is not None or not is_unchanged_design(
+                LEGACY_DESIGN, original, entry
+            ):
+                preserved.append(legacy)
+                retained.update(entry["aliases"])
+                continue
+            del records[old_key]
+            # Only replacements restore the old skill. Its folder may predate setup.
+            records[key]["rea_design_folder"] = (
+                legacy.parent.relative_to(home).as_posix() in folders
+            )
+            plan[legacy] = (original, None)
+            replacements.update(entry["aliases"])
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
         check_skill_destinations(home, shared, changed, custom_claude)
+    if replacements:
+        locations = skill_locations(replacements, LEGACY_DESIGN)
+        print(f"Replace managed rea-design with goblins-design in {locations}.")
+    if retained:
+        locations = skill_locations(retained, LEGACY_DESIGN)
+        print(f"Keep rea-design and add goblins-design in {locations}.")
     if prototypes:
-        locations = [
-            "shared skills" if agent == "codex" else "Claude Code"
-            for agent, (folder, _) in PROVIDERS.items()
-            if f"{folder}/{AFK_FILE}" in prototypes
-        ]
+        locations = skill_locations(prototypes, AFK_FILE)
         print(
-            f"Replace the exact AFK prototype in {', '.join(locations)}. "
+            f"Replace the exact AFK prototype in {locations}. "
             "The private receipt will save the original for rollback or removal."
         )
     if args.details or not args.command:
@@ -1048,9 +1152,11 @@ def install(home, args):
         or not all(isinstance(name, str) for name in state["folders"])
     ):
         raise ValueError("Unexpected setup receipt. Review it manually.")
-    known = {f"goblins/{name}" for name in CORE_FILES} | {
-        f"{name}/SKILL.md" for name in companions("all")
-    }
+    known = (
+        {LEGACY_DESIGN}
+        | {f"goblins/{name}" for name in CORE_FILES}
+        | {f"{name}/SKILL.md" for name in companions("all")}
+    )
     permitted = {
         f"{folder}/{file}" for folder, _ in PROVIDERS.values() for file in known
     }
@@ -1069,9 +1175,19 @@ def install(home, args):
         if key in LEGACY_INSTRUCTIONS:
             legacy[key] = entry
             continue
+        fields = {"prior", "digest", "aliases"}
+        if isinstance(entry, dict) and "rea_design_folder" in entry:
+            if (
+                not key.endswith("/" + DESIGN_FILE)
+                or not isinstance(entry["rea_design_folder"], bool)
+                or entry.get("prior") is not None
+                or key.replace(DESIGN_FILE, LEGACY_DESIGN) in state["files"]
+            ):
+                raise ValueError("Invalid design replacement in setup receipt.")
+            fields.add("rea_design_folder")
         if key not in permitted or (
             not isinstance(entry, dict)
-            or set(entry) != {"prior", "digest", "aliases"}
+            or set(entry) != fields
             or not isinstance(entry["digest"], str)
             or not re.fullmatch("[a-f0-9]{64}", entry["digest"])
             or (entry["prior"] is not None and not isinstance(entry["prior"], str))
@@ -1112,7 +1228,7 @@ def install(home, args):
             legacy.pop(".claude/CLAUDE.md", None)
             if not records and not legacy:
                 raise ValueError("No eligible provider selected.")
-    setup = plan_setup(home, args, records, custom_claude, shared)
+    setup = plan_setup(home, args, records, custom_claude, shared, folders)
     if not setup:
         return
     plan, changed, is_upgrade = setup
@@ -1144,13 +1260,13 @@ def install(home, args):
         state["folders"] = sorted(kept)
     else:
         state["files"] = records | legacy
-        if args.rollback:
-            removed = folders & {
-                path.parent.relative_to(home).as_posix()
-                for path, (_, after) in plan.items()
-                if after is None and path.parent.name == "afk"
-            }
-            folders -= removed
+        removed = folders & {
+            path.parent.relative_to(home).as_posix()
+            for path, (_, after) in plan.items()
+            if after is None
+            and path.parent.name in ("afk", "rea-design", "goblins-design")
+        }
+        folders -= removed
         for path, (before, after) in plan.items():
             if before is None and after is not None:
                 new_folders.update(
@@ -1192,7 +1308,7 @@ def install(home, args):
         return
 
     apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
-    if args.rollback:
+    if not args.uninstall and removed:
         remove_folders(home, removed)
     if args.uninstall:
         legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
