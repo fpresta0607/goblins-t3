@@ -53,9 +53,15 @@ jobs:
           export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME/.codex" "$HOME/.claude"
           bash -c "$(cat "$RUNNER_TEMP/install.sh")" -- preview
           echo "fixed preview exit $?"
-          printf 'yes\n' > "$RUNNER_TEMP/answer"
-          script -q "$RUNNER_TEMP/log" bash -c "cat '$RUNNER_TEMP/install.sh' | bash" < "$RUNNER_TEMP/answer" || true
-          tr -d '\r' < "$RUNNER_TEMP/log" | tail -20
+          cat > "$RUNNER_TEMP/answer.exp" <<'EXP'
+          set timeout 120
+          spawn bash -c "cat $env(RUNNER_TEMP)/install.sh | bash"
+          expect "cancel"
+          send "yes\r"
+          expect eof
+          exit [lindex [wait] 3]
+          EXP
+          expect "$RUNNER_TEMP/answer.exp"
           grep '^Release' "$HOME/.agents/skills/goblins/SKILL.md"
           ls "$HOME/.agents/skills" | wc -l; ls "$HOME/.claude/skills" | wc -l
           echo "fixed install verified"
