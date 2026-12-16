@@ -40,8 +40,9 @@ KEPT_AFK = "Kept your existing afk folder. To switch, move it out of skills and 
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 DESIGN = "goblins-design/SKILL.md"
 OLD_DESIGN = "rea-design/SKILL.md"
+# The exact file every release from 0.1.0 through 0.2.4 installed.
 OLD_DESIGN_BYTES = (
-    b"---\nname: rea-design\ndescription: Earlier design\n---\nEarlier design.\n"
+    (ROOT / "tests/fixtures/rea-design-0.2.4.md").read_text(encoding="utf-8").encode()
 )
 
 
@@ -456,18 +457,7 @@ try {{
         source = previous / "companions/rea" / OLD_DESIGN
         source.parent.mkdir(parents=True)
         source.write_bytes(OLD_DESIGN_BYTES)
-        # Trust only this fixture in the disposable installer and in-process checks.
         self.package = shutil.copytree(self.package, self.base / "current")
-        installer = self.package / "install.py"
-        digest = sha256(OLD_DESIGN_BYTES).hexdigest()
-        installer.write_bytes(
-            installer.read_bytes().replace(
-                install.LEGACY_DESIGN_SHA256.encode(), digest.encode()
-            )
-        )
-        pin = patch.object(install, "LEGACY_DESIGN_SHA256", digest)
-        pin.start()
-        self.addCleanup(pin.stop)
         return source
 
     def install_previous(self, links=(), *, bundle="core", version="0.2.2"):
@@ -853,15 +843,173 @@ try {{
         self.run_command(*rollback, "--verify")
         self.assertEqual(self.snapshot(), original)
 
-    def test_missing_managed_design_stops_implicit_update(self):
+    def test_published_design_fingerprint_matches_the_released_file(self):
+        self.assertTrue(OLD_DESIGN_BYTES.startswith(b"---\nname: rea-design\n"))
+        self.assertIn(b"morluto", OLD_DESIGN_BYTES)
+        self.assertEqual(
+            sha256(OLD_DESIGN_BYTES).hexdigest(), install.LEGACY_DESIGN_SHA256
+        )
+
+    def test_update_respects_a_design_skill_deleted_before_the_upgrade(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        (self.codex / OLD_DESIGN).unlink()
+        (self.codex / OLD_DESIGN).parent.rmdir()
+        original = self.snapshot()
+        key = f".agents/skills/{OLD_DESIGN}"
+
+        output = self.run_command("update", answers="yes\n").stdout
+
+        self.assertIn("goblins-design in Claude Code.\n", output)
+        self.assertFalse((self.codex / DESIGN).exists())
+        self.assertTrue((self.claude / DESIGN).is_file())
+        files = json.loads((self.home / install.RECEIPT).read_bytes())["files"]
+        self.assertIn(key, files)
+        self.assertNotIn(f".agents/skills/{DESIGN}", files)
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("update", answers="yes\n")
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {})
+        self.assertFalse(self.codex.exists())
+
+    def test_update_respects_a_design_skill_deleted_after_the_upgrade(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        self.run_command("update", answers="yes\n")
+        new = self.codex / DESIGN
+        new.unlink()
+        deleted = self.snapshot()
+        skill = self.package / "goblins/inbox.md"
+        original = skill.read_bytes()
+
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        self.assertEqual(self.snapshot(), deleted)
+        skill.write_bytes(original + b"Later guidance.\n")
+        self.run_command("update")
+        self.assertFalse(new.exists())
+        same = ("--agent", "codex", "claude-code", "--rollback", self.package)
+        self.run_command(*same, "--apply")
+        self.run_command(*same, "--verify")
+        self.assertFalse(new.exists())
+
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertFalse(new.parent.exists())
+        self.assertFalse((self.codex / OLD_DESIGN).exists())
+        self.assertEqual((self.claude / OLD_DESIGN).read_bytes(), OLD_DESIGN_BYTES)
+        state = json.loads((self.home / install.RECEIPT).read_bytes())
+        for name in (DESIGN, OLD_DESIGN):
+            self.assertNotIn(f".agents/skills/{name}", state["files"])
+            self.assertNotIn(
+                f".agents/skills/{name}".removesuffix("/SKILL.md"), state["folders"]
+            )
+        self.run_command("update", answers="yes\n")
+        self.assertFalse(new.exists())
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {})
+
+    def test_removal_accepts_a_deleted_design_skill(self):
         self.run_command("--agent", "codex", "--apply")
         (self.codex / DESIGN).unlink()
-        before = self.snapshot()
 
-        result = self.run_command("update", success=False)
+        self.run_command("--uninstall", "--apply")
 
-        self.assertIn("Missing managed file", result.stderr)
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.snapshot(), {})
+        self.assertFalse(self.codex.exists())
+
+    def test_choosing_a_bundle_again_restores_a_deleted_design_skill(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        old = self.codex / OLD_DESIGN
+        old.unlink()
+        original = self.snapshot()
+
+        preview = self.run_command("update", "--bundle", "essentials", "--preview")
+        self.assertNotIn(PROMPT, preview.stdout)
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("update", "--bundle", "essentials", answers="yes\n")
+
+        content = (self.package / "companions/goblins" / DESIGN).read_bytes()
+        self.assertEqual((self.codex / DESIGN).read_bytes(), content)
+        self.assertFalse(old.parent.exists())
+        files = json.loads((self.home / install.RECEIPT).read_bytes())["files"]
+        self.assertNotIn(f".agents/skills/{OLD_DESIGN}", files)
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertFalse(old.exists())
+        self.assertFalse((self.codex / DESIGN).exists())
+
+    def test_rollback_verification_rejects_a_changed_design_skill(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        self.run_command("update", answers="yes\n")
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        for folder in (self.codex, self.claude):
+            with self.subTest(folder=folder):
+                old = folder / OLD_DESIGN
+                old.write_bytes(OLD_DESIGN_BYTES + b"Tampered")
+                changed = self.snapshot()
+                result = self.run_command(*rollback, "--verify", success=False)
+                self.assertIn("differs from the reviewed bundle", result.stderr)
+                self.run_command(*rollback, "--apply")
+                self.assertEqual(self.snapshot(), changed)
+                old.write_bytes(OLD_DESIGN_BYTES)
+        self.run_command(*rollback, "--verify")
+
+    def test_upgrade_succeeds_when_the_old_design_folder_cannot_be_removed(self):
+        self.install_previous(bundle="essentials", version="0.2.4")
+        folder = (self.codex / OLD_DESIGN).parent
+        output = StringIO()
+        remove = Path.rmdir
+
+        def rmdir(path):
+            if path == folder:
+                raise PermissionError(13, "The folder is in use", str(path))
+            remove(path)
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "update"]),
+            patch.object(install, "ask", return_value="yes"),
+            patch.object(Path, "rmdir", rmdir),
+            redirect_stdout(output),
+        ):
+            install.main()
+
+        self.assertIn(
+            f"Could not remove the old skill folder {folder}.", output.getvalue()
+        )
+        self.assertIn("Verified the installed files.", output.getvalue())
+        self.assertFalse((self.claude / OLD_DESIGN).parent.exists())
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertIn("already up to date", self.run_command("update").stdout)
+
+    @unittest.skipUnless(os.name == "nt", "Windows locks a process's folder")
+    def test_upgrade_succeeds_while_a_process_uses_the_old_design_folder(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        original = self.snapshot()
+        folder = (self.codex / OLD_DESIGN).parent
+        with subprocess.Popen(
+            [sys.executable, "-c", "print(flush=True); input()"],
+            cwd=folder,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as process:
+            process.stdout.readline()
+            result = self.run_command("update", answers="yes\n")
+            process.communicate(b"\n")
+
+        self.assertIn(f"Could not remove the old skill folder {folder}.", result.stdout)
+        self.assertTrue((self.codex / DESIGN).is_file())
+        self.assertEqual(list(folder.iterdir()), [])
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
+        self.assertEqual(self.snapshot(), original)
 
     def test_design_replacement_requires_consent_and_recovers_after_interrupt(self):
         previous = self.install_previous(bundle="essentials")
@@ -998,6 +1146,21 @@ try {{
         result = self.run_command("update", answers="yes\n", success=False)
         self.assertIn("linked rea-design", result.stderr)
         self.assertNotIn(PROMPT, result.stdout)
+        self.assertEqual(self.snapshot(), original)
+
+    def test_update_respects_a_design_skill_deleted_from_a_linked_folder(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        self.share_recorded_skills("rea-design")
+        (self.codex / OLD_DESIGN).unlink()
+        original = self.snapshot()
+
+        self.run_command("update")
+
+        for folder in (self.codex, self.claude):
+            self.assertFalse((folder / DESIGN).exists())
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--verify")
         self.assertEqual(self.snapshot(), original)
 
     def test_removal_does_not_discard_a_design_backup_after_an_edit(self):

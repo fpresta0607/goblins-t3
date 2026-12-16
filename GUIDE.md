@@ -473,6 +473,7 @@ The previous public update syntax still works, including `python -B install.py u
 A download URL that names an older release still downloads that version.
 Goblins design replaces the old `rea-design` companion only when the installer can verify its unchanged, managed copy.
 Your edits and personal copies stay in place.
+If you deleted the design skill, updates leave it out until you choose a bundle again, for example with `--bundle essentials`.
 If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
 It keeps your other selections, including any companions you skipped.
 Core-only installations stay core-only.
@@ -518,7 +519,8 @@ python -B install.py --uninstall --apply
 ```
 
 Check the result and repeat the preview.
-Edited managed skills or unsafe skill destinations require manual review before removal.
+Removal keeps any design skill you edited.
+Other edited managed skills or unsafe skill destinations require manual review before removal.
 After removing skills, the installer tries to remove only intact rules recorded by older installers.
 It preserves links and restores prior rule text only when it can verify the original.
 If a rule is unreadable, edited, ambiguous or linked to an unknown or unsafe target, removal leaves it alone and names the file for review.
@@ -656,7 +658,8 @@ A thread mention points to earlier work for context.
 Neither switches the current thread's model.
 
 Keep Global CEO on a capable model for orchestration and decisions.
-If supported, the separate monitor can use lightweight reasoning, managers medium effort, workers the effort their task needs and independent reviewers high effort.
+If supported, the separate monitor can use lightweight reasoning and managers medium effort.
+If you opt in, workers use extra high effort for final review and risky installer work, high for building and medium for tests, packaging or small fixes.
 Opt in separately for the project default, an existing thread or a delegated child.
 Goblins checks available options, keeps existing permissions and verifies the selected setting.
 Goblins does not switch models or reasoning effort automatically by message complexity.
