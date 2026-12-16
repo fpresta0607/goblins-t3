@@ -1911,6 +1911,127 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(look, r"active PR watch or unsaved files")
 
+    def outage(self, chats, *, may_move=True, works_again=True):
+        """Replay one scheduled check after a failure from the published rules."""
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        table = look.split("Apply the first matching row per thread.\n")[1]
+        table = table.split("\n### ")[0]
+        section = look.partition("### Stopped by a service failure\n")[2]
+        section = section.split("\n### ")[0]
+        order = re.search(
+            r"First a thread with (an unanswered owner message), then (Global CEO), "
+            r"(managers) and (other top-level threads)",
+            section,
+        )
+        turns = order.groups() if order else ()
+        outcome = []
+        for name, role, facts in chats:
+            stopped = {
+                "Stopped by a service failure with unfinished work or an unanswered "
+                "owner message"
+            }
+            action = first_action(table, stopped)
+            if action == "Continue":
+                known = facts - {"an unanswered owner message"}
+                if not may_move:
+                    known.add("Checker without `may_move`")
+                known.add(
+                    "Service works again"
+                    if works_again
+                    else "Service not shown to work again"
+                )
+                action = first_action(section, known)
+            rank = min(
+                (turns.index(kind) for kind in (role, *facts) if kind in turns),
+                default=len(turns),
+            )
+            outcome.append((rank, name, action))
+        return [(name, action) for _, name, action in sorted(outcome)]
+
+    def outage_chats(self, *facts):
+        return [
+            ("manager one", "managers", set(facts)),
+            ("manager two", "managers", set(facts)),
+            ("inbox", "Global CEO", {"an unanswered owner message", *facts}),
+        ]
+
+    def test_network_failure_continues_each_chat_once_with_the_owner_first(self):
+        self.assertEqual(
+            self.outage(self.outage_chats()),
+            [
+                ("inbox", "Continue"),
+                ("manager one", "Continue"),
+                ("manager two", "Continue"),
+            ],
+        )
+        waiting = {"an unanswered owner message"}
+        chats = [
+            ("task", "other top-level threads", set()),
+            ("inbox", "Global CEO", set()),
+            ("manager", "managers", waiting),
+        ]
+        self.assertEqual(
+            [name for name, _ in self.outage(chats)], ["manager", "inbox", "task"]
+        )
+
+    def test_second_identical_failure_is_reported_and_never_continued(self):
+        chats = self.outage_chats("Failed again after its continue message")
+        self.assertEqual({action for _, action in self.outage(chats)}, {"Report"})
+
+    def test_service_still_down_waits(self):
+        outcome = self.outage(self.outage_chats(), works_again=False)
+        self.assertEqual({action for _, action in outcome}, {"Wait"})
+
+    def test_outage_rule_never_covers_another_reason_to_stop(self):
+        other = "Owner's stop, declined permission, sign-in failure or usage limit"
+        for facts in ({other}, {other, "Failed again after its continue message"}):
+            with self.subTest(facts=facts):
+                outcome = self.outage(self.outage_chats(*facts))
+                self.assertEqual({action for _, action in outcome}, {"Skip"})
+
+    def test_outage_rule_leaves_a_chat_with_a_newer_run(self):
+        outcome = self.outage(self.outage_chats("Newer run, or T3 is retrying"))
+        self.assertEqual({action for _, action in outcome}, {"Leave"})
+
+    def test_outage_without_permission_to_act_is_only_reported(self):
+        outcome = self.outage(self.outage_chats(), may_move=False)
+        self.assertEqual({action for _, action in outcome}, {"Report"})
+
+    def test_outage_rule_protects_the_owner_message_and_needs_real_proof(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        self.assertIn("### Stopped by a service failure\n", look)
+        section = look.split("### Stopped by a service failure\n")[1]
+        section = section.split("\n### ")[0]
+        for rule in (
+            r"checker's own run proves its own provider",
+            r"Another provider or machine needs its own proof",
+            r"steps 2 and 4",
+            r"T3 holds.*owner.*agent's message does not release",
+            r"held message is not a newer run",
+            r"First answer the owner's unanswered messages, once each",
+            r"`promote_to_steer`.*never copy or cancel",
+            r"Never answer an open question for the owner",
+            r"Global CEO last because",
+            r"Global CEO is stopped and may not be continued, send it nothing"
+            r".*visibly in your own thread",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rf"(?s){rule}")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        self.assertRegex(place, r"usage limit or service failure stopped use only")
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(prompt, r"one action its row gives.*network or service failure")
+        self.assertRegex(prompt, r"account or outage notice as a visible reply")
+
+    def test_guide_says_a_sleeping_computer_runs_nothing(self):
+        guide = GUIDE.read_text(encoding="utf-8")
+        for heading in ("### Away mode\n", "### Optional schedules\n"):
+            with self.subTest(heading=heading):
+                part = guide.split(heading)[1].split("\n### ")[0]
+                self.assertRegex(part, r"asleep or off.*nothing.*checker")
+                self.assertRegex(part, r"awake and online.*machine that stays on")
+
     def test_fallback_accounts_are_asked_once_and_never_assumed(self):
         self.assertIn(
             "requested read-only, report findings and stop",

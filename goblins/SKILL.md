@@ -145,7 +145,6 @@ Follow T3's rules for background tasks, requested providers and when to use nati
 
 Goblins works without [tstack](https://github.com/t3dotgg/tstack).
 Check the installed instructions before use and preserve narrower authority.
-Local-only stops before any external write, including push, PR or deployment.
 For authorized pushes or PRs use `full-stop` when installed, stay within the granted scope, verify the current revision and stop at human merge review.
 Without add-ons, use native T3 execution, independent review and PR watches with the same gates.
 Use `full-send` only for an explicit scoped merge decision with current evidence and every gate satisfied.
@@ -207,7 +206,7 @@ Neither urgency nor adding an item grants permission to publish.
 
 Inspect repository instructions, manifests, test discovery, existing CI and required checks before choosing commands.
 Match checks to the diff and run them autonomously within scope.
-Use the repository's format check, lint and type checks where applicable, regression tests for changed behavior, integration tests for boundaries and browser checks for affected user flows.
+Use the repository's format, lint and type checks, regression and integration tests, and browser checks for affected user flows.
 For migrations, authentication or releases, verify failure and rollback paths in an approved environment and escalate missing evidence or irreversible decisions before proceeding.
 
 Record the commit and identify any uncommitted inputs, including new files.
@@ -220,7 +219,6 @@ Treat a timeout on a busy machine as neither a pass nor a bug until the test has
 Pushing a branch to a public repository publishes it, so first get the owner's permission and scan for private data.
 This rule grants no permission to push.
 Never run untrusted code on shared self-hosted machines.
-Recheck the candidate after integration and rerun affected checks if it changed.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 Keep every required gate even when a narrower local check passes.
 
@@ -284,11 +282,10 @@ Report each open item in the project thread with exactly one status.
 End the turn after reporting, without waiting for workers, reviews or checks.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 
-At delegation, a blocker, verification or handoff, record the time, task, verified worker link, status, revision and evidence or gap.
+At delegation, a blocker, verification, review-ready work, completion, recovery or handoff, record the time, task, verified worker link, status, revision, checks, evidence or gap, open decision and next owner and action.
 Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, requested or ready outcome, cross-project blocker or material failure and its recovery to the verified private Global CEO via `t3_thread_send`.
 Follow the inbox rules, confirm the report was delivered or queued and run the closing check below.
 Without a configured inbox, report locally.
-For blockers, review-ready work, completion or recovery, give status, revision, checks, outstanding decision, next owner and action with verified links.
 Claim completion only when the requested outcome and required checks are verified.
 Distinguish a finished turn, a running preview server, a completed build, an independent review and a release.
 Do not report routine child activity or repeat an unchanged update.

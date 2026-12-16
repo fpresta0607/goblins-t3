@@ -230,6 +230,8 @@ If you say you plan to leave soon, Global CEO can first offer up to four specifi
 Managers continue approved work and collect new questions without prompting you.
 Replying to a question or asking for an update leaves AFK on and preserves the start time.
 AFK grants no permission to merge, publish, deploy or spend and creates no schedule.
+A computer that is asleep or off runs nothing, including the checker.
+Keep it awake and online while you are away, or keep your private inbox on a machine that stays on.
 
 **AFK off** or **“I’m back”** brings you a summary of what’s done, what needs you and what’s still running.
 Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
@@ -630,6 +632,12 @@ It sends one summary only when something material was missed, leaves final resul
 It also compares this machine with the linked ones you allow.
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
+With that same permission it continues a chat that a network or provider outage stopped, once per failure and on the same account, after its provider works again.
+A chat with a message from you goes first and answers that message before anything else.
+If the chat fails the same way again, the checker reports it and leaves it.
+It never does this for a sign-in problem, a chat you stopped or a permission you declined.
+A computer that is asleep or off runs nothing, including the checker, so chats stay stopped until a check runs after it wakes.
+Keep it awake and online while you are away, or keep the private inbox and checker on a machine that stays on.
 A quiet run settles its own thread.
 Keep the existing binding.
 

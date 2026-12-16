@@ -6,7 +6,6 @@ Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
 Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
-Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
 Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
 
 ### Choose a machine
@@ -27,7 +26,6 @@ Account for other users of a shared VPS.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
 Under pressure, reduce or pause new starts and finish work that unblocks other tickets first.
 
-For ordinary work, check every authorized candidate against the same ticket, including the approved provider, current sign-in, shared limits and worker proof below.
 Page through `t3_project_list` and use `t3_project_read` with the destination `environmentId` to match an existing trusted project ID, repository identity and workspace.
 Require current checkout evidence of a clean destination at the exact approved commit with all dependencies and required checks available.
 A matching title, branch or project record alone cannot prove the revision.
@@ -111,11 +109,11 @@ Pass the choice to the relevant manager and apply the first matching row for eac
 | Active sibling already uses name | Reselect | Choose a different name before launch. |
 | New child | Name | Append a short invented name and role after the deliverable. |
 
-Keep names unique among active siblings, including children in the same batch.
+Keep names unique among active siblings.
 Compare short first names without regard to case across running, paused and queued siblings and choose a job title from the actual assignment.
 Use a short title with the deliverable first, for example `Goblins page | Nib, builder`.
 The manager uses the name in steering and updates but targets the verified child ID.
-Verify the title and direct link before sharing, following the launch checks below.
+Verify the title and direct link before sharing.
 Never replace the verified link, provider or model with a nickname.
 
 ### Choose reasoning effort
@@ -132,8 +130,7 @@ Keep a stable `clientRequestId` for the same dispatch and retain the returned ta
 After a disconnect or ambiguous response, reconcile native evidence and pending retries before retrying anywhere, including locally.
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
-2. Check for overlapping work and avoid duplicate threads or orchestration services.
-   Start only approved, ready tickets with disjoint ownership as capacity permits.
+2. Start only approved, ready tickets with disjoint ownership as capacity permits.
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
@@ -194,7 +191,7 @@ After handoff, restart or compaction, recheck the project, checkout, revision, l
 
 Check the actual thread and workflow step, pending delivery, completed effects and revision before dispatch or recovery.
 A partial result never proves the whole task completed.
-For a thread a usage limit stopped use only `fallback.md`, otherwise the first matching row.
+For a thread a usage limit or service failure stopped use only `fallback.md`, otherwise the first matching row.
 
 | Situation | What to do |
 | --- | --- |

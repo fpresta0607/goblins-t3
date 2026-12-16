@@ -7,7 +7,6 @@ Preview routing in the inbox and placement in the owning project without launchi
 Report each authorized environment, provider and project separately, with the evidence or missing prerequisite for each.
 Check inbox privacy, groups, schedules and fallback accounts only where relevant and authorized.
 Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
-Follow the inbox PR checks without linking anything during discovery.
 Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
 Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub.
@@ -55,7 +54,7 @@ Apply the first matching rule per item, then proceed with independent items.
    Allow revocation there and remove any saved preference on undo.
    Never put these choices in shared rules, release files or a schedule prompt.
    Treat away mode as an owner instruction.
-   Show only outstanding clicks for this version and distinguish unverified outcomes from successes.
+   Show only outstanding clicks for this version.
 3. Keep the before-state, verified changes, source links and undo steps in one private setup summary in the private inbox thread, or the setup thread without an inbox.
    On “Undo my Goblins setup” compare current state to that summary and preview only reversals of unchanged, approved setup effects.
    With consent revoke grants, pause only newly created schedules, restore prior settings and pins, and detach the icon before removing files.
@@ -226,7 +225,6 @@ Reuse them and stop on ambiguous matches.
   Explain that this affects other No project threads and verify the visible result after any approved change.
 - **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
   If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
-  If the group tool is unavailable, offer the desktop menu and leave membership unverified until checked.
   With permission, use `t3_thread_group` to group only the inbox and its verified separate checker and briefing threads as **Goblins CEO**.
   Reuse the verified group ID or create one UUID if absent.
   Stop if there are unrelated members or conflicting groups.
@@ -250,7 +248,6 @@ Reuse them and stop on ambiguous matches.
 During setup or an explicit project check, first verify the project and its permitted data scope.
 Use its docs, current task and T3 tool settings to list only the connections this work needs.
 Where supported, compare `t3_mcp_servers_read` at environment and project scope without exposing configuration or credential data.
-Look up the project's prior choices before asking anything.
 Use the existing private setup summary to remember an explicit **Not needed** choice by project and connection, with the owner's consent.
 Never ask again or probe that connection unless the owner explicitly reopens it.
 If no durable private record is available, disclose that limit without writing to source control.
@@ -275,32 +272,26 @@ Check the server version with `t3_environment_read`, the client version in About
 Review the installed Settings categories, including Labs, against the owner's goals and the [current T3 guide](https://t3.codes/docs/project-settings).
 Summarize only relevant controls with their scope, effective value, evidence and any gap or recommended change.
 Use `t3_project_read` and the Settings inheritance indicator to distinguish project overrides from inherited defaults.
-Check the selected machine, checkout, device, provider, permission mode and managed policy before assuming a control works.
 Treat mixed, hidden or unreadable values as unknown.
 If unavailable, identify the native control or prerequisite and leave the dependent option unverified.
 
-- **Visibility.** Check project folders versus Working, thread groups, proactive panels, Subagents, pop-outs and mobile access where supported.
-  Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
-- **Continuity.** Check background activity, restart recovery, compaction, usage limits and pinned workflow models.
-  Verify the default workspace, worktree base and cleanup policy before assigning writers.
+- **Visibility.** Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
+- **Continuity.** Verify the default workspace, worktree base and cleanup policy before assigning writers.
   Check auto-settle and archive status before relying on a persistent thread.
-- **Access.** Verify provider and tool availability for the requested work, including source control, review and CI.
-  Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
+- **Access.** Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
   **Labs > Agent feedback** controls external product reports to T3 and may allow automatic reporting.
   Use `t3_feedback` only on explicit request through its native review flow, with a fresh, non-sensitive summary and no transcript.
 
 The check enables nothing and starts no work.
 For an authorized change, re-read the selected scope and apply only differing fields via `t3_environment_preferences_update`, `t3_project_update` or the supported UI.
 Re-read the effective value at that same scope before claiming success.
-Report a mismatch or inaccessible device for verification.
 
 ### Optional models and reasoning
 
 Read the active thread with `t3_thread_configure` without a selection.
-For new threads, a configured project default takes precedence over T3's remembered selection.
+Keep existing selections unless the owner opts in for that scope.
 Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
 Offer the worker effort levels in [Placement](placement.md#choose-reasoning-effort) as an opt-in.
-Keep existing selections unless the owner opts in for that scope, including any explicit child target.
 If a pinned workflow reviewer would block recovery, flag it for the owner to resolve before the run.
 Leave provider settings, workflow definitions and recovery controls unchanged.
 Verify provider support and read back the effective selection.

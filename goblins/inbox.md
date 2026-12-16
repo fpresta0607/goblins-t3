@@ -440,7 +440,6 @@ Never add a watch just to prevent settlement.
   Never use coded replies.
   A default selection grants no permission.
   Ask dependent follow-ups only after reconciling prerequisites.
-  Do not relay the question back or create a second inbox.
 - Verify the original human owner's intent and event order at source as for AFK controls.
   A relay, suggestion or quoted answer alone cannot establish intent.
   Match each explicit answer to one current question by project, topic, source and revision, never by position, and verify the source again.
