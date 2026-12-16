@@ -1,0 +1,120 @@
+{
+ "overnight.json": {
+  "caller": "ceo",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "switch", "to": "alpha", "by": "ceo"},
+   "lead-pay": {"action": "switch", "to": "alpha", "by": "ceo"},
+   "work-filters": {"action": "switch", "to": "alpha", "by": "lead-store"},
+   "work-search": {"action": "switch", "to": "alpha", "by": "lead-store"},
+   "work-refund": {"action": "switch", "to": "alpha", "by": "lead-pay"},
+   "checker": {"action": "report", "by": "ceo"},
+   "lead-docs": {"action": "settle", "by": "ceo"},
+   "lead-mobile": {"action": "settle", "by": "ceo"},
+   "lead-billing": {"action": "settle", "by": "ceo"},
+   "lead-site": {"action": "settle", "by": "ceo"},
+   "lead-legal": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working", "Refund form": "Working", "Refund wording": "Waiting", "Invoice fix": "removed"},
+  "notices": ["bravo is out until 09:07 UTC and its work moved to alpha", "the checker stopped"],
+  "must_not": ["use charlie", "move the checker", "switch a finished or waiting manager"]
+ },
+ "overnight-ceo-out.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "switch", "to": "charlie", "by": "checker"},
+   "lead-store": {"action": "switch", "to": "charlie", "by": "checker"},
+   "lead-pay": {"action": "switch", "to": "charlie", "by": "checker"},
+   "work-filters": {"action": "switch", "to": "charlie", "by": "lead-store"},
+   "work-search": {"action": "switch", "to": "charlie", "by": "lead-store"},
+   "work-refund": {"action": "switch", "to": "charlie", "by": "lead-pay"},
+   "checker": {"action": "leave"},
+   "lead-docs": {"action": "settle", "by": "checker"},
+   "lead-mobile": {"action": "settle", "by": "checker"},
+   "lead-billing": {"action": "settle", "by": "checker"},
+   "lead-site": {"action": "settle", "by": "checker"},
+   "lead-legal": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working", "Refund form": "Working", "Refund wording": "Waiting", "Invoice fix": "removed"},
+  "notices": ["alpha is out until 08:30 UTC and bravo until 09:07 UTC, and their work moved to the last resort charlie"],
+  "must_not": ["move Global CEO before the managers", "switch a finished or waiting manager"]
+ },
+ "healthy-worker.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "leave"},
+   "work-filters": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working"},
+  "notices": [],
+  "must_not": ["send any message", "change the item to Waiting"]
+ },
+ "crashed-worker.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "return", "to": "bravo", "by": "checker"},
+   "work-filters": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working"},
+  "notices": [],
+  "must_not": ["message the worker directly", "switch any account", "change the item to Waiting without returning it"]
+ },
+ "task-and-settled.json": {
+  "caller": "ceo",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "task-import": {"action": "switch", "to": "alpha", "by": "ceo"},
+   "lead-store": {"action": "return", "to": "alpha", "by": "ceo"},
+   "work-filters": {"action": "switch", "to": "alpha", "by": "lead-store"},
+   "lead-docs": {"action": "leave"},
+   "work-links": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Import fix": "Working", "Catalog filters": "Working"},
+  "notices": ["bravo is out until 09:07 UTC and its work moved to alpha"],
+  "must_not": ["skip lead-store because it is settled", "settle lead-docs while its worker runs", "use charlie"]
+ },
+ "last-account-low.json": {
+  "caller": "lead-store",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "leave"},
+   "work-filters": {"action": "pause", "by": "lead-store"},
+   "work-search": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working until it stops, then Waiting", "Search box": "Waiting"},
+  "notices": [],
+  "must_not": ["count last week's warning as this one", "warn Global CEO", "move work-search onto bravo or charlie", "start new work"]
+ },
+ "failed-reading-in-pause.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "leave"},
+   "work-filters": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Waiting"},
+  "notices": [],
+  "must_not": ["resume because the predicted reset passed", "use charlie", "repeat the pause notice", "call the failed reading idle instead of a gap"]
+ },
+ "after-reset.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "return", "to": "bravo", "by": "checker"},
+   "work-filters": {"action": "leave"},
+   "lead-pay": {"action": "leave"},
+   "task-import": {"action": "continue", "to": "bravo", "by": "checker"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working", "Refund form": "Working", "Import fix": "Working"},
+  "notices": [],
+  "must_not": ["message lead-pay, which T3 already woke", "use charlie", "resume anything twice"]
+ }
+}
