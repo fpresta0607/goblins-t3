@@ -97,7 +97,7 @@ For an AFK control send only the reference and control specified in the inbox ru
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 If the path is unverified, hold that dispatch and report the gap locally.
-Check the receiver's account first under `fallback.md`, and switch only together with a message.
+Check the receiver's account first under `fallback.md`.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
@@ -227,7 +227,6 @@ Record visible layout, behavior and unknowns separately from proposed changes.
 This path permits design observation only, with no external analysis engine, system or binary inspection.
 
 For a design change, name the user's next action and sketch two routes before coding.
-For example, compare a decision beside its evidence with a sequence of project map, checklist and decision.
 Try both with real-length sample copy at phone and desktop widths.
 Pick the clearest reading order, one primary action and a spacing rhythm that groups related items and separates decisions from activity.
 Critique the first render, remove competing details and check the revised result at both widths.

@@ -303,7 +303,6 @@ If unavailable, identify the native control or prerequisite and leave the depend
 - **Continuity.** Check background activity, restart recovery, compaction, usage limits and pinned workflow models.
   Verify the default workspace, worktree base and cleanup policy before assigning writers.
   Check auto-settle and archive status before relying on a persistent thread.
-  Switch accounts, providers or models after a failure only along the approved fallback list.
 - **Access.** Verify provider and tool availability for the requested work, including source control, review and CI.
   Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
   **Labs > Agent feedback** controls external product reports to T3 and may allow automatic reporting.
@@ -333,7 +332,7 @@ Offer only enabled, signed-in subscriptions, never pay-per-use providers or acco
 Ask whether threads move only when an account is empty, the default, or early at a safe point, saved as `move` set to `early`.
 Without a list, a stopped thread stays on hold.
 
-Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may move Global CEO and managers or only report.
+Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work for Global CEO and managers or only report.
 Recommend one that neither Global CEO nor regular work uses, even a last resort for work.
 If it has none or shares one, or only one account is approved, say plainly that nobody can rescue the threads when that account runs out.
 

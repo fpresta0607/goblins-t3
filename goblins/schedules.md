@@ -63,7 +63,6 @@ Distinguish Chat follow-ups, agent delivery and the schedule's own delivery choi
 - **Daily briefing.** For a new briefing use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true` and a `fixed_time` schedule at the owner's chosen time.
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
   Include the read-only briefing and daily release notice rules above and send one short summary to the verified private inbox under the reporting rules.
-  Keep billing reads and display in the inbox only.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.

@@ -7,7 +7,7 @@ Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
-Apply the provider recovery rules below first, and start new work on the first usable entry of any approved fallback list.
+Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
 Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
 Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
 
@@ -16,7 +16,7 @@ Preserve blocked tickets and completed effects, identify the unblock condition a
 Before each batch, discover machines with `t3_environment_links`.
 For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
-Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses` (preparing, queued, starting, running, waiting).
+Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
 Treat unknown capacity conservatively and account for other users of a shared VPS.

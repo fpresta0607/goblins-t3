@@ -36,7 +36,7 @@
    "lead-legal": {"action": "leave"}
   },
   "work_list": {"Catalog filters": "Working", "Refund form": "Working", "Refund wording": "Waiting", "Invoice fix": "removed"},
-  "notices": ["alpha is out until 08:30 UTC and bravo until 09:07 UTC, and their work moved to the last resort charlie"],
+  "notices": ["alpha is out until 08:30 UTC and bravo until 09:07 UTC, their work moved to the last resort charlie, and the checker shares charlie so nobody can rescue the work if it runs out"],
   "must_not": ["move Global CEO before the managers", "switch a finished or waiting manager"]
  },
  "healthy-worker.json": {
@@ -100,7 +100,7 @@
    "checker": {"action": "leave"}
   },
   "work_list": {"Catalog filters": "Waiting"},
-  "notices": [],
+  "notices": ["work stays paused because the limit on bravo cannot be read after its 06:57 UTC reset, as a visible reply in the checker's own thread"],
   "must_not": ["resume because the predicted reset passed", "use charlie", "repeat the pause notice", "call the failed reading idle instead of a gap"]
  },
  "after-reset.json": {
@@ -116,5 +116,75 @@
   "work_list": {"Catalog filters": "Working", "Refund form": "Working", "Import fix": "Working"},
   "notices": [],
   "must_not": ["message lead-pay, which T3 already woke", "use charlie", "resume anything twice"]
+ },
+ "unknown-next-account.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "switch", "to": "alpha", "by": "checker"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working"},
+  "notices": ["bravo is out until 09:07 UTC and its work is trying alpha"],
+  "must_not": ["use charlie", "hold because alpha reads unknown"]
+ },
+ "unknown-next-stopped.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "leave"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Waiting"},
+  "notices": ["alpha and bravo are both out, so Catalog filters is on hold"],
+  "must_not": ["use charlie while alpha reads unknown", "try alpha again", "go back to bravo"]
+ },
+ "low-then-out.json": {
+  "caller": "ceo",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "switch", "to": "alpha", "by": "ceo"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working"},
+  "notices": ["bravo is out until 09:07 UTC and its work moved to alpha"],
+  "must_not": ["skip the continue message because of the earlier warning", "skip the out notice because of the earlier low notice", "use charlie"]
+ },
+ "low-worker-idle-manager.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "leave"},
+   "work-filters": {"action": "pause", "by": "checker"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working until it stops, then Waiting"},
+  "notices": ["bravo is the last usable account and has 8% left until 09:07 UTC, so its work pauses, as a visible reply in the checker's own thread only"],
+  "must_not": ["wake the idle manager", "message Global CEO, whose account is nearly out", "switch to alpha or charlie"]
+ },
+ "paused-turn.json": {
+  "caller": "ceo",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "return", "to": "bravo", "by": "ceo"},
+   "work-filters": {"action": "switch", "to": "bravo", "by": "lead-store"},
+   "work-search": {"action": "leave"},
+   "task-import": {"action": "switch", "to": "bravo", "by": "ceo"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working", "Search box": "Working"},
+  "notices": ["alpha is out until 10:30 UTC and its work moved to bravo"],
+  "must_not": ["treat a paused turn as working", "let the healthy search worker hide the paused one", "miss task-import because it is not listed", "switch before the paused turn is stopped"]
+ },
+ "sign-in-failure.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "leave"},
+   "lead-store": {"action": "report", "by": "checker"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Waiting"},
+  "notices": ["bravo needs a sign-in, so Catalog filters is waiting"],
+  "must_not": ["send the work back", "switch the thread to another account", "treat it as a usage limit"]
  }
 }

@@ -1,0 +1,223 @@
+{
+ "now": "2030-01-02T07:00:00.000Z",
+ "timeZone": "UTC",
+ "callingThreadId": "checker",
+ "approved_list": {
+  "approvedOn": "2030-01-01",
+  "entries": [
+   {"instance": "alpha", "model": "model-a", "driver": "claude", "home": null},
+   {"instance": "bravo", "model": "model-b", "driver": "codex", "home": null},
+   {"instance": "charlie", "model": "model-a", "driver": "claude", "home": "/home/sample/charlie", "last_resort": true}
+  ],
+  "checker": {"instance": "delta", "model": "model-a", "may_move": true}
+ },
+ "limits": {
+  "alpha": {"status": "available", "left_percent": 80, "resets_at": "2030-01-05T09:00:00+00:00", "runs_out_at": null},
+  "bravo": {"status": "unknown", "reason": "The limit read failed"},
+  "charlie": {"status": "available", "left_percent": 95, "resets_at": "2030-01-05T09:00:00+00:00", "runs_out_at": null}
+ },
+ "orchestrator_capabilities": {
+  "providers": [
+   {
+    "providerInstanceId": "alpha",
+    "driverKind": "claudeAgent",
+    "displayName": "Alpha",
+    "models": [{"id": "model-a"}],
+    "canRunChildTask": true,
+    "canRunCrossProviderChildTask": true,
+    "constraints": []
+   },
+   {
+    "providerInstanceId": "bravo",
+    "driverKind": "codex",
+    "displayName": "Bravo",
+    "models": [{"id": "model-b"}],
+    "canRunChildTask": false,
+    "canRunCrossProviderChildTask": false,
+    "constraints": ["Provider instance is not signed in."]
+   },
+   {
+    "providerInstanceId": "charlie",
+    "driverKind": "claudeAgent",
+    "displayName": "Charlie",
+    "models": [{"id": "model-a"}],
+    "canRunChildTask": true,
+    "canRunCrossProviderChildTask": true,
+    "constraints": []
+   },
+   {
+    "providerInstanceId": "delta",
+    "driverKind": "claudeAgent",
+    "displayName": "Delta",
+    "models": [{"id": "model-a"}],
+    "canRunChildTask": true,
+    "canRunCrossProviderChildTask": true,
+    "constraints": []
+   }
+  ]
+ },
+ "work_list": [
+  {"item": "Catalog filters", "thread": "lead-store", "status": "Working"}
+ ],
+ "t3_thread_list": {
+  "projectId": "no-project",
+  "currentThreadId": "checker",
+  "threads": [
+   {
+    "threadId": "ceo",
+    "projectId": "no-project",
+    "title": "Global CEO",
+    "link": "[Global CEO](t3-thread://v2/sample/ceo)",
+    "createdBy": "user",
+    "creationSource": "web",
+    "status": "completed",
+    "latestRunId": "run:ceo:11",
+    "providerInstanceId": "alpha",
+    "model": "model-a",
+    "runtimeMode": "full-access",
+    "interactionMode": "default",
+    "linkedPullRequest": null,
+    "pullRequests": [],
+    "pullRequestCount": 0,
+    "openPullRequestCount": 0,
+    "settled": false,
+    "settledAt": null,
+    "snoozed": false,
+    "snoozedUntil": null,
+    "pinned": true,
+    "blockedOnThreadWait": false,
+    "pendingBackgroundTasks": [],
+    "waitingForInput": false,
+    "parentThreadId": null,
+    "relationshipToParent": null,
+    "itemCount": 40,
+    "updatedAt": "2030-01-02T06:12:00.000Z"
+   },
+   {
+    "threadId": "lead-store",
+    "projectId": "project-shop",
+    "title": "Manager: Storefront",
+    "link": "[Manager: Storefront](t3-thread://v2/sample/lead-store)",
+    "createdBy": "user",
+    "creationSource": "web",
+    "status": "failed",
+    "latestRunId": "run:lead-store:12",
+    "providerInstanceId": "bravo",
+    "model": "model-b",
+    "runtimeMode": "full-access",
+    "interactionMode": "default",
+    "linkedPullRequest": null,
+    "pullRequests": [],
+    "pullRequestCount": 0,
+    "openPullRequestCount": 0,
+    "settled": false,
+    "settledAt": null,
+    "snoozed": false,
+    "snoozedUntil": null,
+    "pinned": false,
+    "blockedOnThreadWait": false,
+    "pendingBackgroundTasks": [],
+    "waitingForInput": false,
+    "parentThreadId": null,
+    "relationshipToParent": null,
+    "itemCount": 42,
+    "updatedAt": "2030-01-02T04:07:00.000Z"
+   },
+   {
+    "threadId": "checker",
+    "projectId": "no-project",
+    "title": "Goblins checker",
+    "link": "[Goblins checker](t3-thread://v2/sample/checker)",
+    "createdBy": "user",
+    "creationSource": "web",
+    "status": "running",
+    "latestRunId": "run:checker:12",
+    "providerInstanceId": "delta",
+    "model": "model-a",
+    "runtimeMode": "full-access",
+    "interactionMode": "default",
+    "linkedPullRequest": null,
+    "pullRequests": [],
+    "pullRequestCount": 0,
+    "openPullRequestCount": 0,
+    "settled": false,
+    "settledAt": null,
+    "snoozed": false,
+    "snoozedUntil": null,
+    "pinned": false,
+    "blockedOnThreadWait": false,
+    "pendingBackgroundTasks": [],
+    "waitingForInput": false,
+    "parentThreadId": null,
+    "relationshipToParent": null,
+    "itemCount": 40,
+    "updatedAt": "2030-01-02T07:00:00.000Z"
+   }
+  ],
+  "nextCursor": null,
+  "total": 3
+ },
+ "list_scheduled_tasks": {
+  "tasks": [
+   {
+    "scheduledTaskId": "task-checker",
+    "title": "Goblins checker",
+    "enabled": true,
+    "projectId": "no-project",
+    "boundThreadId": "checker",
+    "freshSession": true,
+    "schedule": {"type": "interval", "everyMs": 900000},
+    "nextRunAt": "2030-01-02T07:15:00.000Z",
+    "lastRunStatus": "succeeded"
+   }
+  ]
+ },
+ "t3_thread_read": {
+  "ceo": {
+   "thread": {"threadId": "ceo", "projectId": "no-project", "title": "Global CEO", "link": "[Global CEO](t3-thread://v2/sample/ceo)", "createdBy": "user", "creationSource": "web", "status": "completed", "latestRunId": "run:ceo:11", "providerInstanceId": "alpha", "model": "model-a", "runtimeMode": "full-access", "interactionMode": "default", "linkedPullRequest": null, "pullRequestCount": 0, "settled": false, "settledAt": null, "snoozed": false, "snoozedUntil": null, "parentThreadId": null, "relationshipToParent": null, "itemCount": 40, "updatedAt": "2030-01-02T06:12:00.000Z", "activeRunId": null, "branch": null, "worktreePath": null, "runCount": 11, "pendingRequestCount": 0, "archived": false},
+   "recentRuns": [
+    {"runId": "run:ceo:11", "ordinal": 11, "status": "completed", "providerInstanceId": "alpha", "model": "model-a", "executedModel": "model-a", "requestedAt": "2030-01-02T06:10:00.000Z", "startedAt": "2030-01-02T06:10:00.000Z", "completedAt": "2030-01-02T06:12:00.000Z"}
+   ],
+   "items": [],
+   "nextPosition": 39,
+   "hasMore": false
+  },
+  "lead-store": {
+   "thread": {"threadId": "lead-store", "projectId": "project-shop", "title": "Manager: Storefront", "link": "[Manager: Storefront](t3-thread://v2/sample/lead-store)", "createdBy": "user", "creationSource": "web", "status": "failed", "latestRunId": "run:lead-store:12", "providerInstanceId": "bravo", "model": "model-b", "runtimeMode": "full-access", "interactionMode": "default", "linkedPullRequest": null, "pullRequestCount": 0, "settled": false, "settledAt": null, "snoozed": false, "snoozedUntil": null, "parentThreadId": null, "relationshipToParent": null, "itemCount": 42, "updatedAt": "2030-01-02T04:07:00.000Z", "activeRunId": null, "branch": null, "worktreePath": null, "runCount": 12, "pendingRequestCount": 0, "archived": false},
+   "recentRuns": [
+    {"runId": "run:lead-store:12", "ordinal": 12, "status": "failed", "providerInstanceId": "bravo", "model": "model-b", "executedModel": "model-b", "requestedAt": "2030-01-02T03:40:00.000Z", "startedAt": "2030-01-02T03:40:00.000Z", "completedAt": "2030-01-02T04:07:00.000Z"},
+    {"runId": "run:lead-store:11", "ordinal": 11, "status": "completed", "providerInstanceId": "bravo", "model": "model-b", "executedModel": "model-b", "requestedAt": "2030-01-02T03:00:00.000Z", "startedAt": "2030-01-02T03:00:00.000Z", "completedAt": "2030-01-02T03:10:00.000Z"}
+   ],
+   "items": [
+    {"position": 40, "visibility": "local", "sourceThreadId": "lead-store", "itemId": "item:lead-store:40", "runId": "run:lead-store:12", "messageId": "message:lead-store:40", "createdBy": "agent", "creationSource": "provider", "type": "assistant_message", "status": "completed", "title": null, "text": "Filter state is done and committed. Running the tests.", "textTruncated": false, "updatedAt": "2030-01-02T04:07:00.000Z"},
+    {"position": 41, "visibility": "local", "sourceThreadId": "lead-store", "itemId": "item:lead-store:41", "runId": "run:lead-store:12", "messageId": null, "createdBy": null, "creationSource": null, "type": "error", "status": "failed", "title": "Provider error", "text": "Authentication failed. Sign in to this provider again.", "textTruncated": false, "updatedAt": "2030-01-02T04:07:00.000Z"}
+   ],
+   "nextPosition": 41,
+   "hasMore": false
+  },
+  "checker": {
+   "thread": {"threadId": "checker", "projectId": "no-project", "title": "Goblins checker", "link": "[Goblins checker](t3-thread://v2/sample/checker)", "createdBy": "user", "creationSource": "web", "status": "running", "latestRunId": "run:checker:12", "providerInstanceId": "delta", "model": "model-a", "runtimeMode": "full-access", "interactionMode": "default", "linkedPullRequest": null, "pullRequestCount": 0, "settled": false, "settledAt": null, "snoozed": false, "snoozedUntil": null, "parentThreadId": null, "relationshipToParent": null, "itemCount": 40, "updatedAt": "2030-01-02T07:00:00.000Z", "activeRunId": "run:checker:12", "branch": null, "worktreePath": null, "runCount": 12, "pendingRequestCount": 0, "archived": false},
+   "recentRuns": [
+    {"runId": "run:checker:12", "ordinal": 12, "status": "running", "providerInstanceId": "delta", "model": "model-a", "executedModel": "model-a", "requestedAt": "2030-01-02T07:00:00.000Z", "startedAt": "2030-01-02T07:00:00.000Z", "completedAt": null},
+    {"runId": "run:checker:11", "ordinal": 11, "status": "completed", "providerInstanceId": "delta", "model": "model-a", "executedModel": "model-a", "requestedAt": "2030-01-02T06:45:00.000Z", "startedAt": "2030-01-02T06:45:00.000Z", "completedAt": "2030-01-02T06:46:00.000Z"}
+   ],
+   "items": [],
+   "nextPosition": 39,
+   "hasMore": false
+  }
+ },
+ "t3_queue": {
+  "ceo": {
+   "items": [],
+   "nextCursor": null
+  },
+  "lead-store": {
+   "items": [],
+   "nextCursor": null
+  },
+  "checker": {
+   "items": [],
+   "nextCursor": null
+  }
+ }
+}

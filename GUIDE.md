@@ -874,21 +874,24 @@ Only along a list you approve in setup.
 Without one, a stopped thread stays on hold and you get one notice with the reset time.
 
 - **Your list.** Put the accounts that can stand in for each other in order and mark any account to keep as a last resort.
-  Goblins uses the last resort only when every earlier account is confirmed out.
+  A stopped thread may try, once, an account whose limit can't be read.
+  Goblins uses the last resort only when every earlier account is confirmed out, so an account it can never read keeps the last resort closed.
   It never uses an account outside the list, bought credits or a pay-per-use provider.
 - **Same thread, same work.** A thread that failed on a usage limit moves to the next account and continues once.
   It keeps its conversation, worktree and uncommitted edits, and checks what already finished before doing more.
   Idle threads stay where they are until someone messages them.
-- **Before an account runs out.** Goblins estimates when each readable account will run out and tells you once.
+- **Before an account runs out.** Goblins tells you once when a readable account is low and when it may run out.
+  That estimate uses your average pace since the last reset, so it runs late when work speeds up.
   At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.
   They move when the account is empty, or earlier at a safe point if you choose that in setup.
-  On the last account with room they pause at 10%, and the checker resumes them once after a verified reset.
+  On the last usable account they pause at 10% and resume once a reading shows more than 10% left again.
+  If the limit can't be read after its reset, work stays paused and you get one notice.
 - **Who does it.** A manager moves its workers, and Global CEO moves managers and top-level task threads.
-  A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may move Global CEO and managers.
+  A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may switch, settle and return work for Global CEO and managers.
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
   Recovery then waits for the reset or for you to message a working thread.
 - **What it can see.** Goblins reads Codex and Claude Code limits from their own commands without a model call.
-  Other providers and limits it does not recognise show as unknown, and an unknown reading never resumes work or uses the last resort.
+  Other providers and limits it does not recognise show as unknown, and an unknown reading never resumes paused work or uses the last resort.
 - **Settings to check.** In T3, choose an approved **Fallback model** for new threads and turn on automatic resume after usage limits.
   Agents cannot read either setting.
   A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.

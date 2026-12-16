@@ -137,7 +137,10 @@ def _ask(entry, arguments, requests, is_answer):
         process.stdin.flush()
         if not requests:
             process.stdin.close()
-        while line := lines.get(timeout=max(deadline - monotonic(), 0.001)):
+        # Checking the clock each time also stops a provider that never stops printing.
+        while (left := deadline - monotonic()) > 0 and (
+            line := lines.get(timeout=left)
+        ):
             with suppress(ValueError):
                 message = json.loads(line)
                 if isinstance(message, dict) and is_answer(message):
@@ -254,9 +257,6 @@ def _claude_limits(entry, now):
 
 
 def _codex_windows(limits):
-    windows = [w for w in (limits.get("primary"), limits.get("secondary")) if w]
-    if not windows:
-        raise FallbackError("The provider did not report its limits")
     return [
         {
             "window": f"{window['windowDurationMins']} minutes",
@@ -266,7 +266,8 @@ def _codex_windows(limits):
             else None,
             "length": timedelta(minutes=window["windowDurationMins"]),
         }
-        for window in windows
+        for window in (limits.get("primary"), limits.get("secondary"))
+        if window
     ]
 
 
@@ -283,7 +284,10 @@ def _codex_limits(entry, now):
         lambda message: message.get("id") == 2,
     )["result"]
     limits = answer["rateLimits"]
-    reading = _summary(_codex_windows(limits), now)
+    windows = _codex_windows(limits)
+    if not windows:
+        raise FallbackError("The provider did not report its limits")
+    reading = _summary(windows, now)
     if reading["status"] != "out" and (
         limits.get("rateLimitReachedType") or limits.get("spendControlReached")
     ):
@@ -293,7 +297,7 @@ def _codex_limits(entry, now):
     if reading["status"] != "out" and any(
         window["used_percent"] >= 100 - LOW_LEFT
         for other in separate.values()
-        for window in _codex_windows(other)
+        for window in _codex_windows(other or {})
     ):
         # Codex does not say which models a separate limit covers.
         raise FallbackError("A separate limit is nearly used up")

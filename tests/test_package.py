@@ -1288,11 +1288,12 @@ class PackageTests(unittest.TestCase):
         policy = read_policy()
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
         stopped = "Stopped by a limit with unfinished work"
-        unattended = "Marked Working with nobody on it"
+        unattended = "Marked Working, unfinished, with nobody on it"
         idle = "Working, idle, or waiting on the owner or a date"
         for facts, expected in (
             ({stopped, unattended}, "Switch"),
-            ({unattended, "Finished and reported"}, "Return"),
+            ({unattended, "Finished and reported"}, "Settle"),
+            ({unattended, idle}, "Return"),
             ({"Finished and reported", idle}, "Settle"),
             ({idle}, "Leave"),
         ):
@@ -1314,13 +1315,21 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(monitor, r"Never read a child's final result")
         for rule in (
             r"`includeSubagents: true`.*`settled: true`",
-            r"covers its thread, settled or not, and every worker",
+            r"covers its thread, settled or not, and its workers",
             r"even after the manager's turn ends",
             r"Global CEO owns managers and top-level task threads",
-            r"unknown reading never resumes work, ends a pause or opens a last resort",
+            r"may try an unknown regular entry once, then holds",
+            r"unknown reading never resumes paused work, ends a pause or opens a last resort",
             r"leave it if T3 already woke it",
-            r"Sent messages are the only record.*same account and reset",
-            r"report the gap, never idle",
+            r"Sent messages are the only record.*same kind of message, account and reset",
+            r"continue or return message only on its stopped run",
+            r"low-account message straight to the running worker",
+            r"even beside a healthy sibling",
+            r"more than 10% left",
+            r"within ten minutes, wait for it",
+            r"sign-in failure once",
+            r"on each linked machine that holds listed work",
+            r"report a gap, never a stall or idle",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(look, rf"(?s){rule}")
@@ -1336,7 +1345,10 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(setup, r"Ask once per owner.*ordered.*last resort")
         self.assertRegex(setup, r"never pay-per-use.*bought credits")
         self.assertRegex(setup, r"Without a list, a stopped thread stays on hold")
-        self.assertRegex(setup, r"checker.*off by default.*may move.*only report")
+        self.assertRegex(
+            setup,
+            r"checker.*off by default.*may switch, settle and return.*only report",
+        )
         self.assertRegex(setup, r"say plainly.*nobody can rescue")
         self.assertIn("**Fallback model**", setup)
         self.assertFalse(

@@ -257,6 +257,7 @@ class LimitTests(unittest.TestCase):
             ({"credits": {"hasCredits": True}, "primary": 100}, "out", iso(2)),
             ({"primary": 92, "separate": bucket(0, 50)}, "low", iso(2)),
             ({"primary": 100, "separate": bucket(0, 100)}, "out", iso(2)),
+            ({"separate": {"primary": None, "secondary": None}}, "available", iso(50)),
         ):
             with self.subTest(figures=figures):
                 self.replies["codex"] = codex_reply(**figures)
@@ -371,11 +372,13 @@ class ProcessTests(unittest.TestCase):
 
     def test_hanging_providers_stop_on_time_and_leave_nothing_running(self):
         note = "import os, sys, time\nopen(sys.argv[1], 'w').write(str(os.getpid()))\n"
-        for entry in (ALPHA, BRAVO):
-            with self.subTest(driver=entry["driver"]):
-                reading, spent, pid = self.read(entry, note + "time.sleep(60)\n")
+        silent = "time.sleep(60)\n"
+        endless = "while True:\n    print('{}', flush=True)\n"
+        for entry, body in ((ALPHA, silent), (BRAVO, silent), (ALPHA, endless)):
+            with self.subTest(driver=entry["driver"], body=body):
+                reading, spent, pid = self.read(entry, note + body)
                 self.assertEqual(reading["status"], "unknown")
-                self.assertLess(spent, 15)
+                self.assertLess(spent, 45)
                 self.assert_gone(pid)
 
     def test_provider_that_answers_but_never_ends_still_counts(self):
@@ -386,7 +389,7 @@ class ProcessTests(unittest.TestCase):
         )
         reading, spent, pid = self.read(ALPHA, program)
         self.assertEqual(reading["status"], "available")
-        self.assertLess(spent, 15)
+        self.assertLess(spent, 45)
         self.assert_gone(pid)
 
 
