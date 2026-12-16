@@ -835,11 +835,13 @@ All native gates still apply, and a merge decision grants no permission to run m
 ## How managers verify changes
 
 The manager finds the repository's commands in project instructions, manifests and existing CI.
-It runs independent checks concurrently against the same revision and edits, without launching extra agents for routine commands.
+It runs independent light checks concurrently against the same revision and edits, without launching extra agents for routine commands.
 Use format, lint and type checks where available, regression tests for changed behavior, integration tests for connected components and browser tests for user flows.
 Keep required gates and report actual commands, counts, failures, skips, blocked or missing checks and zero-test runs separately.
 For migrations, authentication changes and releases, the manager escalates gaps in rollback evidence or approvals.
-Use standard GitHub-hosted runners for public PRs and keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+Full suites run on GitHub's standard hosted runners for public repositories, and on an approved linked machine or in pull request checks for private ones.
+Your PC comes last, with one heavy run at a time.
+Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 ### Verify this package
 
@@ -847,7 +849,7 @@ From the repository root, run `python -B -m unittest discover -s tests` with Pyt
 The source checkout's offline tests check installer files, isolated installs, decision rules, worker readiness, placement, duplicate prevention, routing, relative links, schedule examples, status snapshots, archive contents and common signs of private content.
 The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and pushes to `main`.
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
-The [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) use no included minutes while this repository is public.
+GitHub [lists standard hosted runners as free for public repositories and larger runners as paid](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 After checks, `python -B release.py` writes a new versioned ZIP and SHA-256 sidecar in `dist` without replacing a previous archive.
 Before publishing, check the exact website install commands and the older public update syntax against the candidate script, ZIP and checksum in isolated profiles.
 

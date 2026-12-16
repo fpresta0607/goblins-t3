@@ -331,6 +331,21 @@ class PackageTests(unittest.TestCase):
             section, r"Reviewed immutable candidate.*matrices.*package checks.*once"
         )
 
+    def test_heavy_checks_avoid_the_owners_pc_without_granting_a_push(self):
+        section = read_policy().split("## Verify the candidate")[1].split("\n### ")[0]
+        for rule in (
+            r"full suites.*public repository.*GitHub's standard hosted runners",
+            r"private one.*linked machine approved for that project.*pull request checks",
+            r"owner's PC last.*few tests for the change",
+            r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
+            r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
+            r"Pushing.*public repository publishes.*owner's permission.*private data",
+            r"This rule grants no permission to push",
+            r"[Nn]ever run untrusted code on shared self-hosted machines",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rule)
+
     def test_worker_effort_follows_the_role_and_supported_options(self):
         placement = (PACKAGE / "placement.md").read_text("utf-8")
         effort = placement.partition("### Choose reasoning effort\n")[2].split(

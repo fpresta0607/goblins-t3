@@ -215,9 +215,15 @@ Use the repository's format check, lint and type checks where applicable, regres
 For migrations, authentication or releases, verify failure and rollback paths in an approved environment and escalate missing evidence or irreversible decisions before proceeding.
 
 Record the commit and identify any uncommitted inputs, including new files.
-Run independent checks concurrently on that same candidate with native commands or existing CI, without extra agents for simple checks.
+Run independent light checks concurrently on that same candidate, without extra agents for simple checks.
 Isolate or serialize checks that share mutable fixtures, ports or outputs.
-For public PRs use standard GitHub-hosted runners and never run untrusted code on shared self-hosted machines.
+Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on a linked machine approved for that project or in its own pull request checks.
+Use the owner's PC last, where only the few tests for the change run freely.
+Allow one heavy run at a time there across all projects, after reading its load with `t3_environment_read`.
+Treat a timeout on a busy machine as neither a pass nor a bug until the test has run on a quiet one.
+Pushing a branch to a public repository publishes it, so first get the owner's permission and scan for private data.
+This rule grants no permission to push.
+Never run untrusted code on shared self-hosted machines.
 Recheck the candidate after integration and rerun affected checks if it changed.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 Keep every required gate even when a narrower local check passes.
