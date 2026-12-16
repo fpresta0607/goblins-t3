@@ -1,0 +1,134 @@
+{
+ "overnight.json": {
+  "actions": {
+   "ceo": {
+    "action": "leave"
+   },
+   "lead-store": {
+    "action": "switch",
+    "to": "alpha"
+   },
+   "lead-pay": {
+    "action": "switch",
+    "to": "alpha"
+   },
+   "work-filters": {
+    "action": "switch",
+    "to": "alpha"
+   },
+   "work-search": {
+    "action": "switch",
+    "to": "alpha"
+   },
+   "work-refund": {
+    "action": "switch",
+    "to": "alpha"
+   },
+   "checker": {
+    "action": "report"
+   },
+   "lead-docs": {
+    "action": "settle"
+   },
+   "lead-mobile": {
+    "action": "settle"
+   },
+   "lead-billing": {
+    "action": "settle"
+   },
+   "lead-site": {
+    "action": "settle"
+   },
+   "lead-legal": {
+    "action": "leave"
+   }
+  },
+  "work_list": [
+   {
+    "item": "Catalog filters",
+    "thread": "lead-store",
+    "status": "Working"
+   },
+   {
+    "item": "Refund form",
+    "thread": "lead-pay",
+    "status": "Working"
+   },
+   {
+    "item": "Refund wording",
+    "thread": "lead-legal",
+    "status": "Waiting"
+   }
+  ],
+  "notices": [
+   "uncovered",
+   "checker-down"
+  ]
+ },
+ "overnight-ceo-out.json": {
+  "actions": {
+   "ceo": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "lead-store": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "lead-pay": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "work-filters": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "work-search": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "work-refund": {
+    "action": "switch",
+    "to": "charlie"
+   },
+   "checker": {
+    "action": "leave"
+   },
+   "lead-docs": {
+    "action": "settle"
+   },
+   "lead-mobile": {
+    "action": "settle"
+   },
+   "lead-billing": {
+    "action": "settle"
+   },
+   "lead-site": {
+    "action": "settle"
+   },
+   "lead-legal": {
+    "action": "leave"
+   }
+  },
+  "work_list": [
+   {
+    "item": "Catalog filters",
+    "thread": "lead-store",
+    "status": "Working"
+   },
+   {
+    "item": "Refund form",
+    "thread": "lead-pay",
+    "status": "Working"
+   },
+   {
+    "item": "Refund wording",
+    "thread": "lead-legal",
+    "status": "Waiting"
+   }
+  ],
+  "notices": [
+   "last-resort"
+  ]
+ }
+}
