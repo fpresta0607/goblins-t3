@@ -40,7 +40,7 @@ Never substitute instructions from another project or assume a send succeeded.
 From a project or Global CEO, match `t3_project_list` and `t3_project_read` to the project ID, repository, working folder and intended revision.
 Page through `t3_thread_list` and use `t3_thread_read` to check each candidate’s project, actual parent, link, status and current work.
 Confirm the checkout and revision with the owning project before execution.
-Never infer ownership from a name or group, copy another client’s context or reuse a retired, settled or archived manager.
+Never infer ownership from a name or group, copy another client’s context or reuse a retired or archived manager.
 
 Apply the first matching row per project, including corrections and work released by a prerequisite.
 For manager changes require explicit permission for that action, either once or under the standing setup choice.
@@ -53,6 +53,7 @@ If Global CEO must ask or clarify, apply the away mode rules before prompting an
 | Unclear project, owner or scope | Clarify | Resolve ambiguity, conflicting managers or missing work authority before dispatch. |
 | Direct project work | Direct | Reuse the verified task thread for that feature or PR, including small tasks. |
 | Verified active manager | Reuse | Send to the active top-level `Manager: <project>` even when a task thread holds live work. |
+| Verified settled manager | Reuse | A message reopens the thread without changing who owns the project. |
 | Promotion authorized for that thread | Promote | Rename the existing active top-level task thread holding this work's context in place. |
 | Existing context thread | Ask | Obtain permission to promote it instead of creating a duplicate. |
 | Manager creation authorized | Create | Only if no suitable thread exists, launch one manager for this request. |

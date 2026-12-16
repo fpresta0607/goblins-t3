@@ -289,8 +289,12 @@ def payer(nets: tuple[str | None, ...], **details: object) -> dict:
     }
 
 
-def fill_costs(*payers: dict) -> ElementTree.Element:
-    return fill(SNAPSHOT | {"show": ["github"], "github": list(payers)})
+def fill_costs(
+    *payers: dict, snapshot_time: str = "2031-12-15T14:20:00-06:00"
+) -> ElementTree.Element:
+    return fill(
+        {"snapshot_time": snapshot_time, "show": ["github"], "github": list(payers)}
+    )
 
 
 def cost_facts(snapshot: ElementTree.Element) -> dict:
@@ -367,6 +371,12 @@ class ScriptTests(unittest.TestCase):
             ('{"snapshot_time": NaN}', "not valid JSON"),
             (json.dumps(SNAPSHOT | {secret: 1}), "unknown key"),
             (json.dumps(SNAPSHOT | {"needs": secret}), "needs: expected a list"),
+            (
+                json.dumps(
+                    sample_data() | {"snapshot_time": "9999-12-31T23:30:00-01:00"}
+                ),
+                "snapshot_time: UTC date is out of range",
+            ),
         ):
             with self.subTest(content=content):
                 self.source.write_text(content, encoding="utf-8")
@@ -551,6 +561,70 @@ class CollectorIntegrationTests(unittest.TestCase):
                 self.assertNotIn(
                     "Open PRs | 0", snapshot.findtext("footer/details/pre")
                 )
+
+    def test_a_url_alone_cannot_attach_checks_to_another_pull_request(self):
+        current = {
+            "project": "example/shop",
+            "title": "Current title",
+            "number": 8,
+            "url": "https://github.com/example/shop/pull/8",
+        }
+        hint = scoped_data()["pulls"][2] | {"url": current["url"]}
+        self.data = SNAPSHOT | {"github_pulls_approved": True}
+        for number in (7, None):
+            with self.subTest(number=number):
+                self.data["pulls"] = [hint | {"number": number}]
+                snapshot, errors = self.run_fill(
+                    github_cli({"user:example": [current]})
+                )
+
+                panel = section(snapshot, "Open pull requests")
+                text = snapshot.findtext("footer/details/pre")
+                self.assertIn("Open PRs | 1 | In 1 visible project", text)
+                self.assertIn(f"Current title {current['url']} | PR 8", text)
+                self.assertNotRegex(
+                    words(snapshot), "Passed|12 passed|Add catalog filters"
+                )
+                self.assertIsNone(panel.find(".//svg"))
+                self.assertIn("checks withheld", errors)
+                self.assertNotRegex(errors, "example|shop|Online store|catalog")
+
+    def test_conflicting_hints_withhold_only_affected_checks_in_either_order(self):
+        failing, _, passed, _ = scoped_data()["pulls"]
+        pulls = open_pulls(4)
+        self.data = SNAPSHOT | {"github_pulls_approved": True}
+        for change in ({"failed": 1}, {"passed": 11}, {"number": 7}):
+            other = passed | change
+            other["url"] = passed["url"].replace("example", "Example")
+            for hints in ([passed, other, passed], [other, passed, passed]):
+                with self.subTest(change=change, is_first=hints[0] is other):
+                    self.data["pulls"] = [failing, *hints]
+                    snapshot, errors = self.run_fill(
+                        github_cli({"user:example": pulls})
+                    )
+
+                    panel = section(snapshot, "Open pull requests")
+                    text = snapshot.findtext("footer/details/pre")
+                    self.assertIn(
+                        "Open PRs | 4 | In 3 visible projects, 1 active failing", text
+                    )
+                    self.assertCountEqual(
+                        [link.get("href") for link in panel.iter("a")],
+                        [pull["url"] for pull in pulls],
+                    )
+                    self.assertIn("9 passed, 2 failed, 1 running", words(panel[0]))
+                    self.assertEqual(panel[1].findtext("div/span"), "Online store")
+                    self.assertIn(
+                        "Online store", [heading.text for heading in panel.iter("h3")]
+                    )
+                    self.assertIsNone(panel[1].find(".//svg"))
+                    self.assertIn("Checks not available", words(panel[1]))
+                    self.assertIn("Checks not available", text)
+                    self.assertNotRegex(words(snapshot), "Passed|1[12] passed|1 failed")
+                    self.assertEqual(
+                        errors,
+                        "pulls: conflicting identity or check results, affected checks withheld\n",
+                    )
 
     def test_user_and_org_pages_give_one_exact_total_with_every_link(self):
         cli = github_cli(self.scopes)
@@ -873,7 +947,7 @@ class StatusTests(unittest.TestCase):
                 ),
                 (
                     "Design account",
-                    [("Weekly", "18% left", "18%", "Resets Dec 17, 10:00 PM")],
+                    [("Weekly", "18% left (low)", "18%", "Resets Dec 17, 10:00 PM")],
                 ),
             ],
         )
@@ -958,6 +1032,50 @@ class StatusTests(unittest.TestCase):
         self.assertIn("4 GB free", words(row))
         self.assertNotIn("is-warning", ElementTree.tostring(row, encoding="unicode"))
 
+    def test_warnings_use_unrounded_readings_in_both_formats(self):
+        for left, cpu, free, is_warning in (
+            (18, 83, 4, True),
+            (24.99, 80.01, 3.999, True),
+            (25.01, 79.99, 4.001, False),
+        ):
+            with self.subTest(left=left, cpu=cpu, free=free):
+                data = sample_data()
+                data["accounts"][1]["limits"][1]["left_percent"] = left
+                data["github"][0] |= {"minutes_left": left, "minutes_total": 100}
+                data["machines"][0] |= {
+                    "cpu_percent": cpu,
+                    "memory_free_gb": free,
+                    "memory_total_gb": 16,
+                    "disk_free_gb": free,
+                    "disk_total_gb": 16,
+                }
+                snapshot = fill(data)
+
+                lines = snapshot.findtext("footer/details/pre").splitlines()
+                low = " (low)" if is_warning else ""
+                high = " (high)" if is_warning else ""
+                limit = section(snapshot, "Account limits").findall(".//li")[-1]
+                minutes = section(snapshot, "GitHub costs").find(
+                    ".//svg[@class='bar']/.."
+                )
+                processor, memory, disk = section(snapshot, "Machines")[0].findall(
+                    "div"
+                )[1:]
+                for meter, reading, width in (
+                    (limit, f"{left:.0f}% left{low}", f"{left:.0f}%"),
+                    (minutes, f"{left:.0f} of 100 left{low}", f"{left:.0f}%"),
+                    (processor, f"{cpu:.0f}% used{high}", f"{cpu:.0f}%"),
+                    (memory, f"75% used{high}", "75%"),
+                    (disk, f"75% used{high}", "75%"),
+                ):
+                    label = meter.findtext("div/span")
+                    self.assertEqual(meter.findtext("div/b"), reading)
+                    self.assertIn(reading, meter.findtext("svg/title"))
+                    self.assertEqual(meter.find("svg/rect[2]").get("width"), width)
+                    self.assertEqual("is-warning" in meter.get("class"), is_warning)
+                    self.assertIn(f"{label} | {reading}", lines)
+                self.assertIn("4 of 16 GB free", lines)
+
     def test_remaining_allowances_warn_through_one_quarter_and_use_theme_colors(self):
         for left in (0, 24.9, 25, 25.1, 100):
             with self.subTest(left=left):
@@ -1026,7 +1144,7 @@ class StatusTests(unittest.TestCase):
                 (
                     "Build server",
                     "Online",
-                    ["91% used", "91.9% used", "64 GB free"],
+                    ["91% used (high)", "91.9% used (high)", "64 GB free"],
                     ["91%", "91.9%"],
                 ),
                 ("Laptop", "Offline", [], []),
@@ -1262,7 +1380,8 @@ class StatusTests(unittest.TestCase):
                 **dict.fromkeys(notes, label),
             )
         ]
-        data["note"] = data["snapshot_time"] = label
+        data["note"] = label
+        self.assertIn(label, fill({"snapshot_time": label}).findtext("header/div/p"))
 
         result = page(data)
         self.assertEqual(result.count("<img"), 1)
@@ -1353,7 +1472,8 @@ class StatusTests(unittest.TestCase):
             for month in ("2031-11", "2031-12", "2032-01", "2032-02")
         ]
         valid = payer(()) | {"months": months}
-        self.assertIn("Nov 2031 to Feb 2032", words(fill_costs(valid)))
+        snapshot = fill_costs(valid, snapshot_time="2032-02-15T12:00:00Z")
+        self.assertIn("Nov 2031 to Feb 2032", words(snapshot))
         for wrong in (
             [],
             None,
@@ -1371,6 +1491,65 @@ class StatusTests(unittest.TestCase):
                 self.assertRaises(fill_status.InputError),
             ):
                 fill_costs(valid | {"months": wrong})
+
+    def test_costs_require_the_snapshot_utc_month_in_both_formats(self):
+        december = payer(
+            ("1", "2", "3", "4"),
+            projects=[{"name": "Store", "net": "4"}],
+            coverage="Complete through Dec 14 UTC.",
+            minutes_left=10,
+            minutes_total=100,
+            comparison="Up 1",
+            estimate="Forecast",
+            savings="Spend less",
+            warning="Budget crossed",
+        )
+        for stamp in (
+            "2032-01-15T12:00:00Z",
+            "2031-12-31T23:30:00-06:00",
+            "2031-12-01T00:30:00+06:00",
+            "2032-12-15T12:00:00Z",
+            "Dec 15, 2:20 PM",
+        ):
+            with self.subTest(stamp=stamp):
+                snapshot = fill_costs(december, snapshot_time=stamp)
+                card = section(snapshot, "GitHub costs")
+                for text in (words(card), snapshot.findtext("footer/details/pre")):
+                    self.assertIn("Payer A", text)
+                    self.assertIn("UTC month", text)
+                    self.assertNotRegex(
+                        text,
+                        r"MTD|to date|\$|Store|Complete through|Included minutes"
+                        r"|Up 1|Forecast|Spend less|Budget crossed",
+                    )
+                self.assertIsNone(card.find(".//svg"))
+                self.assertIsNone(card.find(".//details"))
+
+    def test_only_the_payer_matching_the_utc_month_shows_current_costs(self):
+        december = payer(("1", "2", "3", "4"), warning="Budget crossed")
+        january = payer(
+            (),
+            name="Payer B",
+            months=[*december["months"][1:], {"month": "2032-01", "net": "5"}],
+            estimate="January forecast",
+        )
+        for stamp, expected, omitted in (
+            ("2032-01-01T00:30:00+06:00", "Budget crossed", "January forecast"),
+            ("2031-12-31T23:30:00-06:00", "January forecast", "Budget crossed"),
+        ):
+            with self.subTest(stamp=stamp):
+                snapshot = fill_costs(december, january, snapshot_time=stamp)
+                for text in (
+                    words(section(snapshot, "GitHub costs")),
+                    snapshot.findtext("footer/details/pre"),
+                ):
+                    self.assertIn(expected, text)
+                    self.assertNotIn(omitted, text)
+                    self.assertEqual(text.count("UTC month"), 1)
+                self.assertEqual(
+                    page({"snapshot_time": stamp, "github": [december, january]}),
+                    page({"snapshot_time": stamp}),
+                )
 
     def test_missing_month_coverage_is_explained_without_bars(self):
         for current, shown in (("3.40", "$3.40"), (None, "Not available")):
@@ -1590,6 +1769,7 @@ class StatusTests(unittest.TestCase):
             ["Fix time zones in reminders"],
         )
         self.assertNotIn("Closed last week", words(snapshot))
+        self.assertIn("9 passed, 2 failed, 1 running", words(snapshot))
         self.assertEqual(
             facts["warnings"], ["pulls[1]: not open in the chosen scope, left out"]
         )
@@ -1888,7 +2068,8 @@ class StatusTests(unittest.TestCase):
                         months=months,
                         comparison=comparison,
                         projects=[{"name": "Online store", "net": "1"}],
-                    )
+                    ),
+                    snapshot_time=f"{today}T12:00:00Z",
                 )
                 self.assertIn(previous + " full month", list(snapshot.itertext()))
                 self.assertEqual(

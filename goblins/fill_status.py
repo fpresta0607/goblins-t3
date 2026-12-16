@@ -6,7 +6,7 @@ Only approved, non-sample snapshots use the signed-in GitHub account.
 import json
 import re
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from html import escape
 from importlib import import_module
@@ -29,6 +29,7 @@ STATES = {
     "is-unknown",
 }
 UNKNOWN = "Not available"
+CHECKS_UNKNOWN = "Checks not available"
 LIMITS_POINTER = "See T3 Usage for details."
 LARGEST_NUMBER = 10**12
 PULL_URL = re.compile(
@@ -273,7 +274,7 @@ def check_facts(pull: dict, path: str) -> dict:
         if pull.get(name) is not None
     }
     if not counts:
-        return {"PR_STATE": "Checks not available"}
+        return {"PR_STATE": CHECKS_UNKNOWN}
     if len(counts) < 3:
         raise InputError(f"{path}: give passed, failed and running together")
     total = sum(counts.values())
@@ -410,15 +411,33 @@ def pull_facts(
 def scope_facts(listed: list[dict], verified: dict[str, dict]) -> dict:
     """Put active work first, then every other open pull request by project."""
     active, names, warnings = {}, {}, []
+    conflicts = set()
     for index, row in enumerate(listed):
         key = row.get("PR_URL", "").casefold()
         if key not in verified:
             warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
-        elif key not in active:
+        elif not is_verified("PR_URL", row):
+            conflicts.add(key)
+        elif key in active:
+            if any(
+                row.get(field) != active[key].get(field)
+                for field in ("PR_STATE", "PR_CHECKS")
+            ):
+                conflicts.add(key)
+        else:
             current = verified[key]
             names.setdefault(current["PR_PROJECT"].casefold(), row["PR_PROJECT"])
             active[key] = row | {
                 field: current[field] for field in ("PR_TITLE", "PR_NUMBER", "PR_URL")
+            }
+    if conflicts:
+        warnings.append(
+            "pulls: conflicting identity or check results, affected checks withheld"
+        )
+        for key in conflicts.intersection(active):
+            active[key] = verified[key] | {
+                "PR_PROJECT": active[key]["PR_PROJECT"],
+                "PR_STATE": CHECKS_UNKNOWN,
             }
     groups = {}
     for key, row in verified.items():
@@ -477,9 +496,11 @@ def machine_facts(value: object) -> dict:
         readings = {}
         if machine.get("cpu_percent") is not None:
             load = read_number(machine["cpu_percent"], f"{path}.cpu_percent", 100)
+            is_high = load >= 80
             readings = {
-                "MACHINE_CPU": f"{format_number(load)}% used",
-                "MACHINE_CPU_STATE_CLASS": "is-warning" if load >= 80 else "is-normal",
+                "MACHINE_CPU": f"{format_number(load)}% used"
+                + (" (high)" if is_high else ""),
+                "MACHINE_CPU_STATE_CLASS": "is-warning" if is_high else "is-normal",
                 "MACHINE_CPU_PERCENT": format_percent(load),
             }
         for kind in ("memory", "disk"):
@@ -519,11 +540,14 @@ def share_facts(field: str, left: Decimal, total_value: object, path: str) -> di
         raise InputError(f"{path}: is zero or smaller than the amount left")
     available = f"{format_number(left)} of {format_number(total)}{unit}"
     percent = format_percent(left if is_allowance else total - left, total)
+    is_low = left * 4 <= total
     facts = {
         field: available if is_allowance else f"{percent}% used",
         f"{field}_PERCENT": percent,
-        f"{field}_STATE_CLASS": "is-warning" if left * 4 <= total else "is-normal",
+        f"{field}_STATE_CLASS": "is-warning" if is_low else "is-normal",
     }
+    if is_low:
+        facts[field] += " (low)" if is_allowance else " (high)"
     if not is_allowance:
         facts[f"{field}_FREE"] = available
     return facts
@@ -557,11 +581,13 @@ def account_facts(value: object) -> dict:
                 gaps.append(f"{name} ({window})")
                 continue
             left = read_number(limit["left_percent"], f"{place}.left_percent", 100)
+            is_low = left <= 25
             row = {
                 "LIMIT_WINDOW": window,
-                "LIMIT_LEFT": f"{format_number(left)}% left",
+                "LIMIT_LEFT": f"{format_number(left)}% left"
+                + (" (low)" if is_low else ""),
                 "LIMIT_LEFT_PERCENT": format_percent(left),
-                "LIMIT_STATE_CLASS": "is-warning" if left <= 25 else "is-normal",
+                "LIMIT_STATE_CLASS": "is-warning" if is_low else "is-normal",
             }
             if limit.get("resets") is not None:
                 row["LIMIT_RESET"] = read_time(limit["resets"], f"{place}.resets")
@@ -658,7 +684,7 @@ def project_facts(
     return {"project": rows, "COST_PROJECTS": "Verified"}
 
 
-def payer_facts(value: object, path: str) -> dict:
+def payer_facts(value: object, path: str, snapshot_month: date | None) -> dict:
     notes = {
         "coverage": "COST_COVERAGE",
         "comparison": "COST_COMPARISON",
@@ -673,8 +699,17 @@ def payer_facts(value: object, path: str) -> dict:
         raise InputError(f"{path}.currency: expected a three letter code")
     months = read_months(payer["months"], f"{path}.months")
     (prior_month, prior), (current_month, net) = months[-2:]
+    scope = read_text(payer["name"], f"{path}.name")
+    if current_month != snapshot_month:
+        return {
+            "COST_SCOPE": scope,
+            "COST_NET": UNKNOWN,
+            "COST_MONTHS_NOTE": "Billing data does not end in the snapshot's UTC month."
+            if snapshot_month
+            else "The snapshot's UTC month could not be verified.",
+        }
     facts = {
-        "COST_SCOPE": read_text(payer["name"], f"{path}.name"),
+        "COST_SCOPE": scope,
         "COST_MONTH": f"{current_month:%b %Y}",
         "COST_PRIOR_MONTH": f"{prior_month:%b %Y}",
         "COST_NET": format_amount(net, currency),
@@ -714,7 +749,7 @@ def payer_facts(value: object, path: str) -> dict:
     return facts
 
 
-def github_facts(value: object) -> dict:
+def github_facts(value: object, snapshot_time: object) -> dict:
     payers = read_list(value, "github")
     if not payers:
         return {
@@ -722,9 +757,17 @@ def github_facts(value: object) -> dict:
             if payers is None
             else "No GitHub payers."
         }
+    snapshot = read_moment(snapshot_time, "snapshot_time")
+    snapshot_month = None
+    if snapshot:
+        try:
+            snapshot_month = snapshot.astimezone(timezone.utc).date().replace(day=1)
+        except OverflowError:
+            raise InputError("snapshot_time: UTC date is out of range") from None
     return {
         "payer": [
-            payer_facts(payer, f"github[{index}]") for index, payer in enumerate(payers)
+            payer_facts(payer, f"github[{index}]", snapshot_month)
+            for index, payer in enumerate(payers)
         ]
     }
 
@@ -765,7 +808,7 @@ def build(
     if "usage" in show:
         facts |= account_facts(data.get("accounts"))
     if "github" in show:
-        facts |= github_facts(data.get("github"))
+        facts |= github_facts(data.get("github"), data["snapshot_time"])
     if data.get("note") is not None:
         facts["COVERAGE_NOTE"] = read_text(data["note"], "note")
     for key in ("is_sample", "github_pulls_approved"):

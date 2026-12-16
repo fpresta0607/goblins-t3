@@ -194,7 +194,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
                 invocation = f"& ([scriptblock]::Create({script_text})) update"
             else:
                 invocation = next(line for line in lines if url in line).replace(
-                    f"irm {url}", script_text
+                    f"irm {url} -ErrorAction Stop", script_text
                 )
             self.assertNotIn("https:", invocation)
             if cut:
@@ -268,10 +268,11 @@ try {{
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
             [
-                f"irm {base}/install.ps1 | iex",
+                f"iex (irm {base}/install.ps1 -ErrorAction Stop).Trim()",
                 (
                     f"(script=$(curl -fsSL {base}/install.sh) "
-                    '&& bash -c "${script:?Empty Goblins download}")'
+                    '&& case $script in *[[:graph:]]*) bash -c "$script";; '
+                    "*) echo 'Empty Goblins download' >&2; false;; esac)"
                 ),
             ],
         )

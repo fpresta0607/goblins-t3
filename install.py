@@ -314,7 +314,7 @@ def write_change(path, before, after, linked_file=None):
                     raise OSError("Incomplete write")
                 file.truncate()
                 file.flush()
-            except Exception:
+            except (Exception, KeyboardInterrupt):
                 file.seek(0)
                 file.write(before)
                 file.truncate()
@@ -325,9 +325,17 @@ def write_change(path, before, after, linked_file=None):
         file = create(path)
         try:
             with file:
+                info = os.fstat(file.fileno())
                 file.write(after)
-        except Exception:
-            path.unlink()
+        except (Exception, KeyboardInterrupt):
+            current = checked_path(Path(path.anchor), path)
+            if (
+                info
+                and current
+                and os.path.samestat(info, current)
+                and after.startswith(path.read_bytes())
+            ):
+                path.unlink()
             raise
     elif after is None:
         path.unlink()
@@ -911,8 +919,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 raise ValueError(f"Readback failed: {path}")
         if verify_roots:
             verify_roots()
-    except Exception:
-        is_receipt_failure = path == receipt
+    except (Exception, KeyboardInterrupt) as failure:
         # A write can fail after the data reached disk. Check even the last attempt.
         try:
             if verify_roots:
@@ -921,11 +928,13 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 rollback.callback(remove_folders, home, new_folders)
                 for destination in attempted:
                     rollback.callback(restore, destination)
-        except Exception as error:
+        except (Exception, KeyboardInterrupt) as error:
             raise SetupFailure(
                 "Could not verify rollback. Check files and receipt before retrying."
             ) from error
-        if is_receipt_failure:
+        if isinstance(failure, KeyboardInterrupt):
+            raise SetupFailure("Interrupted. Changes rolled back.") from None
+        if path == receipt:
             raise SetupFailure(
                 "Could not update the setup receipt. Changes rolled back."
             ) from None
@@ -1192,6 +1201,10 @@ def install(home, args):
             try:
                 remove_legacy_rule(home, key, entry, legacy)
                 remove_folders(home, legacy_folders & {Path(key).parent.as_posix()})
+            except SetupFailure as error:
+                raise SetupFailure(
+                    f"Legacy cleanup failed after updating the receipt. {error}"
+                ) from None
             except (OSError, ValueError, RuntimeError):
                 print(
                     f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
@@ -1262,6 +1275,8 @@ def main():
     home = Path.home().resolve()
     try:
         install(home, args)
+    except KeyboardInterrupt:
+        sys.exit("Setup stopped: Interrupted. Check files and receipt before retrying.")
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(f"Setup stopped: {error}")
 

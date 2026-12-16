@@ -748,7 +748,8 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(setup, r"opt-in.*standing permission")
         self.assertRegex(setup, r"promote or create.*only for owner-requested work")
         self.assertRegex(setup, r"no unrelated chats.*schedules")
-        self.assertRegex(mapping, r"retired, settled or archived")
+        self.assertIn("retired or archived manager", mapping)
+        self.assertRegex(mapping, r"Verified settled manager.*Reuse.*message.*reopens")
         self.assertRegex(mapping, r"Direct project work.*Reuse.*verified task thread")
         self.assertRegex(
             mapping, r"Promotion authorized.*existing active top-level task thread"
@@ -758,6 +759,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(mapping, r"t3_thread_read.*same.*ID.*project.*link")
 
         manager = "Verified active manager"
+        settled = "Verified settled manager"
         context = "Existing context thread"
         promote = "Promotion authorized for that thread"
         create = "Manager creation authorized"
@@ -767,6 +769,9 @@ class PackageTests(unittest.TestCase):
             ({"Unclear project, owner or scope", manager, create}, "Clarify"),
             ({"Unclear project, owner or scope", context, promote}, "Clarify"),
             ({"No owner request", promote, create}, "Stop"),
+            ({"No owner request", settled}, "Stop"),
+            ({"Unclear project, owner or scope", settled}, "Clarify"),
+            ({settled, context, promote, create}, "Reuse"),
             ({manager, context, promote, create}, "Reuse"),
             ({context, promote, create}, "Promote"),
             ({context, create}, "Ask"),

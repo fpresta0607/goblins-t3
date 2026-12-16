@@ -20,13 +20,13 @@ Install and update leave your personal instructions alone.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 | iex
+iex (irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 -ErrorAction Stop).Trim()
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh) && bash -c "${script:?Empty Goblins download}")
+(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh) && case $script in *[[:graph:]]*) bash -c "$script";; *) echo 'Empty Goblins download' >&2; false;; esac)
 ```
 
 These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.sh) installer for **0.2.4**.
