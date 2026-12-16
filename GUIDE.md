@@ -467,12 +467,12 @@ If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to 
 Run the [install command](README.md#install) again for a managed upgrade.
 The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.4 folder.
 A download URL that names an older release still downloads that version.
-An upgrade from a complete earlier bundle asks before adding the AFK shortcut.
-If you selected only some companions, the installer keeps that selection.
-If setup recognizes an exact copy of the earlier AFK prototype, it names the affected locations and asks before replacing it.
-The receipt keeps the original for rollback or removal.
+If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
+It keeps your other selections, including any companions you skipped.
+Core-only installations stay core-only.
 Declining cancels the proposed changes.
-Edited or unrelated AFK copies stay in place.
+If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
+To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
 A clean repeat prints only `Goblins 0.2.4 is already up to date.`
 

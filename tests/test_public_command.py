@@ -441,18 +441,15 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.custom[edited] = edited.read_bytes()
         return state
 
-    def assert_installed(self, state, *, should_skip_claude=False, is_sparse=False):
+    def assert_installed(self, state, *, should_skip_claude=False):
         for folder in (self.shared, self.claude):
             if should_skip_claude and folder == self.claude:
                 continue
-            expected = dict(self.skills)
-            if is_sparse and folder == self.shared:
-                del expected[AFK]
             self.assertEqual(
                 {path for path in folder.rglob("*") if path.is_file()},
-                {folder / name for name in expected},
+                {folder / name for name in self.skills},
             )
-            for name, content in expected.items():
+            for name, content in self.skills.items():
                 path = folder / name
                 self.assertEqual(
                     path.read_bytes(), self.custom.get(path, content), path
@@ -517,7 +514,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
         expected = COMPANIONS if has_custom else ""
-        count = 13 if has_custom else 14
+        count = 14
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -548,9 +545,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
-            if not (should_skip_claude and folder == self.claude) and not (
-                has_custom and folder == self.shared
-            ):
+            if not (should_skip_claude and folder == self.claude):
                 state["folders"].append(
                     (folder / "afk").relative_to(self.home).as_posix()
                 )
@@ -565,9 +560,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             is_update=scenario in ("edited", "redirected Codex"),
             probe=probe,
         )
-        self.assert_installed(
-            state, should_skip_claude=should_skip_claude, is_sparse=has_custom
-        )
+        self.assert_installed(state, should_skip_claude=should_skip_claude)
         if should_skip_claude:
             self.assertEqual(self.snapshot(self.claude.parent), previous_claude)
             self.assertEqual(self.snapshot(custom), previous_custom)
@@ -607,14 +600,27 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(6 skill files and a private receipt).\n"
+            "(8 skill files and a private receipt).\n"
         )
-        self.run_pipeline(kept + update + VERIFIED + PRESERVED + NEXT_STEP)
+        self.run_pipeline(
+            kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP, answer="yes\n"
+        )
 
         installed = self.snapshot(self.profile)
-        self.assertEqual(
-            installed.keys(), before.keys() | {self.shared / name for name in HELPERS}
-        )
+        added = {self.shared / name for name in HELPERS}
+        for root in (self.shared, self.claude):
+            path = root / AFK
+            added.update((path.parent, path))
+            self.assertEqual(installed[path][-1], self.skills[AFK])
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key] = {
+                "aliases": [key],
+                "digest": sha256(self.skills[AFK]).hexdigest(),
+                "prior": None,
+            }
+            state["folders"].append(path.parent.relative_to(self.home).as_posix())
+        state["folders"].sort()
+        self.assertEqual(installed.keys(), before.keys() | added)
         for name in HELPERS:
             self.assertEqual(installed[self.shared / name][-1], self.skills[name])
             key = f".agents/skills/{name}"
@@ -635,12 +641,13 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         changed = {self.shared / name for name in PREVIOUS} | {self.receipt}
         for path in before.keys() - changed:
             # Atomic replacement can change the parent directory timestamps.
-            if path == self.shared / "goblins":
-                # macOS also counts the two new files in the directory's link count.
+            if path in (self.shared, self.claude, self.shared / "goblins"):
+                # Directory link counts may include newly added entries.
                 device, inode, links, mode = before[path][:-2]
+                additions = len(HELPERS) if path == self.shared / "goblins" else 1
                 self.assertIn(
                     installed[path][:-2],
-                    {before[path][:-2], (device, inode, links + len(HELPERS), mode)},
+                    {before[path][:-2], (device, inode, links + additions, mode)},
                     path,
                 )
             elif path == self.home:

@@ -59,12 +59,7 @@ RELEASE_RULES = {
     "7cc581627cc2bf29f3935918852c4e0ecd393272a0f485c4c4ab63aeef31bf04",
     "7409fa3313ed50eae30b6964333f70b6d10b918b9bdab5948b1025ffde7b77e6",
 }
-
-
 AFK_FILE = "afk/SKILL.md"
-AFK_PROTOTYPE_SHA256 = (
-    "4a58e5fb2e9a2f03d7a5438d979b8ab49f7ad32f0ea431c8f19acf484fa0fefe"
-)
 ESSENTIALS = {
     "goblins": ["afk"],
     "pocock": [
@@ -284,16 +279,9 @@ def check_write(home, path, *, linked=False):
         raise ValueError(f"Cannot update {path}")
 
 
-def should_publish_exclusively(path, before, after):
-    return before is None or (
-        after is not None and path.match(AFK_FILE) and before != after
-    )
-
-
 def write_change(path, before, after, linked_file=None):
-    is_exclusive = should_publish_exclusively(path, before, after)
-    if is_exclusive:
-        # New files and AFK replacements supply their identity for rollback.
+    if before is None:
+        # New files supply their identity for rollback.
         record_creation, linked_file = linked_file, None
     info = checked_path(Path(path.anchor), path, linked=bool(linked_file))
     if (path.read_bytes() if info else None) != before:
@@ -338,16 +326,6 @@ def write_change(path, before, after, linked_file=None):
             path.parent.mkdir(parents=True, exist_ok=True)
         directory = directory_info = None
         file = staged_info = None
-        displaced = None
-
-        def check_displaced():
-            original = checked_path(Path(path.anchor), displaced)
-            if (
-                not original
-                or not os.path.samestat(original, info)
-                or displaced.read_bytes() != before
-            ):
-                raise ValueError(f"Destination changed during setup: {path}")
 
         def remove_stage():
             if directory is None:
@@ -363,25 +341,11 @@ def write_change(path, before, after, linked_file=None):
                     return
                 if directory_info and not os.path.samestat(current, directory_info):
                     raise ValueError("Staging directory changed.")
-                if (
-                    displaced is not None
-                    and os.path.lexists(displaced)
-                    and not os.path.lexists(path)
-                ):
-                    # Restore an interrupted move without overwriting a later save.
-                    if os.name == "nt":
-                        os.rename(displaced, path)
-                    else:
-                        os.link(displaced, path, follow_symlinks=False)
-                        displaced.unlink()
                 entry = identity and checked_path(directory, staged, linked=True)
                 if entry:
                     if not os.path.samestat(entry, identity):
                         raise ValueError("Staging file changed.")
                     staged.unlink()
-                if displaced is not None and os.path.lexists(displaced):
-                    check_displaced()
-                    displaced.unlink()
                 directory.rmdir()
             except (OSError, ValueError) as error:
                 raise SetupFailure(ROLLBACK_FAILURE) from error
@@ -394,18 +358,13 @@ def write_change(path, before, after, linked_file=None):
             file = create(staged)
             staged_info = os.fstat(file.fileno())
             with file:
-                if is_exclusive and record_creation:
-                    record_creation(path, file, staged_info, info)
+                if before is None and record_creation:
+                    record_creation(path, file, staged_info)
                 if file.write(after) != len(after):
                     raise OSError("Incomplete write")
             if before is not None and not is_private:
                 staged.chmod(info.st_mode & 0o777)
-            if is_exclusive and before is not None:
-                # Check the actual file we displaced, not a name an editor can replace.
-                displaced = directory / "original"
-                path.rename(displaced)
-                check_displaced()
-            if is_exclusive:
+            if before is None:
                 # Only Windows rename refuses to replace an existing destination.
                 if os.name == "nt":
                     os.rename(staged, path)
@@ -677,7 +636,7 @@ def show_details(plan, preserved):
 
 def plan_setup(home, args, records, custom_claude, shared):
     preserved = []
-    prototypes = set()
+    has_custom_afk = False
     if args.uninstall:
         requested = {home / key: key for key in records}
     else:
@@ -714,8 +673,8 @@ def plan_setup(home, args, records, custom_claude, shared):
             if name in shared and not has_both_providers:
                 raise ValueError("Select both providers sharing the skill directory.")
             if (
-                has_both_providers
-                and not fresh
+                "" not in shared
+                and (name == "afk" or (has_both_providers and not fresh))
                 and not any(
                     f"{folder}/{name}/SKILL.md" in records
                     for folder, _ in PROVIDERS.values()
@@ -741,27 +700,28 @@ def plan_setup(home, args, records, custom_claude, shared):
                 for name in CORE_FILES if args.rollback else current:
                     file = f"goblins/{name}"
                     requested[home / folder / file] = file
-            choices = companions(bundle)
             is_implicit = not args.bundle and agent not in fresh
-            for name in choices:
+            for name in companions(bundle):
+                file = f"{name}/SKILL.md"
+                path = home / folder / file
+                if (
+                    file == AFK_FILE
+                    and f"{folder}/{file}" not in managed
+                    and (
+                        name in unmanaged_links
+                        or checked_path(home, path.parent, directory=True)
+                    )
+                ):
+                    has_custom_afk = True
+                    continue
                 link = shared.get(name) or unmanaged_links.get(name)
                 if link and link[0] != agent:
                     continue
-                file = f"{name}/SKILL.md"
-                path = home / folder / file
-                if is_implicit and file == AFK_FILE and name not in unmanaged_links:
-                    # Only complete older bundles can offer a new shortcut by default.
-                    if (
-                        f"{folder}/{file}" not in records
-                        and not checked_path(home, path)
-                        and not all(
-                            f"{folder}/{skill}/SKILL.md" in managed
-                            for skill in choices
-                            if skill != "afk"
-                        )
-                    ):
-                        continue
-                elif not args.verify and (name in unmanaged_links or is_implicit):
+                if (
+                    file != AFK_FILE
+                    and not args.verify
+                    and (name in unmanaged_links or is_implicit)
+                ):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
@@ -826,10 +786,6 @@ def plan_setup(home, args, records, custom_claude, shared):
             else:
                 if recorded:
                     is_previous = sha256(before).hexdigest() == recorded["digest"]
-                elif name == AFK_FILE:
-                    is_previous = sha256(before).hexdigest() == AFK_PROTOTYPE_SHA256
-                    if is_previous:
-                        prototypes.update(skill_aliases(key, shared))
                 elif name.startswith("goblins/"):
                     is_previous = installed == old.get(path.name)
                 else:
@@ -873,26 +829,13 @@ def plan_setup(home, args, records, custom_claude, shared):
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
         check_skill_destinations(home, shared, changed, custom_claude)
-    if prototypes:
-        locations = [
-            "shared skills" if agent == "codex" else "Claude Code"
-            for agent, (folder, _) in PROVIDERS.items()
-            if f"{folder}/{AFK_FILE}" in prototypes
-        ]
+    if has_custom_afk and not args.verify and not args.rollback:
         print(
-            f"Replace the exact AFK prototype in {', '.join(locations)}. "
-            "The private receipt will save the original for rollback or removal."
+            "Kept your existing afk folder. To switch, move it out of skills and rerun the installer."
         )
     if args.details or not args.command:
         show_details(plan, preserved)
     if not args.command:
-        if (
-            prototypes
-            and args.apply
-            and ask("Replace the AFK prototype? [y/N] ") not in ("y", "yes")
-        ):
-            print("Cancelled. No changes made.")
-            return
         return plan, changed, False
     if preserved:
         noun = "file" if len(preserved) == 1 else "files"
@@ -912,10 +855,10 @@ def plan_setup(home, args, records, custom_claude, shared):
         count = len(changed)
         files = f"{count} skill file" + ("s" if count != 1 else "")
         if fresh:
-            skills = 1 + len(companions(args.bundle or "all"))
+            skills = len({path.parent.name for path in requested})
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
-        if not args.preview and (fresh or has_additions or prototypes):
+        if not args.preview and (fresh or has_additions):
             prompt = "Apply these changes? [yes], [details], [N] cancel "
             answer = ask(prompt)
             if answer in ("d", "details"):
@@ -960,9 +903,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
     created = {}
     handles = ExitStack()
 
-    def record_creation(path, file, info, previous):
-        if path in created and not os.path.samestat(previous, created[path]):
-            raise ValueError(f"Destination changed during setup: {path}")
+    def record_creation(path, file, info):
         created[path] = info
         if os.name == "posix":
             # Pin the inode until rollback finishes, even if the owner unlinks it.
@@ -972,7 +913,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         info = checked_path(home, path)
         if (
             info
-            and should_publish_exclusively(path, *plan[path])
+            and plan[path][0] is None
             and (path not in created or not os.path.samestat(info, created[path]))
         ):
             raise ValueError(f"Destination changed during setup: {path}")
@@ -990,18 +931,10 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         if verify_roots:
             verify_roots(recovering=True)
         before, after = plan[path]
-        if (
-            before is not None
-            and should_publish_exclusively(path, before, after)
-            and checked_path(home, path)
-            and path.read_bytes() == before
-        ):
-            return
         current = read_current(path)
         if current != before:
             if before is not None:
-                link = record_creation if path in created else linked_file
-                write_change(path, after, before, link)
+                write_change(path, after, before, linked_file)
             elif current != after or read_current(path) != after:
                 raise ValueError(f"Destination changed during setup: {path}")
             elif checked_destination(path):
@@ -1016,11 +949,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 if verify_roots:
                     verify_roots()
                 attempted.append(path)
-                link = (
-                    record_creation
-                    if should_publish_exclusively(path, before, after)
-                    else linked_file
-                )
+                link = record_creation if before is None else linked_file
                 write_change(path, before, after, link)
         for path, (_, after) in plan.items():
             if read_current(path) != after:

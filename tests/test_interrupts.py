@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -18,7 +17,6 @@ sys.path.insert(0, str(ROOT))
 
 import install
 
-PROTOTYPE = b"---\r\nname: afk\r\ndescription: Synthetic draft\r\n---\r\nDraft.\r\n"
 ESSENTIALS = ("--agent", "codex", "--bundle", "essentials")
 
 
@@ -29,9 +27,8 @@ class InterruptTests(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.receipt = self.home / install.RECEIPT
         self.afk = self.home / ".agents/skills/afk/SKILL.md"
-        self.afk.parent.mkdir(parents=True)
-        self.afk.write_bytes(PROTOTYPE)
         self.rules = self.home / ".agents/AGENTS.md"
+        self.rules.parent.mkdir()
         self.rules.write_bytes(b"Local preferences\r\n")
         self.alias = self.home / "other"
         self.alias.hardlink_to(self.rules)
@@ -42,9 +39,6 @@ class InterruptTests(unittest.TestCase):
             patch.object(Path, "home", return_value=self.home),
             patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "", "PATH": ""}),
             patch.object(sys, "argv", ["install.py", *arguments]),
-            patch.object(
-                install, "AFK_PROTOTYPE_SHA256", sha256(PROTOTYPE).hexdigest()
-            ),
             patch.object(install, "ask", return_value="yes"),
             redirect_stdout(StringIO()) as output,
         ):
@@ -66,137 +60,32 @@ class InterruptTests(unittest.TestCase):
             for path in self.home.rglob("*")
         }
 
-    def test_interrupted_install_restores_prototype_and_removes_new_files(self):
-        self.check_adoption("install", self.snapshot())
+    def test_interrupted_install_removes_new_files_and_receipt(self):
+        self.check_interrupted_writes("install", self.snapshot())
 
-    def test_interrupted_afk_replacement_restores_the_prototype(self):
+    def test_rollback_refuses_a_new_hardlink_before_reading_it(self):
         original = self.snapshot()
-        publish = "rename" if os.name == "nt" else "link"
-
-        def interrupt(path, *args, **kwargs):
-            if hits or not matches(path):
-                return operation(path, *args, **kwargs)
-            hits.append(when)
-            if when == "after":
-                operation(path, *args, **kwargs)
-            raise KeyboardInterrupt
-
-        def is_displaced(path):
-            return path.parent.parent == self.afk.parent and path.name == "original"
-
-        for owner, name, matches in (
-            (os, "rename", lambda path: path == self.afk),
-            (Path, "read_bytes", is_displaced),
-            (os, publish, lambda path: path.parent.parent == self.afk.parent),
-            (os, "unlink", is_displaced),
-            (os, "rmdir", lambda path: path.parent == self.afk.parent),
-        ):
-            operation = getattr(owner, name)
-            for when in ("before", "after"):
-                hits = []
-                with (
-                    self.subTest(name=name, when=when),
-                    patch.object(owner, name, interrupt),
-                ):
-                    self.run_setup(
-                        "install", *ESSENTIALS, error="Interrupted.*rolled back"
-                    )
-                    self.assertEqual(hits, [when])
-                    self.assertEqual(self.snapshot(), original)
-
-        self.run_setup("install", *ESSENTIALS)
-        self.run_setup(*ESSENTIALS, "--verify")
-        self.run_setup("--uninstall", "--apply")
-        self.assertEqual(self.snapshot(), original)
-
-    def test_afk_publication_and_rollback_leave_editor_replacements_alone(self):
-        original = self.snapshot()
-        publish = os.rename if os.name == "nt" else os.link
-        bundled = (
-            install.companions("essentials")["afk"].read_text(encoding="utf-8").encode()
-        )
-        write = install.write_change
-
-        def save():
-            temporary = self.afk.with_suffix(".tmp")
-            temporary.write_bytes(content)
-            temporary.replace(self.afk)
-            saves.append(self.afk.stat())
-
-        def race(source, destination):
-            if destination != self.afk or saves:
-                return publish(source, destination)
-            if when == "before":
-                save()
-            publish(source, destination)
-            if when == "rollback":
-                raise KeyboardInterrupt
-            save()
-
-        def rollback(path, before, after, linked_file):
-            if when == "rollback" and path == self.afk and after == PROTOTYPE:
-                save()
-            write(path, before, after, linked_file)
-
-        for when in ("before", "after", "rollback"):
-            for content in (b"Editor save", bundled):
-                saves = []
-                self.afk.write_bytes(PROTOTYPE)
-                with (
-                    self.subTest(when=when, identical=content == bundled),
-                    patch.object(os, publish.__name__, race),
-                    patch.object(install, "write_change", rollback),
-                ):
-                    self.run_setup(
-                        "install", *ESSENTIALS, error="Could not verify rollback"
-                    )
-                    self.assertEqual(len(saves), 1)
-                    self.assertTrue(os.path.samestat(self.afk.stat(), saves[0]))
-                    self.assertEqual(self.snapshot(), original | {self.afk: content})
-
-    def test_conflicting_afk_saves_keep_both_copies_and_report_failed_recovery(self):
-        original = self.snapshot()
-        rename = os.rename
-        displaced = []
-
-        def save_twice(source, destination):
-            rename(source, destination)
-            if source == self.afk:
-                displaced.append(destination)
-                destination.write_bytes(b"First edit")
-                self.afk.write_bytes(b"Second edit")
-
-        with patch.object(os, "rename", save_twice):
-            self.run_setup("install", *ESSENTIALS, error="Could not verify rollback")
-        (backup,) = displaced
-        original.update(
-            {backup.parent: None, backup: b"First edit", self.afk: b"Second edit"}
-        )
-        self.assertEqual(self.snapshot(), original)
-
-    def test_afk_adoption_refuses_a_new_hardlink_before_reading_it(self):
-        original = self.snapshot()
+        path = self.home / "new"
         alias = self.home / "new link"
-        rename = os.rename
-        read = Path.read_bytes
+        publish = os.rename if os.name == "nt" else os.link
+        link = os.link
 
         def add_link(source, destination):
-            if source == self.afk:
-                alias.hardlink_to(source)
-            return rename(source, destination)
-
-        def guard(path):
-            if alias.exists():
-                self.assertFalse(path.samefile(alias))
-            return read(path)
+            publish(source, destination)
+            link(destination, alias)
+            raise KeyboardInterrupt
 
         with (
-            patch.object(os, "rename", add_link),
-            patch.object(Path, "read_bytes", guard),
+            patch.object(os, publish.__name__, add_link),
+            patch.object(Path, "read_bytes") as read,
+            self.assertRaisesRegex(install.SetupFailure, "Could not verify rollback"),
         ):
-            self.run_setup("install", *ESSENTIALS, error="Could not verify rollback")
-        self.assertTrue(self.afk.samefile(alias))
-        self.assertEqual(self.snapshot(), original | {alias: PROTOTYPE})
+            install.apply_changes(self.home, {path: (None, b"New file")})
+        read.assert_not_called()
+        self.assertTrue(path.samefile(alias))
+        self.assertEqual(
+            self.snapshot(), original | {path: b"New file", alias: b"New file"}
+        )
 
     def test_interrupted_staging_cleanup_restores_empty_home(self):
         base = self.home
@@ -269,9 +158,9 @@ class InterruptTests(unittest.TestCase):
         prior = self.snapshot()
         self.interrupt_cleanup(self.receipt, "rmdir", "before", "update", *ESSENTIALS)
         self.assertEqual(self.snapshot(), prior)
-        self.check_adoption("update", original)
+        self.check_interrupted_writes("update", original)
 
-    def check_adoption(self, command, original):
+    def check_interrupted_writes(self, command, original):
         prior = self.snapshot()
         companion = self.home / ".agents/skills/ask-matt/SKILL.md"
         targets = (companion, self.receipt) if command == "install" else (companion,)
@@ -288,7 +177,7 @@ class InterruptTests(unittest.TestCase):
         def interrupt_write(path, before, after, linked_file):
             nonlocal is_verifying
             if phase == "next companion" and path.parent.name == "ask-matt":
-                self.assertNotEqual(read(self.afk), PROTOTYPE)
+                self.assertTrue(self.afk.is_file())
                 raise KeyboardInterrupt
             write(path, before, after, linked_file)
             if path == self.receipt and after != prior.get(path):
@@ -319,7 +208,7 @@ class InterruptTests(unittest.TestCase):
         records = json.loads(self.receipt.read_bytes())["files"]
         self.assertIn(companion.relative_to(self.home).as_posix(), records)
         key = self.afk.relative_to(self.home).as_posix()
-        self.assertEqual(records[key]["prior"].encode(), PROTOTYPE)
+        self.assertIsNone(records[key]["prior"])
         self.run_setup("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
 
@@ -488,7 +377,12 @@ class InterruptTests(unittest.TestCase):
             if path == self.receipt:
                 raise OSError("Receipt unavailable")
             write(path, before, after, linked_file)
-            if is_interrupted and path == self.afk and after == PROTOTYPE:
+
+        unlink = Path.unlink
+
+        def interrupt_removal(path):
+            unlink(path)
+            if is_interrupted and path == self.afk:
                 raise KeyboardInterrupt
 
         for is_interrupted, message in (
@@ -498,6 +392,7 @@ class InterruptTests(unittest.TestCase):
             with (
                 self.subTest(is_interrupted=is_interrupted),
                 patch.object(install, "write_change", fail_receipt),
+                patch.object(Path, "unlink", interrupt_removal),
             ):
                 self.run_setup("install", *ESSENTIALS, error=message)
                 self.assertEqual(self.snapshot(), original)

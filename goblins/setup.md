@@ -130,8 +130,10 @@ Include temporary extraction in the approval because even launcher `preview` wri
 Never use plain `install` to preview as it can update managed skills without prompting.
 
 Show the old and new versions, main change, exact public command, affected profiles, skill changes, skips, private backup and rollback in a short preview.
-If the installer offers AFK, name the locations and distinguish a new shortcut from replacing an exact prototype saved for rollback.
-Keep edited or unrelated AFK copies untouched.
+Goblins handles **AFK on** and **AFK off** without the optional `afk` shortcut.
+If the installer offers the shortcut, name each location where it would add the folder.
+Leave each unmanaged `afk` folder untouched, even if empty.
+To switch, the owner can move that folder outside the skills directory and rerun the installer.
 Use the [owner decision rules](inbox.md) to ask once in T3 before any writes, including backups.
 The update request itself grants no write permission.
 Apply the first matching row before asking and again immediately before writing.
