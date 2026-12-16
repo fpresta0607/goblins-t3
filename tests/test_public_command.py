@@ -827,6 +827,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             launcher = r"""
 import fcntl
 import os
+import select
 import subprocess
 import sys
 import termios
@@ -838,23 +839,29 @@ attributes[3] &= ~termios.ECHO
 termios.tcsetattr(slave, termios.TCSANOW, attributes)
 if sys.argv[-1] == "-i":
     command, answer = sys.argv[1].encode().split(b"\n", 1)
+    lines = iter((command + b"\n", b"exit $?\n"))
+    terminal = b""
+    stdout = bytearray()
     with subprocess.Popen(sys.argv[3:], stdin=slave, stdout=subprocess.PIPE) as shell:
-        for line in (command + b"\n", b"exit $?\n"):
-            output = b""
-            while b"READY>" not in output:
-                output += os.read(master, 4096)
-            os.write(master, line)
-            if answer:
-                prompt = b""
-                while not prompt.endswith(sys.argv[2].encode()):
-                    chunk = os.read(shell.stdout.fileno(), 4096)
-                    if not chunk:
-                        raise AssertionError("Missing approval prompt")
-                    prompt += chunk
-                sys.stdout.buffer.write(prompt)
-                os.write(master, answer)
-                answer = b""
-        sys.stdout.buffer.write(shell.stdout.read())
+        # zsh can wait for the terminal to drain before running a command or exiting.
+        while True:
+            readable, _, _ = select.select([master, shell.stdout], [], [])
+            if master in readable:
+                terminal += os.read(master, 4096)
+                if b"READY>" in terminal:
+                    os.write(master, next(lines))
+                    terminal = b""
+            if shell.stdout in readable:
+                chunk = os.read(shell.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                stdout.extend(chunk)
+                if answer and stdout.endswith(sys.argv[2].encode()):
+                    os.write(master, answer)
+                    answer = b""
+        if answer:
+            raise AssertionError("Missing approval prompt")
+        sys.stdout.buffer.write(stdout)
         sys.exit(shell.wait())
 os.write(master, sys.argv[1].encode() + b"\x04")
 sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
@@ -899,7 +906,11 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
             self.check_website_install("zsh", interactive_startup="")
 
         def test_interactive_zsh_website_install_without_line_editor(self):
-            self.check_website_install("zsh", interactive_startup="unsetopt zle\n")
+            # Fill the PTY before both the install and exit, even on buffered systems.
+            self.check_website_install(
+                "zsh",
+                interactive_startup="unsetopt zle\npreexec() { printf '%65536s' '' > /dev/tty }\n",
+            )
 
         def check_website_install(self, name, *, interactive_startup=None):
             shell = shutil.which(name)
@@ -907,6 +918,9 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
                 self.skipTest("zsh is not installed")
             self.assertIsNotNone(shell, f"{name} is required")
             self.prepare_profile("website")
+            # macOS /etc/zshrc invokes locale by name on the isolated PATH.
+            if interactive_startup is not None and Path("/usr/bin/locale").is_file():
+                (self.work / "locale").symlink_to("/usr/bin/locale")
             invocation = BASH_INSTALL
             environment = dict(
                 self.environment,
