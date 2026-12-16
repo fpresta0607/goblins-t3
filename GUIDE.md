@@ -72,6 +72,22 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 ## Release notes
 
+**0.2.5** · Keep working when an account runs out
+
+- Approve an ordered list of accounts, and Goblins [moves a stopped thread](#switch-accounts-when-usage-runs-out) to the next one and continues it once.
+- At 10% left, running threads are asked to save after every step.
+  On the last usable account they pause and resume when there is room again.
+- One look at live threads decides what to move, settle, return or leave alone.
+  It replaces the separate rules for backup workers, stalls and quota holds.
+- An optional checker on its own account can rescue stopped threads, including Global CEO.
+
+**0.2.4** · Away mode and a private status view
+
+- Type **AFK on** to hold questions while approved work continues and **AFK off** to catch up.
+- Ask **“Show Global CEO”** for a dated view of decisions and open pull requests.
+  Account limits and GitHub costs are separate choices.
+- Ask **“Is Goblins up to date?”** for a read-only check and say **“Update Goblins”** to preview an update.
+
 **0.2.3** · Install and update with one command
 
 - Install skills in the terminal and choose optional routing in T3.
