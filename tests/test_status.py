@@ -11,6 +11,7 @@ import unittest
 from base64 import b64decode
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -76,26 +77,6 @@ def sample_data() -> dict:
             },
             {"project": "Mobile app", "title": "Update the release notes"},
         ],
-        "machines": [
-            {
-                "name": "Desk",
-                "online": True,
-                "cpu_percent": 34,
-                "memory_free_gb": 18,
-                "memory_total_gb": 32,
-                "disk_free_gb": 412,
-                "disk_total_gb": 1000,
-            },
-            {
-                "name": "Build server",
-                "online": True,
-                "cpu_percent": 91,
-                "memory_free_gb": 1.3,
-                "memory_total_gb": 16,
-                "disk_free_gb": 64,
-            },
-            {"name": "Laptop", "online": False},
-        ],
         "accounts": [
             {
                 "name": "Work account",
@@ -146,7 +127,6 @@ def sample_data() -> dict:
                 ],
             }
         ],
-        "note": "The laptop was offline, so its readings are missing.",
     }
 
 
@@ -580,7 +560,7 @@ class CollectorIntegrationTests(unittest.TestCase):
 
                 panel = section(snapshot, "Open pull requests")
                 text = snapshot.findtext("footer/details/pre")
-                self.assertIn("Open PRs | 1 | In 1 visible project", text)
+                self.assertIn("Open PRs | 1 | In 1 visible project", text.splitlines())
                 self.assertIn(f"Current title {current['url']} | PR 8", text)
                 self.assertNotRegex(
                     words(snapshot), "Passed|12 passed|Add catalog filters"
@@ -605,9 +585,7 @@ class CollectorIntegrationTests(unittest.TestCase):
 
                     panel = section(snapshot, "Open pull requests")
                     text = snapshot.findtext("footer/details/pre")
-                    self.assertIn(
-                        "Open PRs | 4 | In 3 visible projects, 1 active failing", text
-                    )
+                    self.assertIn("Open PRs | 4 | 2 active, 1 failing · 2 older", text)
                     self.assertCountEqual(
                         [link.get("href") for link in panel.iter("a")],
                         [pull["url"] for pull in pulls],
@@ -626,6 +604,57 @@ class CollectorIntegrationTests(unittest.TestCase):
                         "pulls: conflicting identity or check results, affected checks withheld\n",
                     )
 
+    def test_unverified_hints_withhold_conflicts_in_either_order(self):
+        passed = scoped_data()["pulls"][2] | {
+            "url": "https://github.com/example/shop/pull/8",
+            "number": 8,
+        }
+        running = scoped_data()["pulls"][1] | {
+            "url": "https://github.com/example/store/pull/8",
+            "number": 8,
+        }
+        changes = (
+            {"failed": 2},
+            {"number": 7},
+            {"number": None, "url": passed["url"].replace("example", "Example")},
+        )
+        failure = subprocess.CompletedProcess([], 1, "", "private")
+        for change, is_reversed, is_approved in product(
+            changes, (False, True), (False, True)
+        ):
+            with self.subTest(
+                change=change, reversed=is_reversed, approved=is_approved
+            ):
+                hints = [passed, passed | change]
+                if is_reversed:
+                    hints.reverse()
+                self.data = SNAPSHOT | {
+                    "github_pulls_approved": is_approved,
+                    "pulls": [*hints, running, running],
+                }
+                cli = github_cli(self.scopes, {("user:example", 1): failure})
+                snapshot, errors = self.run_fill(cli)
+
+                panel = section(snapshot, "Open pull requests")
+                text = snapshot.findtext("footer/details/pre")
+                self.assertEqual(cli.called, is_approved)
+                reason = "Incomplete" if is_approved else "Unavailable"
+                self.assertIn(f"Open PRs | - | {reason}", text)
+                self.assertNotRegex(
+                    words(snapshot) + errors, "12 passed|2 failed|private"
+                )
+                self.assertIn("checks withheld", errors)
+                self.assertEqual(
+                    [link.get("href") for link in panel.iter("a")],
+                    [passed["url"], running["url"]],
+                )
+                self.assertEqual(len(panel), 2)
+                self.assertIn("Checks not available", words(panel[0]))
+                self.assertIn("Checks not available", text)
+                self.assertIsNone(panel[0].find(".//svg"))
+                self.assertIn("4 passed, 8 running", panel[1].findtext(".//svg/title"))
+                self.assertIn("4 passed, 8 running", text)
+
     def test_user_and_org_pages_give_one_exact_total_with_every_link(self):
         cli = github_cli(self.scopes)
         snapshot, errors = self.run_fill(cli)
@@ -640,7 +669,7 @@ class CollectorIntegrationTests(unittest.TestCase):
         tile = section(snapshot, "Summary")[1]
         self.assertEqual(
             (tile.findtext("strong"), tile.findtext("small")),
-            ("277", "In 13 visible projects, 1 active failing"),
+            ("277", "5 active, 1 failing · 272 older"),
         )
         panel = section(snapshot, "Open pull requests")
         self.assertEqual(
@@ -660,14 +689,14 @@ class CollectorIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(
             snapshot.findtext("p[@class='quiet scope']"),
-            "Counts only repositories the connected GitHub account can see.",
+            "13 visible projects. Counts only repositories the connected GitHub account can see.",
         )
 
         text = snapshot.findtext("footer/details/pre")
         for fact in (
-            "Open PRs | 277 | In 13 visible projects, 1 active failing",
+            "Open PRs | 277 | 5 active, 1 failing · 272 older",
             "272 older, in 13 projects",
-            "Counts only repositories the connected GitHub account can see.",
+            "13 visible projects. Counts only repositories the connected GitHub account can see.",
         ):
             self.assertIn(fact, text.splitlines())
         text_links = re.findall(r"https://github\.com/\S+", text)
@@ -770,7 +799,7 @@ class CollectorIntegrationTests(unittest.TestCase):
 
 
 class StatusTests(unittest.TestCase):
-    def test_two_tiles_and_four_sections_keep_their_order(self):
+    def test_two_tiles_and_three_sections_keep_their_order(self):
         snapshot = fill(sample_data())
 
         self.assertEqual(
@@ -780,9 +809,11 @@ class StatusTests(unittest.TestCase):
             ],
             [("Needs you", "3"), ("Open PRs", "-")],
         )
+        headings = ["Needs you", "Usage", "Active work (unverified)"]
+        self.assertEqual([heading.text for heading in snapshot.iter("h2")], headings)
+        text = snapshot.findtext("footer/details/pre")
         self.assertEqual(
-            [heading.text for heading in snapshot.iter("h2")],
-            ["Needs you", "Usage", "Active work (unverified)", "Diagnostics"],
+            re.findall(r"\n\n(.+)", text), [heading.upper() for heading in headings]
         )
         for tag in ("button", "form", "input", "script", "template"):
             self.assertIsNone(snapshot.find(f".//{tag}"))
@@ -835,7 +866,7 @@ class StatusTests(unittest.TestCase):
             [
                 (
                     ["Booking site", "Fix time zones in reminders"],
-                    "Open PR 31",
+                    "#31",
                     ["Failing", "9 passed, 2 failed, 1 running"],
                 ),
                 (
@@ -843,12 +874,12 @@ class StatusTests(unittest.TestCase):
                         "Online store",
                         "Show saved addresses at checkout and let shoppers edit them",
                     ],
-                    "Open PR 42",
+                    "#42",
                     ["Running", "4 passed, 8 running"],
                 ),
                 (
                     ["Online store", "Add catalog filters"],
-                    "Open PR 44",
+                    "#44",
                     ["Passed", "12 passed"],
                 ),
                 (
@@ -866,10 +897,39 @@ class StatusTests(unittest.TestCase):
             ],
             ["75%", "33.3%", "100%"],
         )
-        none = {"project": "A", "title": "B", "passed": 0, "failed": 0, "running": 0}
+        none = sample_data()["pulls"][2] | {"passed": 0}
         empty = section(fill(SNAPSHOT | {"pulls": [none]}), "Open pull requests")
         self.assertIn("No checks", words(empty))
         self.assertIsNone(empty.find(".//svg"))
+
+    def test_active_number_stays_with_its_verified_target_and_check_state(self):
+        pull = sample_data()["pulls"][0]
+        for change, state, share in (
+            ({}, "Failing", "75%"),
+            ({"passed": 0, "failed": 0}, "Running", "0%"),
+            ({"failed": 0, "running": 0}, "Passed", "100%"),
+            ({"passed": 0, "failed": 0, "running": 0}, "No checks", None),
+        ):
+            with self.subTest(state=state):
+                snapshot = fill(SNAPSHOT | {"pulls": [pull | change]})
+                row = section(snapshot, "Open pull requests")[0]
+                self.assertEqual(
+                    [words(part) for part in row[0]],
+                    [pull["project"], "#31", pull["title"]],
+                )
+                link = row.find("div/small/a")
+                self.assertEqual(link.get("href"), pull["url"])
+                self.assertEqual(link.get("title"), "Open pull request")
+                self.assertEqual(row.findtext("div/div/span"), state)
+                bar = row.find("div/svg")
+                if share is None:
+                    self.assertIsNone(bar)
+                else:
+                    self.assertEqual(bar.find("rect[2]").get("width"), share)
+                    self.assertIn(pull["title"], bar.findtext("title"))
+                copy = snapshot.findtext("footer/details/pre").splitlines()
+                self.assertIn(f"#31 {pull['url']}", copy)
+                self.assertIn(pull["title"], copy)
 
     def test_each_optional_section_is_off_until_it_is_shown(self):
         private = {
@@ -958,8 +1018,26 @@ class StatusTests(unittest.TestCase):
         )
         self.assertNotIn("Not available", words(card))
 
+    def test_missing_account_note_is_separate_from_the_last_measured_account(self):
+        data = sample_data()
+        name = "Build account for the booking, checkout and mobile release projects"
+        data["accounts"] = [
+            data["accounts"][1],
+            {"name": name, "approved": True},
+        ]
+        snapshot = fill(data)
+        card = section(snapshot, "Account limits")
+        self.assertEqual(
+            [child.get("class") for child in card], ["accounts", "quiet gap"]
+        )
+        self.assertNotIn(name, words(card[0]))
+        self.assertIn(name, card[1].text)
+        self.assertIn(
+            card[1].text, snapshot.findtext("footer/details/pre").splitlines()
+        )
+
     def test_unknown_lists_differ_from_verified_empty_lists(self):
-        keys = ("needs", "pulls", "machines", "accounts", "github")
+        keys = ("needs", "pulls", "accounts", "github")
         show = SNAPSHOT | {"show": ["usage", "github"]}
         unknown = page(show)
         self.assertEqual(unknown, page(show | dict.fromkeys(keys)))
@@ -981,7 +1059,6 @@ class StatusTests(unittest.TestCase):
             '<strong class="value">0</strong>',
             "Nothing needs you.",
             "No pull requests listed.",
-            "No connected machines.",
             "No connected accounts.",
             "No GitHub payers.",
         ):
@@ -989,84 +1066,23 @@ class StatusTests(unittest.TestCase):
             self.assertNotIn(text, unknown)
         self.assertNotIn("Not available", empty)
 
-    def test_machine_bars_measure_used_capacity_and_warn_at_the_exact_boundaries(self):
-        for cpu, free, used, warning in (
-            (79.9, 4.1, "74.4%", False),
-            (80, 4, "75%", True),
-            (100, 0, "100%", True),
-            (0, 16, "0%", False),
-        ):
-            with self.subTest(cpu=cpu, free=free):
-                machine = {
-                    "name": "Build",
-                    "cpu_percent": cpu,
-                    "memory_free_gb": free,
-                    "memory_total_gb": 16,
-                    "disk_free_gb": free,
-                    "disk_total_gb": 16,
-                }
-                snapshot = fill(SNAPSHOT | {"machines": [machine]})
-                meters = section(snapshot, "Machines")[0].findall("div")[1:]
-                for meter, label, percent in zip(
-                    meters,
-                    ("CPU", "Memory", "Disk"),
-                    (f"{cpu}%", used, used),
-                    strict=True,
-                ):
-                    self.assertEqual(
-                        "is-warning" in meter.get("class").split(), warning
-                    )
-                    self.assertEqual(meter.find("svg/rect[2]").get("width"), percent)
-                    self.assertIn(f"{percent} used", meter.findtext("svg/title"))
-                    self.assertIn(
-                        f"{label} | {percent} used",
-                        snapshot.findtext("footer/details/pre"),
-                    )
-                self.assertIn(
-                    f"{free} of 16 GB free", snapshot.findtext("footer/details/pre")
-                )
-        machine = {"name": "Build", "memory_free_gb": 4, "disk_total_gb": 16}
-        snapshot = fill(SNAPSHOT | {"machines": [machine]})
-        row = section(snapshot, "Machines")[0]
-        self.assertIsNone(row.find(".//svg"))
-        self.assertIn("4 GB free", words(row))
-        self.assertNotIn("is-warning", ElementTree.tostring(row, encoding="unicode"))
-
     def test_warnings_use_unrounded_readings_in_both_formats(self):
-        for left, cpu, free, is_warning in (
-            (18, 83, 4, True),
-            (24.99, 80.01, 3.999, True),
-            (25.01, 79.99, 4.001, False),
-        ):
-            with self.subTest(left=left, cpu=cpu, free=free):
+        for left, is_warning in ((18, True), (24.99, True), (25, True), (25.01, False)):
+            with self.subTest(left=left):
                 data = sample_data()
                 data["accounts"][1]["limits"][1]["left_percent"] = left
                 data["github"][0] |= {"minutes_left": left, "minutes_total": 100}
-                data["machines"][0] |= {
-                    "cpu_percent": cpu,
-                    "memory_free_gb": free,
-                    "memory_total_gb": 16,
-                    "disk_free_gb": free,
-                    "disk_total_gb": 16,
-                }
                 snapshot = fill(data)
 
                 lines = snapshot.findtext("footer/details/pre").splitlines()
                 low = " (low)" if is_warning else ""
-                high = " (high)" if is_warning else ""
                 limit = section(snapshot, "Account limits").findall(".//li")[-1]
                 minutes = section(snapshot, "GitHub costs").find(
                     ".//svg[@class='bar']/.."
                 )
-                processor, memory, disk = section(snapshot, "Machines")[0].findall(
-                    "div"
-                )[1:]
                 for meter, reading, width in (
                     (limit, f"{left:.0f}% left{low}", f"{left:.0f}%"),
                     (minutes, f"{left:.0f} of 100 left{low}", f"{left:.0f}%"),
-                    (processor, f"{cpu:.0f}% used{high}", f"{cpu:.0f}%"),
-                    (memory, f"75% used{high}", "75%"),
-                    (disk, f"75% used{high}", "75%"),
                 ):
                     label = meter.findtext("div/span")
                     self.assertEqual(meter.findtext("div/b"), reading)
@@ -1074,7 +1090,6 @@ class StatusTests(unittest.TestCase):
                     self.assertEqual(meter.find("svg/rect[2]").get("width"), width)
                     self.assertEqual("is-warning" in meter.get("class"), is_warning)
                     self.assertIn(f"{label} | {reading}", lines)
-                self.assertIn("4 of 16 GB free", lines)
 
     def test_remaining_allowances_warn_through_one_quarter_and_use_theme_colors(self):
         for left in (0, 24.9, 25, 25.1, 100):
@@ -1089,24 +1104,17 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual("is-warning" in meter.get("class").split(), left <= 25)
                 self.assertEqual(meter.find("svg/rect[2]").get("width"), f"{left}%")
                 self.assertIn(f"{left}% left", meter.findtext("svg/title"))
-        css = fill_status.TEMPLATE.split("</style>")[0]
-        self.assertIn(".meter.is-warning", css)
-        self.assertIn(".meter.is-warning b { color: var(--ochre); }", css)
-        self.assertIn(".meter.is-warning { --bar: var(--ochre); }", css)
-
-        def luminance(color):
-            rgb = [component / 255 for component in bytes.fromhex(color)]
-            weights = [0.2126, 0.7152, 0.0722]
-            return sum(
-                weight
-                * (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4)
-                for weight, part in zip(weights, rgb, strict=True)
-            )
-
-        light, dark = re.findall(r"--ochre: #([0-9a-f]{6})", css)
-        for color, paper in ((light, "ffffff"), (dark, "151d20")):
-            low, high = sorted([luminance(color), luminance(paper)])
-            self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5)
+        css = fill_status.TEMPLATE.split("<style>")[1].split("</style>")[0]
+        self.assertRegex(
+            css, r"\.meter\.is-warning b\s*\{[^}]*color:\s*var\(--warning-foreground\)"
+        )
+        self.assertRegex(
+            css,
+            r"\.meter\.is-warning \.fill\s*\{[^}]*fill:\s*var\(--warning-foreground\)",
+        )
+        self.assertNotRegex(
+            css, r"(?i)#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\("
+        )
 
     def test_project_names_and_dollar_amounts_are_complete_in_both_formats(self):
         data = scoped_data()
@@ -1122,53 +1130,16 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(snapshot.findtext(".//tfoot/tr/td[2]"), "$14.80")
         self.assertIn("Dec MTD | $9.40", snapshot.findtext("footer/details/pre"))
 
-    def test_machines_show_partial_readings_without_invented_bars(self):
-        rows = section(fill(sample_data()), "Machines")
-        self.assertEqual(
-            [
-                (
-                    row.findtext("div/h3"),
-                    row.findtext("div/span"),
-                    [metric.findtext("div/b") for metric in row.findall("div")[1:]],
-                    [rect.get("width") for rect in row.findall(".//rect[2]")],
-                )
-                for row in rows
-            ],
-            [
-                (
-                    "Desk",
-                    "Online",
-                    ["34% used", "43.8% used", "58.8% used"],
-                    ["34%", "43.8%", "58.8%"],
-                ),
-                (
-                    "Build server",
-                    "Online",
-                    ["91% used (high)", "91.9% used (high)", "64 GB free"],
-                    ["91%", "91.9%"],
-                ),
-                ("Laptop", "Offline", [], []),
-            ],
-        )
-        self.assertEqual(rows[2].findtext("small"), "Readings not available")
-        unknown = fill(SNAPSHOT | {"machines": [{"name": "Desk", "cpu_percent": 0}]})
-        self.assertIn("Status not available", words(section(unknown, "Machines")))
-        self.assertEqual(unknown.find(".//rect[2]").get("width"), "0%")
-
     def test_wrong_numbers_types_and_totals_are_rejected(self):
-        machine, pull = {"name": "Desk"}, {"project": "A", "title": "B"}
-        limit = {"window": "Weekly"}
+        for value in (-1, 100.1, 101, "34", True, '5" onload="x', 1e300):
+            with self.subTest(left_percent=value):
+                data = sample_data()
+                data["accounts"][0]["limits"][0]["left_percent"] = value
+                with self.assertRaisesRegex(fill_status.InputError, "left_percent"):
+                    page(data)
+
+        pull = {"project": "A", "title": "B"}
         for data in (
-            *(
-                {"machines": [machine | {"cpu_percent": value}]}
-                for value in (-1, 100.1, "34", True, '5" onload="x', 1e300)
-            ),
-            {"machines": [machine | {"online": 1}]},
-            {"machines": [machine | {"online": "yes"}]},
-            {"machines": [machine | {"disk_free_gb": 5, "disk_total_gb": 4}]},
-            {"machines": [machine | {"disk_free_gb": 0, "disk_total_gb": 0}]},
-            {"machines": [machine | {"disk_free_gb": 1e30}]},
-            {"machines": [{}]},
             {"pulls": [pull | {"passed": 1}]},
             {"pulls": [pull | {"passed": 1.5, "failed": 0, "running": 0}]},
             {"pulls": [pull | {"number": "1"}]},
@@ -1178,15 +1149,6 @@ class StatusTests(unittest.TestCase):
             {"needs": [{"project": "A", "text": "B\u202eC"}]},
             {"needs": [{"project": "A", "text": "B\u0000C"}]},
             {"needs": {}},
-            {
-                "accounts": [
-                    {
-                        "name": "A",
-                        "approved": True,
-                        "limits": [limit | {"left_percent": 101}],
-                    }
-                ]
-            },
             {"snapshot_time": "2031-12-15T14:20:00"},
             {"snapshot_time": "2031-13-15T14:20:00Z"},
         ):
@@ -1262,7 +1224,7 @@ class StatusTests(unittest.TestCase):
 
     def test_away_state_is_never_inferred_from_other_evidence(self):
         for change in (
-            {"needs": [], "pulls": [], "machines": [{"name": "Desk", "online": False}]},
+            {"needs": [], "pulls": []},
             {"note": "No activity since 9:00 AM."},
             {"needs": [{"project": "Online store", "text": "Owner is away."}]},
         ):
@@ -1296,7 +1258,7 @@ class StatusTests(unittest.TestCase):
 
     def test_every_bar_has_a_number_in_its_accessible_label(self):
         bars = fill(sample_data()).findall(".//svg")
-        self.assertEqual(len(bars), 4 + 5 + 3 + 5)
+        self.assertEqual(len(bars), 4 + 5 + 3)
         for bar in bars:
             self.assertEqual(bar.get("role"), "img")
             self.assertRegex(bar.findtext("title"), r"\w.*: .*\d")
@@ -1333,9 +1295,35 @@ class StatusTests(unittest.TestCase):
                     [link.get("href") for link in links], [url] if is_linked else []
                 )
                 self.assertIn("Filters", words(snapshot))
+                self.assertEqual(
+                    snapshot.find(".//small[@class='identity']") is not None, is_linked
+                )
+                self.assertEqual("#42" in words(snapshot), is_linked)
+                self.assertNotIn("#43", words(snapshot))
                 for link in links:
-                    self.assertEqual(link.text, "Open PR 42")
+                    self.assertEqual(link.text, "#42")
+                    self.assertEqual(link.get("title"), "Open pull request")
+                    self.assertEqual(link.get("target"), "_blank")
                     self.assertEqual(link.get("rel"), "noopener noreferrer")
+
+    def test_unidentified_hints_keep_separate_titles_without_checks_or_links(self):
+        first, second, valid, _ = sample_data()["pulls"]
+        for url in (None, "https://example.test/private"):
+            with self.subTest(url=url):
+                hints = [first | {"url": url}, second | {"url": url}, valid]
+                snapshot = fill(SNAPSHOT | {"pulls": hints})
+                panel = section(snapshot, "Open pull requests")
+                self.assertEqual(
+                    [row.findtext("div/strong") for row in panel],
+                    [hint["title"] for hint in hints],
+                )
+                self.assertEqual(
+                    [link.get("href") for link in panel.iter("a")], [valid["url"]]
+                )
+                for text in (words(panel), snapshot.findtext("footer/details/pre")):
+                    self.assertNotRegex(text, "private|9 passed|4 passed")
+                    self.assertEqual(text.count("Checks not available"), 2)
+                    self.assertIn("12 passed", text)
 
     def test_template_drops_unsafe_attribute_values(self):
         for value, is_drawn in (
@@ -1365,20 +1353,21 @@ class StatusTests(unittest.TestCase):
         data = sample_data()
         data["needs"] = [{"project": label, "text": label}]
         data["pulls"] = [{"project": label, "title": label}]
-        data["machines"] = [{"name": label}]
         limit = {"window": label, "left_percent": 1, "resets": label}
         data["accounts"] = [
             {"name": label, "approved": True, "limits": [limit]},
             {"name": label, "approved": True},
         ]
-        notes = ("coverage", "comparison", "estimate", "savings", "warning")
+        notes = ("comparison", "estimate", "savings", "warning")
         data["github"] = [
             payer(
                 ("1", "1", "1", "1"),
                 name=label,
                 projects=[{"name": label, "net": "1"}],
+                verified_days=14,
                 **dict.fromkeys(notes, label),
-            )
+            ),
+            payer(("1", "1", "1", "1"), coverage=label),
         ]
         data["note"] = label
         self.assertIn(label, fill({"snapshot_time": label}).findtext("header/div/p"))
@@ -1388,7 +1377,7 @@ class StatusTests(unittest.TestCase):
         snapshot = fill(data)
         self.assertEqual(len(snapshot.findall(".//img")), 1)
         visible = [text for text in snapshot.itertext() if label in text]
-        self.assertGreaterEqual(len(visible), 19)
+        self.assertGreaterEqual(len(visible), 18)
 
         label = label.replace("\n", " ")
         pulls = [open_pulls()[0] | {"title": label}]
@@ -1414,12 +1403,11 @@ class StatusTests(unittest.TestCase):
             | {
                 "needs": [{"project": name, "text": "Choose"} for name in names],
                 "pulls": [{"project": name, "title": "Change"} for name in names],
-                "machines": [{"name": name} for name in names],
             }
         )
         for name in names:
             visible = [text for text in snapshot.itertext() if name in text]
-            self.assertEqual(len(visible), 3 + 1)
+            self.assertEqual(len(visible), 2 + 1)
 
     def test_month_chart_compares_reported_monthly_nets(self):
         snapshot = fill(sample_data())
@@ -1526,16 +1514,20 @@ class StatusTests(unittest.TestCase):
                 self.assertIsNone(card.find(".//details"))
 
     def test_only_the_payer_matching_the_utc_month_shows_current_costs(self):
-        december = payer(("1", "2", "3", "4"), warning="Budget crossed")
+        december = payer(
+            ("1", "2", "3", "4"), verified_days=30, warning="Budget crossed"
+        )
         january = payer(
             (),
             name="Payer B",
             months=[*december["months"][1:], {"month": "2032-01", "net": "5"}],
+            verified_days=0,
+            comparison="January comparison",
             estimate="January forecast",
         )
         for stamp, expected, omitted in (
-            ("2032-01-01T00:30:00+06:00", "Budget crossed", "January forecast"),
-            ("2031-12-31T23:30:00-06:00", "January forecast", "Budget crossed"),
+            ("2032-01-01T00:30:00+06:00", "Dec 2031 to date", "Jan 2032 to date"),
+            ("2031-12-31T23:30:00-06:00", "Jan 2032 to date", "Dec 2031 to date"),
         ):
             with self.subTest(stamp=stamp):
                 snapshot = fill_costs(december, january, snapshot_time=stamp)
@@ -1545,11 +1537,100 @@ class StatusTests(unittest.TestCase):
                 ):
                     self.assertIn(expected, text)
                     self.assertNotIn(omitted, text)
+                    self.assertNotRegex(text, "January forecast|January comparison")
+                    self.assertEqual(
+                        "Budget crossed" in text, expected.startswith("Dec")
+                    )
                     self.assertEqual(text.count("UTC month"), 1)
                 self.assertEqual(
                     page({"snapshot_time": stamp, "github": [december, january]}),
                     page({"snapshot_time": stamp}),
                 )
+
+    def test_estimates_need_seven_complete_days_through_utc_yesterday(self):
+        for stamp, days, has_estimate in (
+            ("2031-12-08T00:30:00+01:00", 6, False),
+            ("2031-12-07T18:00:00-06:00", 7, True),
+            ("2031-12-15T12:00:00Z", 14, True),
+        ):
+            with self.subTest(stamp=stamp):
+                snapshot = fill_costs(
+                    payer(
+                        ("1", "2", "3", "4"),
+                        verified_days=days,
+                        estimate="Verified forecast",
+                        warning="Actual limit crossed",
+                        comparison="Same period",
+                    ),
+                    snapshot_time=stamp,
+                )
+                for text in (
+                    words(section(snapshot, "GitHub costs")),
+                    snapshot.findtext("footer/details/pre"),
+                ):
+                    self.assertIn("Actual limit crossed", text)
+                    self.assertIn("Same period", text)
+                    self.assertIn(f"Complete through Dec {days} UTC.", text)
+                    self.assertEqual("Verified forecast" in text, has_estimate)
+                    self.assertEqual("Month-end estimate" in text, has_estimate)
+
+    def test_coverage_and_actuals_are_independent_per_payer(self):
+        verified = payer(
+            ("1", "2", "3", "4"),
+            verified_days=14,
+            warning="Actual limit crossed",
+            estimate="Verified forecast",
+        )
+        other = payer(
+            ("1", "2", "3", "8"),
+            name="Payer B",
+            currency="EUR",
+            estimate="Private forecast",
+            savings="Private savings",
+            warning="Private warning",
+            comparison="Private change",
+            minutes_left=30,
+        )
+        projects = [{"name": "Private project", "net": "8"}]
+        for evidence in (
+            {},
+            {"verified_days": None},
+            {"verified_days": 13},
+            {"verified_days": 15, "projects": projects},
+            {"coverage": "Complete through Dec 14 UTC."},
+            {
+                "coverage": "Daily usage is incomplete. The project breakdown is unavailable."
+            },
+            {
+                "coverage": "GitHub's daily entries do not add up to its reported monthly net.",
+                "projects": [],
+            },
+            {"coverage": "Provisional.", "verified_days": 14, "projects": projects},
+        ):
+            with self.subTest(evidence=evidence):
+                snapshot = fill_costs(verified, other | evidence)
+                costs = section(snapshot, "GitHub costs")
+                self.assertIsNone(
+                    costs.findall(".//div[@class='tile costs']")[1].find("details")
+                )
+                for text in (words(costs), snapshot.findtext("footer/details/pre")):
+                    self.assertIn("EUR 8.00", text)
+                    self.assertIn("30 left", text)
+                    self.assertIn("Actual limit crossed", text)
+                    self.assertIn("Verified forecast", text)
+                    if "coverage" in evidence:
+                        self.assertIn(evidence["coverage"], text)
+                    self.assertNotIn("Private", text)
+
+    def test_invalid_verified_day_counts_do_not_echo_input(self):
+        for days in ("private", True, -1, 1.5):
+            with (
+                self.subTest(days=days),
+                self.assertRaises(fill_status.InputError) as caught,
+            ):
+                fill_costs(payer(("1", "2", "3", "4"), verified_days=days))
+            self.assertIn("github[0].verified_days", str(caught.exception))
+            self.assertNotIn("private", str(caught.exception))
 
     def test_missing_month_coverage_is_explained_without_bars(self):
         for current, shown in (("3.40", "$3.40"), (None, "Not available")):
@@ -1592,22 +1673,24 @@ class StatusTests(unittest.TestCase):
         self.assertIsNone(card.find(".//dl"))
 
     def test_unverified_costs_hide_dependent_figures(self):
-        for current, projects in (
-            (None, []),
-            ("4", [{"name": "Store", "net": "3"}]),
+        for current, projects, coverage in (
+            (None, [], None),
+            ("4", [{"name": "Store", "net": "3"}], "Complete through Dec 14 UTC."),
             (
                 "4",
                 [
                     {"name": "Store", "net": "4", "prior": "1"},
                     {"name": "App", "net": "0"},
                 ],
+                None,
             ),
         ):
             with self.subTest(current=current, projects=projects):
                 snapshot = fill_costs(
                     payer(
                         ("1", "2", "3", current),
-                        coverage="Complete through Dec 14 UTC.",
+                        coverage=coverage,
+                        verified_days=14,
                         projects=projects,
                         estimate="$5.00 to $6.00",
                         comparison="Up 1",
@@ -1670,12 +1753,57 @@ class StatusTests(unittest.TestCase):
         )
         self.assertIn("prefers-color-scheme: dark", result)
         self.assertIn("forced-colors: active", result)
-        narrow = result.split("max-width: 700px")[1].split("@media")[0]
+        css = result.split("<style>")[1].split("</style>")[0]
+        common, narrow = css.split("@media (max-width: 700px)")
         self.assertRegex(
-            narrow,
-            r"\.ask, \.accounts, \.pull \{ grid-template-columns: minmax\(0, 1fr\)",
+            common,
+            r"\.ask, \.accounts, \.pull[^{]*\{[^}]*grid-template-columns: minmax\(0, 1fr\)",
         )
+        self.assertNotRegex(
+            narrow, r"\.(?:ask|accounts|pull)\b[^{]*\{[^}]*grid-template-columns:"
+        )
+        self.assertRegex(common, r"\.accounts \+ \.gap[^{]*\{ border-top: 1px solid")
+        self.assertRegex(common, r"\.identity \{[^}]*grid-row: 2/4")
+        self.assertRegex(common, r"\.pull \.fill \{ fill: var\(--muted-foreground\)")
+        self.assertRegex(common, r"\.pull \.bar \{[^}]*height: 3px")
+        self.assertRegex(common, r"\.account ul \{[^}]*minmax\(0, 10rem\)")
+        self.assertRegex(narrow, r"\.account ul \{[^}]*minmax\(6\.25rem, 1fr\)")
         self.assertRegex(result, r"\.months li \{[^}]*subgrid")
+
+    def test_pull_titles_take_priority_over_project_context_only_in_pull_rows(self):
+        css = fill_status.TEMPLATE.split("<style>")[1].split("</style>")[0]
+        project = css.split(".pull .project {")[1].split("}")[0]
+        title = css.split(".pull strong {")[1].split("}")[0]
+        self.assertIn("grid-column: 1/-1", project)
+        self.assertIn("color: var(--muted-foreground)", project)
+        self.assertIn("font-size: var(--small)", project)
+        self.assertIn("font-size: calc(15rem / 14)", title)
+        self.assertIn("font-weight: 400", title)
+        self.assertNotIn("color:", title)
+        self.assertRegex(css, r"\.project \{[^}]*font-size: calc\(14\.5rem / 14\)")
+
+    def test_active_checks_align_state_counts_and_share_and_reflow(self):
+        css = fill_status.TEMPLATE.split("<style>")[1].split("</style>")[0]
+        self.assertRegex(
+            css, r"ul\.panel \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)"
+        )
+        self.assertIn(".pull:has(.identity) { grid-template-columns: subgrid; }", css)
+        self.assertRegex(
+            css,
+            r"\.pull \.meter \{[^}]*grid-template-columns: [\d.]+rem minmax\(0, 1fr\) \d+%",
+        )
+        self.assertIn(".pull .spread { display: contents; }", css)
+        self.assertRegex(css, r"\.state:only-child \{[^}]*grid-column: 1/-1")
+        self.assertRegex(
+            css,
+            r"@container [^{]+\{\s*\.pull \.meter \{[^}]*grid-template-columns: minmax\(0, 1fr\)",
+        )
+
+    def test_usage_windows_have_muted_account_names_and_no_outer_frame(self):
+        css = fill_status.TEMPLATE.split("<style>")[1].split("</style>")[0]
+        self.assertNotRegex(css, r"\.limits\s*(?:,[^{]*)?\{[^}]*\bborder:")
+        self.assertRegex(css, r"\.account h3[^{]*\{[^}]*var\(--muted-foreground\)")
+        self.assertRegex(css, r"\.account \.track \{[^}]*stroke: none")
 
     def test_header_embeds_the_bundled_icon_unchanged(self):
         images = fill(SNAPSHOT).findall(".//img")
@@ -1690,6 +1818,25 @@ class StatusTests(unittest.TestCase):
         tile = section(snapshot, "Summary")[1]
         return tile.findtext("strong"), tile.findtext("small")
 
+    def test_verified_tile_counts_active_failures_and_older_pulls(self):
+        data = scoped_data()
+        pulls = open_pulls(9, 3)
+        for hints, total, note in (
+            (data["pulls"][:3], 9, "3 active, 1 failing · 6 older"),
+            (data["pulls"][1:], 9, "3 active · 6 older"),
+            (data["pulls"], 4, "4 active, 1 failing"),
+            (data["pulls"][3:], 4, "1 active · 3 older"),
+        ):
+            with self.subTest(note=note):
+                snapshot = fill(data | {"pulls": hints}, github(pulls[:total]))
+
+                self.assertEqual(self.tile(snapshot), (str(total), note))
+                lines = snapshot.findtext("footer/details/pre").splitlines()
+                self.assertIn(f"Open PRs | {total} | {note}", lines)
+                scope = snapshot.findtext("p[@class='quiet scope']")
+                self.assertTrue(scope.startswith("3 visible projects. "))
+                self.assertIn(scope, lines)
+
     def test_full_scope_counts_27_when_the_inbox_knows_4(self):
         data = scoped_data()
         data["github_owners"] = ["user:example", "org:Sample-Org", "user:Example"]
@@ -1700,9 +1847,7 @@ class StatusTests(unittest.TestCase):
         source.collect_open_pulls.assert_called_once()
         owners = source.collect_open_pulls.call_args.args[0]
         self.assertEqual(owners, ["user:example", "org:Sample-Org"])
-        self.assertEqual(
-            self.tile(snapshot), ("27", "In 9 visible projects, 1 active failing")
-        )
+        self.assertEqual(self.tile(snapshot), ("27", "4 active, 1 failing · 23 older"))
         panel = section(snapshot, "Open pull requests")
         self.assertEqual(
             [item.get("class") for item in panel], ["row pull"] * 4 + ["row older"]
@@ -1724,13 +1869,18 @@ class StatusTests(unittest.TestCase):
 
     def test_more_than_100_open_pulls_are_all_listed(self):
         pulls = open_pulls(1234, 40)
-        for listed, kind, remaining in (
-            (scoped_data()["pulls"], "older", 1230),
-            ([], "open", 1234),
+        for listed, kind, remaining, note in (
+            (
+                scoped_data()["pulls"],
+                "older",
+                1230,
+                "4 active, 1 failing · 1,230 older",
+            ),
+            ([], "open", 1234, "In 40 visible projects"),
         ):
             with self.subTest(kind=kind):
                 snapshot = fill(scoped_data() | {"pulls": listed}, github(pulls))
-                self.assertEqual(self.tile(snapshot)[0], "1,234")
+                self.assertEqual(self.tile(snapshot), ("1,234", note))
                 self.assertEqual(
                     snapshot.findtext(".//li[@class='row older']//summary"),
                     f"{remaining:,} {kind}, in 40 projects",
@@ -1759,7 +1909,7 @@ class StatusTests(unittest.TestCase):
         )
         snapshot = fill(data, github(pulls))
 
-        self.assertEqual(self.tile(snapshot)[0], "27")
+        self.assertEqual(self.tile(snapshot), ("27", "1 active, 1 failing · 26 older"))
         self.assertEqual(len(list(snapshot.iter("a"))), 27)
         self.assertEqual(
             [
@@ -1871,7 +2021,6 @@ class StatusTests(unittest.TestCase):
             {"github_owners": ["team:example"]},
             {"github_owners": [1]},
             {"needs": "wrong"},
-            {"machines": [{"name": "Desk", "cpu_percent": 101}]},
             {"pulls": [{"project": "Online store"}]},
         ):
             with (
@@ -1887,7 +2036,7 @@ class StatusTests(unittest.TestCase):
         pulls = open_pulls(120, 12)
         snapshot = fill(scoped_data(), github(pulls))
         text = snapshot.findtext("footer/details/pre")
-        self.assertIn("Open PRs | 120 | In 12 visible projects, 1 active failing", text)
+        self.assertIn("Open PRs | 120 | 4 active, 1 failing · 116 older", text)
         self.assertIn("116 older, in 12 projects", text)
         for pull in pulls:
             lines = [line for line in text.splitlines() if pull["url"] in line.split()]
@@ -2066,6 +2215,7 @@ class StatusTests(unittest.TestCase):
                     payer(
                         (),
                         months=months,
+                        verified_days=today.day - 1,
                         comparison=comparison,
                         projects=[{"name": "Online store", "net": "1"}],
                     ),
@@ -2088,20 +2238,28 @@ class StatusTests(unittest.TestCase):
         complete_days = [1] * 7 + [4] * 3
         subtotal = Decimal(sum(complete_days))
         rates = subtotal / len(complete_days), Decimal(sum(complete_days[-3:])) / 3
-        remaining_days = 29 - len(complete_days)
+        remaining_days = 31 - len(complete_days)
         estimate = " to ".join(
             f"${subtotal + remaining_days * rate:.2f}" for rate in rates
         )
 
         snapshot = fill_costs(
-            payer(("1", "1", "1", "28"), estimate=estimate, warning="Limit reached")
+            payer(
+                ("1", "1", "1", "28"),
+                verified_days=len(complete_days),
+                estimate=estimate,
+                warning="Limit reached",
+            ),
+            snapshot_time="2031-12-11T12:00:00Z",
         )
         costs = snapshot.find(".//div[@class='tile costs']")
         self.assertEqual(costs.findtext("strong"), "$28.00")
         self.assertEqual(
-            cost_facts(snapshot), {"Month-end estimate": "$55.10 to $95.00"}
+            cost_facts(snapshot), {"Month-end estimate": "$58.90 to $103.00"}
         )
-        self.assertEqual(costs.findtext("p[2]"), "Limit reached")
+        self.assertEqual(
+            costs.findtext("p[@class='warning state is-waiting']"), "Limit reached"
+        )
 
     def test_near_limit_warning_requires_a_new_crossing_by_actual_spend(self):
         setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")

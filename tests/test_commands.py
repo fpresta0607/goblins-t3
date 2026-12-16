@@ -156,8 +156,6 @@ for ($n = {first}; $n -lt {last}; $n++) {{
         self.assertEqual(source.count("from urllib.request import urlopen"), 1)
         if not (windows and cut):
             source = source.replace("from urllib.request import urlopen", mock)
-            if cut:
-                source = source.rstrip()[:-1]
         environment = self.environment.copy()
         if windows:
             # Restrict cold-start module discovery and caches to this shell and fixture.
@@ -194,7 +192,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
                 invocation = f"& ([scriptblock]::Create({script_text})) update"
             else:
                 invocation = next(line for line in lines if url in line).replace(
-                    f"irm {url} -ErrorAction Stop", script_text
+                    f"irm {url}", script_text
                 )
             self.assertNotIn("https:", invocation)
             if cut:
@@ -232,9 +230,9 @@ try {{
             command = [shutil.which("bash"), "-c", source, "--"]
             if action == "update":
                 command.append(action)
-            if cut or is_detached_pipe:
+            if is_detached_pipe:
                 command = [shutil.which("bash")]
-                answers = source
+                answers = source + answers
         if not missing_python:
             paths = [str(self.base), str(Path(sys.executable).parent)]
             if windows:
@@ -268,12 +266,8 @@ try {{
         self.assertEqual(
             [line for line in overview.splitlines() if base in line],
             [
-                f"iex (irm {base}/install.ps1 -ErrorAction Stop).Trim()",
-                (
-                    f"(script=$(curl -fsSL {base}/install.sh) "
-                    '&& case $script in *[[:graph:]]*) bash -c "$script";; '
-                    "*) echo 'Empty Goblins download' >&2; false;; esac)"
-                ),
+                f"irm {base}/install.ps1 | iex",
+                f"curl -fsSL {base}/install.sh | bash",
             ],
         )
         self.assertIn("independent, unofficial", overview)
@@ -281,6 +275,8 @@ try {{
             f"Release `{version}`", (ROOT / "goblins/SKILL.md").read_text("utf-8")
         )
         bash = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertTrue(bash.startswith("#!/usr/bin/env bash\n{\n"))
+        self.assertEqual(bash.find("\n}\n"), len(bash) - 3)
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         body = bash.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         self.assertEqual(body, powershell.split("@'\n", 1)[1].split("\n'@", 1)[0])
@@ -323,38 +319,22 @@ try {{
 
     @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
     def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
-        result = self.run_bootstrap("install", is_detached_pipe=True, success=False)
-        self.assertIn("/dev/tty", result.stderr)
-        self.assertNotIn("Downloading", result.stdout)
+        result = self.run_bootstrap(
+            "install", "yes\n", is_detached_pipe=True, success=False
+        )
+        self.assertEqual(
+            result.stderr, "Run this command in an interactive terminal.\n"
+        )
+        self.assertEqual(result.stdout, "")
         self.assertEqual(list(self.home.iterdir()), [])
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell bootstrap parser")
     def test_bootstrap_cut_short_never_reaches_the_installation(self):
-        if os.name == "posix":
-            source = (ROOT / "install.sh").read_text("utf-8")
-            prefix = source[: source.index("set -eu") + len("set")]
-            early = subprocess.run(
-                [shutil.which("bash")],
-                input=prefix,
-                cwd=self.base,
-                env={"HOME": str(self.home), "PATH": "", "GOBLINS_MARKER": "fixture"},
-                text=True,
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-            self.assertFalse("GOBLINS_MARKER" in early.stdout + early.stderr)
-            self.assertNotEqual(early.returncode, 0)
-            self.assertIn("Nothing installed", early.stderr)
-        self.prepare_offline_download()
         result = self.run_bootstrap(
             "install", "both\nyes\nyes\n", cut=True, success=False
         )
-        self.assertNotIn("Downloading", result.stdout)
-        if os.name == "nt":
-            self.assertEqual(result.stdout, "")
-            self.assertEqual(result.stderr, "")
-        else:
-            self.assertIn("Nothing installed", result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
         self.assertEqual(self.snapshot(), {})
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher behavior")

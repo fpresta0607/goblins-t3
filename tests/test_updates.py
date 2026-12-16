@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 import install
 from tests.test_package import first_action
+from tests.test_public_command import BASH_PREVIEW
 
 
 class UpdateTests(unittest.TestCase):
@@ -137,11 +138,8 @@ class UpdateTests(unittest.TestCase):
         )
         self.assertRegex(self.update, r"(?s)--rollback.*--apply.*--verify")
 
-    def test_launcher_preview_keeps_the_public_bash_form_without_a_terminal(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        command = re.search(r"&& (bash -c [^)\n]+)\)", readme)
-        self.assertIsNotNone(command)
-        self.assertIn(f"`{command[1]} -- preview`", self.update)
+    def test_update_documents_both_launcher_previews(self):
+        self.assertIn(f"`{BASH_PREVIEW}`", self.update)
         self.assertIn("`./install.ps1 preview`", self.update)
 
     def test_documented_preview_preserves_legacy_links_edits_and_receipt(self):

@@ -310,7 +310,7 @@ A briefing elsewhere can send a safe update without showing the private view.
 Keep separate clients out of each other's threads.
 
 Global CEO supplies open decisions and active work from its reconciled list.
-Verified managers gather only authorized account limits and machine readings in their own scope.
+Verified managers gather only authorized account limits in their own scope.
 Keep judgment and billing in the private inbox and follow the lookup and connector rules above.
 Never wake a settled thread or consume worker results for this view.
 
@@ -340,18 +340,12 @@ Use only two totals, Needs you and Open PRs.
    Without approval or with `"is_sample": true`, skip all GitHub requests.
    Never count from memory or a supplied list.
    Supply `pulls` only as active work hints with `project`, `title`, verified `url` and `number`, plus `passed`, `failed` and `running` together only for checks verified at the current head.
+   Withhold checks for a missing or mismatched identity or conflicting hints for the same PR, even when lookup is unavailable.
    Show the project first, active matches first and older entries grouped by project in an expandable list.
    If lookup is off or the CLI or identity is unavailable, show a dash and a short Unavailable note.
    If any owner fails, has no verifiable repositories or returns partial or inconsistent pages, show a dash and an Incomplete note without a subtotal.
    Show 0 only after a complete search verifies zero.
    Distinguish unverified hints from confirmed results and explain that inaccessible repositories are outside the count.
-4. **Diagnostics** contains machines only.
-   Use `t3_environment_links` and `t3_environment_read` for approved systems.
-   Give each entry in `machines` a safe `name` and known `online`, `cpu_percent`, `memory_free_gb`, `memory_total_gb`, `disk_free_gb` and `disk_total_gb` values.
-   Show all three bars as percent used, with free and total GB beside memory and disk.
-   Flag CPU at 80% or more and memory or disk at 25% or less free.
-   Keep missing readings neutral and omit capacity bars without both amounts.
-   Leave gaps unfilled and never inspect environment variables.
 
 Run `python -B "<installed skill>/fill_status.py" input.json output.html` with the [filler](fill_status.py) beside the installed template.
 It escapes each field once and builds the plain text version from the same facts.
@@ -408,7 +402,7 @@ Use the prefix `users/{username}` for personal usage or `organizations/{org}` fo
 For consent limited to projects, use only summaries filtered by each approved `repository` and verify the returned scope.
 GET `settings/billing/usage/summary` (preview) under that prefix with integer `year` and `month` for this and last UTC month, including January rollover.
 For the monthly chart use four to six consecutive UTC months ending this month, requesting additional summaries only with consent for that period.
-In `github`, give each payer a safe `name`, three-letter `currency`, `coverage` and `months` ordered oldest first.
+In `github`, give each payer a safe `name`, three-letter `currency` and `months` ordered oldest first.
 For each `month` in `YYYY-MM` format use the reported `net` as a decimal string or null for a gap.
 Show USD values as `$9.40` in totals, charts, comparisons, estimates and plain text, and retain the currency code for other currencies.
 Label the current month to date and omit unsupported detail lines.
@@ -441,6 +435,12 @@ Show both months for the top three by current net, grouping the rest as Other an
 Never treat missing usage as zero.
 
 Give the last verified complete [UTC day](https://docs.github.com/en/billing/reference/billing-reports) and flag possible late postings.
+For each payer, set `verified_days` to the integer count of consecutive complete UTC days from day one through yesterday only after verifying fresh, reconciled data for that period.
+Use zero only on the first UTC day of the month with verified actuals.
+For incomplete, stale, late, provisional or inconsistent data, omit `verified_days` and explain the gap in `coverage`.
+A `coverage` note overrides the count and withholds the breakdown and dependent notes.
+Without a matching count, omit `comparison`, `estimate`, `savings` and `warning`.
+Supply `warning` only for a verified new crossing based on actuals, independent of forecast eligibility.
 Compare the same complete UTC days from day one, capped at the shorter month, with both date ranges and the net change.
 Omit the percentage on a zero baseline.
 Show a month-end **estimate** only after seven consecutive verified complete UTC days from day one with coverage through yesterday.

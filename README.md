@@ -20,13 +20,13 @@ Install and update leave your personal instructions alone.
 **Windows · PowerShell**
 
 ```powershell
-iex (irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 -ErrorAction Stop).Trim()
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-(script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh) && case $script in *[[:graph:]]*) bash -c "$script";; *) echo 'Empty Goblins download' >&2; false;; esac)
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh | bash
 ```
 
 These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.sh) installer for **0.2.4**.
@@ -82,7 +82,7 @@ Questions use the session's native controls or plain text.
 
 Choose the parts you want in [guided setup](GUIDE.md#what-setup-can-do).
 You can work directly or pin a private **Global CEO** thread for decisions.
-Ask **“Show Global CEO”** in that inbox to see what needs you, open pull requests and machine status.
+Ask **“Show Global CEO”** in that inbox to see what needs you and which pull requests are open.
 You can opt into account limits and a [GitHub cost summary](GUIDE.md#private-github-usage) separately.
 
 With Goblins loaded, type **AFK on** to hold questions and **AFK off** to catch up.

@@ -148,7 +148,9 @@ Apply the first matching row before asking and again immediately before writing.
 | New preview | Ask | Offer “Install Goblins X.Y.Z” and “Cancel” with an available native question control, otherwise plain text. |
 
 After approval, confirm the installer preview still matches before touching the installation.
-Use the detailed preview above or the verified launcher with `./install.ps1 preview` in PowerShell or `bash -c "${script:?Empty Goblins download}" -- preview` with the verified script text in Bash.
+Use the detailed preview above or run the verified launcher with `./install.ps1 preview` in PowerShell.
+In Bash, keep the verified script text in `script`, including its final newline, and run `[[ $script == *$'\n}\n' ]] && bash -c "$script" -- preview`.
+Stop if the command fails or the expected preview is missing.
 Back up affected files and `~/.goblins-install.json` privately and keep the verified old release.
 Run only the approved versioned README command or the GUIDE's `python -B install.py install` from that same verified package.
 Confirm a matching installer prompt only when the approved preview explicitly covers every change it describes.

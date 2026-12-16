@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-trap 'echo "Incomplete Goblins setup. Nothing installed." >&2' EXIT
 {
 set -eu
+# When curl owns stdin, read choices only from the terminal.
+if [[ ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
+    if ! { exec </dev/tty; } 2>/dev/null; then
+        echo 'Run this command in an interactive terminal.' >&2
+        exit 1
+    fi
+fi
 if [[ $# == 0 ]]; then set -- install; fi
 if [[ $# != 1 || ($1 != install && $1 != update && $1 != preview) ]]; then
     echo 'Usage: bash install.sh install|update|preview' >&2
@@ -69,9 +75,5 @@ with tempfile.TemporaryDirectory() as folder:
     sys.exit(result.returncode)
 PY
 )
-if [[ -t 0 || -n ${BASH_EXECUTION_STRING:-} ]]; then
-    exec "$python" -I -B -c "$program" "$1"
-fi
-# curl owns stdin. Read choices from the user, never from the downloaded script.
-exec "$python" -I -B -c "$program" "$1" </dev/tty
+exec "$python" -I -B -c "$program" "$1"
 }

@@ -284,6 +284,9 @@ def check_write(home, path, *, linked=False):
 
 
 def write_change(path, before, after, linked_file=None):
+    if before is None:
+        # New links supply their identity for rollback. Legacy links already have one.
+        record_creation, linked_file = linked_file, None
     info = checked_path(Path(path.anchor), path, linked=bool(linked_file))
     if (path.read_bytes() if info else None) != before:
         raise ValueError(f"Destination changed during setup: {path}")
@@ -320,33 +323,28 @@ def write_change(path, before, after, linked_file=None):
                 file.truncate()
                 file.flush()
                 raise
-    elif before is None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        file = create(path)
-        try:
-            with file:
-                info = os.fstat(file.fileno())
-                file.write(after)
-        except (Exception, KeyboardInterrupt):
-            current = checked_path(Path(path.anchor), path)
-            if (
-                info
-                and current
-                and os.path.samestat(info, current)
-                and after.startswith(path.read_bytes())
-            ):
-                path.unlink()
-            raise
     elif after is None:
         path.unlink()
     else:
+        if before is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent) as directory:
             staged = Path(directory) / path.name
             with create(staged) as file:
-                file.write(after)
-            if not is_private:
-                staged.chmod(info.st_mode & 0o777)
-            staged.replace(path)
+                if before is None and record_creation:
+                    record_creation(path, file)
+                if file.write(after) != len(after):
+                    raise OSError("Incomplete write")
+            if before is None:
+                # Only Windows rename refuses to replace an existing destination.
+                if os.name == "nt":
+                    os.rename(staged, path)
+                else:
+                    os.link(staged, path)
+            else:
+                if not is_private:
+                    staged.chmod(info.st_mode & 0o777)
+                staged.replace(path)
 
 
 def undo(path, content, entry):
@@ -888,12 +886,30 @@ def remove_folders(home, folders):
 def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
     receipt = home / RECEIPT
     linked_file = legacy_identity(home, aliases) if len(aliases) > 1 else None
+    created = {}
+    handles = ExitStack()
+
+    def record_creation(path, file):
+        created[path] = os.fstat(file.fileno())
+        if os.name == "posix":
+            # Pin the inode until rollback finishes, even if the owner unlinks it.
+            handles.callback(os.close, os.dup(file.fileno()))
+
+    def checked_destination(path):
+        info = checked_path(home, path)
+        if (
+            info
+            and plan[path][0] is None
+            and (path not in created or not os.path.samestat(info, created[path]))
+        ):
+            raise ValueError(f"Destination changed during setup: {path}")
+        return info
 
     def read_current(path):
         if linked_file:
             if legacy_identity(home, aliases) != linked_file:
                 raise ValueError("Shared destinations changed during setup.")
-        elif not checked_path(home, path):
+        elif not checked_destination(path):
             return None
         return path.read_bytes()
 
@@ -901,8 +917,14 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         if verify_roots:
             verify_roots(recovering=True)
         before, after = plan[path]
-        if read_current(path) != before:
-            write_change(path, after, before, linked_file)
+        current = read_current(path)
+        if current != before:
+            if before is not None:
+                write_change(path, after, before, linked_file)
+            elif current != after or read_current(path) != after:
+                raise ValueError(f"Destination changed during setup: {path}")
+            elif checked_destination(path):
+                path.unlink()
         if read_current(path) != before:
             raise ValueError("Restored content differs.")
 
@@ -913,7 +935,8 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 if verify_roots:
                     verify_roots()
                 attempted.append(path)
-                write_change(path, before, after, linked_file)
+                link = record_creation if before is None else linked_file
+                write_change(path, before, after, link)
         for path, (_, after) in plan.items():
             if read_current(path) != after:
                 raise ValueError(f"Readback failed: {path}")
@@ -939,6 +962,8 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 "Could not update the setup receipt. Changes rolled back."
             ) from None
         raise
+    finally:
+        handles.close()
 
 
 def remove_legacy_rule(home, key, entry, records):

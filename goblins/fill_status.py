@@ -22,7 +22,6 @@ SECTIONS = ("usage", "github")
 STATES = {
     "is-normal",
     "is-warning",
-    "is-working",
     "is-waiting",
     "is-failed",
     "is-match",
@@ -313,7 +312,7 @@ def read_listed_pulls(value: object) -> list[dict] | None:
         row = {
             "PR_PROJECT": read_text(pull["project"], f"{path}.project"),
             "PR_TITLE": read_text(pull["title"], f"{path}.title"),
-            **check_facts(pull, path),
+            "checks": check_facts(pull, path),
         }
         if pull.get("number") is not None:
             row["PR_NUMBER"] = str(read_count(pull["number"], f"{path}.number"))
@@ -384,6 +383,7 @@ def pull_facts(
     listed = read_listed_pulls(value)
     note = "Unavailable. GitHub lookup is off."
     warnings = []
+    verified = None
     if owners is not None:
         try:
             verified = collect_pulls(owners, source)
@@ -391,13 +391,39 @@ def pull_facts(
             note = str(error)
             status = "incomplete" if note == INCOMPLETE else "unavailable"
             warnings.append(f"pulls: GitHub list {status}, no total shown")
-        else:
-            return scope_facts(listed or [], verified)
+
+    active, conflicts = {}, set()
     for index, row in enumerate(listed or []):
-        if "PR_URL" in row and not is_verified("PR_URL", row):
-            warnings.append(f"pulls[{index}].url: not verified, link left out")
+        key = row.get("PR_URL", "").casefold()
+        if verified is not None and key not in verified:
+            warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
+        elif not is_verified("PR_URL", row):
+            if PULL_URL.fullmatch(key):
+                conflicts.add(key)
+            else:
+                key = index
+            if verified is None:
+                if row.pop("PR_URL", None):
+                    warnings.append(f"pulls[{index}].url: not verified, link left out")
+                active.setdefault(key, row)
+        elif key not in active or "PR_URL" not in active[key]:
+            active[key] = row
+        elif row["checks"] != active[key]["checks"]:
+            conflicts.add(key)
+    if conflicts:
+        warnings.append(
+            "pulls: conflicting identity or check results, affected checks withheld"
+        )
+    for key, row in active.items():
+        checks = row.pop("checks")
+        if key in conflicts or "PR_URL" not in row:
+            row["PR_STATE"] = CHECKS_UNKNOWN
+        else:
+            row.update(checks)
+    if verified is not None:
+        return scope_facts(active, verified, warnings)
     facts = {
-        "pull": listed or [],
+        "pull": list(active.values()),
         "OPEN_PR_COUNT": "-",
         "OPEN_PR_NOTE": note,
         "PR_HEADING": "Active work (unverified)" if listed else "Open pull requests",
@@ -408,50 +434,36 @@ def pull_facts(
     return facts
 
 
-def scope_facts(listed: list[dict], verified: dict[str, dict]) -> dict:
+def scope_facts(active: dict, verified: dict[str, dict], warnings: list[str]) -> dict:
     """Put active work first, then every other open pull request by project."""
-    active, names, warnings = {}, {}, []
-    conflicts = set()
-    for index, row in enumerate(listed):
-        key = row.get("PR_URL", "").casefold()
-        if key not in verified:
-            warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
-        elif not is_verified("PR_URL", row):
-            conflicts.add(key)
-        elif key in active:
-            if any(
-                row.get(field) != active[key].get(field)
-                for field in ("PR_STATE", "PR_CHECKS")
-            ):
-                conflicts.add(key)
-        else:
-            current = verified[key]
-            names.setdefault(current["PR_PROJECT"].casefold(), row["PR_PROJECT"])
-            active[key] = row | {
-                field: current[field] for field in ("PR_TITLE", "PR_NUMBER", "PR_URL")
-            }
-    if conflicts:
-        warnings.append(
-            "pulls: conflicting identity or check results, affected checks withheld"
-        )
-        for key in conflicts.intersection(active):
-            active[key] = verified[key] | {
-                "PR_PROJECT": active[key]["PR_PROJECT"],
-                "PR_STATE": CHECKS_UNKNOWN,
-            }
+    names = {}
+    for key, row in active.items():
+        current = verified[key]
+        names.setdefault(current["PR_PROJECT"].casefold(), row["PR_PROJECT"])
+        row["PR_TITLE"] = current["PR_TITLE"]
+        row["PR_URL"] = current["PR_URL"]
     groups = {}
     for key, row in verified.items():
         if key not in active:
             groups.setdefault(row["PR_PROJECT"].casefold(), []).append(row)
     remaining = len(verified) - len(active)
     projects = {row["PR_PROJECT"].casefold() for row in verified.values()}
-    failing = sum(row["PR_STATE"] == "Failing" for row in active.values())
+    coverage = count_of(len(projects), "visible project")
+    scope = "Counts only repositories the connected GitHub account can see."
+    note = f"In {coverage}" if verified else ""
+    if active:
+        scope = f"{coverage}. {scope}"
+        note = f"{len(active):,} active"
+        failing = sum(row["PR_STATE"] == "Failing" for row in active.values())
+        if failing:
+            note += f", {failing:,} failing"
+        if remaining:
+            note += f" · {remaining:,} older"
     facts = {
         "pull": list(active.values()),
         "PR_HEADING": "Open pull requests",
         "OPEN_PR_COUNT": f"{len(verified):,}",
-        "OPEN_PR_NOTE": f"In {count_of(len(projects), 'visible project')}"
-        + (f", {failing} active failing" if failing else ""),
+        "OPEN_PR_NOTE": note,
         "oldergroup": [
             {
                 "PR_GROUP": names.get(project, rows[0]["PR_PROJECT"]),
@@ -459,11 +471,11 @@ def scope_facts(listed: list[dict], verified: dict[str, dict]) -> dict:
             }
             for project, rows in groups.items()
         ],
-        "PR_SCOPE": "Counts only repositories the connected GitHub account can see.",
+        "PR_SCOPE": scope,
         "warnings": warnings,
     }
     if not verified:
-        return facts | {"OPEN_PR_NOTE": "", "PR_EMPTY": "No open pull requests found."}
+        return facts | {"PR_EMPTY": "No open pull requests found."}
     if remaining:
         kind = "older" if active else "open"
         facts["PR_OLDER"] = (
@@ -472,85 +484,19 @@ def scope_facts(listed: list[dict], verified: dict[str, dict]) -> dict:
     return facts
 
 
-def machine_facts(value: object) -> dict:
-    machines = read_list(value, "machines")
-    if not machines:
-        return {
-            "MACHINE_EMPTY": UNKNOWN if machines is None else "No connected machines."
-        }
-    optional = {
-        "online",
-        "cpu_percent",
-        "memory_free_gb",
-        "memory_total_gb",
-        "disk_free_gb",
-        "disk_total_gb",
-    }
-    rows = []
-    for index, machine in enumerate(machines):
-        path = f"machines[{index}]"
-        machine = read_object(machine, path, {"name"}, optional)
-        is_online = machine.get("online")
-        if is_online is not None and not isinstance(is_online, bool):
-            raise InputError(f"{path}.online: expected true, false or null")
-        readings = {}
-        if machine.get("cpu_percent") is not None:
-            load = read_number(machine["cpu_percent"], f"{path}.cpu_percent", 100)
-            is_high = load >= 80
-            readings = {
-                "MACHINE_CPU": f"{format_number(load)}% used"
-                + (" (high)" if is_high else ""),
-                "MACHINE_CPU_STATE_CLASS": "is-warning" if is_high else "is-normal",
-                "MACHINE_CPU_PERCENT": format_percent(load),
-            }
-        for kind in ("memory", "disk"):
-            if machine.get(f"{kind}_free_gb") is None:
-                continue
-            free = read_number(machine[f"{kind}_free_gb"], f"{path}.{kind}_free_gb")
-            readings |= share_facts(
-                f"MACHINE_{kind.upper()}",
-                free,
-                machine.get(f"{kind}_total_gb"),
-                f"{path}.{kind}_total_gb",
-            )
-        rows.append(
-            {
-                "MACHINE_NAME": read_text(machine["name"], f"{path}.name"),
-                "MACHINE_STATE_CLASS": "is-working" if is_online else "is-unknown",
-                "MACHINE_ONLINE": {True: "Online", False: "Offline"}.get(
-                    is_online, "Status not available"
-                ),
-                "MACHINE_READINGS" if readings else "MACHINE_NO_READINGS": (
-                    "Readings not available"
-                ),
-                **readings,
-            }
-        )
-    return {"machine": rows}
-
-
 def share_facts(field: str, left: Decimal, total_value: object, path: str) -> dict:
-    """Machine bars show use. An allowance bar shows the amount left."""
-    is_allowance = field == "COST_ALLOWANCE"
-    unit = " left" if is_allowance else " GB free"
     if total_value is None:
-        return {field: f"{format_number(left)}{unit}"}
+        return {field: f"{format_number(left)} left"}
     total = read_number(total_value, path)
     if total == 0 or left > total:
         raise InputError(f"{path}: is zero or smaller than the amount left")
-    available = f"{format_number(left)} of {format_number(total)}{unit}"
-    percent = format_percent(left if is_allowance else total - left, total)
     is_low = left * 4 <= total
-    facts = {
-        field: available if is_allowance else f"{percent}% used",
-        f"{field}_PERCENT": percent,
+    return {
+        field: f"{format_number(left)} of {format_number(total)} left"
+        + (" (low)" if is_low else ""),
+        f"{field}_PERCENT": format_percent(left, total),
         f"{field}_STATE_CLASS": "is-warning" if is_low else "is-normal",
     }
-    if is_low:
-        facts[field] += " (low)" if is_allowance else " (high)"
-    if not is_allowance:
-        facts[f"{field}_FREE"] = available
-    return facts
 
 
 def account_facts(value: object) -> dict:
@@ -684,15 +630,21 @@ def project_facts(
     return {"project": rows, "COST_PROJECTS": "Verified"}
 
 
-def payer_facts(value: object, path: str, snapshot_month: date | None) -> dict:
+def payer_facts(value: object, path: str, snapshot_date: date | None) -> dict:
     notes = {
-        "coverage": "COST_COVERAGE",
         "comparison": "COST_COMPARISON",
         "estimate": "COST_RANGE",
         "savings": "COST_SAVINGS",
         "warning": "COST_WARNING",
     }
-    optional = {"minutes_left", "minutes_total", "projects", *notes}
+    optional = {
+        "minutes_left",
+        "minutes_total",
+        "projects",
+        "coverage",
+        "verified_days",
+        *notes,
+    }
     payer = read_object(value, path, {"name", "currency", "months"}, optional)
     currency = read_text(payer["currency"], f"{path}.currency")
     if not re.fullmatch(r"[A-Z]{3}", currency):
@@ -700,12 +652,12 @@ def payer_facts(value: object, path: str, snapshot_month: date | None) -> dict:
     months = read_months(payer["months"], f"{path}.months")
     (prior_month, prior), (current_month, net) = months[-2:]
     scope = read_text(payer["name"], f"{path}.name")
-    if current_month != snapshot_month:
+    if snapshot_date is None or current_month != snapshot_date.replace(day=1):
         return {
             "COST_SCOPE": scope,
             "COST_NET": UNKNOWN,
             "COST_MONTHS_NOTE": "Billing data does not end in the snapshot's UTC month."
-            if snapshot_month
+            if snapshot_date
             else "The snapshot's UTC month could not be verified.",
         }
     facts = {
@@ -716,25 +668,40 @@ def payer_facts(value: object, path: str, snapshot_month: date | None) -> dict:
         "COST_PRIOR": format_amount(prior, currency),
         **month_facts(months, currency),
     }
-    for key, field in notes.items():
-        if payer.get(key) is not None:
-            facts[field] = read_text(payer[key], f"{path}.{key}")
+    verified_days = payer.get("verified_days")
+    if verified_days is not None:
+        verified_days = read_count(verified_days, f"{path}.verified_days")
     projects = project_facts(
         payer.get("projects"), f"{path}.projects", net, prior, currency
     )
-    if projects is None or net is None:
-        for key in ("comparison", "estimate", "savings", "warning"):
-            facts.pop(notes[key], None)
-        coverage = facts.get("COST_COVERAGE", "")
-        if projects is None and "breakdown" not in coverage.lower():
-            facts["COST_COVERAGE"] = (
-                f"{coverage} The project breakdown could not be reconciled with "
-                "GitHub's reported monthly net."
-            ).strip()
-    else:
+    coverage = ""
+    if payer.get("coverage") is not None:
+        coverage = read_text(payer["coverage"], f"{path}.coverage")
+    if projects is None:
+        facts["COST_COVERAGE"] = (
+            f"{coverage} The project breakdown could not be reconciled with "
+            "GitHub's reported monthly net."
+        ).strip()
+    elif coverage:
+        facts["COST_COVERAGE"] = coverage
+    elif verified_days is not None and verified_days != snapshot_date.day - 1:
+        facts["COST_COVERAGE"] = (
+            "Daily usage through yesterday UTC could not be verified."
+        )
+    elif net is not None:
         facts |= projects
-    if prior is None:
-        facts.pop("COST_COMPARISON", None)
+        if verified_days is not None:
+            if verified_days:
+                facts["COST_COVERAGE"] = (
+                    f"Complete through {current_month:%b} {verified_days} UTC."
+                )
+            if verified_days < 7:
+                del notes["estimate"]
+            if not verified_days or prior is None:
+                del notes["comparison"]
+            for key, field in notes.items():
+                if payer.get(key) is not None:
+                    facts[field] = read_text(payer[key], f"{path}.{key}")
     if payer.get("minutes_left") is not None:
         facts |= share_facts(
             "COST_ALLOWANCE",
@@ -758,15 +725,15 @@ def github_facts(value: object, snapshot_time: object) -> dict:
             else "No GitHub payers."
         }
     snapshot = read_moment(snapshot_time, "snapshot_time")
-    snapshot_month = None
+    snapshot_date = None
     if snapshot:
         try:
-            snapshot_month = snapshot.astimezone(timezone.utc).date().replace(day=1)
+            snapshot_date = snapshot.astimezone(timezone.utc).date()
         except OverflowError:
             raise InputError("snapshot_time: UTC date is out of range") from None
     return {
         "payer": [
-            payer_facts(payer, f"github[{index}]", snapshot_month)
+            payer_facts(payer, f"github[{index}]", snapshot_date)
             for index, payer in enumerate(payers)
         ]
     }
@@ -787,7 +754,6 @@ def build(
         "pulls",
         "github_owners",
         "github_pulls_approved",
-        "machines",
         "accounts",
         "github",
         "note",
@@ -801,7 +767,6 @@ def build(
             data["snapshot_time"], "snapshot_time", is_snapshot=True
         ),
         **need_facts(data.get("needs")),
-        **machine_facts(data.get("machines")),
     }
     if data.get("away_since") is not None:
         facts["AWAY_SINCE"] = read_away_time(data["away_since"], data["snapshot_time"])

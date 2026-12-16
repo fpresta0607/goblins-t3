@@ -19,157 +19,206 @@ Never add up or estimate daily figures to fill a month. Never add scripts or a r
 <style>
 :root {
   color-scheme: light dark;
-  --ink: var(--foreground, #162520);
-  --page: var(--background, #f4f8f6);
-  --paper: var(--card, #fff);
-  --rule: var(--border, #d9e2df);
-  --soft: color-mix(in oklab, var(--ink) 74%, var(--paper));
-  --bar: #0a8a5f;
-  --pine: #06704c;
-  --blue-ink: #235eb5;
-  --ochre: #8c4a08;
-  --rose: #b13542;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: var(--foreground, #e9f4ef);
-    --page: var(--background, #0d1315);
-    --paper: var(--card, #151d20);
-    --rule: var(--border, #324045);
-    --bar: #1fa877;
-    --pine: #5de3b0;
-    --blue-ink: #92baff;
-    --ochre: #ffbf75;
-    --rose: #ff989e;
-  }
+  --edge: color-mix(in oklab, var(--border) 60%, transparent);
+  --divider: color-mix(in oklab, var(--border) 50%, transparent);
+  --inset: 16px;
+  --small: calc(12.75rem / 14);
+  --compact: calc(6rem / 7);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  padding: 20px 20px 32px;
-  color: var(--ink);
-  background: var(--page);
   overflow-wrap: anywhere;
-  font: 14px/1.45 var(--font-sans, system-ui), sans-serif;
+  color: var(--foreground);
+  font: 1rem/1.4286 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
-main { max-width: 940px; margin: auto; }
 h1, h2, h3, p, ul, ol, dl, dd, pre { margin: 0; }
 ol, ul { list-style: none; padding: 0; }
-h1, h2 { letter-spacing: -.02em; line-height: 1.2; }
-h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 22px; }
-h1 img { width: 44px; height: 44px; }
-h2 { font-size: 17px; margin: 30px 0 10px; }
-h3, b, strong { font-size: inherit; font-weight: 620; }
-.quiet, small, dt { color: var(--soft); font-size: 13px; }
+h1, h2 { font-size: calc(8rem / 7); line-height: 1.5; font-weight: 600; }
+h1, .times, .spread { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+h1 img { width: 24px; height: 24px; }
+h2 { display: flex; align-items: center; min-height: 28px; margin: 20px 0 10px; padding-inline: var(--inset); }
+h3, b, strong, .metric, .project, .state { font-size: inherit; font-weight: 500; }
+.tiles .value { font-weight: 600; }
+.quiet, small, dt, .sample, .away, .account h3 {
+  color: var(--muted-foreground);
+  font-size: var(--small);
+  line-height: 1.3334;
+  font-weight: 400;
+}
 small { display: block; }
-.spread { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; }
-header.spread { align-items: center; margin-bottom: 18px; }
-.times { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.sample, .away { padding: 3px 8px; border-radius: 6px; font-size: 13px; font-weight: 580; color: var(--ochre); background: color-mix(in oklab, currentColor 10%, transparent); }
-.sample { color: var(--pine); letter-spacing: 0; }
-.panel, .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius, 12px); }
-.panel { padding: 0 16px; }
-.tile { padding: 14px 16px; min-width: 0; }
-.row { padding: 12px 0; }
-.row + .row { border-top: 1px solid var(--rule); }
-.metric { font-size: 15px; font-weight: 620; margin-bottom: 10px; }
+.spread { justify-content: space-between; }
+header.spread { gap: 6px 16px; }
+.times { gap: 4px 12px; }
+.times .quiet { color: var(--foreground); font-weight: 500; }
+.away, .warning, .meter.is-warning b { color: var(--warning-foreground); }
 
-.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
-.value { display: block; font-size: 26px; line-height: 1.2; letter-spacing: -.02em; margin: 2px 0 4px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 12px; padding: 4px var(--inset); }
+.tiles .tile { display: flex; flex-direction: column; gap: 2px; }
+.value { font-size: calc(8rem / 7); line-height: 1.5; }
 
-.bar { display: block; width: 100%; height: 8px; border-radius: 4px; }
-.bar rect { rx: 4px; }
-.fill { fill: var(--bar); }
-.track { fill: color-mix(in oklab, var(--bar) 18%, var(--paper)); }
-.meter { display: grid; gap: 5px; align-content: start; font-variant-numeric: tabular-nums; }
+.panel, .payers .tile {
+  border: 1px solid var(--edge);
+  border-radius: calc(var(--radius) + 4px);
+}
+ol.panel { background: color-mix(in oklab, var(--card) 70%, transparent); }
+.row, .payers .tile { padding: 12px var(--inset); }
+.row + .row, .accounts + .gap, details, .older section { border-top: 1px solid var(--divider); }
+.ask { gap: 4px; }
+.project { display: block; font-size: calc(14.5rem / 14); line-height: calc(10rem / 7); letter-spacing: 0.01em; }
+.ask strong {
+  color: var(--muted-foreground);
+  font-size: var(--small);
+  line-height: calc(9rem / 7);
+  font-weight: 400;
+}
 
-.meter.is-warning { --bar: var(--ochre); }
-.meter.is-warning b { color: var(--ochre); }
+.ask, .accounts, .pull, .account ul, .meter, .payers { display: grid; grid-template-columns: minmax(0, 1fr); }
+.limits { padding-inline: var(--inset); }
+.accounts { gap: 8px; margin-bottom: 8px; }
+.account, ul.panel { container-type: inline-size; }
+.account ul { margin-top: 4px; grid-template-columns: 9.25rem minmax(6.25rem, 1fr) minmax(0, 10rem); gap: 2px 12px; }
+.meter { align-items: center; align-content: center; gap: 4px 16px; font-size: var(--small); line-height: 1.3334; }
+.account .meter { grid-column: 1/-1; grid-template-columns: subgrid; column-gap: inherit; min-height: 24px; }
+.account .meter small, .meter b { margin-inline-start: auto; text-align: end; }
+.account .meter small { font-size: var(--compact); text-wrap: balance; }
+.account .spread { column-gap: 8px; }
+.account .spread span, .allowance .spread span { color: var(--muted-foreground); }
+.limits > .quiet { padding-top: 12px; }
+.bar, .months svg { display: block; width: 100%; height: 8px; }
+.account .bar, .allowance .bar { height: 12px; }
+.bar rect { rx: 6px; }
+.track { fill: var(--muted); stroke: var(--border); }
+.account .track { fill: color-mix(in oklab, var(--border) 35%, var(--muted)); stroke: none; }
+.fill { fill: var(--foreground); }
+.meter.is-warning .fill { fill: var(--warning-foreground); }
 
-.state { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; font-weight: 580; }
-.state::before { content: ""; width: 8px; height: 8px; flex: none; background: currentColor; border-radius: 50%; }
-.is-waiting::before { border-radius: 0; transform: rotate(45deg) scale(.85); }
-.is-failed::before { border-radius: 0; }
-.state.is-unknown::before { background: transparent; border: 1.5px solid; }
-.is-match::before { content: "\2713"; width: auto; height: auto; background: none; line-height: 1; }
-.is-working, .is-match { color: var(--pine); }
-.is-waiting { color: var(--ochre); }
-.is-failed { color: var(--rose); }
-.is-unknown { color: var(--soft); }
-
-details { border-top: 1px solid var(--rule); margin-top: 12px; }
-summary { display: flex; align-items: center; gap: 4px 10px; min-height: 44px; cursor: pointer; font-weight: 560; list-style: none; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 3px auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.tile > details:last-child { margin-bottom: -10px; }
-details[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px; }
-summary:focus-visible, a:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; border-radius: 4px; }
-a { color: var(--blue-ink); text-underline-offset: 2px; }
-
-.ask { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 2px 16px; align-items: baseline; }
-.project, .older h3 { color: var(--ink); font-size: 15px; font-weight: 650; }
-.ask strong, .pull strong { font-weight: 450; }
-
-.accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; }
-.accounts li { margin-top: 10px; }
-.accounts + .gap { margin-top: 16px; }
-.payers { display: grid; gap: 10px; margin-top: 10px; }
-.month { margin-top: 14px; }
-.months { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; gap: 6px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.payers { gap: 12px; }
+.limits + .payers { margin-top: 12px; }
+.costs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; }
+.costs > :not(.metric, .value) { grid-column: 1/-1; }
+.costs .value { margin-inline-start: 12px; text-align: end; }
+.month, .warning, .allowance, details { margin-top: 12px; }
+.months { display: grid; grid-template-columns: auto minmax(24px, 1fr) auto; gap: 4px 12px; font-size: var(--small); line-height: 1.3334; }
 .months li { display: grid; grid-template-columns: subgrid; grid-column: 1/-1; align-items: center; }
-.months b { grid-column: 3; text-align: right; }
-.months svg { display: block; width: 100%; height: 12px; border-left: 1px solid var(--soft); }
-.months li:not(:last-child) .fill { fill: color-mix(in oklab, var(--ink) 50%, var(--paper)); }
-.month small { margin-top: 6px; }
-.allowance { margin-top: 14px; }
-.warning { margin-top: 12px; }
-.usage { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.usage caption { text-align: left; padding-bottom: 6px; color: var(--soft); }
-.usage th, .usage td { text-align: right; vertical-align: top; padding: 7px 0 7px 8px; }
+.months b { grid-column: 3; text-align: end; }
+.months li:not(:last-child) { color: var(--muted-foreground); }
+.months li:not(:last-child) .fill { fill: var(--muted-foreground); }
+.month small { margin-top: 8px; }
+.coverage { margin-top: 4px; }
+.usage { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--small); }
+.usage caption { text-align: left; padding-bottom: 4px; color: var(--muted-foreground); }
+.usage th, .usage td { text-align: right; vertical-align: top; padding: 8px 0 8px 8px; }
 .usage th:first-child { text-align: left; padding-left: 0; }
 .usage tbody th { font-weight: 400; }
-.usage tr { border-bottom: 1px solid var(--rule); }
-.usage tfoot { font-weight: 620; }
-.coverage { margin-top: 6px; }
-.usage + .facts { margin-top: 10px; }
-.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; }
+.usage tr { border-bottom: 1px solid var(--divider); }
+.usage tfoot { font-weight: 500; }
+.usage + .facts { margin-top: 12px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
 
-.pull .project { display: block; }
-.pull { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 290px); gap: 8px 24px; }
-
-.pull a { display: inline-block; padding: 8px 0; margin: -8px 0; }
-.scope { margin-top: 8px; }
-.older { padding: 0; }
-.older details { border: 0; margin: 0; }
-.older section { padding: 8px 0 10px; border-top: 1px solid var(--rule); }
-.older li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 14px; align-items: center; }
-.older a { display: flex; align-items: center; min-height: 44px; padding: 8px 0; }
-
-.machine { display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr)); gap: 12px 20px; }
-.machine > small { grid-column: 2/-1; }
-@media (min-width: 701px) {
-  .machine .spread { display: grid; gap: 2px; }
+ul.panel { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+ul.panel > li { grid-column: 1/-1; }
+.pull { gap: 2px 8px; padding-block: 8px; }
+.pull > div:first-child { display: contents; }
+.pull .project { grid-column: 1/-1; color: var(--muted-foreground); font-size: var(--small); font-weight: 400; }
+.pull:has(.identity) { grid-template-columns: subgrid; }
+.identity { grid-row: 2/4; }
+.identity > * {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-top: 2px;
+  color: var(--muted-foreground);
+  font: var(--compact)/1.3334 var(--font-mono);
+  text-decoration: none;
+}
+.identity > a:is(:hover, :focus-visible) { color: var(--info-foreground); text-decoration: underline; }
+.identity > *::before {
+  content: "" / "Open PR ";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  clip-path: path(evenodd, "M4 5.8a2.5 2.5 0 1 0-1.4 0v7.7H4ZM3.3 2.2a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 1 1 0-2.4M10 1 7 4l3 3 1-1-1.3-1.3h1.5q1 0 1 1v4.5a2.5 2.5 0 1 0 1.4 0V5.7q0-2.4-2.4-2.4H9.7L11 2ZM12.9 11.4a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 1 1 0-2.4");
+}
+.pull strong { font-size: calc(15rem / 14); line-height: calc(10rem / 7); font-weight: 400; }
+.pull .meter { grid-template-columns: 5.25rem minmax(0, 1fr) 15%; gap: 4px 8px; min-height: 20px; }
+.pull .spread { display: contents; }
+.state:only-child { grid-column: 1/-1; }
+.pull .bar { height: 3px; }
+.pull .bar rect { rx: 1.5px; }
+.pull .fill { fill: var(--muted-foreground); }
+.state { display: inline-flex; position: relative; align-items: center; gap: 8px; }
+.state::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--muted-foreground);
+  border-radius: 50%;
+}
+.is-match::before { border-color: var(--success-foreground); }
+.is-failed::before { border-color: var(--destructive); }
+.is-waiting::before { border-color: var(--warning); border-right-color: transparent; transform: rotate(-45deg); }
+.is-unknown::before { border-style: dashed; }
+.is-match::after, .is-failed::after { content: ""; position: absolute; left: 7px; top: 50%; }
+.is-match::after {
+  width: 3px;
+  height: 6px;
+  border: solid var(--success-foreground);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-50%, -60%) rotate(45deg);
+}
+@media (prefers-color-scheme: dark) {
+  .is-match::before, .is-match::after { border-color: var(--success); }
+}
+.is-failed::after {
+  width: 7px;
+  height: 7px;
+  background: var(--destructive);
+  clip-path: polygon(0 40%, 40% 40%, 40% 0, 60% 0, 60% 40%, 100% 40%, 100% 60%, 60% 60%, 60% 100%, 40% 100%, 40% 60%, 0 60%);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
-footer { margin-top: 24px; }
-pre { white-space: pre-wrap; font: 13px/1.55 var(--font-mono, monospace); padding-bottom: 12px; }
+summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 500; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 3px auto; border: solid var(--muted-foreground); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+details[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+summary:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: calc(var(--radius) - 4px); }
+a { color: var(--info-foreground); text-underline-offset: 2px; }
+.older a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+.older { padding-block: 0; }
+.older details { border: 0; margin: 0; }
+.older section { padding: 8px 0; }
+.older li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; min-height: 44px; }
+.scope { margin: 8px var(--inset) 0; }
+footer { margin-top: 16px; }
+pre { white-space: pre-wrap; font: var(--compact)/1.5 var(--font-mono); padding-bottom: 12px; }
+@container (max-width: 25rem) {
+  .pull .meter { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  body { padding: 16px 16px 32px; }
-  h2 { margin-top: 26px; }
-  .tile { padding: 12px 14px; }
-  .panel { padding: 0 14px; }
-  .value { font-size: clamp(18px, 5.6vw, 23px); }
-  .ask, .accounts, .pull { grid-template-columns: minmax(0, 1fr); }
-  .machine { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .machine > small { grid-column: 1; }
+  :root { --inset: 12px; }
+  .limits { --inset: 4px; }
+  .account ul { grid-template-columns: 9.125rem minmax(6.25rem, 1fr) minmax(0, 9.625rem); column-gap: 8px; }
+  .account .meter small { letter-spacing: -0.01em; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .facts dd + dt { margin-top: 8px; }
+}
+@container (max-width: 24.5rem) {
+  .account ul { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  .account .meter small { margin-inline-start: 0; text-align: start; }
 }
 @media (forced-colors: active) {
-  .fill { fill: CanvasText; }
-  .track { fill: Canvas; stroke: CanvasText; }
-  .state::before { forced-color-adjust: none; }
+  .fill, .months li:not(:last-child) .fill, .pull .fill, .meter.is-warning .fill { fill: CanvasText; }
+  .track, .account .track { fill: Canvas; stroke: CanvasText; }
+  .state::before, .state::after { forced-color-adjust: none; }
 }
 @media print {
-  body { background: none; }
   .tile, .row { break-inside: avoid; }
 }
 </style>
@@ -284,7 +333,7 @@ pre { white-space: pre-wrap; font: 13px/1.55 var(--font-mono, monospace); paddin
   <ul class="panel" aria-label="Open pull requests">
     <!-- repeat pull: start -->
     <li class="row pull">
-      <div><span class="project">{{PR_PROJECT}}</span><strong>{{PR_TITLE}}</strong><!-- when PR_URL: start --><small><a href="{{PR_URL}}" target="_blank" rel="noopener noreferrer">Open PR {{PR_NUMBER}}</a></small><!-- when PR_URL: end --></div>
+      <div><span class="project">{{PR_PROJECT}}</span><!-- when PR_URL: start --><small class="identity"><a href="{{PR_URL}}" title="Open pull request" target="_blank" rel="noopener noreferrer">#{{PR_NUMBER}}</a></small><!-- when PR_URL: end --><strong>{{PR_TITLE}}</strong></div>
       <div class="meter">
         <div class="spread"><span class="state {{PR_STATE_CLASS}}">{{PR_STATE}}</span><!-- when PR_CHECKS: start --><span class="quiet">{{PR_CHECKS}}</span><!-- when PR_CHECKS: end --></div>
         <!-- when PR_PASSED_PERCENT: start --><svg class="bar" role="img"><title>{{PR_TITLE}} checks: {{PR_CHECKS}}</title><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{PR_PASSED_PERCENT}}%" height="100%"/></svg><!-- when PR_PASSED_PERCENT: end -->
@@ -311,36 +360,6 @@ pre { white-space: pre-wrap; font: 13px/1.55 var(--font-mono, monospace); paddin
     <!-- when PR_EMPTY: start --><li class="row quiet">{{PR_EMPTY}}</li><!-- when PR_EMPTY: end -->
   </ul>
   <!-- when PR_SCOPE: start --><p class="quiet scope">{{PR_SCOPE}}</p><!-- when PR_SCOPE: end -->
-
-  <h2>Diagnostics</h2>
-  <ul class="panel" aria-label="Machines">
-    <!-- repeat machine: start -->
-    <li class="row machine">
-      <div>
-        <h3>{{MACHINE_NAME}}</h3>
-        <span class="state {{MACHINE_STATE_CLASS}}">{{MACHINE_ONLINE}}</span>
-      </div>
-      <!-- when MACHINE_NO_READINGS: start --><small>{{MACHINE_NO_READINGS}}</small><!-- when MACHINE_NO_READINGS: end -->
-      <!-- when MACHINE_READINGS: start -->
-      <div class="meter {{MACHINE_CPU_STATE_CLASS}}">
-        <div class="spread"><span class="quiet">CPU</span><b>{{MACHINE_CPU}}</b></div>
-        <!-- when MACHINE_CPU_PERCENT: start --><svg class="bar" role="img"><title>{{MACHINE_NAME}} CPU: {{MACHINE_CPU}}</title><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{MACHINE_CPU_PERCENT}}%" height="100%"/></svg><!-- when MACHINE_CPU_PERCENT: end -->
-      </div>
-      <div class="meter {{MACHINE_MEMORY_STATE_CLASS}}">
-        <div class="spread"><span class="quiet">Memory</span><b>{{MACHINE_MEMORY}}</b></div>
-        <!-- when MACHINE_MEMORY_PERCENT: start --><svg class="bar" role="img"><title>{{MACHINE_NAME}} memory: {{MACHINE_MEMORY}}, {{MACHINE_MEMORY_FREE}}</title><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{MACHINE_MEMORY_PERCENT}}%" height="100%"/></svg><!-- when MACHINE_MEMORY_PERCENT: end -->
-        <!-- when MACHINE_MEMORY_FREE: start --><small>{{MACHINE_MEMORY_FREE}}</small><!-- when MACHINE_MEMORY_FREE: end -->
-      </div>
-      <div class="meter {{MACHINE_DISK_STATE_CLASS}}">
-        <div class="spread"><span class="quiet">Disk</span><b>{{MACHINE_DISK}}</b></div>
-        <!-- when MACHINE_DISK_PERCENT: start --><svg class="bar" role="img"><title>{{MACHINE_NAME}} disk: {{MACHINE_DISK}}, {{MACHINE_DISK_FREE}}</title><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{MACHINE_DISK_PERCENT}}%" height="100%"/></svg><!-- when MACHINE_DISK_PERCENT: end -->
-        <!-- when MACHINE_DISK_FREE: start --><small>{{MACHINE_DISK_FREE}}</small><!-- when MACHINE_DISK_FREE: end -->
-      </div>
-      <!-- when MACHINE_READINGS: end -->
-    </li>
-    <!-- repeat machine: end -->
-    <!-- when MACHINE_EMPTY: start --><li class="row quiet">{{MACHINE_EMPTY}}</li><!-- when MACHINE_EMPTY: end -->
-  </ul>
 
   <footer>
     <!-- when COVERAGE_NOTE: start --><p class="quiet">{{COVERAGE_NOTE}}</p><!-- when COVERAGE_NOTE: end -->

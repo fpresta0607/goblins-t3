@@ -13,8 +13,11 @@ With a verified private inbox, managers send every decision you need to make the
 
 The [one-line commands](README.md#install) download the 0.2.4 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
-If a download is interrupted, stop and use a fresh, complete copy.
+On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
+Look for `Verified the installed files.` or a message that Goblins is already up to date.
+A shell can return success even when the download failed.
+If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
 Use the verified **0.2.4** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
@@ -252,7 +255,6 @@ The count covers repositories visible to that account.
 Open the older pull requests to see the rest by project.
 If a search is incomplete, a dash and a short explanation replace the count.
 You can opt into account limits and GitHub costs separately.
-Diagnostics show machine availability and how much CPU, memory and disk each machine is using.
 The timestamp and coverage note tell you how current and complete the evidence is.
 Only your verified private Global CEO chat displays this view.
 Requests elsewhere go to that chat and return a link.
@@ -372,8 +374,10 @@ Use `python -B install.py install --preview --details` to list tools and planned
 
 ### Preview and install
 
+To inspect the release before running anything, download `goblins-0.2.4.zip` and `goblins-0.2.4.zip.sha256` from the [0.2.4 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
+Stop if the values differ or you cannot verify the source.
 Read [install.py](install.py) and the core files first.
 Back up existing files and the private `~/.goblins-install.json` receipt, which tracks managed files, checksums and previous content.
 On macOS and Linux, new and rewritten receipts grant access only to the owner.
@@ -462,9 +466,6 @@ If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to 
 Run the [install command](README.md#install) again for a managed upgrade.
 The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.4 folder.
 A download URL that names an older release still downloads that version.
-On macOS and Linux, replace any saved `curl ... | bash` command with the current install command.
-The old pipeline can report success when the first download fails.
-The current command waits for a successful, nonempty download before starting Bash.
 An upgrade from a complete earlier bundle asks before adding the AFK shortcut.
 If you selected only some companions, the installer keeps that selection.
 If setup recognizes an exact copy of the earlier AFK prototype, it names the affected locations and asks before replacing it.
@@ -848,10 +849,11 @@ Before publishing, check the exact website install commands and the older public
    Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
    Confirm the clean repeat prints one line and changes nothing.
-   Check that failed PowerShell commands return a failure status without adding an exit command to the pipeline.
-   Run the macOS and Linux command with default shell settings.
-   Simulate a failed first download with no bytes, a partial script and a complete script, then a successful but empty response.
-   Each must return a nonzero status without running the script or changing the profile.
+   Check that installer errors return a failure status without adding an exit command to the PowerShell pipeline.
+   Run the exact website command with default shell settings, including `zsh` and `zsh -i` on macOS for a fresh install, repeat and interrupted download.
+   Confirm a failed transfer shows the download error and a script cut inside its outer group never starts the installer.
+   Empty or incomplete responses must leave the profile unchanged and never claim success.
+   Check that a piped Bash install without a terminal stops with one clear message.
 3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.
    Check all five links immediately after rollback, before removal.
    Test an unselected provider with a differently named link to a managed skill and a skipped provider with a linked custom skills folder.

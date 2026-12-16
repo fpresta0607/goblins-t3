@@ -237,7 +237,6 @@ class PackageTests(unittest.TestCase):
             "LIMIT_LEFT",
             "OPEN_PR_COUNT",
             "PR_CHECKS",
-            "MACHINE_NAME",
             "PLAIN_TEXT_SUMMARY",
         ):
             self.assertIn("{{" + field + "}}", template)

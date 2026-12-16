@@ -1,7 +1,9 @@
-"""Interrupt installer operations in disposable profiles without sending signals."""
+"""Interrupt installer operations in disposable profiles."""
 
+import builtins
 import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -76,6 +78,15 @@ class InterruptTests(unittest.TestCase):
 
     def check_adoption(self, command, original):
         prior = self.snapshot()
+        companion = self.home / ".agents/skills/ask-matt/SKILL.md"
+        targets = (companion, self.receipt) if command == "install" else (companion,)
+        for target in targets:
+            for step in ("identity", "write", "before publish", "after publish"):
+                for failure in (KeyboardInterrupt, OSError):
+                    with self.subTest(target=target, step=step, failure=failure):
+                        self.check_new_file_failure(command, target, step, failure)
+                        self.assertEqual(self.snapshot(), prior)
+
         write = install.write_change
         read = Path.read_bytes
 
@@ -109,11 +120,82 @@ class InterruptTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), prior)
 
         self.run_setup(command, *ESSENTIALS)
+        self.run_setup(*ESSENTIALS, "--verify")
         records = json.loads(self.receipt.read_bytes())["files"]
+        self.assertIn(companion.relative_to(self.home).as_posix(), records)
         key = self.afk.relative_to(self.home).as_posix()
         self.assertEqual(records[key]["prior"].encode(), PROTOTYPE)
         self.run_setup("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
+
+    def check_new_file_failure(self, command, target, step, failure):
+        write = install.write_change
+        publish = os.rename if os.name == "nt" else os.link
+        opener = builtins if os.name == "posix" and target == self.receipt else Path
+        open_file = opener.open
+        fstat = os.fstat
+        hits = []
+
+        def fail():
+            hits.append(step)
+            raise failure("Simulated write failure")
+
+        def interrupt_identity(descriptor):
+            info = fstat(descriptor)
+            if stat.S_ISREG(info.st_mode):
+                self.assertFalse(target.exists())
+                fail()
+            return info
+
+        def partial_open(path, mode, *args, **kwargs):
+            file = open_file(path, mode, *args, **kwargs)
+            if mode == "xb":
+                original_write = file.write
+
+                def partial_write(data):
+                    original_write(data[:2])
+                    file.flush()
+                    self.assertFalse(target.exists())
+                    fail()
+
+                file.write = partial_write
+            return file
+
+        def interrupt_publish(source, destination):
+            self.assertEqual(destination, target)
+            self.assertFalse(target.exists())
+            self.assertEqual(source.read_bytes(), expected)
+            if step == "before publish":
+                fail()
+            publish(source, destination)
+            self.assertEqual(target.read_bytes(), expected)
+            fail()
+
+        def interrupt(path, before, after, linked_file):
+            nonlocal expected
+            if path != target or before is not None:
+                return write(path, before, after, linked_file)
+            expected = after
+            if step == "identity":
+                fault = patch.object(os, "fstat", interrupt_identity)
+            elif step == "write":
+                fault = patch.object(opener, "open", partial_open)
+            else:
+                fault = patch.object(os, publish.__name__, interrupt_publish)
+            with fault:
+                write(path, before, after, linked_file)
+
+        expected = None
+        message = "Interrupted.*rolled back"
+        if failure is OSError:
+            message = (
+                "setup receipt.*rolled back"
+                if target == self.receipt
+                else "Simulated write failure"
+            )
+        with patch.object(install, "write_change", interrupt):
+            self.run_setup(command, *ESSENTIALS, error=message)
+        self.assertEqual(hits, [step])
 
     def test_partial_writes_preserve_hardlinks_and_unrelated_edits(self):
         original = self.snapshot()
@@ -128,9 +210,9 @@ class InterruptTests(unittest.TestCase):
                 def interrupt(data):
                     file.write = write
                     write(data[:2])
-                    if path == edited:
-                        file.close()
-                        path.write_bytes(b"Later edit")
+                    hits.append(path.name)
+                    if path.name == edited.name:
+                        edited.write_bytes(b"Later edit")
                     raise KeyboardInterrupt
 
                 file.write = interrupt
@@ -141,13 +223,67 @@ class InterruptTests(unittest.TestCase):
             (self.rules, (self.rules, self.alias), "Interrupted"),
             (edited, (), "Could not verify rollback"),
         ):
+            hits = []
             plan = {path: (original.get(path), b"Replacement")}
             with self.subTest(path=path), patch.object(Path, "open", interrupt_open):
                 with self.assertRaisesRegex(install.SetupFailure, message):
                     install.apply_changes(self.home, plan, aliases=aliases)
+                self.assertEqual(hits, [path.name])
                 if path == edited:
                     original[path] = b"Later edit"
                 self.assertEqual(self.snapshot(), original)
+
+    def test_rollback_preserves_concurrent_creations_even_with_identical_bytes(self):
+        path = self.home / "new"
+        planned = b"Replacement"
+        publish = os.rename if os.name == "nt" else os.link
+        read = Path.read_bytes
+
+        def change():
+            if phase in ("replace", "replace during rollback"):
+                path.unlink()
+            path.write_bytes(content)
+            changes.append(phase)
+
+        def change_after_read(file):
+            data = read(file)
+            if file == path and "rollback" in phase and not changes:
+                change()
+            return data
+
+        def race(source, destination):
+            if phase == "before publish":
+                change()
+                return publish(source, destination)
+            publish(source, destination)
+            if phase in ("replace", "edit"):
+                change()
+            raise KeyboardInterrupt
+
+        original = self.snapshot()
+        for phase, content in (
+            ("before publish", b""),
+            ("before publish", planned),
+            ("replace", b""),
+            ("replace", planned),
+            ("edit", b""),
+            ("edit", b"Later edit"),
+            ("replace during rollback", planned),
+            ("edit during rollback", b"Later edit"),
+        ):
+            changes = []
+            with (
+                self.subTest(phase=phase, content=content),
+                patch.object(os, publish.__name__, race),
+                patch.object(Path, "read_bytes", change_after_read),
+            ):
+                with self.assertRaisesRegex(
+                    install.SetupFailure, "Could not verify rollback"
+                ):
+                    install.apply_changes(self.home, {path: (None, planned)})
+                self.assertEqual(changes, [phase])
+                self.assertEqual(self.snapshot(), original | {path: content})
+                path.unlink()
 
     def test_receipt_error_reports_whether_rollback_finished(self):
         original = self.snapshot()
