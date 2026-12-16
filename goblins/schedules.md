@@ -19,6 +19,36 @@ Keep the briefing private and read-only.
 Only with a separate current opt-in, follow [Optional GitHub costs](inbox.md#optional-github-costs) in the verified private inbox.
 Keep limits and payer details out of schedule prompts and never add a billing schedule.
 
+### Daily release notice
+
+Only in the existing approved daily briefing, use its private thread as the record across fresh sessions.
+Before going online, check `t3_thread_read` activity and `recentRuns` for the owner's local day, including failed runs and any attempt in this run.
+Exclude the current run's start when looking for an earlier attempt.
+Use the first match in each table.
+Never add or change a schedule, write a file, prompt or install for a notice.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Outside the approved daily briefing | Skip | No automatic check on setup, startup, ordinary briefings, monitors or other wakes. |
+| Private record unavailable | Skip | Stay quiet if privacy, binding, time zone or history is uncertain. |
+| Earlier attempt today | Skip | Count the first daily run even if interrupted or retried. |
+| Public read unavailable | Skip | Stay offline for local-only work or if anonymous access is unavailable. |
+| First run today | Check | Use only the [release check](setup.md#check-for-updates) once. |
+
+For a newer release, look for a notice for that release in prior private briefings, inbox deliveries and all pages of `t3_queue` with `action: "list"`.
+Ignore unrelated mentions of the version, such as a project's dependency list.
+
+| Result | Action | Next step |
+| --- | --- | --- |
+| Check failed | Skip | Continue the briefing silently on any error, unknown version or missing release assets. |
+| Current or ahead | Skip | Omit the line unless the public version is newer than the installed release. |
+| Already mentioned or queued | Skip | Count a queued briefing as sent, even on a later day. |
+| Delivery uncertain | Skip | Withhold the line until reconciled, including on a retry. |
+| Unsafe or missing summary | Skip | Omit the notice if the main change cannot be stated safely. |
+| Newer stable release | Mention | Include the version, main change and invitation below in one line of the normal summary once per version. |
+
+For example, “Goblins 0.2.4 adds update notices to daily briefings - say Update Goblins to install it.”
+
 ## Optional schedules
 
 Configure each only on explicit request from the verified private inbox, normally under **No project**.
@@ -40,7 +70,7 @@ Check run status and destination before treating a busy or queued run as missed.
 
 - **Daily briefing.** For a new briefing use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true` and a `fixed_time` schedule at the owner's chosen time.
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
-  Include the read-only instructions above and send one short summary to the verified private inbox under the reporting rules.
+  Include the read-only briefing and daily release notice rules above and send one short summary to the verified private inbox under the reporting rules.
   Keep billing reads and display in the inbox only.
 - **15-minute changes-only monitor.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
@@ -81,8 +111,19 @@ Report that check as pending until observed.
 > Check each child's `status` and `waitingForInput` in thread list metadata against manager evidence.
 > Never read a child's final result or acknowledge its delivery.
 > Where available, check workflow steps and gates with `t3 workflow list`, `show` and `questions`, and use `pull_request_read` to check PR status and reviews against the current commit.
-> Never infer completion from missing evidence.
-> Check active work, native watches, scheduled retries and planned waits before treating a failure as unresolved.
+> Compare the inbox's list of approved unfinished work with each manager's latest report, including items missing from either side.
+> Check each manager's private checklist against the latest results for that revision, worker activity, retries, pending deliveries and approvals.
+> Apply the first matching row per item.
+>
+> | Evidence | Action | Treatment |
+> | --- | --- | --- |
+> | Verified completion | Reconcile | Disregard stale listings without a stall or resend, keeping any unreported outcome for normal reporting. |
+> | Uncertain evidence | Hold | Record the gap locally without inferring completion or a stall. |
+> | Active worker | Skip | Leave the assignment with that worker. |
+> | Dependency, approval or watch pending | Wait | Respect the verified gate and its release condition. |
+> | Retry or delivery pending | Wait | Leave the existing attempt in place. |
+> | Approved, ready and unowned | Report | Include the stall once as a blocker in the inbox report below. |
+>
 > Skip updates already handled or queued for the inbox and never take over a watch or start another monitor.
 > While the owner is away, keep reporting missed decisions to the same private inbox for reconciliation, never calling selectors or asking the owner questions.
 > For previously unreported manager decisions (routine or consequential), missed material failures, blockers, requested outcomes or recoveries only, send one consolidated `t3_thread_send` with `mode: "auto"` to the verified inbox.

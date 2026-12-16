@@ -59,9 +59,9 @@ RELEASE_RULES = {
     "7cc581627cc2bf29f3935918852c4e0ecd393272a0f485c4c4ab63aeef31bf04",
     "7409fa3313ed50eae30b6964333f70b6d10b918b9bdab5948b1025ffde7b77e6",
 }
-
-
+AFK_FILE = "afk/SKILL.md"
 ESSENTIALS = {
+    "goblins": ["afk"],
     "pocock": [
         "ask-matt",
         "grilling",
@@ -113,10 +113,13 @@ EXTRAS = {
     "tstack": ["catch-up", "file-pr", "leaving-pr-comments", "modernize"],
 }
 RECEIPT = ".goblins-install.json"
+ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
 REFERENCE_FILES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
-CORE_FILES = (*PREVIOUS_FILES, *REFERENCE_FILES)
+PREVIOUS_CORE = (*PREVIOUS_FILES, *REFERENCE_FILES)
+DASHBOARD_FILES = ("fill_status.py", "github_pulls.py")
+CORE_FILES = (*PREVIOUS_CORE, *DASHBOARD_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -173,7 +176,8 @@ def read_package(root, *, allow_legacy=False):
     checked_path(Path(absolute.anchor), absolute, directory=True)
     names = {p.name for p in folder.iterdir()}
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
-    if not is_legacy and names != set(CORE_FILES):
+    is_previous = allow_legacy and names == set(PREVIOUS_CORE)
+    if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
     files = {}
     for name in sorted(names):
@@ -185,6 +189,15 @@ def read_package(root, *, allow_legacy=False):
             else path.read_text(encoding="utf-8").encode()
         )
     skill = files["SKILL.md"].decode()
+    if is_previous and not has_previous_core(files["SKILL.md"]):
+        raise ValueError("Missing dashboard helpers in goblins/")
+    for name in names.intersection(DASHBOARD_FILES):
+        if not files[name].strip():
+            raise ValueError(f"Incomplete {name}")
+        try:
+            compile(files[name].decode(), name, "exec")
+        except SyntaxError:
+            raise ValueError(f"Incomplete {name}") from None
     if (
         not skill.startswith("---\nname: goblins\ndescription: ")
         or not skill.partition("\n---\n")[2].strip()
@@ -267,9 +280,22 @@ def check_write(home, path, *, linked=False):
 
 
 def write_change(path, before, after, linked_file=None):
+    if before is None:
+        # New files supply their identity for rollback.
+        record_creation, linked_file = linked_file, None
     info = checked_path(Path(path.anchor), path, linked=bool(linked_file))
     if (path.read_bytes() if info else None) != before:
         raise ValueError(f"Destination changed during setup: {path}")
+    is_private = os.name == "posix" and path.name == RECEIPT
+
+    def create(destination):
+        if is_private:
+            mode = info.st_mode & 0o600 if info else 0o600
+            return open(
+                destination, "xb", opener=lambda name, flags: os.open(name, flags, mode)
+            )
+        return destination.open("xb")
+
     if linked_file:
         # Atomic replacement would split the verified instruction links.
         with path.open("r+b") as file:
@@ -287,29 +313,68 @@ def write_change(path, before, after, linked_file=None):
                     raise OSError("Incomplete write")
                 file.truncate()
                 file.flush()
-            except Exception:
+            except (Exception, KeyboardInterrupt):
                 file.seek(0)
                 file.write(before)
                 file.truncate()
                 file.flush()
                 raise
-    elif before is None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        file = path.open("xb")
-        try:
-            with file:
-                file.write(after)
-        except Exception:
-            path.unlink()
-            raise
     elif after is None:
         path.unlink()
     else:
-        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
-            staged = Path(directory) / path.name
-            staged.write_bytes(after)
-            staged.chmod(info.st_mode & 0o777)
-            staged.replace(path)
+        if before is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        directory = directory_info = None
+        file = staged_info = None
+
+        def remove_stage():
+            if directory is None:
+                return
+            try:
+                identity = staged_info
+                if file is not None and not file.closed:
+                    # An interrupt can precede the first identity check.
+                    with file:
+                        identity = os.stat(file.fileno())
+                current = checked_path(Path(path.anchor), directory, directory=True)
+                if current is None:
+                    return
+                if directory_info and not os.path.samestat(current, directory_info):
+                    raise ValueError("Staging directory changed.")
+                entry = identity and checked_path(directory, staged, linked=True)
+                if entry:
+                    if not os.path.samestat(entry, identity):
+                        raise ValueError("Staging file changed.")
+                    staged.unlink()
+                directory.rmdir()
+            except (OSError, ValueError) as error:
+                raise SetupFailure(ROLLBACK_FAILURE) from error
+
+        with ExitStack() as recovery:
+            recovery.callback(remove_stage)
+            directory = Path(tempfile.mkdtemp(dir=path.parent))
+            directory_info = directory.lstat()
+            staged = directory / path.name
+            file = create(staged)
+            staged_info = os.fstat(file.fileno())
+            with file:
+                if before is None and record_creation:
+                    record_creation(path, file, staged_info)
+                if file.write(after) != len(after):
+                    raise OSError("Incomplete write")
+            if before is not None and not is_private:
+                staged.chmod(info.st_mode & 0o777)
+            if before is None:
+                # Only Windows rename refuses to replace an existing destination.
+                if os.name == "nt":
+                    os.rename(staged, path)
+                else:
+                    os.link(staged, path)
+            else:
+                staged.replace(path)
+            # Keep cleanup armed until our POSIX link and staging directory are gone.
+            remove_stage()
+            recovery.pop_all()
 
 
 def undo(path, content, entry):
@@ -325,6 +390,10 @@ def undo(path, content, entry):
 def release_version(skill):
     match = re.search(rb"(?m)^Release `(\d+\.\d+\.\d+)`\.", skill)
     return tuple(map(int, match[1].split(b"."))) if match else ()
+
+
+def has_previous_core(skill):
+    return (0, 2, 0) <= release_version(skill) < (0, 2, 4)
 
 
 def skill_link_target(path, info):
@@ -450,12 +519,11 @@ def skill_aliases(key, shared):
     return sorted(f"{root}/{name}/{file}" for root, _ in PROVIDERS.values())
 
 
-def select_scope(home, args, records, custom_claude, shared):
+def select_scope(home, args, aliases, custom_claude, shared):
     # The receipt tracks physical installations. Eight clients can share one.
     def destination(client):
         return "claude-code" if client == "claude-code" else "codex"
 
-    aliases = {alias for entry in records.values() for alias in entry["aliases"]}
     recorded = {
         agent
         for agent, (folder, _) in PROVIDERS.items()
@@ -568,17 +636,27 @@ def show_details(plan, preserved):
 
 def plan_setup(home, args, records, custom_claude, shared):
     preserved = []
+    has_custom_afk = False
     if args.uninstall:
         requested = {home / key: key for key in records}
     else:
-        bundles, fresh = select_scope(home, args, records, custom_claude, shared)
+        managed = {alias for entry in records.values() for alias in entry["aliases"]}
+        bundles, fresh = select_scope(home, args, managed, custom_claude, shared)
         current = read_package(ROOT)
         old = read_package(args.previous, allow_legacy=True) if args.previous else {}
         if args.rollback:
             old, current = current, read_package(args.rollback, allow_legacy=True)
         if "goblins" in shared:
             folder = PROVIDERS[shared["goblins"][0]][0]
-            if any(f"{folder}/goblins/{name}" not in records for name in current):
+            missing = {
+                name for name in current if f"{folder}/goblins/{name}" not in records
+            }
+            core = home / folder / "goblins"
+            if missing and (
+                missing != set(DASHBOARD_FILES)
+                or not has_previous_core((core / "SKILL.md").read_bytes())
+                or any(checked_path(home, core / name) for name in missing)
+            ):
                 raise ValueError(
                     "Incomplete shared Goblins receipt. Review it manually."
                 )
@@ -595,8 +673,8 @@ def plan_setup(home, args, records, custom_claude, shared):
             if name in shared and not has_both_providers:
                 raise ValueError("Select both providers sharing the skill directory.")
             if (
-                has_both_providers
-                and not fresh
+                "" not in shared
+                and (name == "afk" or (has_both_providers and not fresh))
                 and not any(
                     f"{folder}/{name}/SKILL.md" in records
                     for folder, _ in PROVIDERS.values()
@@ -604,6 +682,8 @@ def plan_setup(home, args, records, custom_claude, shared):
                 and (link := shared_skill_directory(home, name))
             ):
                 unmanaged_links[name] = link
+            if args.rollback and name == "afk" and version < (0, 2, 4):
+                continue
             if not checked_path(args.rollback or ROOT, source):
                 raise ValueError(f"Missing reviewed companion: {name}")
             value = source.read_text(encoding="utf-8")
@@ -620,19 +700,36 @@ def plan_setup(home, args, records, custom_claude, shared):
                 for name in CORE_FILES if args.rollback else current:
                     file = f"goblins/{name}"
                     requested[home / folder / file] = file
+            is_implicit = not args.bundle and agent not in fresh
             for name in companions(bundle):
+                file = f"{name}/SKILL.md"
+                path = home / folder / file
+                if (
+                    file == AFK_FILE
+                    and f"{folder}/{file}" not in managed
+                    and (
+                        name in unmanaged_links
+                        or checked_path(home, path.parent, directory=True)
+                    )
+                ):
+                    has_custom_afk = True
+                    continue
                 link = shared.get(name) or unmanaged_links.get(name)
                 if link and link[0] != agent:
                     continue
-                file = f"{name}/SKILL.md"
-                path = home / folder / file
-                if not args.verify and (
-                    name in unmanaged_links or (not args.bundle and agent not in fresh)
+                if (
+                    file != AFK_FILE
+                    and not args.verify
+                    and (name in unmanaged_links or is_implicit)
                 ):
                     if not checked_path(home, path):
                         continue
                     if f"{folder}/{file}" not in records:
-                        if path.read_bytes().replace(b"\r\n", b"\n") != sources[file]:
+                        if (
+                            file in sources
+                            and path.read_bytes().replace(b"\r\n", b"\n")
+                            != sources[file]
+                        ):
                             preserved.append(path)
                         continue
                 requested[path] = file
@@ -641,7 +738,14 @@ def plan_setup(home, args, records, custom_claude, shared):
     for path, name in requested.items():
         before = path.read_bytes() if checked_path(home, path) else None
         key = path.relative_to(home).as_posix()
-        if key in records and path.name in REFERENCE_FILES and before is None:
+        if (
+            key in records
+            and before is None
+            and (
+                path.name in REFERENCE_FILES + DASHBOARD_FILES
+                or path.parent.name == "afk"
+            )
+        ):
             raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
         if args.uninstall or (args.rollback and name not in sources):
             if key in records:
@@ -657,7 +761,11 @@ def plan_setup(home, args, records, custom_claude, shared):
             if name.startswith("goblins/") and installed != after:
                 raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
             continue
-        recorded = records.get(key) if args.command or args.rollback else None
+        recorded = (
+            records.get(key)
+            if args.command or args.rollback or name == AFK_FILE
+            else None
+        )
         if before is not None:
             if (
                 name == "goblins/SKILL.md"
@@ -721,6 +829,10 @@ def plan_setup(home, args, records, custom_claude, shared):
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
         check_skill_destinations(home, shared, changed, custom_claude)
+    if has_custom_afk and not args.verify and not args.rollback:
+        print(
+            "Kept your existing afk folder. To switch, move it out of skills and rerun the installer."
+        )
     if args.details or not args.command:
         show_details(plan, preserved)
     if not args.command:
@@ -743,7 +855,7 @@ def plan_setup(home, args, records, custom_claude, shared):
         count = len(changed)
         files = f"{count} skill file" + ("s" if count != 1 else "")
         if fresh:
-            skills = 1 + len(companions(args.bundle or "all"))
+            skills = len({path.parent.name for path in requested})
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
         if not args.preview and (fresh or has_additions):
@@ -788,12 +900,30 @@ def remove_folders(home, folders):
 def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
     receipt = home / RECEIPT
     linked_file = legacy_identity(home, aliases) if len(aliases) > 1 else None
+    created = {}
+    handles = ExitStack()
+
+    def record_creation(path, file, info):
+        created[path] = info
+        if os.name == "posix":
+            # Pin the inode until rollback finishes, even if the owner unlinks it.
+            handles.callback(os.close, os.dup(file.fileno()))
+
+    def checked_destination(path):
+        info = checked_path(home, path)
+        if (
+            info
+            and plan[path][0] is None
+            and (path not in created or not os.path.samestat(info, created[path]))
+        ):
+            raise ValueError(f"Destination changed during setup: {path}")
+        return info
 
     def read_current(path):
         if linked_file:
             if legacy_identity(home, aliases) != linked_file:
                 raise ValueError("Shared destinations changed during setup.")
-        elif not checked_path(home, path):
+        elif not checked_destination(path):
             return None
         return path.read_bytes()
 
@@ -801,8 +931,14 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         if verify_roots:
             verify_roots(recovering=True)
         before, after = plan[path]
-        if read_current(path) != before:
-            write_change(path, after, before, linked_file)
+        current = read_current(path)
+        if current != before:
+            if before is not None:
+                write_change(path, after, before, linked_file)
+            elif current != after or read_current(path) != after:
+                raise ValueError(f"Destination changed during setup: {path}")
+            elif checked_destination(path):
+                path.unlink()
         if read_current(path) != before:
             raise ValueError("Restored content differs.")
 
@@ -813,14 +949,14 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 if verify_roots:
                     verify_roots()
                 attempted.append(path)
-                write_change(path, before, after, linked_file)
+                link = record_creation if before is None else linked_file
+                write_change(path, before, after, link)
         for path, (_, after) in plan.items():
             if read_current(path) != after:
                 raise ValueError(f"Readback failed: {path}")
         if verify_roots:
             verify_roots()
-    except Exception:
-        is_receipt_failure = path == receipt
+    except (Exception, KeyboardInterrupt) as failure:
         # A write can fail after the data reached disk. Check even the last attempt.
         try:
             if verify_roots:
@@ -829,15 +965,17 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 rollback.callback(remove_folders, home, new_folders)
                 for destination in attempted:
                     rollback.callback(restore, destination)
-        except Exception as error:
-            raise SetupFailure(
-                "Could not verify rollback. Check files and receipt before retrying."
-            ) from error
-        if is_receipt_failure:
+        except (Exception, KeyboardInterrupt) as error:
+            raise SetupFailure(ROLLBACK_FAILURE) from error
+        if isinstance(failure, KeyboardInterrupt):
+            raise SetupFailure("Interrupted. Changes rolled back.") from None
+        if path == receipt and not isinstance(failure, SetupFailure):
             raise SetupFailure(
                 "Could not update the setup receipt. Changes rolled back."
             ) from None
         raise
+    finally:
+        handles.close()
 
 
 def remove_legacy_rule(home, key, entry, records):
@@ -1043,6 +1181,13 @@ def install(home, args):
         state["folders"] = sorted(kept)
     else:
         state["files"] = records | legacy
+        if args.rollback:
+            removed = folders & {
+                path.parent.relative_to(home).as_posix()
+                for path, (_, after) in plan.items()
+                if after is None and path.parent.name == "afk"
+            }
+            folders -= removed
         for path, (before, after) in plan.items():
             if before is None and after is not None:
                 new_folders.update(
@@ -1084,6 +1229,8 @@ def install(home, args):
         return
 
     apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
+    if args.rollback:
+        remove_folders(home, removed)
     if args.uninstall:
         legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
         remove_folders(home, folders - legacy_folders)
@@ -1091,6 +1238,10 @@ def install(home, args):
             try:
                 remove_legacy_rule(home, key, entry, legacy)
                 remove_folders(home, legacy_folders & {Path(key).parent.as_posix()})
+            except SetupFailure as error:
+                raise SetupFailure(
+                    f"Legacy cleanup failed after updating the receipt. {error}"
+                ) from None
             except (OSError, ValueError, RuntimeError):
                 print(
                     f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
@@ -1161,6 +1312,8 @@ def main():
     home = Path.home().resolve()
     try:
         install(home, args)
+    except KeyboardInterrupt:
+        sys.exit("Setup stopped: Interrupted. Check files and receipt before retrying.")
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(f"Setup stopped: {error}")
 

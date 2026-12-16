@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from hashlib import sha256
+from itertools import product
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -18,29 +19,39 @@ sys.path.insert(0, str(ROOT))
 
 import release
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
-POWERSHELL_INSTALL = "irm https://goblins.siqstack.com/install.ps1 | iex"
-BASH_INSTALL = (
-    "(script=$(curl -fsSL https://goblins.siqstack.com/install.sh) "
-    '&& bash -c "${script:?Empty Goblins download}")'
-)
+POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
+POWERSHELL_RELEASE = POWERSHELL_INSTALL.replace(WEBSITE, DOWNLOAD)
+BASH_INSTALL = f"curl -fsSL {WEBSITE}/install.sh | bash"
 BASH_RELEASE = BASH_INSTALL.replace(WEBSITE, DOWNLOAD)
 POWERSHELL_UPDATE = (
-    f"try {{ & ([scriptblock]::Create((irm {DOWNLOAD}/install.ps1))) update }} "
-    'catch { throw "Nothing installed. $_" }'
+    f"& {{ try {{ $script=irm {DOWNLOAD}/install.ps1 -ErrorAction Stop; "
+    "if ([string]::IsNullOrWhiteSpace($script)) { throw 'Empty Goblins download' }; "
+    '& ([scriptblock]::Create($script)) update } catch { throw "Nothing installed. $_" } }'
 )
-BASH_UPDATE = BASH_RELEASE.removesuffix(")") + " -- update)"
-LEGACY_BASH_UPDATE = f"curl -fsSL {DOWNLOAD}/install.sh | bash -s -- update"
+BASH_UPDATE = f"{BASH_RELEASE} -s -- update"
+BASH_PREVIEW = r"""[[ $script == *$'\n}' ]] && bash -c "$script" -- preview"""
+if os.name == "nt":
+    HOSTS = (
+        ("powershell.exe", "5.1"),
+        (os.environ.get("TEST_POWERSHELL", "pwsh.exe"), "7"),
+    )
+else:
+    HOSTS = (("/bin/sh", None), ("bash", None))
+    if shutil.which("zsh"):
+        HOSTS += (("zsh", None),)
+
 VERIFIED = "Verified the installed files.\n"
 NEXT_STEP = 'Open T3 and say "Set up Goblins"\n'
 PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 104 files and a private receipt).\n"
-UPDATE = f"Update Goblins {VERSION} for Codex, Claude Code (8 skill files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 110 files and a private receipt).\n"
+HELPERS = {"goblins/fill_status.py", "goblins/github_pulls.py"}
+AFK = "afk/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
 INSTRUCTIONS = (
@@ -131,7 +142,7 @@ def bash_command(invocation, response):
     url = WEBSITE if invocation == BASH_INSTALL else DOWNLOAD
     return f"""
 curl() {{
-    [[ $# == 2 && $1 == -fsSL && $2 == '{url}/install.sh' ]] || exit 64
+    [ "$#" = 2 ] && [ "$1" = -fsSL ] && [ "$2" = '{url}/install.sh' ] || exit 64
     {response}
 }}
 {invocation}
@@ -168,6 +179,8 @@ class PublicCommandTests(unittest.TestCase):
         raise AssertionError('Unexpected release URL')
     if 'INSTALL_TEST_DOWNLOAD_FAILURE' in os.environ:
         raise OSError('Offline')
+    if 'INSTALL_TEST_SHORT_CHECKSUM' in os.environ and address.endswith('.sha256'):
+        return io.BytesIO(Path(address.split('/')[-1]).read_bytes()[:-1])
     return open(address.split('/')[-1], 'rb')"""
         source = source.replace(transport, mock)
         (cls.base / script).write_bytes(source.encode())
@@ -204,112 +217,94 @@ class PublicCommandTests(unittest.TestCase):
             TMPDIR=str(self.work),
         )
 
-    def run_pipeline(self, expected, *, answer="", is_update=False, error="", probe=""):
-        instructions = self.snapshot(self.profile, instructions_only=True)
-        environment = self.environment.copy()
-        environment.update(HOME=str(self.home), USERPROFILE=str(self.home))
-        script = "install"
-        if probe:
-            script = "probe-install"
-            environment["INSTALL_TEST_PROBE"] = probe
-            marker = self.work / "probe"
-            self.assertFalse(marker.exists())
-        encoding = "cp1252" if probe == "cp1252" else None
-        url = DOWNLOAD if is_update else WEBSITE
-        if os.name == "nt":
-            environment.update(
-                HOME=str(self.work),
-                USERPROFILE=str(self.work),
-                INSTALL_TEST_HOME=str(self.home),
-                PSModulePath=str(Path(self.shell).parent / "Modules"),
-                PSModuleAnalysisCachePath=str(self.work / "ModuleAnalysisCache"),
-                POWERSHELL_TELEMETRY_OPTOUT="1",
-                POWERSHELL_UPDATECHECK="Off",
-            )
-            invocation = POWERSHELL_UPDATE if is_update else POWERSHELL_INSTALL
-            command = rf"""
+    def run_powershell(
+        self, invocation, response, *, answer="", probe="", failure_code=None
+    ):
+        environment = dict(
+            self.environment,
+            HOME=str(self.work),
+            USERPROFILE=str(self.work),
+            INSTALL_TEST_HOME=str(self.home),
+            PSModulePath=str(Path(self.shell).parent / "Modules"),
+            PSModuleAnalysisCachePath=str(self.work / "ModuleAnalysisCache"),
+            POWERSHELL_TELEMETRY_OPTOUT="1",
+            POWERSHELL_UPDATECHECK="Off",
+            INSTALL_TEST_PROBE=probe,
+        )
+        url = WEBSITE if invocation == POWERSHELL_INSTALL else DOWNLOAD
+        command = rf"""
 if ($PSVersionTable.PSVersion -notlike '{self.version}.*') {{ throw 'Unexpected PowerShell version' }}
 $PSModuleAutoLoadingPreference = 'None'
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 $env:USERPROFILE = $env:HOME = $env:INSTALL_TEST_HOME
-function Invoke-RestMethod($Uri) {{
-    if ($Uri -cne '{url}/install.ps1' -or $args.Count) {{ throw 'Unexpected bootstrap URL' }}
-    [IO.File]::ReadAllText('{script}.ps1')
+function Invoke-RestMethod {{
+    [CmdletBinding()]param([string]$Uri)
+    if ($Uri -cne '{url}/install.ps1' -or $PSBoundParameters.Count -ne {2 if invocation == POWERSHELL_UPDATE else 1}) {{
+        throw 'Unexpected bootstrap URL or parameters'
+    }}
+    {response}
 }}
 if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expected local irm' }}
 {invocation}
 """
 
-            def run_powershell(stdin, *options):
-                return subprocess.run(
-                    [self.shell, "-NoProfile", *options, "-Command", command],
-                    cwd=self.base,
-                    env=environment,
-                    input=stdin,
-                    capture_output=True,
-                    text=True,
-                    encoding=encoding,
-                    timeout=30,
-                    check=False,
-                )
-
-            result = run_powershell(answer)
-            if error:
-                # A separate prompt can inspect $? without changing the host exit above.
-                resumed = run_powershell(
-                    '[Console]::WriteLine("success=$? code=$LASTEXITCODE")\n', "-NoExit"
-                )
-                self.assertIn("success=False code=1", resumed.stdout.splitlines())
-                self.assertEqual(resumed.stderr, error)
-        else:
-            invocation = self.bash_update if is_update else self.bash_install
-            command = bash_command(invocation, f"cat {script}.sh")
-            original_paths = set(self.base.iterdir()) | set(self.work.iterdir())
-            # The terminal supplies stdin and /dev/tty for the legacy pipeline.
-            launcher = r"""
-import fcntl
-import os
-import subprocess
-import sys
-import termios
-
-master, slave = os.openpty()
-fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-attributes = termios.tcgetattr(slave)
-attributes[3] &= ~termios.ECHO
-termios.tcsetattr(slave, termios.TCSANOW, attributes)
-os.write(master, sys.argv[1].encode() + b"\x04")
-sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
-"""
-            arguments = [
-                sys.executable,
-                "-I",
-                "-B",
-                "-c",
-                launcher,
-                answer,
-                self.shell,
-                "-c",
-                command,
-            ]
-            with subprocess.Popen(
-                arguments,
+        def run(stdin, *options):
+            return subprocess.run(
+                [self.shell, "-NoProfile", *options, "-Command", command],
                 cwd=self.base,
                 env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                input=stdin,
+                capture_output=True,
                 text=True,
-                encoding=encoding,
-                start_new_session=True,
-            ) as process:
-                try:
-                    stdout, stderr = process.communicate(timeout=30)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    raise
-            result = subprocess.CompletedProcess(
-                arguments, process.returncode, stdout, stderr
+                encoding="cp1252" if probe == "cp1252" else None,
+                timeout=30,
+                check=False,
+            )
+
+        result = run(answer)
+        if failure_code is not None:
+            # A separate prompt can inspect $? without changing the host exit above.
+            resumed = run(
+                '[Console]::WriteLine("success=$? code=$LASTEXITCODE preference=$ErrorActionPreference")\n',
+                "-NoExit",
+            )
+            self.assertIn(
+                f"success=False code={failure_code} preference=Continue",
+                resumed.stdout.splitlines(),
+            )
+            self.assertEqual(resumed.stderr, result.stderr)
+        return result
+
+    def run_pipeline(self, expected, *, answer="", is_update=False, error="", probe=""):
+        instructions = self.snapshot(self.profile, instructions_only=True)
+        script = "install"
+        if probe:
+            script = "probe-install"
+            marker = self.work / "probe"
+            self.assertFalse(marker.exists())
+        invocation = self.update_command if is_update else self.install_command
+        if os.name == "nt":
+            result = self.run_powershell(
+                invocation,
+                f"[IO.File]::ReadAllText('{script}.ps1')",
+                answer=answer,
+                probe=probe,
+                failure_code=1 if error else None,
+            )
+        else:
+            environment = dict(
+                self.environment,
+                HOME=str(self.home),
+                USERPROFILE=str(self.home),
+                INSTALL_TEST_PROBE=probe,
+            )
+            command = bash_command(invocation, f"cat {script}.sh")
+            original_paths = set(self.base.iterdir()) | set(self.work.iterdir())
+            result = self.run_terminal(
+                [self.shell, "-c", command],
+                environment,
+                answer,
+                encoding="cp1252" if probe == "cp1252" else None,
             )
         if probe:
             self.assertTrue(marker.is_file(), result.stderr)
@@ -380,12 +375,13 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.addCleanup(folder.unlink)
         self.assertTrue(folder.samefile(target))
 
-    def missing_folders(self, linked_skills=()):
+    def missing_folders(self, linked_skills=(), *, previous=False):
         return sorted(
             {
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
                 for name in self.skills
+                if not previous or name != AFK
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (folder / name).parents
                 if self.home in parent.parents and not parent.exists()
@@ -420,9 +416,11 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             existing.parent.mkdir(parents=True)
             existing.write_bytes(b"Pre-existing companion")
             self.custom[existing] = existing.read_bytes()
-        folders = self.missing_folders(linked_skills)
+        folders = self.missing_folders(linked_skills, previous=True)
         for folder in (self.shared, self.claude):
             for name, content in (self.skills | PREVIOUS).items():
+                if name in HELPERS or name == AFK:
+                    continue
                 path = folder / name
                 is_linked = path.parent.name in linked_skills
                 if path in self.custom or (is_linked and folder == self.claude):
@@ -515,7 +513,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         has_custom = scenario not in ("managed", "custom Claude")
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
-        expected = COMPANIONS + UPDATE if has_custom else UPDATE
+        expected = COMPANIONS if has_custom else ""
+        count = 14
+        providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
             rules.write_bytes(
@@ -540,17 +540,23 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
-            expected = (
-                SKIPPED_CLAUDE
-                + f"Update Goblins {VERSION} for Codex (4 skill files and a private receipt).\n"
-            )
+            expected = SKIPPED_CLAUDE
+            count = 7
+            providers = "Codex"
 
         for folder in (self.shared, self.claude):
+            if not (should_skip_claude and folder == self.claude):
+                state["folders"].append(
+                    (folder / "afk").relative_to(self.home).as_posix()
+                )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
+        state["folders"].sort()
+        expected += f"Update Goblins {VERSION} for {providers} ({count} skill files and a private receipt).\n"
         self.run_pipeline(
-            expected + VERIFIED + PRESERVED + NEXT_STEP,
+            expected + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
+            answer="yes\n",
             is_update=scenario in ("edited", "redirected Codex"),
             probe=probe,
         )
@@ -568,7 +574,7 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
             self.assertEqual(self.snapshot(self.profile), installed)
 
     def check_linked_upgrade(self):
-        personal = set(release.companions("essentials")) - {"rea-design"}
+        personal = set(release.companions("essentials")) - {"rea-design", "afk"}
         self.assertEqual(len(personal), 16)
         linked_skills = personal | {"goblins", "local-notes", "local-tools"}
         self.shared.mkdir(parents=True)
@@ -594,12 +600,35 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(4 skill files and a private receipt).\n"
+            "(8 skill files and a private receipt).\n"
         )
-        self.run_pipeline(kept + update + VERIFIED + PRESERVED + NEXT_STEP)
+        self.run_pipeline(
+            kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP, answer="yes\n"
+        )
 
         installed = self.snapshot(self.profile)
-        self.assertEqual(installed.keys(), before.keys())
+        added = {self.shared / name for name in HELPERS}
+        for root in (self.shared, self.claude):
+            path = root / AFK
+            added.update((path.parent, path))
+            self.assertEqual(installed[path][-1], self.skills[AFK])
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key] = {
+                "aliases": [key],
+                "digest": sha256(self.skills[AFK]).hexdigest(),
+                "prior": None,
+            }
+            state["folders"].append(path.parent.relative_to(self.home).as_posix())
+        state["folders"].sort()
+        self.assertEqual(installed.keys(), before.keys() | added)
+        for name in HELPERS:
+            self.assertEqual(installed[self.shared / name][-1], self.skills[name])
+            key = f".agents/skills/{name}"
+            state["files"][key] = {
+                "aliases": [key, f".claude/skills/{name}"],
+                "digest": sha256(self.skills[name]).hexdigest(),
+                "prior": None,
+            }
         for name, previous in PREVIOUS.items():
             path = self.shared / name
             self.assertNotEqual(previous, self.skills[name])
@@ -612,7 +641,16 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         changed = {self.shared / name for name in PREVIOUS} | {self.receipt}
         for path in before.keys() - changed:
             # Atomic replacement can change the parent directory timestamps.
-            if path in (self.home, self.shared / "goblins"):
+            if path in (self.shared, self.claude, self.shared / "goblins"):
+                # Directory link counts may include newly added entries.
+                device, inode, links, mode = before[path][:-2]
+                additions = len(HELPERS) if path == self.shared / "goblins" else 1
+                self.assertIn(
+                    installed[path][:-2],
+                    {before[path][:-2], (device, inode, links + additions, mode)},
+                    path,
+                )
+            elif path == self.home:
                 self.assertEqual(installed[path][:-2], before[path][:-2], path)
             else:
                 self.assertEqual(installed[path], before[path], path)
@@ -653,6 +691,9 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         elif scenario == "failed download":
             self.environment["INSTALL_TEST_DOWNLOAD_FAILURE"] = "1"
             error = "Goblins download failed - check your connection and retry (Nothing installed)."
+        elif scenario == "short checksum":
+            self.environment["INSTALL_TEST_SHORT_CHECKSUM"] = "1"
+            error = "Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed)."
         elif scenario == "redirected skills":
             self.shared.parent.mkdir()
             target = self.profile / "other skills"
@@ -689,10 +730,10 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 52)
+        self.assertEqual(len(self.skills), 55)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
-        failures = ("redirected skills", "redirected receipt")
+        failures = ("redirected skills", "redirected receipt", "short checksum")
         if os.name == "nt":
             failures += ("missing Python", "failed download")
         for scenario in (
@@ -722,81 +763,346 @@ sys.exit(subprocess.call(sys.argv[2:], stdin=slave))
                 else:
                     self.check_upgrade(scenario)
 
+    def test_release_install_commands(self):
+        overview = (ROOT / "README.md").read_text(encoding="utf-8")
+        for shell, version in HOSTS:
+            with self.subTest(shell=shell):
+                self.shell = shutil.which(shell)
+                self.assertIsNotNone(self.shell, shell)
+                self.version = version
+                self.install_command = POWERSHELL_RELEASE if version else BASH_RELEASE
+                self.assertIn(self.install_command, overview.splitlines())
+                self.prepare_profile(f"release {Path(shell).name}")
+                self.check_fresh(should_show_details=False)
+
     if os.name == "nt":
+        install_command = POWERSHELL_INSTALL
+        update_command = POWERSHELL_UPDATE
 
         def test_bootstrap_windows_powershell(self):
             self.check_profiles("powershell.exe", "5.1")
 
         def test_bootstrap_powershell_7(self):
             self.check_profiles(os.environ.get("TEST_POWERSHELL", "pwsh.exe"), "7")
+
+        def test_powershell_failed_and_incomplete_script_downloads(self):
+            for shell, version in HOSTS:
+                self.shell = shutil.which(shell)
+                self.assertIsNotNone(self.shell, shell)
+                self.version = version
+                self.prepare_profile(f"download {version}")
+                before = self.snapshot(self.profile)
+                script = "[IO.File]::ReadAllText('install.ps1')"
+                for invocation, response, message, should_check_exit in (
+                    (POWERSHELL_INSTALL, "Write-Error 'Offline'", "Offline", False),
+                    (POWERSHELL_RELEASE, "throw 'Offline'", "Offline", False),
+                    (
+                        POWERSHELL_INSTALL,
+                        f"{script}.Substring(0, 3)",
+                        "Missing closing",
+                        True,
+                    ),
+                    (
+                        POWERSHELL_RELEASE,
+                        f"$text = {script}; $text.Substring(0, $text.Length - 1)",
+                        "Missing closing",
+                        True,
+                    ),
+                    (POWERSHELL_UPDATE, "''", "Empty Goblins download", True),
+                    (POWERSHELL_UPDATE, "Write-Error 'Offline'", "Offline", True),
+                ):
+                    with self.subTest(version=version, response=response):
+                        result = self.run_powershell(invocation, response)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(message, result.stderr)
+                        if should_check_exit:
+                            self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertEqual(self.snapshot(self.profile), before)
     else:
+        install_command = BASH_INSTALL
+        update_command = BASH_UPDATE
+
+        def run_terminal(self, shell_arguments, environment, answer, *, encoding=None):
+            # The pipeline reads approval from /dev/tty. Let zsh finish editing first.
+            launcher = r"""
+import fcntl
+import os
+import select
+import subprocess
+import sys
+import termios
+
+master, slave = os.openpty()
+fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+attributes = termios.tcgetattr(slave)
+attributes[3] &= ~termios.ECHO
+termios.tcsetattr(slave, termios.TCSANOW, attributes)
+if sys.argv[-1] == "-i":
+    command, answer = sys.argv[1].encode().split(b"\n", 1)
+    lines = iter((command + b"\n", b"exit $?\n"))
+    terminal = b""
+    stdout = bytearray()
+    with subprocess.Popen(sys.argv[3:], stdin=slave, stdout=subprocess.PIPE) as shell:
+        # zsh can wait for the terminal to drain before running a command or exiting.
+        while True:
+            readable, _, _ = select.select([master, shell.stdout], [], [])
+            if master in readable:
+                terminal += os.read(master, 4096)
+                if b"READY>" in terminal:
+                    os.write(master, next(lines))
+                    terminal = b""
+            if shell.stdout in readable:
+                chunk = os.read(shell.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                stdout.extend(chunk)
+                if answer and stdout.endswith(sys.argv[2].encode()):
+                    os.write(master, answer)
+                    answer = b""
+        if answer:
+            raise AssertionError("Missing approval prompt")
+        sys.stdout.buffer.write(stdout)
+        sys.exit(shell.wait())
+os.write(master, sys.argv[1].encode() + b"\x04")
+sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
+"""
+            arguments = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                launcher,
+                answer,
+                PROMPT,
+                *shell_arguments,
+            ]
+            with subprocess.Popen(
+                arguments,
+                cwd=self.base,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding=encoding,
+                start_new_session=True,
+            ) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    raise
+            return subprocess.CompletedProcess(
+                arguments, process.returncode, stdout, stderr
+            )
+
+        def test_bash_website_install(self):
+            self.check_website_install("bash")
+
+        def test_zsh_website_install(self):
+            self.check_website_install("zsh")
+
+        def test_interactive_zsh_website_install(self):
+            self.check_website_install("zsh", interactive_startup="")
+
+        def test_interactive_zsh_website_install_without_line_editor(self):
+            # Fill the PTY before both the install and exit, even on buffered systems.
+            self.check_website_install(
+                "zsh",
+                interactive_startup="unsetopt zle\npreexec() { printf '%65536s' '' > /dev/tty }\n",
+            )
+
+        def check_website_install(self, name, *, interactive_startup=None):
+            shell = shutil.which(name)
+            if name == "zsh" and shell is None and sys.platform != "darwin":
+                self.skipTest("zsh is not installed")
+            self.assertIsNotNone(shell, f"{name} is required")
+            self.prepare_profile("website")
+            # macOS /etc/zshrc invokes locale by name on the isolated PATH.
+            if interactive_startup is not None and Path("/usr/bin/locale").is_file():
+                (self.work / "locale").symlink_to("/usr/bin/locale")
+            invocation = BASH_INSTALL
+            environment = dict(
+                self.environment,
+                HOME=str(self.home),
+                USERPROFILE=str(self.home),
+                ZDOTDIR=str(self.work),
+            )
+
+            def run(response, answer=""):
+                command = bash_command(invocation, response)
+                if interactive_startup is not None:
+                    # Without ZLE the prompt goes to stderr. Signal on the PTY in both modes.
+                    (self.work / ".zshrc").write_text(
+                        interactive_startup
+                        + command.removesuffix(invocation + "\n")
+                        + "PROMPT=''\nprecmd() { print -r -- 'READY>' > /dev/tty }\n",
+                        encoding="utf-8",
+                    )
+                    return self.run_terminal(
+                        [shell, "-i"], environment, invocation + "\n" + answer
+                    )
+                return self.run_terminal([shell, "-c", command], environment, answer)
+
+            source = (self.base / "install.sh").read_text(encoding="ascii")
+            failure = 'echo "curl: (18) partial file" >&2; return 18'
+
+            def check_cutoff(size, transfer):
+                before = self.snapshot(self.profile)
+                environment["body"] = source[:size]
+                result = run(f'printf %s "$body"; {transfer}')
+                self.assertEqual(result.stdout, "")
+                if transfer == failure:
+                    self.assertIn("curl: (18) partial file", result.stderr)
+                if "\n{" in source[:size]:
+                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("syntax error", result.stderr)
+                self.assertNotIn(VERIFIED.strip(), result.stderr)
+                self.assertNotIn(CURRENT.strip(), result.stderr)
+                self.assertEqual(self.snapshot(self.profile), before)
+
+            python = self.work / "python3"
+            python.unlink()
+            python.write_text('#!/bin/sh\n: > "$HOME/python-started"\nexit 99\n')
+            python.chmod(0o755)
+            for size, transfer in (
+                (20, failure),
+                (88, failure),
+                (len(source) - 2, "return 0"),
+                (len(source) - 1, failure),
+                (len(source) - 1, "return 0"),
+            ):
+                with self.subTest(size=size, transfer=transfer):
+                    check_cutoff(size, transfer)
+            python.unlink()
+            python.symlink_to(sys.executable)
+
+            folders = self.missing_folders()
+            result = run("cat install.sh", "yes\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(result.stdout, INSTALL + PROMPT + VERIFIED + NEXT_STEP)
+            self.assert_installed({"files": {}, "folders": folders})
+            installed = self.snapshot(self.profile)
+            result = run("cat install.sh")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(result.stdout, CURRENT)
+            self.assertEqual(self.snapshot(self.profile), installed)
+
+            # A change to a managed file can be applied without another prompt.
+            path = self.shared / "goblins/setup.md"
+            path.write_bytes(PREVIOUS["goblins/setup.md"])
+            state = json.loads(self.receipt.read_bytes())
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key]["digest"] = sha256(path.read_bytes()).hexdigest()
+            self.receipt.write_bytes(json.dumps(state).encode())
+            for transfer in (failure, "return 0"):
+                with self.subTest(managed=True, transfer=transfer):
+                    check_cutoff(len(source) - 1, transfer)
+
+        def test_bash_preview_without_a_terminal_leaves_the_profile_unchanged(self):
+            self.prepare_profile("preview")
+            before = self.snapshot(self.profile)
+            result = subprocess.run(
+                ["bash", "-c", BASH_PREVIEW],
+                cwd=self.base,
+                env=dict(
+                    self.environment,
+                    HOME=str(self.home),
+                    USERPROFILE=str(self.home),
+                    script=(self.base / "install.sh").read_text(encoding="utf-8"),
+                ),
+                input="yes\n",
+                start_new_session=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(
+                result.stdout, INSTALL + "Preview only. No changes made.\n"
+            )
+            self.assertEqual(self.snapshot(self.profile), before)
+
+        def test_bash_preview_rejects_blank_and_truncated_launcher_text(self):
+            self.prepare_profile("incomplete preview")
+            before = self.snapshot(self.profile)
+            source = (self.base / "install.sh").read_text(encoding="utf-8")
+            for script in (
+                "   ",
+                source[:20],
+                source[:88],
+                source[:-2],
+                source[:-1],
+                source + "\n",
+            ):
+                with self.subTest(length=len(script)):
+                    result = subprocess.run(
+                        ["bash", "-c", BASH_PREVIEW],
+                        cwd=self.base,
+                        env=dict(self.environment, HOME=str(self.home), script=script),
+                        stdin=subprocess.DEVNULL,
+                        start_new_session=True,
+                        capture_output=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertEqual(result.stderr, b"")
+                    self.assertEqual(self.snapshot(self.profile), before)
 
         def test_bootstrap_bash(self):
-            self.bash_install = BASH_INSTALL
-            self.bash_update = BASH_UPDATE
             self.check_profiles("bash")
 
-        def test_bash_release_install_and_legacy_update(self):
-            self.shell = shutil.which("bash")
-            overview = (ROOT / "README.md").read_text(encoding="utf-8")
-            self.assertIn(BASH_RELEASE, overview.splitlines())
-            self.bash_install = BASH_RELEASE
-            self.bash_update = LEGACY_BASH_UPDATE
-            self.prepare_profile("release")
-            self.check_fresh(should_show_details=False)
-            self.prepare_profile("legacy update")
-            self.check_upgrade("edited")
-
-        def test_bash_rejects_failed_or_empty_script_downloads(self):
-            shell = shutil.which("bash")
-            for scenario, invocation in (
-                ("website", BASH_INSTALL),
-                ("release", BASH_RELEASE),
-                ("update", BASH_UPDATE),
-            ):
-                self.prepare_profile(scenario)
-                if invocation == BASH_UPDATE:
-                    self.seed_previous(has_custom=True)
-                environment = dict(
-                    self.environment, HOME=str(self.home), USERPROFILE=str(self.home)
-                )
-                before = self.snapshot(self.base)
-                for body, curl_status in (
-                    ("return 22", 22),
-                    ('script=$(<install.sh); printf %s "${script%?}"; return 18', 18),
-                    ("cat install.sh; return 22", 22),
-                    ("return 0", 0),
-                ):
-                    with self.subTest(invocation=invocation, body=body):
-                        command = (
-                            'bash() { echo "Unexpected bash launch" >&2; command bash "$@"; }\n'
-                            + bash_command(invocation, body)
+        def test_bash_rejects_failed_or_incomplete_script_downloads(self):
+            self.prepare_profile("download")
+            source = (self.base / "install.sh").read_text(encoding="ascii")
+            early = source[: source.index("set -eu") + len("set")]
+            responses = (
+                (BASH_INSTALL, "", 22),
+                (BASH_INSTALL, early, 0),
+                (BASH_RELEASE, source[:-1], 0),
+                (BASH_UPDATE, source[:-1], 18),
+            )
+            environment = dict(
+                self.environment, HOME=str(self.home), USERPROFILE=str(self.home)
+            )
+            python = self.work / "python3"
+            python.unlink()
+            python.write_text(
+                "#!/bin/sh\necho started > python-started\n", encoding="ascii"
+            )
+            python.chmod(0o755)
+            before = self.snapshot(self.base)
+            for (shell, _), (invocation, body, status) in product(HOSTS, responses):
+                with self.subTest(shell=shell, invocation=invocation, status=status):
+                    response = 'printf %s "$body"'
+                    if status:
+                        response += (
+                            f"; echo 'curl: ({status}) failed' >&2; return {status}"
                         )
-                        result = subprocess.run(
-                            [shell, "-c", command],
-                            cwd=self.base,
-                            env=environment,
-                            input="yes\n",
-                            start_new_session=True,
-                            text=True,
-                            capture_output=True,
-                            timeout=30,
-                            check=False,
-                        )
-                        self.assertEqual(result.stdout, "")
-                        if curl_status == 0:
-                            # Empty parameter expansion fails with 127 on macOS Bash and 1 on Ubuntu.
-                            self.assertIn(result.returncode, (1, 127), result.stderr)
-                            self.assertRegex(
-                                result.stderr,
-                                r"\A[^\n]+: script: Empty Goblins download\n\Z",
-                            )
-                        else:
-                            self.assertEqual(
-                                result.returncode, curl_status, result.stderr
-                            )
-                            self.assertEqual(result.stderr, "")
-                        self.assertEqual(self.snapshot(self.base), before)
+                    result = subprocess.run(
+                        [shutil.which(shell), "-c", bash_command(invocation, response)],
+                        cwd=self.base,
+                        env=dict(environment, body=body),
+                        input="yes\n",
+                        start_new_session=True,
+                        text=True,
+                        capture_output=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    self.assertEqual(result.stdout, "")
+                    if status:
+                        self.assertIn(f"curl: ({status})", result.stderr)
+                    if body:
+                        self.assertIn("syntax error", result.stderr)
+                        self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(self.snapshot(self.base), before)
 
 
 if __name__ == "__main__":

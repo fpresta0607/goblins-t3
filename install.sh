@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-trap 'echo "Incomplete Goblins setup. Nothing installed." >&2' EXIT
 {
+# Keep the closing brace as the last byte so a partial pipe cannot run this group.
 set -eu
+# When curl owns stdin, read choices only from the terminal.
+if [[ ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
+    if ! { exec </dev/tty; } 2>/dev/null; then
+        echo 'Run this command in an interactive terminal.' >&2
+        exit 1
+    fi
+fi
 if [[ $# == 0 ]]; then set -- install; fi
 if [[ $# != 1 || ($1 != install && $1 != update && $1 != preview) ]]; then
     echo 'Usage: bash install.sh install|update|preview' >&2
@@ -29,24 +36,29 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.3'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.3/' + release + '.zip'
+release = 'goblins-0.2.4'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '2daac19aab6718e2a1f59fdff35d2ad8ff23a352ed24efea3dd7a8eba8f376d8'
+layout = '9733069e8a58eeba256f0c40214da4e6d44ec9be8e7e7e84bb0e66e5eafaea37'
 
 def download(address, limit):
     try:
         with urlopen(address, timeout=30) as response:
+            if getattr(response, 'status', None) == 206:
+                raise HTTPException('Partial content')
             data = response.read(limit + 1)
-    except (HTTPException, OSError):
+            if len(data) > limit:
+                sys.exit('Unexpected release size - get a fresh copy from GitHub.')
+            length = getattr(response, 'headers', {}).get('Content-Length')
+            if length is not None and len(data) != int(length):
+                raise HTTPException('Incorrect download length')
+    except (HTTPException, OSError, ValueError):
         sys.exit('Goblins download failed - check your connection and retry (Nothing installed).')
-    if len(data) > limit:
-        sys.exit('Unexpected release size - get a fresh copy from GitHub.')
     return data
 
-checksum = download(url + '.sha256', 256).strip()
+checksum = download(url + '.sha256', 256)
 data = download(url, 64 * 1024 * 1024)
-if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip'.encode():
+if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip\n'.encode():
     sys.exit('Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed).')
 with tempfile.TemporaryDirectory() as folder:
     try:
@@ -69,9 +81,5 @@ with tempfile.TemporaryDirectory() as folder:
     sys.exit(result.returncode)
 PY
 )
-if [[ -t 0 || -n ${BASH_EXECUTION_STRING:-} ]]; then
-    exec "$python" -I -B -c "$program" "$1"
-fi
-# curl owns stdin. Read choices from the user, never from the downloaded script.
-exec "$python" -I -B -c "$program" "$1" </dev/tty
+exec "$python" -I -B -c "$program" "$1"
 }

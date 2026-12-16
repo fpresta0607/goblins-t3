@@ -1,4 +1,5 @@
 - In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
+  For "AFK", "AFK on", "I'm away", "stepping out", "AFK off" or "I'm back", follow Away mode in `goblins/inbox.md` without a prefix or menu.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
   No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.

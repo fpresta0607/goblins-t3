@@ -22,6 +22,7 @@ OVERVIEW = ROOT / "README.md"
 GUIDE = ROOT / "GUIDE.md"
 ICON = PACKAGE / "icon.png"
 STATUS = PACKAGE / "status.html"
+HELPERS = (PACKAGE / "fill_status.py", PACKAGE / "github_pulls.py")
 SKILL = PACKAGE / "SKILL.md"
 ROUTING = PACKAGE / "routing.txt"
 REFERENCES = tuple(
@@ -230,13 +231,13 @@ class PackageTests(unittest.TestCase):
         )
         for field in (
             "SNAPSHOT_TIME_WITH_ZONE",
-            "MANAGER_NAME",
-            "MANAGER_RUNTIME",
-            "WORKER_NAME",
-            "WORKER_RUNTIME",
-            "MANAGER_PR_CHECKS",
-            "MANAGER_DECISIONS",
-            "MACHINE_PRESSURE",
+            "ACTION_PROJECT",
+            "ACTION_TITLE",
+            "ACCOUNT_NAME",
+            "LIMIT_LEFT",
+            "OPEN_PR_COUNT",
+            "PR_CHECKS",
+            "PLAIN_TEXT_SUMMARY",
         ):
             self.assertIn("{{" + field + "}}", template)
         body = template.split("<body>")[1].split("</body>")[0]
@@ -329,7 +330,8 @@ class PackageTests(unittest.TestCase):
 
     def test_installer_files(self):
         self.assertEqual(
-            set(PACKAGE.iterdir()), {SKILL, ROUTING, ICON, STATUS, *REFERENCES}
+            set(PACKAGE.iterdir()),
+            {SKILL, ROUTING, ICON, STATUS, *REFERENCES, *HELPERS},
         )
         for path in (ROOT / name for name in release.FILES):
             with self.subTest(file=path.name):
@@ -745,7 +747,8 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(setup, r"opt-in.*standing permission")
         self.assertRegex(setup, r"promote or create.*only for owner-requested work")
         self.assertRegex(setup, r"no unrelated chats.*schedules")
-        self.assertRegex(mapping, r"retired, settled or archived")
+        self.assertIn("retired or archived manager", mapping)
+        self.assertRegex(mapping, r"Verified settled manager.*Reuse.*message.*reopens")
         self.assertRegex(mapping, r"Direct project work.*Reuse.*verified task thread")
         self.assertRegex(
             mapping, r"Promotion authorized.*existing active top-level task thread"
@@ -755,6 +758,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(mapping, r"t3_thread_read.*same.*ID.*project.*link")
 
         manager = "Verified active manager"
+        settled = "Verified settled manager"
         context = "Existing context thread"
         promote = "Promotion authorized for that thread"
         create = "Manager creation authorized"
@@ -764,6 +768,9 @@ class PackageTests(unittest.TestCase):
             ({"Unclear project, owner or scope", manager, create}, "Clarify"),
             ({"Unclear project, owner or scope", context, promote}, "Clarify"),
             ({"No owner request", promote, create}, "Stop"),
+            ({"No owner request", settled}, "Stop"),
+            ({"Unclear project, owner or scope", settled}, "Clarify"),
+            ({settled, context, promote, create}, "Reuse"),
             ({manager, context, promote, create}, "Reuse"),
             ({context, promote, create}, "Promote"),
             ({context, create}, "Ask"),
@@ -831,6 +838,40 @@ class PackageTests(unittest.TestCase):
             r".*reviews.*named workers",
         )
 
+    def test_suggested_price_does_not_change_the_owners_request(self):
+        skill = read_policy()
+        work = skill.split("## Choose skills and split the work\n")[1].split("\n## ")[0]
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        answers = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        ready = "Independent manager work"
+        change = "Undecided change to scope, pricing, payment terms or deliverable"
+        answer = {"Explicit current answer"}
+        for message, rules, facts, expected in (
+            ("Owner requests a $40 quote and stock check", work, {ready}, "Delegate"),
+            ("Agent says 'I would suggest $45.'", work, {ready, change}, "Ask"),
+            ("Check stock independently", work, {ready}, "Delegate"),
+            ("Confirm price", route, {"Consequential owner decision"}, "Inbox"),
+            ("Owner says 'Keep it at $40.'", answers, answer, "Return"),
+            (
+                "Queued reply",
+                answers,
+                answer | {"Duplicate, queued or delivered"},
+                "Keep",
+            ),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(first_action(rules, facts), expected)
+        self.assertRegex(
+            work, r"Before substantial work.*quote.*owner's exact words.*privacy"
+        )
+        self.assertRegex(work, r"agent suggestions and assumptions.*undecided")
+        self.assertRegex(
+            work, rf"{change}.*only dependent drafting or coding.*independent"
+        )
+        self.assertRegex(
+            answers, r"scoped decision.*owner's exact words.*privacy.*interpretation"
+        )
+
     def test_manager_assigns_an_actionable_blocker_before_ending_the_turn(self):
         skill = SKILL.read_text(encoding="utf-8")
         report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
@@ -853,6 +894,39 @@ class PackageTests(unittest.TestCase):
             self.assertRegex(report, rf"{gate}.*Global CEO immediately")
         self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
         self.assertRegex(report, r"owning parent.*`watch_pull_request`.*ends the turn")
+
+    def test_manager_accounts_for_every_open_item_before_returning(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
+        ready = "Ready work without a worker"
+        for facts, expected in (
+            ({ready}, "Start"),
+            ({ready, "Actionable blocker"}, "Delegate"),
+            ({ready, "Worker assigned"}, "Verify"),
+            ({ready, "Worker dispatch impossible"}, "Report"),
+            ({ready, "Owner action required"}, "Report"),
+            ({ready, "PR waiting on CI or review"}, "Watch"),
+            ({ready, "Dependency, retry or delivery pending"}, "Track"),
+            ({"Actionable blocker", "Dependency, retry or delivery pending"}, "Track"),
+            ({ready, "Verified completion"}, "Close"),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(report, facts), expected)
+        self.assertRegex(
+            report,
+            r"Before ending.*reconcile.*private checklist.*approved unfinished work",
+        )
+        self.assertRegex(report, r"Verified completion.*[Rr]emove.*evidence")
+        self.assertRegex(report, r"without waiting for workers, reviews or checks")
+        self.assertRegex(report, r"Report each open item.*exactly one status")
+        self.assertEqual(
+            re.findall(r"^- \*\*(\w+)\*\*", report, re.MULTILINE),
+            ["Working", "Waiting"],
+        )
+        self.assertRegex(report, r"Working.*verified active worker.*link")
+        self.assertRegex(
+            report, r"Waiting.*dependency, approval or watch.*owner.*resume"
+        )
 
     def test_goblin_names_are_scoped_to_opted_in_manager_children(self):
         skill = read_policy()
@@ -903,6 +977,7 @@ class PackageTests(unittest.TestCase):
             ),
             ("One mail address lookup", {"Connector", "Quick fact"}, "Helper"),
             ("Save an authorized exact draft", {"Draft", "Quick fact"}, "Helper"),
+            ("Save draft via mail", {"Draft", "Connector", "Quick fact"}, "Helper"),
             ("Did PR 12 merge?", {"Quick fact"}, "Answer"),
             (
                 "Fourth metadata call needed",
@@ -925,14 +1000,28 @@ class PackageTests(unittest.TestCase):
         for request, events, expected in cases:
             with self.subTest(request=request):
                 self.assertEqual(first_action(rules, events), expected)
+        connector = next(
+            line for line in rules.splitlines() if line.startswith("| Connector |")
+        )
+        for source in ("mail", "calendar", "chat", "document"):
+            with self.subTest(single_call=source):
+                events = {"Quick fact"}
+                if re.search(rf"\b{source}\b", connector):
+                    events.add("Connector")
+                self.assertEqual(first_action(rules, events), "Helper")
+        self.assertRegex(rules, r"Global CEO never calls.*directly, even once")
+        self.assertLess(rules.index("| Draft |"), rules.index("| Connector |"))
+        self.assertRegex(rules, r"Quick fact.*at most three short metadata calls")
         self.assertRegex(
             rules, r"Raw content.*mail.*documents.*logs.*pages.*long thread lists"
         )
         self.assertRegex(
             rules, r"Connector.*mail.*calendar.*chat.*document.*first call"
         )
-        self.assertRegex(rules, r"Draft.*exact.*never send")
-        self.assertRegex(rules, r"delegate_task.*async")
+        self.assertRegex(
+            rules, r"Draft.*Global CEO writes the exact text.*save.*never send"
+        )
+        self.assertRegex(rules, r"delegate_task.*async.*approved lightweight model")
         self.assertRegex(rules, r"one line.*end the turn.*without waiting")
         self.assertRegex(
             rules, r"light model.*decisions.*prices.*customer messages.*code"
@@ -1245,6 +1334,54 @@ class PackageTests(unittest.TestCase):
             )
             self.assertRegex(policy, r"owners report completion and blockers")
 
+    def test_progress_check_reports_only_confirmed_unowned_work_as_stalled(self):
+        skill = read_policy()
+        prompt = skill.split("### Monitor prompt\n")[1]
+        monitor = "\n".join(re.findall(r"^> (.+)$", prompt, re.MULTILINE))
+        answers = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        ready = "Approved, ready and unowned"
+        for facts, expected in (
+            ({"Verified completion"}, "Reconcile"),
+            ({"Verified completion", ready}, "Reconcile"),
+            ({"Verified completion", "Retry or delivery pending", ready}, "Reconcile"),
+            ({"Uncertain evidence", ready}, "Hold"),
+            ({"Active worker", ready}, "Skip"),
+            ({"Dependency, approval or watch pending", ready}, "Wait"),
+            ({"Retry or delivery pending", ready}, "Wait"),
+            ({ready}, "Report"),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(monitor, facts), expected)
+        self.assertRegex(
+            monitor,
+            r"manager.*private checklist.*latest results.*worker.*retries.*pending deliveries.*approvals",
+        )
+        self.assertRegex(monitor, r"Verified completion.*stale.*without.*stall.*resend")
+        self.assertRegex(monitor, r"inbox's list of approved unfinished work.*manager")
+        self.assertRegex(answers, r"Working.*Waiting.*manager.*checklist")
+        self.assertRegex(monitor, r"Approved, ready and unowned.*once.*inbox")
+        self.assertRegex(monitor, r"Never retry.*edit or take project actions")
+        self.assertRegex(answers, r"reported stall.*recheck.*retries.*deliveries")
+        self.assertRegex(
+            answers, r"Route.*approved.*unowned.*once.*verified project manager"
+        )
+
+    def test_verified_completion_clears_the_list_and_reports_only_once(self):
+        skill = read_policy()
+        manager = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
+        route = skill.split("## When a project needs the owner\n")[1].split("\n## ")[0]
+        completed = {"Verified completion", "Actionable blocker"}
+        destination = {"Dated private confirmation"}
+        duplicate = {"Report already delivered or queued"}
+        self.assertEqual(first_action(manager, completed), "Close")
+        self.assertEqual(first_action(route, destination), "Inbox")
+        self.assertEqual(first_action(route, destination | duplicate), "Skip")
+        self.assertRegex(
+            manager, r"Before ending every manager turn.*unreported.*ready outcome"
+        )
+        monitor = skill.split("### Monitor prompt\n")[1]
+        self.assertRegex(monitor, r"Verified completion.*stale.*unreported outcome")
+
     def test_monitor_tool_examples(self):
         skill = read_policy()
         check_monitor(skill)
@@ -1379,6 +1516,8 @@ class ReleaseTests(unittest.TestCase):
                     "assets/result.png",
                     "goblins/icon.png",
                     "goblins/status.html",
+                    "goblins/fill_status.py",
+                    "goblins/github_pulls.py",
                     "LICENSE",
                     "install.py",
                     "goblins/SKILL.md",
@@ -1427,8 +1566,10 @@ class ReleaseTests(unittest.TestCase):
     def install_previous(self, *, is_shared=False, prior=""):
         previous = self.base / "previous"
         core = shutil.copytree(self.package / "goblins", previous / "goblins")
+        for helper in HELPERS:
+            (core / helper.name).unlink()
         skill = core / "SKILL.md"
-        skill.write_bytes(skill.read_bytes().replace(b"0.2.3", b"0.2.2"))
+        skill.write_bytes(skill.read_bytes().replace(b"0.2.4", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -1556,7 +1697,7 @@ class ReleaseTests(unittest.TestCase):
         self.run_install(*self.agents, "--apply")
         self.run_install(*self.agents, "--verify")
         for folder in (self.codex, self.claude):
-            for path in (SKILL, ROUTING, ICON, STATUS, *REFERENCES):
+            for path in (SKILL, ROUTING, ICON, STATUS, *REFERENCES, *HELPERS):
                 self.assertEqual(
                     (folder / path.name).read_bytes(),
                     (self.package / "goblins" / path.name).read_bytes(),
@@ -1564,7 +1705,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(self.rules.exists())
         self.assertFalse(self.link.exists())
         files = {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
-        expected_targets = 2 * (4 + len(REFERENCES))
+        expected_targets = 2 * (4 + len(REFERENCES) + len(HELPERS))
         self.assertEqual(len(files), expected_targets + 1)
         self.assertEqual(
             set(json.loads(self.receipt.read_bytes())["files"]),
@@ -1574,7 +1715,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.2.3 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.2.4 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
@@ -1585,6 +1726,30 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.home / ".codex").exists())
         self.assertTrue((self.home / ".agents/skills/goblins/SKILL.md").is_file())
+
+    def test_installed_status_helper_uses_its_template_from_another_directory(self):
+        self.run_install("--agent", "codex", "--bundle", "core", "--apply")
+        source = self.base / "snapshot.json"
+        source.write_bytes(b'{"snapshot_time":"2026-12-15T14:30:00Z"}')
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                self.codex / "fill_status.py",
+                source.name,
+                "page.html",
+            ],
+            cwd=self.base,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": ""},
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2026", (self.base / "page.html").read_text("utf-8"))
+        self.run_install("--uninstall", "--apply")
+        self.assertEqual(list(self.home.iterdir()), [])
 
     def test_custom_profiles_only_skip_claude_and_preserve_managed_records(self):
         previous = self.install_previous()
@@ -1722,12 +1887,12 @@ class ReleaseTests(unittest.TestCase):
             self.run_install(*args, "--apply")
             self.run_install(*args, "--verify")
             expected = {"goblins", *install.companions(option)}
-            self.assertTrue({"ask-matt", "full-stop", "rea-design"} <= expected)
+            self.assertTrue({"afk", "ask-matt", "full-stop", "rea-design"} <= expected)
             for provider in (".agents", ".claude"):
                 root = self.home / provider / "skills"
                 for skill in sorted(expected):
                     content = (root / skill / "SKILL.md").read_text(encoding="utf-8")
-                    if skill == "goblins":
+                    if skill in {"goblins", "afk"}:
                         notice = ROOT / "LICENSE"
                     elif skill == "rea-design":
                         self.assertIn("Permission is hereby granted", content)

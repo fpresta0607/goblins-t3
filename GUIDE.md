@@ -11,16 +11,20 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.2.3 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.2.4 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
-If a download is interrupted, stop and use a fresh, complete copy.
+On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
+Look for `Verified the installed files.` or a message that Goblins is already up to date.
+A truncated script cannot start the installer, but an empty response can still leave the shell reporting success.
+If curl reports an error after sending the entire script, Bash can still run it.
+If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.2.3** release folder and Python 3.10 or newer.
+Use the verified **0.2.4** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-The same command offers Goblins, 44 companion skills, an icon and a status template on a fresh install or updates your existing selection.
+The same command offers Goblins, 45 companion skills, an icon, a status template and two dashboard helpers on a fresh install or updates your existing selection.
 
 ```sh
 python -B install.py install
@@ -56,7 +60,7 @@ Unsupported features are skipped and reported so independent steps can continue.
 
 | Where it happens | What you get |
 | --- | --- |
-| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html) and a private receipt. |
+| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html), dashboard helpers and a private receipt. |
 | Guided setup | Review the [routing rule](goblins/routing.txt), inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
 | Guided setup with T3 tools | Approve separate briefing and monitor threads that report to the inbox, a supported thread group or a private local project with the icon. |
 | You click in T3 | Confirm guest sharing is off, check thread visibility and auto-settle, and choose device preferences, Labs, alerts, project moves or a manual icon where needed. |
@@ -148,7 +152,7 @@ Run “Set up Goblins” as a read-only preview and report missing steps.
 Leave user instructions, chats, settings, permissions and schedules alone.
 ```
 
-This requests all 45 skills and leaves routing for a separate decision in T3.
+This requests all 46 skills and leaves routing for a separate decision in T3.
 
 In the project, ask **“Which machines can take this project's next independent task, and what evidence is missing?”** for a read-only placement preview.
 
@@ -200,15 +204,20 @@ Other new chats, changes to existing threads, pins and schedules require separat
 
 ### Away mode
 
-Tell Global CEO **“I’m away”** to pause every question in the inbox, including setup and clarification.
-Global CEO skips native selectors and typed questions until you explicitly return.
-Managers still route decisions and keep unrelated approved work moving.
-Global CEO updates one private list by project, topic and revision.
-If you already use the monitor, its reports go to that same inbox.
-Away mode grants no permission and starts no service, polling or schedule.
+With Goblins loaded in your private inbox, type **AFK on** or **AFK off** directly.
+You can skip the menu.
+Selecting `/afk` from T3’s menu hasn’t been verified for this release.
+If the agent hasn’t loaded Goblins, ask it to read the [installed skill](#provider-locations) first.
 
-Say **“I’m back”** to have Global CEO check queued replies, holds and current project evidence before grouping unresolved choices in native controls.
-You won’t be asked again about decisions already answered, withdrawn or superseded.
+**AFK on** starts immediately and confirms the time, what continues and what waits.
+If you say you plan to leave soon, Global CEO can first offer up to four specific approvals needed by running work.
+Managers continue approved work and collect new questions without prompting you.
+Replying to a question or asking for an update leaves AFK on and preserves the start time.
+AFK grants no permission to merge, publish, deploy or spend and creates no schedule.
+
+**AFK off** or **“I’m back”** brings you a summary of what’s done, what needs you and what’s still running.
+Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
+With no private inbox configured, AFK applies only in the private chat where you turned it on.
 
 ### Where to review work
 
@@ -241,9 +250,12 @@ The manager reports completion or blockers.
 Only an explicit request for synchronous follow-through changes that behavior.
 
 In your private inbox, ask **“Show Global CEO.”**
-Start with the actions that need you, then check all managers, including finished and settled ones.
-Diagnostics show possible missed reports, schedule results, machine load and versions.
-Open pull requests follow, grouped by project.
+Start with the decisions that need you and the number of open pull requests.
+Goblins checks GitHub for your signed-in account and the additional owners and organizations you choose.
+The count covers repositories visible to that account.
+Open the older pull requests to see the rest by project.
+If a search is incomplete, a dash and a short explanation replace the count.
+You can opt into account limits and GitHub costs separately.
 The timestamp and coverage note tell you how current and complete the evidence is.
 Only your verified private Global CEO chat displays this view.
 Requests elsewhere go to that chat and return a link.
@@ -341,17 +353,18 @@ File checks cannot confirm sign-in, tool access or discovery in a running sessio
 
 ### Choose the scope once
 
-The **core** option installs Goblins with its routing template, icon and status template.
-The advanced commands below default to **essentials**, with Goblins and 17 companions.
+The **core** option installs Goblins with its routing template, icon, status template and dashboard helpers.
+The advanced commands below default to **essentials**, with Goblins and 18 companions.
 
+- The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#away-mode) in Goblins.
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
 - [REA design observation](companions/rea/rea-design/SKILL.md) is a restricted instructional adaptation with its pinned source and MIT notice.
   Use supplied material, authorized visual references or owned UI.
   No REA engine, service, binary inspection tools or third-party runtime comes with it.
 
-Choose `--bundle all` for 45 skills, or `--bundle core` to skip companions.
-All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, REA design and Goblins.
+Choose `--bundle all` for 46 skills, or `--bundle core` to skip companions.
+All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, REA design, AFK and Goblins.
 The catalogs identify the six Pocock omissions, optional prerequisites and excluded provider metadata and scripts.
 Both upstream collections use the MIT license.
 These are fixed local selections, with no downloads or automatic upstream updates.
@@ -362,10 +375,14 @@ Use `python -B install.py install --preview --details` to list tools and planned
 
 ### Preview and install
 
+To inspect the release before running anything, download `goblins-0.2.4.zip` and `goblins-0.2.4.zip.sha256` from the [0.2.4 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
+Stop if the values differ or you cannot verify the source.
 Read [install.py](install.py) and the core files first.
 Back up existing files and the private `~/.goblins-install.json` receipt, which tracks managed files, checksums and previous content.
+On macOS and Linux, new and rewritten receipts grant access only to the owner.
+An unchanged installation keeps its existing receipt permissions.
 For precise control, preview the selected skills from the extracted folder.
 
 ```sh
@@ -434,22 +451,38 @@ Other chats may need the same request.
 
 ### Update and roll back
 
+Starting with 0.2.4, ask **“Is Goblins up to date?”** to compare the installed version with the latest public release.
+Goblins checks GitHub anonymously and compares the versions locally.
+An existing approved daily briefing can check once per local day and mention each newer release once.
+If the check fails, the briefing continues quietly.
+An explicit check tells you what could not be verified.
+
+Say **“Update Goblins”** to preview the version, command, affected profiles, backup and rollback.
+Review the preview and approve it once before Goblins writes any files.
+Changes to the release or installation need a fresh preview and approval.
+While you are away, the update waits.
+These requests do not create a schedule or change routing.
+If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
+
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.3 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.4 folder.
 A download URL that names an older release still downloads that version.
-On macOS and Linux, replace any saved `curl ... | bash` command with the current install command.
-The old pipeline can report success when the first download fails.
-The current command waits for a successful, nonempty download before starting Bash.
+If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
+It keeps your other selections, including any companions you skipped.
+Core-only installations stay core-only.
+Declining cancels the proposed changes.
+If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
+To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.2.3 is already up to date.`
+A clean repeat prints only `Goblins 0.2.4 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.3 folder.
+For rollback to [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.4 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
@@ -817,10 +850,12 @@ Before publishing, check the exact website install commands and the older public
    Confirm the installer actually ran by comparing the installed skill bytes and receipt to the candidate in every successful case.
 2. Check every output line, the details and cancel choices, and the final setup message on fresh and changed installs.
    Confirm the clean repeat prints one line and changes nothing.
-   Check that failed PowerShell commands return a failure status without adding an exit command to the pipeline.
-   Run the macOS and Linux command with default shell settings.
-   Simulate a failed first download with no bytes, a partial script and a complete script, then a successful but empty response.
-   Each must return a nonzero status without running the script or changing the profile.
+   Check that installer errors return a failure status without adding an exit command to the PowerShell pipeline.
+   Run the exact website command with default shell settings, including `zsh` and `zsh -i` on macOS for a fresh install, repeat and interrupted download.
+   Confirm a reported transfer failure shows the download error and a script missing even its final `}` never starts the installer.
+   Check that a checksum missing its final line feed and a download shorter than its declared length both stop before installation.
+   Empty or incomplete responses must leave the profile unchanged and never claim success.
+   Check that a piped Bash install without a terminal stops with one clear message.
 3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.
    Check all five links immediately after rollback, before removal.
    Test an unselected provider with a differently named link to a managed skill and a skipped provider with a linked custom skills folder.
