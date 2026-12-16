@@ -41,3 +41,12 @@ jobs:
           set +e
           bash -c "$script" -- preview
           echo "exit $?"
+      - name: Run Python's own certificate step, then the same command
+        run: |
+          export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:$PATH"
+          ls -d /Applications/Python*
+          bash "/Applications/Python 3.13/Install Certificates.command" | tail -3
+          script=$(curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.sh)
+          set +e
+          bash -c "$script" -- preview
+          echo "after certificates exit $?"
