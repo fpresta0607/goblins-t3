@@ -98,7 +98,7 @@ For an AFK control send only the reference and control specified in the inbox ru
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides.
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 If the path is unverified, hold that dispatch and report the gap locally.
-Check the receiver's account first under `fallback.md`.
+Check the receiver's account first under `fallback.md`, but send an urgent hold at once.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
@@ -193,7 +193,6 @@ If no inbox is configured, report a possible stall locally.
 
 From preparation through verification, the release manager takes fixes to the agreed release only.
 Keep one short next-release list in the owning thread without assigning unrelated work to the active release.
-Freeze scope from the start of final review through release, including during fixes and rechecks.
 Apply the first matching row when a request arrives in any thread.
 
 | Incoming request | Action | Scope |
@@ -201,8 +200,7 @@ Apply the first matching row when a request arrives in any thread.
 | Unclear scope or authority | Hold | Clarify only the affected choice and continue independent checks. |
 | Fix for this release | Fix | Send the verified manager the failing case and required outcome once. |
 | Owner explicitly requests it now | Include | Reconfirm scope and gates, even after final review starts, then rerun checks and review on the changed revision. |
-| New idea after final review starts | Defer | Record it once for the next version, however urgent an agent says it is. |
-| New idea | Defer | Record it once for the next release and keep it out of the current handoff. |
+| New idea | Defer | Record it once for the next release and keep it out of the current handoff, however urgent an agent says it is. |
 
 Review the list after the release or at the owner's request.
 Neither urgency nor adding an item grants permission to publish.
@@ -230,7 +228,7 @@ Keep every required gate even when a narrower local check passes.
 
 ### Ready to push
 
-Integrate the approved changes and run all local checks.
+Integrate the approved changes and run the focused local checks, leaving full suites to the places above.
 Once they pass, request one consolidated independent review of the whole candidate diff before push.
 Report every finding as **blocking** or **next version**, with evidence.
 Fix blockers, verify each fix with regression checks and recheck the changed diff and affected gates.
@@ -248,7 +246,7 @@ Apply the first matching row per job and exact revision.
 | Already queued, running or complete | Reuse | Check the existing result and investigate failures before any authorized retry. |
 | Reviewed immutable candidate | Run | Run release matrices and package checks once for this exact commit and inputs. |
 
-Preserve every required gate and never carry a replaced revision's results forward.
+Never carry a replaced revision's results forward.
 
 ## Choose the review format
 

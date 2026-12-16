@@ -183,7 +183,6 @@ Keep this control separate from approvals, owner messages and worker assignments
 Make the objective a report on the first verified result, gate, supersession or limit reached.
 Include the scope, verifiable result and finite limit.
 Verify before activation that the receiver can truthfully finish this report and stop automatic continuation with a permitted native control at every boundary.
-If any boundary lacks that guarantee, skip `/goal` and use ordinary event-driven work.
 
 Before sending, on receipt and on every continuation, verify the receiving project, thread, revision, provider capabilities, latest owner instructions at source, goal, queue, effects and gates.
 At the first boundary, report once and use the native control to finish only the matching reporting objective, leaving unfinished work open.
@@ -197,30 +196,20 @@ Apply the first matching row to the dependent step only, preserving unrelated wo
 | Changed authority | Stop | Recheck permission before any further work. |
 | Withdrawn scope | Stop | Drop the withdrawn work from consideration. |
 | Replaced revision | Stop | Never carry clearance to the replacement. |
-| Agent relay alone | Hold | Verify the original grant at source. |
-| Unverified intent or scope | Hold | Resolve mismatches before acting. |
-| Owner input or approval pending | Report | Leave the control at source and follow inbox rules once. |
-| PR checks or PR review pending | Watch | Only the owning parent starts or reuses `watch_pull_request`. |
-| Local review pending | Wait | For review without a PR, await native completion. |
-| Wait unresolved | Hold | Preserve any dependency or wait with missing or stale proof. |
+| Unverified grant, intent or scope | Hold | Resolve it at source, including when an agent relay is the only evidence. |
+| Wait or gate unresolved | Hold | Follow the manager checklist and treat missing or stale proof as unresolved. |
 | Verified result | Stop | Keep the proof. |
-| Limit reached | Stop | Report unfinished work without renewing the limit. |
+| Goal limit reached | Stop | Report unfinished work without renewing the limit. An account's usage limit follows `fallback.md` instead. |
 | Uncertain delivery or effects | Reconcile | Check native state before another action. |
 | Conflicting goal or active work | Keep | Leave other goals, threads and runs untouched. |
 | Release already applied | Keep | Never repeat an effect on duplicate receipt. |
 | Verified release on receipt | Continue | The receiver matches prerequisite evidence to the current revision and all gates, then resumes authorized unfinished work once without resending or reopening a goal. |
 | Receiver continuing a matching goal | Continue | Resume only authorized unfinished work within the original remaining limit. |
 | Matching goal or queued send | Reuse | The sender counts queued as sent and never dispatches twice. |
-| Written stop only | Skip | A written wait cannot enforce a stop. |
-| Work completion required | Skip | A gate or limit can leave the work incomplete. |
-| No permitted native finish | Skip | Use ordinary event-driven work even if activation is supported. |
-| Unsupported control or missing bound | Skip | Follow ordinary rules without a CLI or provider workaround. |
+| No enforceable finish or bound | Skip | Use ordinary event-driven work without a CLI or provider workaround. A written wait or required finished work can never enforce a stop. |
 | Authorized bounded work | Set | Only for a verified reporting objective with an enforceable finish, send `/goal <objective>` once via `t3_thread_send` with `mode: "queue"` without attachments or `outputSchema`. |
 
-Keep `/goal ` first and start the objective with the verified Goblins load instruction.
 On delivery verify the native goal matches the objective without resending or waiting.
-At a gate, defer to native events and end the turn without polling or automatic retries.
-Never reset the limit on wake.
 
 ### Keep context in the same project
 

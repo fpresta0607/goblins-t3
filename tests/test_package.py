@@ -289,21 +289,18 @@ class PackageTests(unittest.TestCase):
 
     def test_release_scope_only_changes_for_fixes_or_owner_direction(self):
         section = read_policy().split("## Keep a release focused")[1].split("\n## ")[0]
-        frozen = {"New idea after final review starts", "New idea"}
         self.assertRegex(
             section,
             r"Owner explicitly requests it now.*even after final review starts"
             r".*rerun checks and review",
         )
-        self.assertRegex(section, r"New idea after final review starts.*agent")
+        self.assertRegex(section, r"New idea .*next release.*urgent an agent")
         for facts, outcome in (
             ({"New idea"}, "Defer"),
             ({"Fix for this release"}, "Fix"),
             ({"Fix for this release", "Owner explicitly requests it now"}, "Fix"),
             ({"Owner explicitly requests it now", "New idea"}, "Include"),
-            (frozen, "Defer"),
-            (frozen | {"Owner explicitly requests it now"}, "Include"),
-            (frozen | {"Unclear scope or authority"}, "Hold"),
+            ({"New idea", "Unclear scope or authority"}, "Hold"),
             ({"Unclear scope or authority", "Fix for this release"}, "Hold"),
         ):
             with self.subTest(facts=facts):
@@ -313,7 +310,8 @@ class PackageTests(unittest.TestCase):
         section = read_policy().split("## Verify the candidate")[1].split("\n## ")[0]
         self.assertRegex(
             section,
-            r"(?is)ready to push.*integrate.*all local checks.*one consolidated"
+            r"(?is)ready to push.*integrate.*focused local checks.*leaving full suites"
+            r" to the places above.*one consolidated"
             r".*independent review.*whole candidate diff.*before push"
             r".*every finding.*blocking.*next version.*verify.*fix",
         )
@@ -402,13 +400,9 @@ class PackageTests(unittest.TestCase):
             (ready | {"Conflicting goal or active work"}, "Keep"),
             (ready | {"Matching goal or queued send"}, "Reuse"),
             (ready | {"Uncertain delivery or effects"}, "Reconcile"),
-            (ready | {"Unverified intent or scope"}, "Hold"),
-            (ready | {"Agent relay alone"}, "Hold"),
-            (ready | {"Unsupported control or missing bound"}, "Skip"),
-            (ready | {"No permitted native finish"}, "Skip"),
-            (ready | {"Written stop only"}, "Skip"),
-            (ready | {"Work completion required"}, "Skip"),
-            (ready | {"Limit reached", "Matching goal or queued send"}, "Stop"),
+            (ready | {"Unverified grant, intent or scope"}, "Hold"),
+            (ready | {"No enforceable finish or bound"}, "Skip"),
+            (ready | {"Goal limit reached", "Matching goal or queued send"}, "Stop"),
             (ready | {"Verified result"}, "Stop"),
         ):
             with self.subTest(facts=facts):
@@ -420,7 +414,8 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             goals, r"before activation.*truthfully.*permitted native.*every boundary"
         )
-        self.assertRegex(goals, r"skip `/goal`.*ordinary event-driven work")
+        self.assertRegex(goals, r"Unverified grant.*source.*agent relay")
+        self.assertRegex(goals, r"written wait.*finished work.*never enforce")
         self.assertRegex(
             goals,
             r'Set .*`/goal <objective>`.*mode: "queue".*without attachments.*outputSchema',
@@ -451,22 +446,6 @@ class PackageTests(unittest.TestCase):
         placement = (PACKAGE / "placement.md").read_text("utf-8")
         goals = placement.partition("### Bounded T3 goals\n")[2].split("\n### ")[0]
         ready = {"Authorized bounded work"}
-        for gate, action in (
-            ("Owner input or approval pending", "Report"),
-            ("PR checks or PR review pending", "Watch"),
-            ("Local review pending", "Wait"),
-        ):
-            with self.subTest(gate=gate):
-                for event in (
-                    set(),
-                    {"Matching goal or queued send"},
-                    {"Receiver continuing a matching goal"},
-                    {"Verified release on receipt"},
-                ):
-                    self.assertEqual(
-                        first_action(goals, ready | {gate} | event), action
-                    )
-
         ongoing = ready | {
             "Receiver continuing a matching goal",
             "Matching goal or queued send",
@@ -474,13 +453,17 @@ class PackageTests(unittest.TestCase):
         released = ready | {"Verified release on receipt"}
         for facts, expected in (
             (ongoing, "Continue"),
-            (ongoing | {"Limit reached"}, "Stop"),
+            (ongoing | {"Goal limit reached"}, "Stop"),
             (ongoing | {"Newer owner hold"}, "Stop"),
-            (ongoing | {"Wait unresolved"}, "Hold"),
-            (ready | {"Wait unresolved"}, "Hold"),
-            (released | {"Wait unresolved"}, "Hold"),
-            (released | {"Unverified intent or scope"}, "Hold"),
-            (released | {"Limit reached"}, "Stop"),
+            (ongoing | {"Wait or gate unresolved"}, "Hold"),
+            (ready | {"Wait or gate unresolved"}, "Hold"),
+            (released | {"Wait or gate unresolved"}, "Hold"),
+            (
+                ready | {"Matching goal or queued send", "Wait or gate unresolved"},
+                "Hold",
+            ),
+            (released | {"Unverified grant, intent or scope"}, "Hold"),
+            (released | {"Goal limit reached"}, "Stop"),
             (released | {"Matching goal or queued send"}, "Continue"),
             (released | {"Release already applied"}, "Keep"),
             (released | {"Uncertain delivery or effects"}, "Reconcile"),
@@ -490,14 +473,10 @@ class PackageTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 self.assertEqual(first_action(goals, facts), expected)
         self.assertRegex(goals, r"Receiver continuing.*Continue .*remaining limit")
-        self.assertRegex(goals, r"Report .*at source")
-        self.assertRegex(goals, r"Watch .*owning parent.*watch_pull_request")
-        self.assertRegex(goals, r"Wait .*native completion")
+        self.assertRegex(goals, r"Wait or gate unresolved.*manager checklist")
+        self.assertRegex(goals, r"Goal limit reached.*usage limit.*`fallback\.md`")
         self.assertRegex(
             goals, r"Continue .*evidence.*revision.*once without resending"
-        )
-        self.assertRegex(
-            goals, r"native events.*end the turn.*without polling or automatic retries"
         )
         self.assertRegex(goals, r"finish only.*reporting objective.*unfinished work")
 
@@ -914,9 +893,7 @@ class PackageTests(unittest.TestCase):
             events,
             r"Reconcile delivery.*hold's own event reference.*older answer was queued",
         )
-        self.assertRegex(
-            events, r"Never answer an unrelated control or approximate a hold"
-        )
+        self.assertRegex(events, r"Only a question matching.*exact decision qualifies")
         self.assertRegex(events, r"origin, topic, revision and scope.*exact decision")
         for state, expected in (
             (set(), "Return"),
@@ -951,7 +928,13 @@ class PackageTests(unittest.TestCase):
         steering = policy.split("### Optional work requests and steering\n")[1].split(
             "\n### "
         )[0]
-        self.assertRegex(steering, r'holds, stops and withdrawals.*mode: "auto"')
+        self.assertRegex(
+            steering, r"(?s)holds under Reports.*Holds steer a running turn at once"
+        )
+        self.assertRegex(
+            SKILL.read_text("utf-8"),
+            r"receiver's account first under `fallback\.md`.*hold.*at once",
+        )
         self.assertEqual(first_action(paths, delivery), "queue")
         self.assertEqual(first_action(events, hold | queued), "Keep")
         self.assertEqual(
@@ -1631,8 +1614,8 @@ class PackageTests(unittest.TestCase):
             r"Global CEO owns managers and top-level task threads",
             r"may try an unknown regular entry once.*stop there proves it out until its reset",
             r"every unsettled thread that stopped",
-            r"settled ones that stopped in the last day or since Global CEO's previous turn",
-            r"not listed and stopped over a day ago.*report it once.*only if the owner asks",
+            r"settled ones that stopped in the last day or since Global CEO's previous completed turn",
+            r"Whatever the table says.*not listed.*over a day ago.*only once.*Until the owner answers.*off the work list",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
             r"unknown reading never resumes paused work, ends a pause or opens a last resort",

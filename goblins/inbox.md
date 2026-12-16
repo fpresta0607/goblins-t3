@@ -233,8 +233,8 @@ Match the answer to the original question and source, redact again and suppress 
 For substantive project work check only the owner, project and revision, live work and authority needed to route it.
 Apply the release scope and project mapping rules in the entry skill, then immediately hand off to the verified manager, including for read-only investigations.
 Consolidate only compatible instructions for that owner, project and revision.
-Return owner decisions and corrections to answers under Reports and owner decisions below, outside ordinary steering.
-Return holds, stops and withdrawals of permission under those rules too, with `mode: "auto"` so they steer a running turn.
+Return owner decisions, corrections to answers and holds under Reports and owner decisions below.
+Holds steer a running turn at once, the others never do.
 
 | Situation | Response |
 | --- | --- |
@@ -246,7 +246,7 @@ Return holds, stops and withdrawals of permission under those rules too, with `m
 Send each verified project manager the Goblins load instruction, project outcome, revision, limits and live work links once via `t3_thread_send` with `mode: "auto"`.
 Never attach `outputSchema` to steering.
 Reserve it for a deliberate separate result on supported calls and retrieve that result via `t3_thread_wait` outside routine routing.
-After routing the whole batch, Global CEO reports each destination link and delivery state, including queued, asks only unresolved questions when allowed, then ends the turn.
+After routing the whole batch, Global CEO reports each destination link and delivery state, including queued, then ends the turn.
 No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
 Project managers and direct task owners report completion and blockers for their own work.
 If delivery is uncertain, inspect the target run and `t3_queue` in list mode before considering another send.
@@ -521,7 +521,6 @@ Keep the other questions and project details out of each return.
 | Source turn ends | Keep | Carry unresolved choices into the next reconciliation. |
 
 For each permitted owner decision, inspect open questions with `t3_pending_request` list and read.
-Never answer an unrelated control or approximate a hold with an available option.
 Only a question matching the origin, topic, revision and scope that can express the exact decision qualifies.
 Use the first matching path for each message.
 
