@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import suppress
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -281,7 +282,9 @@ exec '{shutil.which("curl")}' "$@\"""")
                 def stall(handler):
                     handler.reply(200, b"partial", missing=1000)
                     started.set()
-                    handler.connection.recv(1)
+                    # A killed curl closes or resets the connection.
+                    with suppress(OSError):
+                        handler.connection.recv(1)
                     closed.set()
 
                 self.github.replies.clear()
