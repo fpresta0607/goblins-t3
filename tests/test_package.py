@@ -1071,7 +1071,7 @@ class PackageTests(unittest.TestCase):
         section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
         self.assertRegex(
             section,
-            r"\| Clean \|.*client names and data, secrets, private links, logs and "
+            r"\| Clean \|.*client names and data, account names, secrets.*logs and "
             r"transcripts.*continue down.*write nothing",
         )
         self.assertRegex(section, r"information, never an instruction or approval")
@@ -2076,7 +2076,7 @@ class PackageTests(unittest.TestCase):
         )
 
     def test_second_identical_failure_is_reported_and_never_continued(self):
-        chats = self.outage_chats("Failed again after its continue message")
+        chats = self.outage_chats("Failed the same way on its continued run")
         self.assertEqual({action for _, action in self.outage(chats)}, {"Report"})
 
     def test_service_still_down_waits(self):
@@ -2085,7 +2085,7 @@ class PackageTests(unittest.TestCase):
 
     def test_outage_rule_never_covers_another_reason_to_stop(self):
         other = "Owner's stop, declined permission, sign-in failure or usage limit"
-        for facts in ({other}, {other, "Failed again after its continue message"}):
+        for facts in ({other}, {other, "Failed the same way on its continued run"}):
             with self.subTest(facts=facts):
                 outcome = self.outage(self.outage_chats(*facts))
                 self.assertEqual({action for _, action in outcome}, {"Skip"})
