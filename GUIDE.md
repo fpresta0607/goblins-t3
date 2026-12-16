@@ -16,7 +16,8 @@ Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
 Look for `Verified the installed files.` or a message that Goblins is already up to date.
-A shell can return success even when the download failed.
+A truncated script cannot start the installer, but an empty response can still leave the shell reporting success.
+If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
 Use the verified **0.2.4** release folder and Python 3.10 or newer.
@@ -851,7 +852,8 @@ Before publishing, check the exact website install commands and the older public
    Confirm the clean repeat prints one line and changes nothing.
    Check that installer errors return a failure status without adding an exit command to the PowerShell pipeline.
    Run the exact website command with default shell settings, including `zsh` and `zsh -i` on macOS for a fresh install, repeat and interrupted download.
-   Confirm a failed transfer shows the download error and a script cut inside its outer group never starts the installer.
+   Confirm a reported transfer failure shows the download error and a script missing even its final `}` never starts the installer.
+   Check that a checksum missing its final line feed and a download shorter than its declared length both stop before installation.
    Empty or incomplete responses must leave the profile unchanged and never claim success.
    Check that a piped Bash install without a terminal stops with one clear message.
 3. Verify skill contents, the receipt, custom companions and link identities through update and rollback without reading or writing personal instructions.

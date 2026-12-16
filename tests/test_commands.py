@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import unittest
 from base64 import b64decode
 from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -276,7 +277,7 @@ try {{
         )
         bash = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertTrue(bash.startswith("#!/usr/bin/env bash\n{\n"))
-        self.assertEqual(bash.find("\n}\n"), len(bash) - 3)
+        self.assertEqual(bash.find("\n}"), len(bash) - 2)
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         body = bash.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         self.assertEqual(body, powershell.split("@'\n", 1)[1].split("\n'@", 1)[0])
@@ -319,14 +320,16 @@ try {{
 
     @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
     def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
-        result = self.run_bootstrap(
-            "install", "yes\n", is_detached_pipe=True, success=False
-        )
-        self.assertEqual(
-            result.stderr, "Run this command in an interactive terminal.\n"
-        )
-        self.assertEqual(result.stdout, "")
-        self.assertEqual(list(self.home.iterdir()), [])
+        for extra in ("", "\nyes\n"):
+            with self.subTest(extra=extra):
+                result = self.run_bootstrap(
+                    "install", extra, is_detached_pipe=True, success=False
+                )
+                self.assertEqual(
+                    result.stderr, "Run this command in an interactive terminal.\n"
+                )
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(list(self.home.iterdir()), [])
 
     @unittest.skipUnless(os.name == "nt", "PowerShell bootstrap parser")
     def test_bootstrap_cut_short_never_reaches_the_installation(self):
@@ -377,6 +380,45 @@ try {{
                 self.assertIn(error, result.stderr)
                 self.assertIn("Nothing installed", result.stderr)
                 self.assertEqual(self.snapshot(), {})
+
+    def test_bootstrap_rejects_incomplete_downloads_before_starting_installer(self):
+        source = (ROOT / "install.sh").read_text(encoding="ascii")
+        program = self.base / "download.py"
+        program.write_bytes(
+            source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0].encode()
+        )
+        archive = self.package.parent / f"{release.NAME}.zip"
+        data = archive.read_bytes()
+        checksum = archive.with_suffix(".zip.sha256").read_bytes()
+
+        def response(content, *, missing=0, status=200):
+            stream = BytesIO(content)
+            stream.status = status
+            stream.headers = {"Content-Length": str(len(content) + missing)}
+            return stream
+
+        failure = "download failed"
+        for label, sidecar, body, error in (
+            ("missing LF", response(checksum[:-1]), response(data), "SHA-256"),
+            ("extra LF", response(checksum + b"\n"), response(data), "SHA-256"),
+            ("leading space", response(b" " + checksum), response(data), "SHA-256"),
+            ("short ZIP", response(checksum), response(data[:-1]), "SHA-256"),
+            ("checksum size", response(checksum, missing=1), response(data), failure),
+            ("ZIP size", response(checksum), response(data, missing=1), failure),
+            ("206 checksum", response(checksum, status=206), response(data), failure),
+            ("206 ZIP", response(checksum), response(data, status=206), failure),
+        ):
+            with self.subTest(label=label):
+                with (
+                    patch.dict(os.environ, self.environment, clear=True),
+                    patch.object(sys, "argv", ["-c", "install"]),
+                    patch("urllib.request.urlopen", side_effect=[sidecar, body]),
+                    patch("subprocess.run") as launch,
+                    self.assertRaisesRegex(SystemExit, error + ".*Nothing installed"),
+                ):
+                    runpy.run_path(str(program))
+                launch.assert_not_called()
+                self.assertEqual(list(self.home.iterdir()), [])
 
     def snapshot(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}

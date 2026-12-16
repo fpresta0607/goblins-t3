@@ -381,6 +381,28 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 1)
         self.assertNotIn("Traceback", missing.stderr)
 
+    def test_hardlinked_output_cannot_replace_the_input_or_installed_template(self):
+        installed = self.source.parent / SCRIPT.name
+        template = self.source.parent / "status.html"
+        shutil.copyfile(SCRIPT, installed)
+        for original in (self.source, template):
+            with self.subTest(original=original.name):
+                shutil.copyfile(fill_status.TEMPLATE_PATH, template)
+                self.source.write_text(json.dumps(SNAPSHOT), encoding="utf-8")
+                before = original.read_bytes()
+                output = original.with_suffix(".copy.html")
+                output.hardlink_to(original)
+                result = subprocess.run(
+                    [sys.executable, "-B", installed, self.source, output],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("choose a separate .html file", result.stderr)
+                self.assertEqual(original.read_bytes(), before)
+                self.assertTrue(output.samefile(original))
+
     def test_script_loads_the_github_reader_only_for_a_chosen_scope(self):
         self.source.write_text(json.dumps(scoped_data()), encoding="utf-8")
         for source, count, warning in (
@@ -654,6 +676,73 @@ class CollectorIntegrationTests(unittest.TestCase):
                 self.assertIsNone(panel[0].find(".//svg"))
                 self.assertIn("4 passed, 8 running", panel[1].findtext(".//svg/title"))
                 self.assertIn("4 passed, 8 running", text)
+
+    def test_conflicting_project_names_cannot_move_checks_between_repositories(self):
+        backend = {
+            "project": "example/backend",
+            "number": 8,
+            "url": "https://github.com/example/backend/pull/8",
+            "title": "Backend change",
+            "passed": 3,
+            "failed": 0,
+            "running": 0,
+        }
+        frontend = backend | {
+            "project": "example/frontend",
+            "url": "https://github.com/example/frontend/pull/8",
+            "title": "Frontend change",
+            "passed": 2,
+            "failed": 1,
+        }
+        older = backend | {
+            "number": 5,
+            "url": "https://github.com/example/backend/pull/5",
+            "title": "Older change",
+        }
+        wrong = backend | {"project": frontend["project"]}
+        alias = backend | {"project": "Backend service"}
+        other = backend | {"project": "Other service"}
+        failure = subprocess.CompletedProcess([], 1, "", "private")
+        for lookup, hints in product(
+            ("off", "failed", "complete"),
+            (
+                [wrong],
+                [wrong, backend],
+                [backend, wrong],
+                [alias, other],
+                [other, alias],
+            ),
+        ):
+            with self.subTest(lookup=lookup, names=[hint["project"] for hint in hints]):
+                self.data = SNAPSHOT | {
+                    "github_pulls_approved": lookup != "off",
+                    "pulls": [*hints, frontend],
+                }
+                cli = github_cli(
+                    {"user:example": [frontend, backend, older]},
+                    {("user:example", 1): failure} if lookup == "failed" else None,
+                )
+                snapshot, errors = self.run_fill(cli)
+
+                panel = section(snapshot, "Open pull requests")
+                text = snapshot.findtext("footer/details/pre")
+                self.assertIn("checks withheld", errors)
+                self.assertEqual(panel[0].findtext("div/span"), backend["project"])
+                self.assertEqual(panel[1].findtext("div/span"), frontend["project"])
+                self.assertEqual(panel[0].find(".//a").get("href"), backend["url"])
+                self.assertIsNone(panel[0].find(".//svg"))
+                self.assertIn("2 passed, 1 failed", panel[1].findtext(".//svg/title"))
+                for copy in (words(panel), text):
+                    self.assertIn("Checks not available", copy)
+                    self.assertNotIn("3 passed", copy)
+                    self.assertIn("Failing", copy)
+                self.assertEqual(text.splitlines().count(frontend["project"]), 1)
+                self.assertIn(f"{backend['project']}\n#8 {backend['url']}", text)
+                if lookup == "complete":
+                    self.assertIn("Open PRs | 3 | 2 active, 1 failing", text)
+                    self.assertEqual(panel.findtext(".//h3"), backend["project"])
+                else:
+                    self.assertIn("Open PRs | -", text)
 
     def test_user_and_org_pages_give_one_exact_total_with_every_link(self):
         cli = github_cli(self.scopes)

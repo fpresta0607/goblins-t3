@@ -149,7 +149,7 @@ Apply the first matching row before asking and again immediately before writing.
 
 After approval, confirm the installer preview still matches before touching the installation.
 Use the detailed preview above or run the verified launcher with `./install.ps1 preview` in PowerShell.
-In Bash, keep the verified script text in `script`, including its final newline, and run `[[ $script == *$'\n}\n' ]] && bash -c "$script" -- preview`.
+In Bash, keep the verified script text in `script` with `}` as its last byte and run `[[ $script == *$'\n}' ]] && bash -c "$script" -- preview`.
 Stop if the command fails or the expected preview is missing.
 Back up affected files and `~/.goblins-install.json` privately and keep the verified old release.
 Run only the approved versioned README command or the GUIDE's `python -B install.py install` from that same verified package.

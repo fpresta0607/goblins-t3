@@ -32,7 +32,7 @@ POWERSHELL_UPDATE = (
     '& ([scriptblock]::Create($script)) update } catch { throw "Nothing installed. $_" } }'
 )
 BASH_UPDATE = f"{BASH_RELEASE} -s -- update"
-BASH_PREVIEW = r"""[[ $script == *$'\n}\n' ]] && bash -c "$script" -- preview"""
+BASH_PREVIEW = r"""[[ $script == *$'\n}' ]] && bash -c "$script" -- preview"""
 if os.name == "nt":
     HOSTS = (
         ("powershell.exe", "5.1"),
@@ -179,6 +179,8 @@ class PublicCommandTests(unittest.TestCase):
         raise AssertionError('Unexpected release URL')
     if 'INSTALL_TEST_DOWNLOAD_FAILURE' in os.environ:
         raise OSError('Offline')
+    if 'INSTALL_TEST_SHORT_CHECKSUM' in os.environ and address.endswith('.sha256'):
+        return io.BytesIO(Path(address.split('/')[-1]).read_bytes()[:-1])
     return open(address.split('/')[-1], 'rb')"""
         source = source.replace(transport, mock)
         (cls.base / script).write_bytes(source.encode())
@@ -296,11 +298,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                 USERPROFILE=str(self.home),
                 INSTALL_TEST_PROBE=probe,
             )
-            response = f"cat {script}.sh"
-            if invocation == BASH_RELEASE:
-                # A complete group can end at the brace, without a final newline.
-                response = f'printf %s "$({response})"'
-            command = bash_command(invocation, response)
+            command = bash_command(invocation, f"cat {script}.sh")
             original_paths = set(self.base.iterdir()) | set(self.work.iterdir())
             result = self.run_terminal(
                 [self.shell, "-c", command],
@@ -686,6 +684,9 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         elif scenario == "failed download":
             self.environment["INSTALL_TEST_DOWNLOAD_FAILURE"] = "1"
             error = "Goblins download failed - check your connection and retry (Nothing installed)."
+        elif scenario == "short checksum":
+            self.environment["INSTALL_TEST_SHORT_CHECKSUM"] = "1"
+            error = "Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed)."
         elif scenario == "redirected skills":
             self.shared.parent.mkdir()
             target = self.profile / "other skills"
@@ -725,7 +726,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.assertEqual(len(self.skills), 55)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
-        failures = ("redirected skills", "redirected receipt")
+        failures = ("redirected skills", "redirected receipt", "short checksum")
         if os.name == "nt":
             failures += ("missing Python", "failed download")
         for scenario in (
@@ -881,17 +882,20 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
                 arguments, process.returncode, stdout, stderr
             )
 
+        def test_bash_website_install(self):
+            self.check_website_install("bash")
+
         def test_zsh_website_install(self):
-            self.check_zsh_install(is_interactive=False)
+            self.check_website_install("zsh")
 
         def test_interactive_zsh_website_install(self):
-            self.check_zsh_install(is_interactive=True)
+            self.check_website_install("zsh", is_interactive=True)
 
-        def check_zsh_install(self, *, is_interactive):
-            shell = shutil.which("zsh")
-            if shell is None and sys.platform != "darwin":
+        def check_website_install(self, name, *, is_interactive=False):
+            shell = shutil.which(name)
+            if name == "zsh" and shell is None and sys.platform != "darwin":
                 self.skipTest("zsh is not installed")
-            self.assertIsNotNone(shell, "macOS requires zsh")
+            self.assertIsNotNone(shell, f"{name} is required")
             self.prepare_profile("website")
             invocation = BASH_INSTALL
             environment = dict(
@@ -914,29 +918,35 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
                 return self.run_terminal([shell, "-c", command], environment, answer)
 
             source = (self.base / "install.sh").read_text(encoding="ascii")
-            before = self.snapshot(self.profile)
+            failure = 'echo "curl: (18) partial file" >&2; return 18'
+
+            def check_cutoff(size, transfer):
+                before = self.snapshot(self.profile)
+                environment["body"] = source[:size]
+                result = run(f'printf %s "$body"; {transfer}')
+                self.assertEqual(result.stdout, "")
+                if transfer == failure:
+                    self.assertIn("curl: (18) partial file", result.stderr)
+                if "\n{" in source[:size]:
+                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("syntax error", result.stderr)
+                self.assertNotIn(VERIFIED.strip(), result.stderr)
+                self.assertNotIn(CURRENT.strip(), result.stderr)
+                self.assertEqual(self.snapshot(self.profile), before)
+
             python = self.work / "python3"
             python.unlink()
             python.write_text('#!/bin/sh\n: > "$HOME/python-started"\nexit 99\n')
             python.chmod(0o755)
-            failure = 'echo "curl: (18) partial file" >&2; return 18'
             for size, transfer in (
                 (20, failure),
                 (88, failure),
                 (len(source) - 2, "return 0"),
+                (len(source) - 1, failure),
+                (len(source) - 1, "return 0"),
             ):
-                with self.subTest(size=size):
-                    environment["body"] = source[:size]
-                    result = run(f'printf %s "$body"; {transfer}')
-                    self.assertEqual(result.stdout, "")
-                    if transfer == failure:
-                        self.assertIn("curl: (18) partial file", result.stderr)
-                    else:
-                        self.assertNotEqual(result.returncode, 0, result.stderr)
-                        self.assertTrue(result.stderr)
-                    self.assertNotIn(VERIFIED.strip(), result.stderr)
-                    self.assertNotIn(CURRENT.strip(), result.stderr)
-                    self.assertEqual(self.snapshot(self.profile), before)
+                with self.subTest(size=size, transfer=transfer):
+                    check_cutoff(size, transfer)
             python.unlink()
             python.symlink_to(sys.executable)
 
@@ -952,6 +962,17 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
             self.assertEqual(result.stderr, "")
             self.assertEqual(result.stdout, CURRENT)
             self.assertEqual(self.snapshot(self.profile), installed)
+
+            # A change to a managed file can be applied without another prompt.
+            path = self.shared / "goblins/setup.md"
+            path.write_bytes(PREVIOUS["goblins/setup.md"])
+            state = json.loads(self.receipt.read_bytes())
+            key = path.relative_to(self.home).as_posix()
+            state["files"][key]["digest"] = sha256(path.read_bytes()).hexdigest()
+            self.receipt.write_bytes(json.dumps(state).encode())
+            for transfer in (failure, "return 0"):
+                with self.subTest(managed=True, transfer=transfer):
+                    check_cutoff(len(source) - 1, transfer)
 
         def test_bash_preview_without_a_terminal_leaves_the_profile_unchanged(self):
             self.prepare_profile("preview")
@@ -983,7 +1004,14 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
             self.prepare_profile("incomplete preview")
             before = self.snapshot(self.profile)
             source = (self.base / "install.sh").read_text(encoding="utf-8")
-            for script in ("   ", source[:20], source[:88], source[:-2]):
+            for script in (
+                "   ",
+                source[:20],
+                source[:88],
+                source[:-2],
+                source[:-1],
+                source + "\n",
+            ):
                 with self.subTest(length=len(script)):
                     result = subprocess.run(
                         ["bash", "-c", BASH_PREVIEW],
@@ -1010,8 +1038,8 @@ sys.exit(subprocess.call(sys.argv[3:], stdin=slave))
             responses = (
                 (BASH_INSTALL, "", 22),
                 (BASH_INSTALL, early, 0),
-                (BASH_RELEASE, source[:-2], 0),
-                (BASH_UPDATE, source[:-2], 18),
+                (BASH_RELEASE, source[:-1], 0),
+                (BASH_UPDATE, source[:-1], 18),
             )
             environment = dict(
                 self.environment, HOME=str(self.home), USERPROFILE=str(self.home)

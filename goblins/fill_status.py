@@ -31,9 +31,11 @@ UNKNOWN = "Not available"
 CHECKS_UNKNOWN = "Checks not available"
 LIMITS_POINTER = "See T3 Usage for details."
 LARGEST_NUMBER = 10**12
+REPOSITORY = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}/(?!\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}"
+)
 PULL_URL = re.compile(
-    r"https://github\.com/[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
-    r"/(?!\.{1,2}/)[A-Za-z0-9._-]{1,100}/pull/([1-9][0-9]{0,9})"
+    r"https://github\.com/" + REPOSITORY.pattern + r"/pull/([1-9][0-9]{0,9})"
 )
 INCOMPLETE = "Incomplete. Some GitHub results could not be verified."
 UNSAFE_TEXT = re.compile(
@@ -397,7 +399,8 @@ def pull_facts(
         key = row.get("PR_URL", "").casefold()
         if verified is not None and key not in verified:
             warnings.append(f"pulls[{index}]: not open in the chosen scope, left out")
-        elif not is_verified("PR_URL", row):
+            continue
+        if not is_verified("PR_URL", row):
             if PULL_URL.fullmatch(key):
                 conflicts.add(key)
             else:
@@ -406,10 +409,20 @@ def pull_facts(
                 if row.pop("PR_URL", None):
                     warnings.append(f"pulls[{index}].url: not verified, link left out")
                 active.setdefault(key, row)
-        elif key not in active or "PR_URL" not in active[key]:
+            continue
+        if key not in active or "PR_URL" not in active[key]:
             active[key] = row
         elif row["checks"] != active[key]["checks"]:
             conflicts.add(key)
+        project = row["PR_PROJECT"].casefold()
+        repository = "/".join(key.split("/")[3:5])
+        if project != active[key]["PR_PROJECT"].casefold() or (
+            REPOSITORY.fullmatch(project) and project != repository
+        ):
+            conflicts.add(key)
+            active[key]["PR_PROJECT"] = (
+                verified[key]["PR_PROJECT"] if verified is not None else repository
+            )
     if conflicts:
         warnings.append(
             "pulls: conflicting identity or check results, affected checks withheld"
@@ -805,7 +818,10 @@ def main(arguments: list[str]) -> int:
         return 2
     source, target = map(Path, arguments)
     try:
-        if target.suffix.lower() != ".html" or target.resolve() == TEMPLATE_PATH:
+        if target.suffix.lower() != ".html" or (
+            target.exists()
+            and (target.samefile(TEMPLATE_PATH) or target.samefile(source))
+        ):
             raise InputError("output: choose a separate .html file")
         data = json.loads(
             source.read_text(encoding="utf-8-sig"),
