@@ -18,7 +18,7 @@ Keep goblin names off by default and offer a separate, revocable standing opt-in
 Keep owner preferences private and out of the distributed files.
 Show what works now, what is unknown and a preview of changes with their scope.
 Default to direct project use with no writes.
-Use the inbox decision rules for owner choices, apply only explicitly approved changes, then read back and repeat discovery.
+Apply only explicitly approved changes, then read back and repeat discovery.
 During authorized setup complete all permitted prerequisites in one pass, recheck after each fix and consolidate only the remaining owner actions once.
 Never expand access, install software silently, change provider or create project copies to make a machine eligible.
 A matching setup needs no changes, test sends, new threads or restarts.
@@ -56,13 +56,12 @@ Apply the first matching rule per item, then proceed with independent items.
    Confirm the payer, project scope and any positive monthly warning limit with its currency only in the private inbox.
    Allow revocation there and remove any saved preference on undo.
    Never put these choices in shared rules, release files or a schedule prompt.
-   Treat away mode as an owner instruction and offer a scheduled safety check separately.
-   Keep the actual time, time zone, model choices, machine approvals and account access personal.
+   Treat away mode as an owner instruction.
    Show only outstanding clicks for this version and distinguish unverified outcomes from successes.
-3. Keep the before-state, verified changes, source links and undo steps in one private setup summary.
+3. Keep the before-state, verified changes, source links and undo steps in one private setup summary in the private inbox thread, or the setup thread without an inbox.
    On “Undo my Goblins setup” compare current state to that summary and preview only reversals of unchanged, approved setup effects.
    With consent revoke grants, pause only newly created schedules, restore prior settings and pins, and detach the icon before removing files.
-   Leave existing or edited items, chats, history and repositories intact.
+   Leave existing or edited items, chats, history and repositories intact, but follow [Fallback accounts](#fallback-accounts) for its list.
    Offer individual native controls for anything else and verify the result.
    File removal is separate.
 
@@ -76,7 +75,7 @@ If a full package is incomplete, stop before writes.
 From the verified extracted release, `python -B install.py install` offers Goblins and 45 companions to detected providers or updates the recorded selection.
 The older `python -B install.py update` command still works.
 Preview the requested providers with `--preview --details`, adding `--bundle all` for the full bundle.
-Preserve custom companions and local edits, show conflicts and obtain approval before applying.
+Preserve skipped profiles, custom companions and local edits, show conflicts and obtain approval before applying.
 Install, update, preview, details, verification and rollback handle skills and the receipt without reading or changing user instructions.
 A custom `CODEX_HOME` does not move shared skills.
 If `CLAUDE_CONFIG_DIR` is relative, stop before writing and ask the person to specify the absolute path to that profile.
@@ -130,8 +129,7 @@ Include temporary extraction in the approval because even launcher `preview` wri
 Never use plain `install` to preview as it can update managed skills without prompting.
 
 Show the old and new versions, main change, exact public command, affected profiles, skill changes, skips, private backup and rollback in a short preview.
-Goblins handles **AFK on** and **AFK off** without the optional `afk` shortcut.
-If the installer offers the shortcut, name each location where it would add the folder.
+If the installer offers the optional `afk` shortcut, which Goblins works without, name each location where it would add the folder.
 Leave each unmanaged `afk` folder untouched, even if empty.
 To switch, the owner can move that folder outside the skills directory and rerun the installer.
 Use the [owner decision rules](inbox.md) to ask once in T3 before any writes, including backups.
@@ -147,7 +145,7 @@ Apply the first matching row before asking and again immediately before writing.
 | Owner away | Hold | Keep the preview pending without prompting or writing until return. |
 | Answer pending | Wait | Silence grants nothing and a retry must not ask again. |
 | Approved preview | Install | Recheck explicit approval for this exact preview and all inputs, keeping native approvals at source. |
-| New preview | Ask | Offer “Install Goblins X.Y.Z” and “Cancel” with an available native question control, otherwise plain text. |
+| New preview | Ask | Offer “Install Goblins X.Y.Z” and “Cancel”. |
 
 After approval, confirm the installer preview still matches before touching the installation.
 Use the detailed preview above or run the verified launcher with `./install.ps1 preview` in PowerShell.
@@ -163,8 +161,6 @@ For rollback preview `python -B install.py --agent <original providers> --bundle
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
-Preserve skipped profiles, custom companions and local edits.
-Leave user instructions unread and unchanged, including linked files and edited rules.
 Never rerun setup, change routing or renew grants as part of an update.
 
 ### Optional routing in T3
@@ -184,7 +180,7 @@ Use the first matching row per file.
 | Matching rule | Reuse | Keep it once without prompting or adding a duplicate. |
 | Verified older rule | Offer | Offer a change only if this release requires it, show the difference and wait for approval before replacing that exact paragraph. |
 | No approval | Skip | Make no changes. |
-| Approved new rule | Append | Recheck the path and content, then add the rule once to the approved regular file or create it if absent. |
+| Approved new rule | Append | Add the rule once to the approved regular file or create it if absent. |
 
 Verify an older paragraph against its published release before proposing a change.
 Never overwrite personal edits, edit around unknown links or create an alternate file to bypass a conflict.
@@ -192,11 +188,8 @@ Before writing, make a private backup or record that the file was absent.
 Stop if the file, links or permissions changed after the preview.
 Read back the result, verify one effective copy and unchanged surrounding text, and record the exact change and undo steps privately.
 On approved undo, reverse only that unchanged edit after checking the file and links again.
-Preserve later edits and leave uncertain reversals to the owner.
-If declined, unsupported or unsafe, explain the skill-only fallback and its limits.
-Ask for Goblins explicitly or read the verified entry file in each thread that needs it.
-Without routing, other threads may not pick it up.
-Make no other changes without separate approval.
+Leave uncertain reversals to the owner.
+If declined, unsupported or unsafe, explain that the skill-only fallback needs an explicit request, or a read of the verified entry file, in all other threads.
 
 ### Check optional coordination
 
@@ -214,7 +207,6 @@ Make no other changes without separate approval.
    New evidence of sharing suspends private reports until the owner reconfirms.
 2. Check the effective instructions in each participating task and manager thread for conflicting routing or permission rules.
    Verify project mapping and run the read-only settings check below.
-   Offer request routing, a daily briefing and a checker as separate choices.
 3. Only for a separately authorized routing test, ask a project "Use Goblins to send a test choice of delaying launch or reducing scope to Global CEO."
    Answer there and check the same project received the selection.
    A test changes no project files or permissions.
@@ -233,12 +225,10 @@ Ask before disabling any schedules and leave chat history intact.
 Inspect all pages of projects and threads before proposing changes.
 Use `t3_thread_read` and `list_scheduled_tasks` to identify the inbox and any existing checker and briefing by role, project, exact link, pin and task binding.
 Reuse them and stop on ambiguous matches.
-Never create a checker just to populate a group.
 
 - **No project icon.** The built-in icon can override `faviconPath`.
   Use the Settings icon picker under **Project settings > Project icon > Choose icon** or **Choose file** if offered.
   Explain that this affects other No project threads and verify the visible result after any approved change.
-  Never create a project or move an inbox just to change its icon.
 - **Recommended group.** Offer **Settings > Labs > Thread groups** on supported machines.
   If thread results omit group details, verify membership in the desktop sidebar before creating or changing a group.
   If the group tool is unavailable, offer the desktop menu and leave membership unverified until checked.
@@ -310,7 +300,7 @@ If unavailable, identify the native control or prerequisite and leave the depend
 The check enables nothing and starts no work.
 For an authorized change, re-read the selected scope and apply only differing fields via `t3_environment_preferences_update`, `t3_project_update` or the supported UI.
 Re-read the effective value at that same scope before claiming success.
-Report a mismatch or inaccessible device for verification and keep local preferences private.
+Report a mismatch or inaccessible device for verification.
 
 ### Optional models and reasoning
 
@@ -323,22 +313,49 @@ Offer the worker effort levels in [Placement](placement.md#choose-reasoning-effo
 Keep existing selections unless the owner opts in for that scope, including any explicit child target.
 If a pinned workflow reviewer would block recovery, flag it for the owner to resolve before the run.
 Leave provider settings, workflow definitions and recovery controls unchanged.
-Verify provider support, apply only authorized options and read back the effective selection.
+Verify provider support and read back the effective selection.
 
 ### Fallback accounts
 
-Ask once per owner for the ordered provider instances and models that can stand in for each other, and which is only a last resort.
-Offer only enabled, signed-in subscriptions, never pay-per-use providers or accounts that would spend bought credits.
-Ask whether threads move only when an account is empty, the default, or early at a safe point, saved as `move` set to `early`.
+Ask once per owner for the ordered accounts that can stand in for each other, one model each, and which is only a last resort, saved last.
+On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
+Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
+Ask whether threads move only when an account is `empty`, the default, or `early` at a safe point, saved as `move`.
 Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work for Global CEO and managers or only report.
 Recommend one that neither Global CEO nor regular work uses, even a last resort for work.
 If it has none or shares one, or only one account is approved, say plainly that nobody can rescue the threads when that account runs out.
 
-With consent, save `approvedOn`, `move`, `entries` and `checker` in `~/.goblins-fallback.json`, outside projects and covered by undo.
-Entries have `instance`, `model`, optional `options` and `last_resort`, `driver` (`claude`, `codex` or another name) and `home` (its absolute sign-in folder, or null for the default).
-The checker has `instance`, `model` and `may_move`.
+With consent, save the list in `~/.goblins-fallback.json`, outside projects, shaped like this:
+
+```json
+{
+  "approvedOn": "2030-01-31",
+  "move": "empty",
+  "entries": [
+    {"instance": "claude_work", "model": "model-a", "options": {"effort": "high"}, "driver": "claude", "home": null},
+    {"instance": "codex_spare", "model": "model-b", "driver": "codex", "home": "~/.codex_spare", "last_resort": true}
+  ],
+  "checker": {"instance": "codex_checker", "model": "model-b", "may_move": false}
+}
+```
+
+- `instance`, `model`, optional `options` and `driver` use T3's IDs from `orchestrator_capabilities`, except that `claudeAgent` is saved as `claude`.
+- `home` is the account's sign-in folder, which that catalog omits.
+  Have the owner read it in **Settings > Providers**: **CLAUDE_CONFIG_DIR path** for Claude, or for Codex **Shadow home path** if set, otherwise **CODEX_HOME path**.
+  Save null if empty or only a grey example, and leave `home` out if it says **Unavailable**.
+  Never guess it, or ask for or open sign-in files.
+- Omit a declined `checker`, and keep `may_move` false until [its account is set](schedules.md#optional-schedules).
+
+After every save, match each instance and model, including the checker's, to `orchestrator_capabilities`, using `search` for models it omits.
+Then run the [limits check](fallback.md#look-at-live-threads) and have the owner compare it with T3's **Usage > Limits** before relying on the list.
+`unknown` is not success: recheck a Claude or Codex entry, and say which limits stay unreadable.
+
+To change a list, show the current order, confirm the new one and its last resort, keep other fields, update `approvedOn`, save and repeat these checks.
+To undo, pause the checker first, then restore the earlier list or delete the one setup created.
+If it was edited or has no setup record, ask the owner whether to delete it, because threads may move while it exists.
+
 Ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
 Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
 Ask the owner to confirm once that a checker reply arrives.

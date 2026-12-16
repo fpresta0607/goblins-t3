@@ -13,6 +13,7 @@ import threading
 from collections import Counter
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
+from difflib import get_close_matches
 from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -28,6 +29,10 @@ PROFILES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
     "codex": ("CODEX_HOME", ".codex"),
 }
+LIST_KEYS = {"approvedOn", "move", "entries", "checker"}
+ACCOUNT_KEYS = {"instance", "model", "options"}
+ENTRY_KEYS = ACCOUNT_KEYS | {"last_resort", "driver", "home"}
+CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
 # Inherited settings could point the CLI at another instance's account.
 SIGN_IN_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
 CLAUDE_FAMILIES = {"opus", "sonnet", "haiku", "fable"}
@@ -41,21 +46,56 @@ class FallbackError(Exception):
     """The approved list or a reading cannot be used."""
 
 
-def _entries(approved):
-    entries = approved.get("entries", [])
-    if not isinstance(entries, list) or not all(
-        isinstance(entry, dict)
-        and all(isinstance(entry.get(key), str) for key in ("instance", "model"))
-        for entry in entries
-    ):
-        raise FallbackError("Each entry needs an instance and a model")
+def _check_object(value, keys, place):
+    if not isinstance(value, dict):
+        raise FallbackError(f"{place} must be a JSON object")
+    for key in value:
+        if key not in keys:
+            raise FallbackError(f"{place} has an unknown key {key!r}")
+
+
+def _check_account(account, keys, required, flag, place):
+    _check_object(account, keys, place)
+    for key in required:
+        if not isinstance(account.get(key), str) or not account[key].strip():
+            raise FallbackError(f"{place} needs {key} as text")
+    if not isinstance(account.get("options", {}), dict):
+        raise FallbackError(f"{place} needs options as a JSON object")
+    if not isinstance(account.get(flag, False), bool):
+        raise FallbackError(f"{place} needs {flag} as true or false")
+
+
+def check_list(approved: dict) -> None:
+    """Reject a list that does not have the shape described in setup.md."""
+    _check_object(approved, LIST_KEYS, "The approved list")
+    if approved.get("move", "empty") not in ("empty", "early"):
+        raise FallbackError("The approved list needs move as 'empty' or 'early'")
+    entries = approved.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise FallbackError("The approved list needs at least one account in entries")
+    for number, entry in enumerate(entries, 1):
+        place = f"Entry {number}"
+        required = ("instance", "model", "driver")
+        _check_account(entry, ENTRY_KEYS, required, "last_resort", place)
+        if not isinstance(entry.get("home"), str | None):
+            raise FallbackError(f"{place} needs home as a folder or null")
+        # Other providers are allowed, so catch only near misses such as T3's
+        # own claudeAgent, which would otherwise read as unknown forever.
+        driver = entry["driver"]
+        near = get_close_matches(driver.lower(), PROFILES, n=1, cutoff=0.7)
+        if near and driver not in PROFILES:
+            raise FallbackError(f"{place} needs its driver written as {near[0]!r}")
+    if "checker" in approved:
+        required = ("instance", "model")
+        _check_account(
+            approved["checker"], CHECKER_KEYS, required, "may_move", "The checker"
+        )
     names = [entry["instance"] for entry in entries]
     if len(set(names)) != len(names):
         raise FallbackError("List each provider instance once")
-    order = [bool(entry.get("last_resort")) for entry in entries]
-    if order != sorted(order) or (order and order[0]):
+    order = [entry.get("last_resort", False) for entry in entries]
+    if order != sorted(order) or order[0]:
         raise FallbackError("Put last-resort entries after the regular ones")
-    return entries
 
 
 def _profile(entry):
@@ -64,10 +104,11 @@ def _profile(entry):
         raise FallbackError("The sign-in folder is not recorded")
     if entry["home"] is None:
         return Path.home() / PROFILES[entry["driver"]][1]
-    home = Path(entry["home"]).expanduser()
-    if not home.is_absolute() or not home.is_dir():
-        raise FallbackError("The sign-in folder is unavailable")
-    return home.resolve()
+    with suppress(OSError, RuntimeError):
+        home = Path(entry["home"]).expanduser()
+        if home.is_absolute() and home.is_dir():
+            return home.resolve()
+    raise FallbackError("The sign-in folder is unavailable")
 
 
 def _environment(entry):
@@ -307,8 +348,9 @@ def _codex_limits(entry, now):
 def read_limits(approved: dict, now: datetime) -> dict:
     """Read each listed account, reporting unknown instead of an uncertain one."""
     readers = {"claude": _claude_limits, "codex": _codex_limits}
+    check_list(approved)
     readings, profiles = {}, {}
-    entries = _entries(approved)
+    entries = approved["entries"]
     for entry in entries:
         try:
             if entry.get("driver") not in readers:
@@ -341,21 +383,32 @@ def read_limits(approved: dict, now: datetime) -> dict:
     return readings
 
 
+def _load(path):
+    try:
+        # Windows editors may save a byte order mark.
+        return json.loads(Path(path).expanduser().read_text("utf-8-sig"))
+    except FileNotFoundError:
+        raise FallbackError("The approved list is missing") from None
+    except OSError:
+        raise FallbackError("The approved list cannot be opened") from None
+    except UnicodeDecodeError:
+        raise FallbackError("The approved list is not UTF-8 text") from None
+    except json.JSONDecodeError as error:
+        raise FallbackError(
+            f"The approved list is not valid JSON at line {error.lineno}"
+        ) from None
+
+
 def main(arguments: list[str]) -> None:
     """Print what is left on each account in the approved list."""
     try:
         match arguments:
             case ["limits", path]:
-                approved = json.loads(Path(path).expanduser().read_text("utf-8"))
+                result = read_limits(_load(path), datetime.now(timezone.utc))
             case _:
                 raise FallbackError("Usage: fallback.py limits LIST")
-        if not isinstance(approved, dict):
-            raise FallbackError("The approved list must be one JSON object")
-        result = read_limits(approved, datetime.now(timezone.utc))
     except FallbackError as error:
         sys.exit(f"Limit check stopped: {error}")
-    except (OSError, ValueError):
-        sys.exit("Limit check stopped: the approved list is missing or unreadable")
     print(json.dumps(result, indent=2))
 
 

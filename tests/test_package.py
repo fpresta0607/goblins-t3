@@ -1679,6 +1679,25 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(setup, r"say plainly.*nobody can rescue")
         self.assertIn("**Fallback model**", setup)
+        for rule in (
+            r"“whatever is available”, save nothing and ask again",
+            r"\*\*Settings > Providers\*\*.*\*\*CLAUDE_CONFIG_DIR path\*\*",
+            r"\*\*Shadow home path\*\* if set, otherwise \*\*CODEX_HOME path\*\*",
+            r"Never guess it.*sign-in files",
+            r"After every save, match.*checker.*`orchestrator_capabilities`",
+            r"limits check.*\*\*Usage > Limits\*\* before relying on the list",
+            r"`unknown` is not success",
+            r"current order.*last resort.*repeat these checks",
+            r"pause the checker first.*earlier list or delete the one setup created",
+            r"edited or has no setup record, ask the owner whether to delete it",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(setup, rf"(?s){rule}")
+        self.assertRegex(
+            read_policy(), r"setup summary.*private inbox thread, or.*setup thread"
+        )
+        schedules = (PACKAGE / "schedules.md").read_text("utf-8")
+        self.assertRegex(schedules, r"`may_move` false until that readback matches")
         self.assertFalse(
             any(".goblins-fallback.json" in path for path in release.FILES)
         )

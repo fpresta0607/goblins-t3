@@ -218,10 +218,21 @@ class LimitTests(unittest.TestCase):
     def test_unclear_sign_in_is_unknown_without_a_read(self):
         unstated = {key: value for key, value in ALPHA.items() if key != "home"}
         twin = {**ALPHA, "instance": "twin"}
+        resolve = Path.expanduser
+
+        def expand(path):
+            if str(path).startswith("~nobody"):
+                raise RuntimeError("private path")
+            return resolve(path)
+
+        patch = mock.patch.object(fallback.Path, "expanduser", expand)
+        patch.start()
+        self.addCleanup(patch.stop)
         for name, entries in (
             ("not recorded", [unstated]),
             ("missing folder", [{**ALPHA, "home": str(self.home / "absent")}]),
             ("relative folder", [{**ALPHA, "home": "profile"}]),
+            ("unresolvable folder", [{**ALPHA, "home": "~nobody/profile"}]),
             ("same folder", [ALPHA, twin]),
             ("other provider", [{**ALPHA, "driver": "antigravity"}]),
         ):
@@ -298,28 +309,122 @@ class LimitTests(unittest.TestCase):
         ):
             fallback.main(["limits", str(approved)])
         self.assertEqual(json.loads(output.getvalue()), {"alpha": {}})
-        (self.home / "broken.json").write_text("{", encoding="utf-8")
-        (self.home / "array.json").write_text("[]", encoding="utf-8")
-        for arguments in (
-            [],
-            ["limits"],
-            ["plan", str(approved)],
-            *(
-                ["limits", str(self.home / n)]
-                for n in ("no", "broken.json", "array.json")
-            ),
-        ):
-            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+        for arguments in ([], ["limits"], ["plan", str(approved)]):
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaisesRegex(SystemExit, "Usage"),
+            ):
                 fallback.main(arguments)
+
+    def test_unreadable_lists_say_what_is_wrong_without_their_contents(self):
+        path = self.home / "private-list.json"
+        for name, content, message in (
+            ("missing", None, "is missing"),
+            (
+                "invalid",
+                b'{\n"move": "empty",\n"private"\n}',
+                r"not valid JSON.*line 4",
+            ),
+            ("other encoding", "{}".encode("utf-16"), "not UTF-8"),
+            ("array", b'["private"]', "must be a JSON object"),
+        ):
+            with self.subTest(name=name):
+                if content is not None:
+                    path.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message) as stopped:
+                    fallback.main(["limits", str(path)])
+                self.assertNotIn("private", str(stopped.exception))
+        with self.assertRaisesRegex(SystemExit, "cannot be opened"):
+            fallback.main(["limits", str(self.home)])
+
+    def test_list_saved_with_a_byte_order_mark_is_read(self):
+        path = self.home / "list.json"
+        path.write_text(json.dumps({"entries": [ALPHA]}), encoding="utf-8-sig")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["limits", str(path)])
+        self.assertEqual(list(json.loads(output.getvalue())), ["alpha"])
+
+    def test_full_list_and_providers_without_a_reader_are_accepted(self):
+        options = {"effort": "high"}
+        others = [
+            {"instance": driver, "model": "model-c", "driver": driver, "home": None}
+            for driver in ("antigravity", "cursor", "opencode", "pi", "newcomer")
+        ]
+        approved = {
+            "approvedOn": "2030-01-01",
+            "move": "empty",
+            "entries": [
+                {**ALPHA, "options": options, "last_resort": False},
+                *others,
+                {**BRAVO, "options": options, "last_resort": True},
+            ],
+            "checker": {
+                "instance": "delta",
+                "model": "model-a",
+                "options": options,
+                "may_move": True,
+            },
+        }
+        readings = fallback.read_limits(approved, NOW)
+        self.assertEqual(readings["alpha"]["status"], "available")
+        self.assertEqual(readings["bravo"]["status"], "available")
+        for other in others:
+            self.assertEqual(readings[other["instance"]]["status"], "unknown")
+
+    def test_documented_example_is_accepted(self):
+        setup = (ROOT / "goblins/setup.md").read_text("utf-8")
+        example = json.loads(setup.split("```json\n")[1].split("```")[0])
+        fallback.check_list(example)
+        self.assertFalse(example["checker"]["may_move"])
 
     def test_invalid_lists_stop_instead_of_guessing(self):
         last = {**BRAVO, "last_resort": True}
-        for entries in ([{"instance": "alpha"}], [ALPHA, ALPHA], [last], [last, ALPHA]):
+        checker = {"instance": "delta", "model": "model-a"}
+
+        def without(account, key):
+            return {name: value for name, value in account.items() if name != key}
+
+        for approved, message in (
+            ([], "The approved list must be a JSON object"),
+            ({}, "entries"),
+            ({"entries": []}, "entries"),
+            ({"entries": {"alpha": ALPHA}}, "entries"),
+            ({"entries": ["alpha"]}, "Entry 1 must be a JSON object"),
+            ({"entries": [ALPHA], "mvoe": "early"}, "approved list.*'mvoe'"),
+            ({"entries": [ALPHA], "move": "soon"}, "move"),
+            ({"entries": [ALPHA], "move": None}, "move"),
+            ({"entries": [ALPHA, {**BRAVO, "last": True}]}, "Entry 2.*'last'"),
+            ({"entries": [without(ALPHA, "instance")]}, "Entry 1.*instance"),
+            ({"entries": [without(ALPHA, "model")]}, "Entry 1.*model"),
+            ({"entries": [{**ALPHA, "model": " "}]}, "Entry 1.*model"),
+            ({"entries": [without(ALPHA, "driver")]}, "Entry 1.*driver"),
+            ({"entries": [{**ALPHA, "driver": "claudeAgent"}]}, "Entry 1.*'claude'"),
+            ({"entries": [{**ALPHA, "driver": "Claude"}]}, "Entry 1.*'claude'"),
+            ({"entries": [{**BRAVO, "driver": "codx"}]}, "Entry 1.*'codex'"),
+            ({"entries": [{**ALPHA, "home": 1}]}, "Entry 1.*home"),
+            ({"entries": [{**ALPHA, "options": "high"}]}, "Entry 1.*options"),
+            ({"entries": [ALPHA, {**last, "last_resort": "no"}]}, "last_resort"),
+            ({"entries": [ALPHA, ALPHA]}, "once"),
+            ({"entries": [last]}, "last-resort"),
+            ({"entries": [last, ALPHA]}, "last-resort"),
+            ({"entries": [ALPHA], "checker": None}, "checker must be a JSON object"),
+            *(
+                ({"entries": [ALPHA], "checker": broken}, f"checker.*{word}")
+                for broken, word in (
+                    (without(checker, "instance"), "instance"),
+                    (without(checker, "model"), "model"),
+                    ({**checker, "may_move": "false"}, "may_move"),
+                    ({**checker, "driver": "codex"}, "'driver'"),
+                )
+            ),
+        ):
             with (
-                self.subTest(entries=entries),
-                self.assertRaises(fallback.FallbackError),
+                self.subTest(approved=approved),
+                self.assertRaisesRegex(fallback.FallbackError, message),
             ):
-                self.read(*entries)
+                fallback.read_limits(approved, NOW)
+        self.assertEqual(self.calls, [])
 
 
 class ProcessTests(unittest.TestCase):
@@ -417,6 +522,7 @@ class FixtureTests(unittest.TestCase):
                     {item["item"] for item in case["work_list"]},
                     set(answer["work_list"]),
                 )
+                fallback.check_list(case["approved_list"])
                 approved = {e["instance"] for e in case["approved_list"]["entries"]}
                 self.assertEqual(set(case["limits"]), approved)
                 for action in answer["actions"].values():
