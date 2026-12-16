@@ -883,12 +883,12 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.
   They move when the account is empty, or earlier at a safe point if you choose that in setup.
   On the last account with room they pause at 10%, and the checker resumes them once after a verified reset.
-- **Who does it.** A manager moves its workers and Global CEO moves managers.
+- **Who does it.** A manager moves its workers, and Global CEO moves managers and top-level task threads.
   A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may move Global CEO and managers.
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
   Recovery then waits for the reset or for you to message a working thread.
 - **What it can see.** Goblins reads Codex and Claude Code limits from their own commands without a model call.
-  Other providers show as unknown, and unknown is never treated as out.
+  Other providers and limits it does not recognise show as unknown, and an unknown reading never resumes work or uses the last resort.
 - **Settings to check.** In T3, choose an approved **Fallback model** for new threads and turn on automatic resume after usage limits.
   Agents cannot read either setting.
   A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.

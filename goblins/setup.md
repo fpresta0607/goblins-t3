@@ -340,6 +340,6 @@ If it has none or shares one, or only one account is approved, say plainly that 
 With consent, save `approvedOn`, `move`, `entries` and `checker` in `~/.goblins-fallback.json`, outside projects and covered by undo.
 Entries have `instance`, `model`, optional `options` and `last_resort`, `driver` (`claude`, `codex` or another name) and `home` (its absolute sign-in folder, or null for the default).
 The checker has `instance`, `model` and `may_move`.
-Agents cannot read T3's own recovery settings, so ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
+Ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
 Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
 Ask the owner to confirm once that a checker reply arrives.

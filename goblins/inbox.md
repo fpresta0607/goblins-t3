@@ -58,7 +58,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 ## In Global CEO
 
-On every turn, use `t3_thread_list` once across authorized projects with `includeSubagents: false` and look at live threads under `fallback.md` before answering or writing any status.
+On every turn, look at live threads across authorized projects under `fallback.md` before answering or writing any status.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask with the native selector without waiting for a write-up.
 While away, add it to the same private list instead.
@@ -166,8 +166,7 @@ Route that explicit choice first under the owner decision rules and close it onl
 Answer ordinary owner messages and earlier question replies, then end with “AFK is still on. Say **AFK off** when you're back.”
 Keep replies to agent reports to one or two lines.
 
-When a manager finishes, compare its report and approved unfinished work in the same look and update the same list in place.
-Return only approved, ready and unassigned work, once per item and revision, never bypassing a newer hold, planned wait, missing permission or blocked dependency.
+When a manager finishes, look again and return only approved, ready and unassigned work once, never bypassing a newer hold, planned wait, missing permission or blocked dependency.
 
 #### Explicit return
 
@@ -265,7 +264,7 @@ Link the verified threads and PR views, with revisions and times including the t
 Keep the snapshot scoped to this project and label it as a snapshot, with no live pane or automatic refresh.
 Use the same rendering and fallback rules below.
 
-For “Where is work stuck right now?” take one look under `fallback.md` across authorized projects without acting on it.
+For “Where is work stuck right now?” look across authorized projects under `fallback.md` without acting.
 Timestamp it, note missing evidence and for each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
 Check it with `html_preview`, render it once with `html_render` or fall back to text, with no server, dashboard, timer, watch or follow-up job.
 

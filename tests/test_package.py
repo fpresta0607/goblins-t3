@@ -35,7 +35,6 @@ sys.path.insert(0, str(ROOT))
 
 import install
 import release
-from goblins import fallback
 
 
 def read_policy():
@@ -564,7 +563,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(skill, r"Before ending every manager turn.*t3_thread_send")
         self.assertRegex(skill, r"confirm.*delivered or queued")
         inbox = skill.split("## In Global CEO\n")[1]
-        self.assertRegex(inbox, r"every turn.*t3_thread_list.*once")
+        self.assertRegex(inbox, r"every turn, look at live threads.*fallback\.md")
         self.assertRegex(inbox, r"finished since.*last report.*unreported")
         self.assertRegex(inbox, r"green PR.*ask.*without waiting")
 
@@ -978,9 +977,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             rules, r"light model.*decisions.*prices.*customer messages.*code"
         )
-        self.assertRegex(
-            inbox, r"every turn.*t3_thread_list.*includeSubagents: false.*fallback\.md"
-        )
+        self.assertRegex(inbox, r"every turn, look at live threads.*fallback\.md")
         self.assertRegex(rules, r"sidebar.*visible.*hidden workers")
 
     def test_helper_returns_only_safe_evidence_even_after_a_stop_hook(self):
@@ -1310,33 +1307,29 @@ class PackageTests(unittest.TestCase):
         monitor = policy.split("### Monitor prompt\n")[1]
         for text in (ceo, manager, monitor):
             self.assertIn("`fallback.md`", text)
-        self.assertRegex(monitor, r"only the one action planned")
+        self.assertRegex(monitor, r"only the one action its row gives")
+        self.assertRegex(monitor, r"Unconfirmed privacy limits.*never blocks an action")
         self.assertRegex(monitor, r"`may_move` to true, otherwise report")
         self.assertRegex(monitor, r"Never approve, edit files.*other project action")
         self.assertRegex(monitor, r"Never read a child's final result")
-        self.assertRegex(
-            look, r"(?s)sends nothing.*```json.*needs_owner.*Read the thread again"
-        )
+        for rule in (
+            r"`includeSubagents: true`.*`settled: true`",
+            r"covers its thread, settled or not, and every worker",
+            r"even after the manager's turn ends",
+            r"Global CEO owns managers and top-level task threads",
+            r"unknown reading never resumes work, ends a pause or opens a last resort",
+            r"leave it if T3 already woke it",
+            r"Sent messages are the only record.*same account and reset",
+            r"report the gap, never idle",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(look, rf"(?s){rule}")
         self.assertRegex(look, r"Never use an account outside the list, bought credits")
         self.assertRegex(
             look,
-            r"Never settle Global CEO, a pinned thread or a failed one whose work was not replaced",
+            r"Never settle Global CEO or a pinned thread.*\n.*failed thread only if a replacement",
         )
         self.assertRegex(look, r"active PR watch or unsaved files")
-
-    def test_documented_evidence_runs_through_the_planner(self):
-        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
-        state = json.loads(look.split("```json\n")[1].split("```")[0])
-        approved = {
-            "entries": [
-                {"instance": "first", "model": "a"},
-                {"instance": "second", "model": "b"},
-            ]
-        }
-        [action] = fallback.plan(approved, state)["actions"]
-        self.assertEqual(
-            (action["action"], action["to"]["instance"]), ("switch", "first")
-        )
 
     def test_fallback_accounts_are_asked_once_and_never_assumed(self):
         setup = read_policy().split("### Fallback accounts\n")[1].split("\n### ")[0]

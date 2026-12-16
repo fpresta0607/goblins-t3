@@ -173,7 +173,7 @@ After handoff, restart or compaction, recheck the project, checkout, revision, l
 
 Check the actual thread and workflow step, pending delivery, completed effects and revision before dispatch or recovery.
 A partial result never proves the whole task completed.
-Apply the first matching row, then use `fallback.md` for any thread a usage limit stopped.
+For a thread a usage limit stopped use only `fallback.md`, otherwise the first matching row.
 
 | Situation | What to do |
 | --- | --- |

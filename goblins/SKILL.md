@@ -265,7 +265,7 @@ Apply the first matching row to each open item without bypassing gates.
 | Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
 | PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
 | Dependency, retry or delivery pending | Track | Confirm the next event and avoid duplicate dispatch. |
-| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch and retain responsibility for follow-up. |
+| Worker dispatch impossible | Report | Tell Global CEO immediately what prevents it and keep the follow-up. |
 | Approved work or blocker without a worker | Start | Assign a named worker within scope now and verify dispatch. |
 
 Report each open item in the project thread with exactly one status.

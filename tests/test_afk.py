@@ -209,11 +209,8 @@ class AwayModeTests(unittest.TestCase):
 
     def test_manager_finish_routes_only_ready_unassigned_work_once(self):
         self.assertRegex(
-            self.away, r"When a manager finishes.*approved unfinished work.*same look"
-        )
-        self.assertRegex(
             self.away,
-            r"Return only approved, ready and unassigned work, once per item and revision"
+            r"When a manager finishes, look again and return only approved, ready and unassigned work once"
             r".*newer hold, planned wait, missing permission or blocked dependency",
         )
         self.assertRegex(self.away, r"Working.*Waiting")
