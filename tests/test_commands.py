@@ -15,7 +15,9 @@ from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
+from ssl import SSLCertVerificationError, SSLError
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 import install
 import release
+from offline_github import OFFLINE_CURL
 
 HELPERS = ("fill_status.py", "github_pulls.py", "fallback.md", "fallback.py")
 ASSETS = ("icon.png", "status.html", *HELPERS)
@@ -157,12 +160,17 @@ for ($n = {first}; $n -lt {last}; $n++) {{
         script = ROOT / ("install.ps1" if windows else "install.sh")
         source = script.read_text(encoding="utf-8")
         version = release.NAME.removeprefix("goblins-")
+        address = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/{release.NAME}.zip"
         mock = f"""def urlopen(address, timeout):
-    expected = 'https://github.com/fpresta0607/goblins-t3/releases/download/v{version}/{release.NAME}.zip'
+    expected = '{address}'
     assert address in (expected, expected + '.sha256')
     return open(address.split('/')[-1], 'rb')"""
-        self.assertEqual(source.count("from urllib.request import urlopen"), 1)
-        if not (windows and cut):
+        if not windows:
+            curl = self.base / "curl"
+            curl.write_text(OFFLINE_CURL.format(address=address), encoding="ascii")
+            curl.chmod(0o755)
+        elif not cut:
+            self.assertEqual(source.count("from urllib.request import urlopen"), 1)
             source = source.replace("from urllib.request import urlopen", mock)
         environment = self.environment.copy()
         if windows:
@@ -287,7 +295,27 @@ try {{
         self.assertEqual(bash.find("\n}"), len(bash) - 2)
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         body = bash.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
-        self.assertEqual(body, powershell.split("@'\n", 1)[1].split("\n'@", 1)[0])
+        other = powershell.split("@'\n", 1)[1].split("\n'@", 1)[0]
+        # Only the download step may differ, and it cannot skip the shared checks.
+        starts = (
+            "# Only this download step differs between install.sh and install.ps1.\n"
+        )
+        ends = "# Every step below is identical in install.sh and install.ps1.\n"
+        for program in (body, other):
+            self.assertEqual(program.count(starts), 1)
+            self.assertEqual(program.count(ends), 1)
+        before, rest = body.split(starts)
+        download, checks = rest.split(ends)
+        other_before, other_rest = other.split(starts)
+        other_download, other_checks = other_rest.split(ends)
+        self.assertEqual(before, other_before)
+        self.assertEqual(checks, other_checks)
+        self.assertNotEqual(download, other_download)
+        for check in ("hashlib.sha256(data)", "!= layout", "extractall", "install.py"):
+            self.assertIn(check, checks)
+            self.assertNotIn(check, download + other_download)
+        for text in ("--insecure", "'-k'", "unverified", "http://"):
+            self.assertNotIn(text, body + other)
         names = sorted(f"{release.NAME}/{name}".encode() for name in release.FILES)
         self.assertIn(sha256(b"\0".join(names)).hexdigest(), body)
         self.assertFalse({"install.sh", "install.ps1"}.intersection(release.FILES))
@@ -369,7 +397,7 @@ try {{
         self.assertIn("Python 3.10+", missing.stderr)
         self.assertNotIn("Downloading", missing.stdout)
         failure = self.run_bootstrap("update", success=False)
-        self.assertIn("download failed", failure.stderr)
+        self.assertIn("connection to GitHub failed", failure.stderr)
         self.assertIn("Nothing installed", failure.stderr)
         archive = self.base / f"{release.NAME}.zip"
         with ZipFile(archive, "w") as package:
@@ -388,12 +416,11 @@ try {{
                 self.assertIn("Nothing installed", result.stderr)
                 self.assertEqual(self.snapshot(), {})
 
-    def test_bootstrap_rejects_incomplete_downloads_before_starting_installer(self):
-        source = (ROOT / "install.sh").read_text(encoding="ascii")
+    def test_bootstrap_rejects_failed_downloads_before_starting_installer(self):
+        # Only PowerShell downloads with Python. test_bash_download.py covers curl.
+        source = (ROOT / "install.ps1").read_text(encoding="ascii")
         program = self.base / "download.py"
-        program.write_bytes(
-            source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0].encode()
-        )
+        program.write_bytes(source.split("@'\n", 1)[1].split("\n'@", 1)[0].encode())
         archive = self.package.parent / f"{release.NAME}.zip"
         data = archive.read_bytes()
         checksum = archive.with_suffix(".zip.sha256").read_bytes()
@@ -404,14 +431,31 @@ try {{
             stream.headers = {"Content-Length": str(len(content) + missing)}
             return stream
 
-        failure = "download failed"
+        def status(code):
+            return HTTPError("https://github.com", code, "Failed", {}, None)
+
+        failure = "^Goblins download failed"
+        offline = "^The connection to GitHub failed"
+        insecure = "^The secure connection to GitHub failed"
+        missing = "^This Goblins release was not found"
+        untrusted = SSLCertVerificationError(1, "CERTIFICATE_VERIFY_FAILED")
         for label, sidecar, body, error in (
             ("missing LF", response(checksum[:-1]), response(data), "SHA-256"),
             ("extra LF", response(checksum + b"\n"), response(data), "SHA-256"),
             ("leading space", response(b" " + checksum), response(data), "SHA-256"),
             ("short ZIP", response(checksum), response(data[:-1]), "SHA-256"),
-            ("checksum size", response(checksum, missing=1), response(data), failure),
-            ("ZIP size", response(checksum), response(data, missing=1), failure),
+            ("checksum size", response(checksum, missing=1), response(data), offline),
+            ("ZIP size", response(checksum), response(data, missing=1), offline),
+            ("large checksum", response(bytes(257)), None, "^Unexpected release size"),
+            ("no host", URLError(OSError("No address")), None, offline),
+            ("timeout", response(checksum), TimeoutError("Timed out"), offline),
+            ("dropped", response(checksum), ConnectionResetError(), offline),
+            ("certificate", URLError(untrusted), None, insecure),
+            ("broken TLS", response(checksum), SSLError(1, "Bad record"), insecure),
+            ("404 checksum", status(404), None, missing),
+            ("404 ZIP", response(checksum), status(404), missing),
+            ("503", status(503), None, failure),
+            ("interrupted", response(checksum), KeyboardInterrupt(), "stopped"),
             ("206 checksum", response(checksum, status=206), response(data), failure),
             ("206 ZIP", response(checksum), response(data, status=206), failure),
         ):
