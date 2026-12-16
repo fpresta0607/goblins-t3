@@ -11,7 +11,7 @@ Goblins is an independent, unofficial project for T3 Code.
 ## Install
 
 Run the same command to install Goblins or update it.
-A new install offers 45 companion skills, an icon, a status template and two dashboard helpers alongside Goblins.
+A new install offers 45 companion skills, an icon, a status template and three helpers alongside Goblins.
 
 You'll need [T3 Code](https://t3.codes/), a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
 Review the detected providers and choose `yes` to install the skills or `details` to see the files first.
@@ -20,17 +20,17 @@ Install and update leave your personal instructions alone.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.4/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/install.sh | bash
 ```
 
-These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.4/install.sh) installer for **0.2.4**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4) and [install it manually](GUIDE.md#preview-and-install).
+These commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.5/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.5/install.sh) installer for **0.2.5**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5) and [install it manually](GUIDE.md#preview-and-install).
 
 ## First request
 

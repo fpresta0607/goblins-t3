@@ -15,7 +15,13 @@ sys.path.insert(0, str(ROOT))
 import install
 import release
 
-REFERENCES = ("setup.md", "placement.md", "inbox.md", "schedules.md")
+REFERENCES = (
+    "setup.md",
+    "placement.md",
+    "inbox.md",
+    "schedules.md",
+    "fallback.md",
+)
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
 

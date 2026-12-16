@@ -7,18 +7,16 @@ Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
-Triage failures before starting more work.
-Apply the provider recovery rules below at assignment, failure and every native wake.
+Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
 Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
 Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
-Use native events without a background scheduling loop.
 
 ### Choose a machine
 
 Before each batch, discover machines with `t3_environment_links`.
 For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
-Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses` (preparing, queued, starting, running, waiting).
+Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
 Treat unknown capacity conservatively and account for other users of a shared VPS.
@@ -146,16 +144,12 @@ For other roles keep the authorized default.
 Before sending, match the owner, project, ticket, revision and attempt against native runs, queued requests and completed effects across machines.
 Keep a stable `clientRequestId` for the same dispatch and retain the returned task and child references in the parent.
 After a disconnect or ambiguous response, reconcile native evidence and pending retries before retrying anywhere, including locally.
-Resume only confirmed unfinished work once it is safe, keep unrelated work moving locally and follow native wakes without polling.
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Check for overlapping work and avoid duplicate threads or orchestration services.
-   Group tickets by deliverable and dependency.
    Start only approved, ready tickets with disjoint ownership as capacity permits.
    Start dependent tickets as soon as their prerequisites are verified and their files are free.
-   Send the short brief below.
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
-   Reuse valid results within native limits and exclude any target whose eligibility cannot be established.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
@@ -171,12 +165,9 @@ Resume only confirmed unfinished work once it is safe, keep unrelated work movin
    Verify requested model and reasoning options with a read-only `t3_thread_configure` where supported.
    If T3 assigned a generic title, pass the verified child's `threadId` to `t3_thread_update` to rename it and read it back before sharing.
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread, grouped by deliverable and dependency.
-   Report missing or mismatched details there and withhold unverified links.
 5. Follow each delegation's `next` instructions and completion notifications without polling.
-   As children finish, verify their work and post concise outcomes and next steps in the parent thread.
-   Inspect the actual changes, test the integrated result and check PR status.
+   As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff.
-   Recheck affected evidence after changes.
    Preserve all required checks and approvals and never merge automatically.
 
 Use a durable workflow only when explicitly requested.
@@ -239,34 +230,22 @@ Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
 A fork requires permission for a new chat and a context transfer grants no Git merge approval.
 If unavailable or the source contains unrelated context, use a fresh scoped summary.
-After handoff, restart or compaction, recheck the project, checkout, revision, live work, decisions and gates before acting.
-Resolve stale or conflicting evidence before resuming the affected step.
+After handoff, restart or compaction, recheck the project, checkout, revision, live work, decisions and gates and resolve conflicts before acting.
 
 ## Provider recovery
 
 Check the actual thread and workflow step, pending delivery, completed effects and revision before dispatch or recovery.
-Use T3’s provider catalog for support, the run error and [Usage > Limits](https://t3.codes/docs/usage) for availability.
-An installed provider alone proves neither quota nor access.
-First reconcile the task and revision, then diagnose any remaining failure and consider recovery.
 A partial result never proves the whole task completed.
+For a thread a usage limit stopped use only `fallback.md`, otherwise the first matching row.
 
 | Situation | What to do |
 | --- | --- |
 | Work already completed | Verify evidence once and ignore duplicate completion events, including reviews with findings. |
-| Native retry or resume pending | Leave recovery with T3 and do not start a competing attempt or backup. |
+| Native retry or resume pending | Leave recovery with T3 and do not start a competing attempt. |
 | Unclear provider error | Distinguish connection, sign-in, subscription and billing errors from exhausted quota without guessing a reset or switching accounts. |
-| Confirmed quota exhaustion | Hold that provider across machines sharing the limit and report the verified reset time with zone or mark it unknown. |
 | Pinned or incompatible workflow | Preserve the required step and its gates because outside evidence cannot clear them. |
-| No authorized backup | Keep the hold and report the blocker once with the source link, next owner and action. |
-| Eligible backup | Only if explicitly preauthorized for that role, available now and supported by T3 and the workflow, start one fresh independent worker on the exact revision with the same scope, checks, evidence and approvals. |
-| Reset or native wake | Recheck availability, authorization, revision, completed effects and pending retries before resuming only unfinished work once when the hold clears. |
 
-Do not retry a held provider until availability is confirmed, even after a predicted reset.
-A paused step may require manual resume or approval in T3.
-Apply the backup checks only for a blocked assignment with no pending recovery and no incompatible pin.
 Never replace a reviewer because they found defects or repeat a completed send, review or build on a delivery failure.
 Never substitute for a requested provider against T3’s rules, silently switch models, spend credits, use paid credentials, rerun builds or bypass approvals.
-Report a chosen backup with a verified link, or keep the same hold and reporting rule if any requirement fails.
-If there is no supported wake, explain how to ask for a recheck after reset.
-Goblins cannot act while idle and installs no timer, polling loop or schedule.
+Goblins cannot act while idle and installs no timer, polling loop or schedule without a request.
 Continue independent authorized work during a hold and report only changed status.
