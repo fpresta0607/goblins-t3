@@ -5,10 +5,10 @@ On every run, start read-only.
 Check effective skill discovery and overrides, available tools, the current project and existing task owners.
 Preview routing in the inbox and placement in the owning project without launching workers.
 Report each authorized environment, provider and project separately, with the evidence or missing prerequisite for each.
-Check inbox privacy, groups, schedules and provider recovery only where relevant and authorized.
+Check inbox privacy, groups, schedules and fallback accounts only where relevant and authorized.
 Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
 Follow the inbox PR checks without linking anything during discovery.
-Offer the private Global CEO inbox, optional routing, a role-specific backup and schedules separately, all opt-in.
+Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
@@ -27,7 +27,7 @@ Finish with one everyday example such as “What’s blocking this project? Show
 ### Guided setup and undo
 
 Show one preview covering each selected provider, existing matches, exact changes, required clicks, skips, costs and how to undo.
-Include direct use, inbox and pin, manager scope and names, grouping or private project and icon, status snapshots, away behavior, briefing, missed-failure check, models, linked machines and Labs.
+Include direct use, inbox and pin, manager scope and names, grouping or private project and icon, status snapshots, away behavior, briefing, checker, models, linked machines and Labs.
 Use the owner decision rules in [Inbox](inbox.md) in the verified private inbox, or in the initiating private setup thread before an inbox exists.
 Use any native question control available in this session, such as `request_user_input_async` or `AskUserQuestion`, otherwise plain text.
 Group independent choices and include a no-change option.
@@ -84,7 +84,7 @@ If `CLAUDE_CONFIG_DIR` points to a separate custom profile, skip only Claude Cod
 Never install dependencies or change providers implicitly.
 
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
-Verify the entry, four linked references, routing template, icon, status template and both dashboard helpers in the same installation.
+Verify the entry, five linked references, routing template, icon, status template and three helpers in the same installation.
 Repeat the preview and check discovery separately for each provider, environment and project.
 
 ### Check newly installed skills
@@ -300,10 +300,10 @@ If unavailable, identify the native control or prerequisite and leave the depend
 - **Visibility.** Check project folders versus Working, thread groups, proactive panels, Subagents, pop-outs and mobile access where supported.
   Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
   A notification is a cue to verify the run.
-- **Continuity.** Check background activity, restart recovery, usage limits, eligible fallbacks and pinned workflow models.
+- **Continuity.** Check background activity, restart recovery, compaction, usage limits and pinned workflow models.
   Verify the default workspace, worktree base and cleanup policy before assigning writers.
   Check auto-settle and archive status before relying on a persistent thread.
-  Never infer permission to switch accounts, providers or models from a failure.
+  Switch accounts, providers or models after a failure only along the approved fallback list.
 - **Access.** Verify provider and tool availability for the requested work, including source control, review and CI.
   Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
   **Labs > Agent feedback** controls external product reports to T3 and may allow automatic reporting.
@@ -323,9 +323,25 @@ Neither changes the current model.
 Keep Global CEO on a capable model for prioritization, trade-offs and cross-project decisions.
 Optional presets include lightweight monitoring, medium effort for managers, task-specific workers and high effort for independent review.
 Keep existing selections unless the owner opts in for that scope, including any explicit child target.
-At setup, offer an optional backup for a named role and scope with an approved provider and model.
-Check the primary and backup against native capabilities and any pinned workflow reviewer before starting.
-If a pin would block recovery, flag it for the owner to resolve before the run.
+If a pinned workflow reviewer would block recovery, flag it for the owner to resolve before the run.
 Leave provider settings, workflow definitions and recovery controls unchanged.
 Verify provider support, apply only authorized options and read back the effective selection.
 Never guess a per-message switch or broaden permissions.
+
+### Fallback accounts
+
+Ask once per owner for the ordered provider instances and models that can stand in for each other, and which, if any, is only a last resort.
+Offer only enabled, signed-in subscriptions, never pay-per-use providers or accounts that would spend bought credits.
+Without an answer, a thread that hits a limit stays on hold.
+
+Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may move Global CEO and managers or only report.
+It may be a last resort for work.
+Recommend one that neither Global CEO nor regular work uses.
+If it has none or shares one, say plainly that when that account runs out nobody can rescue the threads until it resets or someone messages a working thread.
+Say the same for a single approved account.
+
+With consent, save `approvedOn`, `entries` and `checker` in `~/.goblins-fallback.json`, outside projects and covered by undo.
+Each entry has `instance`, `model`, optional `options`, `driver` (`claude`, `codex` or another name), `home` (its own absolute sign-in folder, or null for the default) and `last_resort`.
+The checker has `instance`, `model` and `may_move`.
+Agents cannot read T3's own recovery settings.
+Ask the owner to check that **Fallback model** for new threads is an approved entry, automatic resume after usage limits is on and device alerts cover failures.

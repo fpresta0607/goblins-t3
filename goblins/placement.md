@@ -7,8 +7,7 @@ Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
-Triage failures before starting more work.
-Apply the provider recovery rules below at assignment, failure and every native wake.
+Apply the provider recovery rules below first, and start new work on the first usable entry of any approved fallback list.
 Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
 Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
 Use native events without a background scheduling loop.
@@ -176,34 +175,22 @@ Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
 A fork requires permission for a new chat and a context transfer grants no Git merge approval.
 If unavailable or the source contains unrelated context, use a fresh scoped summary.
-After handoff, restart or compaction, recheck the project, checkout, revision, live work, decisions and gates before acting.
-Resolve stale or conflicting evidence before resuming the affected step.
+After handoff, restart or compaction, recheck the project, checkout, revision, live work, decisions and gates and resolve conflicts before acting.
 
 ## Provider recovery
 
 Check the actual thread and workflow step, pending delivery, completed effects and revision before dispatch or recovery.
-Use T3’s provider catalog for support, the run error and [Usage > Limits](https://t3.codes/docs/usage) for availability.
-An installed provider alone proves neither quota nor access.
-First reconcile the task and revision, then diagnose any remaining failure and consider recovery.
 A partial result never proves the whole task completed.
+Apply the first matching row, then use `fallback.md` for any thread a usage limit stopped.
 
 | Situation | What to do |
 | --- | --- |
 | Work already completed | Verify evidence once and ignore duplicate completion events, including reviews with findings. |
-| Native retry or resume pending | Leave recovery with T3 and do not start a competing attempt or backup. |
+| Native retry or resume pending | Leave recovery with T3 and do not start a competing attempt. |
 | Unclear provider error | Distinguish connection, sign-in, subscription and billing errors from exhausted quota without guessing a reset or switching accounts. |
-| Confirmed quota exhaustion | Hold that provider across machines sharing the limit and report the verified reset time with zone or mark it unknown. |
 | Pinned or incompatible workflow | Preserve the required step and its gates because outside evidence cannot clear them. |
-| No authorized backup | Keep the hold and report the blocker once with the source link, next owner and action. |
-| Eligible backup | Only if explicitly preauthorized for that role, available now and supported by T3 and the workflow, start one fresh independent worker on the exact revision with the same scope, checks, evidence and approvals. |
-| Reset or native wake | Recheck availability, authorization, revision, completed effects and pending retries before resuming only unfinished work once when the hold clears. |
 
-Do not retry a held provider until availability is confirmed, even after a predicted reset.
-A paused step may require manual resume or approval in T3.
-Apply the backup checks only for a blocked assignment with no pending recovery and no incompatible pin.
 Never replace a reviewer because they found defects or repeat a completed send, review or build on a delivery failure.
 Never substitute for a requested provider against T3’s rules, silently switch models, spend credits, use paid credentials, rerun builds or bypass approvals.
-Report a chosen backup with a verified link, or keep the same hold and reporting rule if any requirement fails.
-If there is no supported wake, explain how to ask for a recheck after reset.
-Goblins cannot act while idle and installs no timer, polling loop or schedule.
+Goblins cannot act while idle and installs no timer, polling loop or schedule without a request.
 Continue independent authorized work during a hold and report only changed status.

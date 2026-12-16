@@ -22,7 +22,7 @@ Stop local-only work before external writes.
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
 While away, keep routing approved work and hold questions until the owner's explicit return.
-Do not infer permission for new chats, provider changes, publication, merge or schedules.
+Do not infer permission for new chats, provider changes outside the approved fallback list, publication, merge or schedules.
 
 Read only the relevant file next to this skill, when its trigger applies.
 
@@ -30,6 +30,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Placement](placement.md) before assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
+- [Live threads](fallback.md) before writing or acting on a thread's status, and when a thread stops, finishes or needs compaction.
 
 If a required reference is absent or belongs to a different installation, hold only the affected operation.
 Report the gap and verify the installed release and effective instructions before resuming.
@@ -98,6 +99,7 @@ Verify the readable Goblins `SKILL.md` on the receiving machine for its provider
 Replace the placeholder with that verified path, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 Never assume the sender's path or a default applies.
 If the path is unverified, hold that dispatch and report the gap locally.
+Check the receiver's account first under `fallback.md`, and switch only together with a message.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
@@ -256,20 +258,17 @@ Keep approvals in their original controls.
 
 ## Report from a project manager
 
-Before ending each turn, reconcile one short private checklist of approved unfinished work in the owning project thread.
-Verify the revision, active runs, latest worker results, workflow state, pending deliveries, retries, approvals, PR checks and reviews.
-Apply the first matching row to each known blocker and checklist item without bypassing gates.
+Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.
+Verify the revision, workflow state, pending deliveries, approvals, PR checks and reviews.
+Apply the first matching row to each open item without bypassing gates.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Verified completion | Close | Remove the item and keep its evidence in the project timeline. |
 | Owner action required | Report | Notify Global CEO immediately and leave the action at source. |
 | PR waiting on CI or review | Watch | Use the owning parent's watch, never a polling worker. |
 | Dependency, retry or delivery pending | Track | Confirm the next event and avoid duplicate dispatch. |
 | Worker dispatch impossible | Report | Tell Global CEO immediately what prevents dispatch and retain responsibility for follow-up. |
-| Worker assigned | Verify | Verify dispatch against the task and worker link and reassess any lapsed assignment as unowned. |
-| Actionable blocker | Delegate | Assign a named worker within scope and verify dispatch. |
-| Ready work without a worker | Start | Start approved work now under the splitting rules and verify ownership. |
+| Approved work or blocker without a worker | Start | Assign a named worker within scope now and verify dispatch. |
 
 Report each open item in the project thread with exactly one status.
 
@@ -279,24 +278,19 @@ Report each open item in the project thread with exactly one status.
 End the turn after reporting, without waiting for workers, reviews or checks.
 Use the delegate's completion wake or the workflow's own run and approval controls.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
-If no native completion path is available, explain what remains to check without adding a polling schedule.
 
 Use native plan and thread updates for the checklist and timeline.
 At delegation, a blocker, verification or handoff, record the time, task, verified worker link, status, revision and evidence or gap.
 Link each outcome to its check or artifact.
-Consolidate changes without duplicating child logs or promising a persistent dashboard.
-Use the verified inbox for every manager question requiring the owner, requested reports, cross-project blockers or missed material failures and their recovery.
 Notify the waiting manager directly of a tracked prerequisite's completion or failure even when no decision is pending.
 If Global CEO explicitly tracks the outcome too, include it once in the requested report with revision, evidence and verified source.
-Escalate urgent blockers promptly.
-Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, ready outcome or blocker to the verified private Global CEO via `t3_thread_send`.
+Before ending every manager turn, including a child or PR wake, send any unreported owner decision, required action, requested or ready outcome, cross-project blocker or material failure and its recovery to the verified private Global CEO via `t3_thread_send`.
 Follow the inbox rules and confirm the report was delivered or queued.
 When privacy is unknown, send only the minimal safe notice to the verified destination.
 Without a configured inbox, report locally and use the native selector for any pending decision unless away.
 A local summary or finished turn does not notify the inbox.
 For blockers, review-ready work, completion or recovery, give status, revision, checks, outstanding decision, next owner and action with verified links.
 Claim completion only when the requested outcome and required checks are verified.
-Combine a decision and its related update.
 Distinguish a finished turn, a running preview server, a completed build, an independent review and a release.
 Do not report routine child activity or repeat an unchanged update.
 
