@@ -69,6 +69,7 @@ Distinguish Chat follow-ups, agent delivery and the schedule's own delivery choi
   The first run creates its thread and later runs reuse it with fresh context and that thread's account.
   Once it is idle, set the [chosen account](setup.md#fallback-accounts) on it with `t3_thread_configure` and read it back.
   Keep the list's `may_move` false until that readback matches, as the first run uses another account, then save the approved choice.
+  List this as pending and finish it on the next Global CEO or setup turn after that run.
   Never run it in the inbox or a manager chat.
 - **Migration.** With permission, pause an existing inbox monitor and confirm it is idle with no queued run.
   On the same `scheduledTaskId`, set only `bindToCurrentThread: false`, confirm it is unbound, then set `freshSession: true` in a second call.

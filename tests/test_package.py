@@ -912,7 +912,7 @@ class PackageTests(unittest.TestCase):
             entry, r"(?s)account is out.*room.*T3 may resume the old work at the reset"
         )
         self.assertRegex(
-            inbox, r"manager passes a hold on to its running workers at once"
+            inbox, r"manager passes a hold on to its unfinished workers at once"
         )
         self.assertRegex(inbox, r"answer, including one in a correction, the recipient")
         self.assertRegex(entry, r"before dispatch, except the clear part of a hold")
@@ -1687,8 +1687,12 @@ class PackageTests(unittest.TestCase):
             r"After every save, match.*checker.*`orchestrator_capabilities`",
             r"limits check.*\*\*Usage > Limits\*\* before relying on the list",
             r"`unknown` is not success",
+            r"does not list one, ask the owner and do not rely on the list",
+            r"unreadable last resort never starts.*regular entry or choose another",
+            r"unchanged even if it is `claudeAgent`.*driver `claudeAgent` as `claude`",
             r"current order.*last resort.*repeat these checks",
-            r"pause the checker first.*earlier list or delete the one setup created",
+            r"first pause a checker that setup created and ask before pausing any other"
+            r".*earlier list or delete the one setup created",
             r"edited or has no setup record, ask the owner whether to delete it",
         ):
             with self.subTest(rule=rule):
@@ -1698,6 +1702,7 @@ class PackageTests(unittest.TestCase):
         )
         schedules = (PACKAGE / "schedules.md").read_text("utf-8")
         self.assertRegex(schedules, r"`may_move` false until that readback matches")
+        self.assertRegex(schedules, r"List this as pending and finish it on the next")
         self.assertFalse(
             any(".goblins-fallback.json" in path for path in release.FILES)
         )

@@ -341,7 +341,9 @@ With consent, save the list in `~/.goblins-fallback.json`, outside projects, sha
 }
 ```
 
-- `instance`, `model`, optional `options` and `driver` use T3's IDs from `orchestrator_capabilities`, except that `claudeAgent` is saved as `claude`.
+- `instance` is T3's `providerInstanceId` from `orchestrator_capabilities`, unchanged even if it is `claudeAgent`.
+- `driver` is its `driverKind`, but save the driver `claudeAgent` as `claude`.
+- `model` and optional `options` use T3's IDs.
 - `home` is the account's sign-in folder, which that catalog omits.
   Have the owner read it in **Settings > Providers**: **CLAUDE_CONFIG_DIR path** for Claude, or for Codex **Shadow home path** if set, otherwise **CODEX_HOME path**.
   Save null if empty or only a grey example, and leave `home` out if it says **Unavailable**.
@@ -349,11 +351,13 @@ With consent, save the list in `~/.goblins-fallback.json`, outside projects, sha
 - Omit a declined `checker`, and keep `may_move` false until [its account is set](schedules.md#optional-schedules).
 
 After every save, match each instance and model, including the checker's, to `orchestrator_capabilities`, using `search` for models it omits.
+If T3 does not list one, ask the owner and do not rely on the list.
 Then run the [limits check](fallback.md#look-at-live-threads) and have the owner compare it with T3's **Usage > Limits** before relying on the list.
 `unknown` is not success: recheck a Claude or Codex entry, and say which limits stay unreadable.
+An unreadable last resort never starts, so offer to make it a regular entry or choose another.
 
 To change a list, show the current order, confirm the new one and its last resort, keep other fields, update `approvedOn`, save and repeat these checks.
-To undo, pause the checker first, then restore the earlier list or delete the one setup created.
+To undo, first pause a checker that setup created and ask before pausing any other, then restore the earlier list or delete the one setup created.
 If it was edited or has no setup record, ask the owner whether to delete it, because threads may move while it exists.
 
 Ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.

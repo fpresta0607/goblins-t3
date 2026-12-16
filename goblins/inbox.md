@@ -489,7 +489,7 @@ Send it at once with `mode: "auto"`, even while the owner is away, checking only
 Only a first answer or a new decision is queued.
 A correction names the answer it replaces, and the receiver stops acting on it before doing anything else.
 It ends the old answer, and the new one applies right away.
-A manager passes a hold on to its running workers at once.
+A manager passes a hold on to its unfinished workers at once.
 Only a stop or withdrawn permission stays in force until the owner explicitly lifts it.
 A hold covers the replacement revision.
 Never assume that earlier work was undone.

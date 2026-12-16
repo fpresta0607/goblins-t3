@@ -13,7 +13,6 @@ import threading
 from collections import Counter
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
-from difflib import get_close_matches
 from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -77,14 +76,15 @@ def check_list(approved: dict) -> None:
         place = f"Entry {number}"
         required = ("instance", "model", "driver")
         _check_account(entry, ENTRY_KEYS, required, "last_resort", place)
-        if not isinstance(entry.get("home"), str | None):
+        home = entry.get("home")
+        if home is not None and not (isinstance(home, str) and home.strip()):
             raise FallbackError(f"{place} needs home as a folder or null")
-        # Other providers are allowed, so catch only near misses such as T3's
-        # own claudeAgent, which would otherwise read as unknown forever.
+        # Other providers are allowed, so catch only variants such as T3's own
+        # claudeAgent, which would otherwise read as unknown forever.
         driver = entry["driver"]
-        near = get_close_matches(driver.lower(), PROFILES, n=1, cutoff=0.7)
-        if near and driver not in PROFILES:
-            raise FallbackError(f"{place} needs its driver written as {near[0]!r}")
+        for name in PROFILES:
+            if driver != name and driver.lower().startswith(name):
+                raise FallbackError(f"{place} needs its driver written as {name!r}")
     if "checker" in approved:
         required = ("instance", "model")
         _check_account(

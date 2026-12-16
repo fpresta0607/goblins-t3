@@ -349,7 +349,7 @@ class LimitTests(unittest.TestCase):
         options = {"effort": "high"}
         others = [
             {"instance": driver, "model": "model-c", "driver": driver, "home": None}
-            for driver in ("antigravity", "cursor", "opencode", "pi", "newcomer")
+            for driver in ("antigravity", "cursor", "opencode", "pi", "cortex", "cloud")
         ]
         approved = {
             "approvedOn": "2030-01-01",
@@ -401,8 +401,9 @@ class LimitTests(unittest.TestCase):
             ({"entries": [without(ALPHA, "driver")]}, "Entry 1.*driver"),
             ({"entries": [{**ALPHA, "driver": "claudeAgent"}]}, "Entry 1.*'claude'"),
             ({"entries": [{**ALPHA, "driver": "Claude"}]}, "Entry 1.*'claude'"),
-            ({"entries": [{**BRAVO, "driver": "codx"}]}, "Entry 1.*'codex'"),
+            ({"entries": [{**BRAVO, "driver": "Codex CLI"}]}, "Entry 1.*'codex'"),
             ({"entries": [{**ALPHA, "home": 1}]}, "Entry 1.*home"),
+            ({"entries": [{**ALPHA, "home": " "}]}, "Entry 1.*home"),
             ({"entries": [{**ALPHA, "options": "high"}]}, "Entry 1.*options"),
             ({"entries": [ALPHA, {**last, "last_resort": "no"}]}, "last_resort"),
             ({"entries": [ALPHA, ALPHA]}, "once"),
