@@ -79,15 +79,12 @@ Verify the returned ID, title, project, top-level status, group and direct `link
 Correct a generic title only on the verified new thread with `t3_thread_update` and read it back.
 Preserve existing names, pins and schedules unless separately authorized.
 
-With [thread groups](https://t3.codes/docs/thread-sidebar) enabled, a new top-level thread can inherit its creator’s group across projects, including Global CEO’s, or form a new group with an ungrouped creator.
-Check the creator’s group and warn about unintended grouping before launch, then verify both threads.
-Only group related top-level work by outcome with permission.
+With [thread groups](https://t3.codes/docs/thread-sidebar) enabled, a new top-level thread can inherit its creator’s group across projects, including Global CEO’s.
+Check that group and warn about an unintended one before launch, then verify both threads.
+Only group related top-level work, with permission, and look for a settled group before creating another.
 Subagents, delegated tasks and workflow steps stay outside groups.
-Use `t3_thread_group` only if supported, or on desktop open that thread’s sidebar menu, then **Organize** if shown and **Remove from group** or **Move to group**.
-For an ungrouped thread use **Add to group**.
-Check for a settled group before creating a duplicate.
-Verify membership, project, original link and pin after any approved correction.
-Leave other work untouched.
+After approval, correct one thread with `t3_thread_group` if supported, or on desktop from its sidebar menu with **Remove from group**, **Move to group** or **Add to group**.
+Then verify membership, project, link and pin, and leave other work untouched.
 
 ### Every dispatch
 
@@ -234,18 +231,10 @@ Report every finding as **blocking** or **next version**, with evidence.
 Fix blockers, verify each fix with regression checks and recheck the changed diff and affected gates.
 Readiness grants no push, merge or release permission.
 
-Reserve costly release matrices and package checks for the reviewed immutable candidate.
-Apply the first matching row per job and exact revision.
-
-| Evidence | Action | Next step |
-| --- | --- | --- |
-| Human approval pending | Hold | Leave the dependent action at its original control. |
-| Cancellation unauthorized or unsafe | Keep | Leave shared, required or uncertain runs alone and report the gap. |
-| Obsolete live job on a replaced revision | Cancel | Verify the run and replacement, cancel within authority and confirm its status. |
-| Review incomplete | Hold | Wait for review and verified fixes on this revision. |
-| Already queued, running or complete | Reuse | Check the existing result and investigate failures before any authorized retry. |
-| Reviewed immutable candidate | Run | Run release matrices and package checks once for this exact commit and inputs. |
-
+Run release matrices and package checks only on the reviewed, unchanging commit, once for the same inputs.
+Reuse a queued, running or finished result and investigate a failure before any authorized retry.
+Leave anything waiting for human approval at its original control.
+Cancel a live job only when its revision was replaced, you have the authority and nobody else needs it, otherwise report it.
 Never carry a replaced revision's results forward.
 
 ## Choose the review format
@@ -257,33 +246,21 @@ Only when the owner asks for design work or a design review, use `goblins-design
 Compare the rendered interface with an authorized reference side by side at the same size and state.
 Compare a changed element with its neighbors at rest, on hover, on keyboard focus and at phone width.
 Give every difference a reason or remove it, and show reviewers the whole page or group, never only the changed element.
-Record visible layout, behavior and unknowns separately from proposed changes.
 Keep observation separate from permission to edit, install tools or share material.
 
-For a design change, name the user's next action and sketch two routes before coding.
-Try both with real-length sample copy at phone and desktop widths.
-Pick the clearest reading order, one primary action and a spacing rhythm that groups related items and separates decisions from activity.
-Critique the first render, remove competing details and check the revised result at both widths.
-Test keyboard focus, touch, contrast, long labels, failure and empty states, pause and reduced motion.
-Make the static version explain the same outcome without animation.
-Use only available, reviewed capabilities within scope.
-Treat the guide's design credits as optional references.
+For a design change, compare two layouts with realistic copy at phone and desktop widths and choose the clearer one.
+Test it with keyboard, touch, long labels, failure and empty states and reduced motion.
 
-For plans, design comparisons and trade-offs, prepare the evidence in the project.
-Dispatch authorized work promptly without waiting for the visual.
-Only the thread where the owner is reading renders an owner-facing page.
-Send it the verified absolute file path and height if accessible there, with the decision and source link.
-Check drafts with a local browser screenshot or an approved disposable test thread, then clean up the test thread.
-In the reading thread use `html_preview`, check the evidence and call `html_render` once.
-If preview fails, use a local screenshot to check layout where possible and still try rendering.
-Only the verified Global CEO thread renders its view, following the inbox rules.
-Use Scrawl only for explicitly requested annotations when its presentation and feedback tools are available.
-If annotations are unavailable, explain the gap and use the native visual.
-If native rendering fails, provide a text summary and flag the missing visual.
+For plans, design comparisons and trade-offs, prepare the evidence in the project without holding up authorized work.
+Only the thread where the owner is reading renders an owner-facing page, and only the verified Global CEO thread renders its own view.
+Send the reading thread the verified absolute file path and height if accessible there, with the decision and source link.
+In it use `html_preview`, check the evidence and call `html_render` once.
+If preview fails, check a local screenshot and still try rendering.
+If rendering fails, give a text summary and say the visual is missing.
+Use Scrawl only for explicitly requested annotations when its tools are available.
 
 Keep review artifacts in the project and use the inbox decision rules for owner choices, including visual feedback.
 For requested reviews and handoffs include the verified source link.
-The thread link opens the review in context and does not forward the attachment.
 Only describe a separate URL as shareable after verifying the destination and permission to share it.
 Keep approvals in their original controls.
 

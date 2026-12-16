@@ -123,21 +123,10 @@ Never replace the verified link, provider or model with a nickname.
 
 ### Choose reasoning effort
 
-Follow [setup.md](setup.md#optional-models-and-reasoning) for each new worker.
-Use only the approved model's supported `target.options` for authorized reasoning effort changes.
-Apply the first matching row, using role defaults only within the owner's opt-in.
-
-| Assignment | Effort | Guidance |
-| --- | --- | --- |
-| Unsupported setting | Hold | Pause this assignment and report any unavailable model or option without substituting a setting, model or provider. |
-| No effort opt-in | Keep | Inherit the existing selection unchanged. |
-| Explicit effort | Use | Honor the owner's scoped choice before role defaults. |
-| Final review | Extra high | Review the integrated candidate. |
-| Risky installer work | Extra high | Check changes that could overwrite or remove user files. |
-| Building | High | Implement the deliverable, including its tests. |
-| Tests, packaging or small fixes | Medium | Verify a bounded change or fix a known defect. |
-
-For other roles keep the authorized default.
+Keep the existing effort unless the owner opted in for this scope through [setup](setup.md#optional-models-and-reasoning), and honor an explicit choice first.
+With that opt-in, use extra high effort for final review and for installer work that could overwrite or remove someone's files, high for building and medium for tests, packaging or small fixes.
+Use only the approved model's supported `target.options`.
+If an option is unsupported, hold the assignment and report it without substituting a setting, model or provider.
 
 ### Launch and reconcile
 
@@ -178,38 +167,24 @@ Give the owner the path **Ctrl+K > Open workflows > All runs**, then the run and
 
 ### Bounded T3 goals
 
-Require explicit authority from the original owner for both T3's [`/goal`](https://t3.codes/docs/composer#goals) and the work.
-Keep this control separate from approvals, owner messages and worker assignments.
-Make the objective a report on the first verified result, gate, supersession or limit reached.
-Include the scope, verifiable result and finite limit.
-Verify before activation that the receiver can truthfully finish this report and stop automatic continuation with a permitted native control at every boundary.
-
-Before sending, on receipt and on every continuation, verify the receiving project, thread, revision, provider capabilities, latest owner instructions at source, goal, queue, effects and gates.
-At the first boundary, report once and use the native control to finish only the matching reporting objective, leaving unfinished work open.
-Verify the stop before relying on it and report any failure without retrying or crossing the gate.
-Never assume permission to pause, mark blocked, abandon another goal or mark the underlying work done.
-Apply the first matching row to the dependent step only, preserving unrelated work and native approvals.
+Use T3's [`/goal`](https://t3.codes/docs/composer#goals) only when the original owner, never an agent relay, explicitly authorized both the goal and the work.
+Its objective is to report the first verified result, gate, replacement or limit, and it states the scope and a finite limit.
+First confirm that the receiver can stop it there with a permitted native control, because a written wait cannot.
+Check the project, thread, revision, latest owner instructions, queue and finished effects before sending, on receipt and on every continuation, then apply the first matching row.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Newer owner hold | Stop | Disregard earlier clearance until the owner explicitly lifts the hold. |
-| Changed authority | Stop | Recheck permission before any further work. |
-| Withdrawn scope | Stop | Drop the withdrawn work from consideration. |
-| Replaced revision | Stop | Never carry clearance to the replacement. |
-| Unverified grant, intent or scope | Hold | Resolve it at source, including when an agent relay is the only evidence. |
-| Wait or gate unresolved | Hold | Follow the manager checklist and treat missing or stale proof as unresolved. |
-| Verified result | Stop | Keep the proof. |
-| Goal limit reached | Stop | Report unfinished work without renewing the limit. An account's usage limit follows `fallback.md` instead. |
-| Uncertain delivery or effects | Reconcile | Check native state before another action. |
+| Newer owner hold, changed or withdrawn permission, or replaced revision | Stop | Never reuse earlier clearance. |
+| Unverified permission, unresolved gate or uncertain delivery | Hold | Check it at source and follow the manager checklist. |
+| Verified result or goal limit reached | Stop | Report the result and any unfinished work without renewing the limit. An account's usage limit follows `fallback.md` instead. |
 | Conflicting goal or active work | Keep | Leave other goals, threads and runs untouched. |
-| Release already applied | Keep | Never repeat an effect on duplicate receipt. |
-| Verified release on receipt | Continue | The receiver matches prerequisite evidence to the current revision and all gates, then resumes authorized unfinished work once without resending or reopening a goal. |
-| Receiver continuing a matching goal | Continue | Resume only authorized unfinished work within the original remaining limit. |
-| Matching goal or queued send | Reuse | The sender counts queued as sent and never dispatches twice. |
-| No enforceable finish or bound | Skip | Use ordinary event-driven work without a CLI or provider workaround. A written wait or required finished work can never enforce a stop. |
-| Authorized bounded work | Set | Only for a verified reporting objective with an enforceable finish, send `/goal <objective>` once via `t3_thread_send` with `mode: "queue"` without attachments or `outputSchema`. |
+| Matching goal or queued send | Reuse | Never send it twice. The receiver continues only unfinished work within the original limit, once per verified release, and never reopens a finished goal. |
+| No enforceable stop or limit | Skip | Use ordinary event-driven work without a CLI or provider workaround. |
+| Authorized bounded work | Set | Send `/goal <objective>` once via `t3_thread_send` with `mode: "queue"`, without attachments or `outputSchema`, then verify that the native goal matches. |
 
-On delivery verify the native goal matches the objective without resending or waiting.
+At the first gate or stop, report once, finish only this reporting goal with the native control and verify that it stopped.
+Report a failed stop without retrying.
+Never mark the underlying work done, or pause or abandon another goal.
 
 ### Keep context in the same project
 

@@ -189,7 +189,7 @@ If none remain, stop after the summary.
 
 Choose the first matching route before opening a source.
 Global CEO never calls mail, calendar, chat or document connectors directly, even once.
-The three-call limit covers other quick lookups and excludes the manager check.
+The three-call limit covers other quick lookups and excludes the look at live threads.
 
 | Request | Route | Limit |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ For substantive project work check only the owner, project and revision, live wo
 Apply the release scope and project mapping rules in the entry skill, then immediately hand off to the verified manager, including for read-only investigations.
 Consolidate only compatible instructions for that owner, project and revision.
 Return owner decisions, corrections to answers and holds under Reports and owner decisions below.
-Holds steer a running turn at once, the others never do.
+Holds steer a running turn at once, but decisions and corrections never do.
 
 | Situation | Response |
 | --- | --- |
@@ -475,18 +475,15 @@ Never add a watch just to prevent settlement.
   Do not relay the question back or create a second inbox.
 - Verify the original human owner's intent and event order at source as for AFK controls.
   A relay, suggestion or quoted answer alone cannot establish intent.
-  Match each explicit answer to one current question and verify the source again.
-  Match out-of-order replies by project, topic, source and revision, never by position.
+  Match each explicit answer to one current question by project, topic, source and revision, never by position, and verify the source again.
   Split mixed replies by topic and authorized scope, clarify ambiguous parts and keep other choices open.
   For each scoped decision, return the owner's exact words where privacy permits and label any interpretation separately.
-  Testing, design acceptance and publication are separate decisions.
   A test result cannot accept a design and accepting a design cannot authorize publication.
-  Check pending and queued delivery first and use exactly one return path after applying the event rules below.
+  Use exactly one return path after applying the event rules below.
   For a thread return include the load instruction, scoped answer, topic, verified revision and original event reference.
   Route any new substantive work separately to the verified project manager.
   The recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
   Treat queued as sent once, never as resolution.
-  Report delivery and end the turn under the dispatch rule above.
   Do not revive a finished child task or forward unrelated client information.
 - Never grant permissions, supply secrets or act on an assumed approval.
   Native approval, access, authentication and workflow controls stay in their originating surface.
@@ -495,12 +492,9 @@ Never add a watch just to prevent settlement.
   Demo buttons and visual attachments cannot approve or dispatch anything.
 
 Apply the first matching rule to each decision independently, using the latest verified instructions in source order.
-Check the current source and revision before any return, including corrections and holds.
-Treat an already relayed direction as a duplicate, and keep a hold in force until the owner explicitly lifts it.
 Treat a stop or withdrawal of permission as a hold.
-Apply the hold to older answers immediately and process the verified new hold itself as a separate owner decision.
-Reconcile delivery against that hold's own event reference, even if an older answer was queued.
-Verify effects on the next update without sending a second alert.
+It stays in force until the owner explicitly lifts it.
+Track its delivery by its own event reference, even if an older answer was queued.
 Do not assume that a queue entry can be recalled or that earlier work was undone.
 Keep the other questions and project details out of each return.
 
@@ -508,7 +502,7 @@ Keep the other questions and project details out of each return.
 | --- | --- | --- |
 | Native approval or credential | Source | Never forward the approval or sensitive input. |
 | Unverified owner intent | Hold | Withhold the direction until verified. |
-| Newer hold | Hold | Block the superseded answer for the affected scope only. |
+| Newer hold | Hold | Block only the older answer it replaces, and send the hold itself under its own row below. |
 | Changed origin or revision | Recheck | Withhold the old answer, verify the replacement and retain only current choices. |
 | Unclear or mixed authority | Clarify | Withhold the uncertain part, preserve native gates and defer clarification while away. |
 | Delivery uncertain | Reconcile | Check the originating run and `t3_queue` before any retry. |
@@ -526,7 +520,7 @@ Use the first matching path for each message.
 
 | Message | Path | Delivery |
 | --- | --- | --- |
-| Hold, stop or withdrawn permission | `auto` | Send once to the verified origin via `t3_thread_send` with `mode: "auto"` to steer a running turn. If delivery is uncertain, reconcile it and never treat it as sent. If it queued, report that it has not taken effect yet. |
+| Hold, stop or withdrawn permission | `auto` | Send once to the verified origin via `t3_thread_send` with `mode: "auto"` to steer a running turn. If delivery is uncertain, reconcile it and never treat it as received. If it queued, report that it has not taken effect yet. Verify its effect on the next update. |
 | Exact representable match | Respond | Respond to that structured question alone without a second send. |
 | Owner decision queue unavailable | Hold | Report the routing gap locally without falling back to steering. |
 | Owner decision | `queue` | Send once to the verified origin via `t3_thread_send` with `mode: "queue"` to start a separate turn without steering active work. |
