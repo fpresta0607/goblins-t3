@@ -31,7 +31,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
-- [Live threads](fallback.md) before writing or acting on a thread's status, when a thread stops, finishes or needs compaction, and before deleting a work copy or moved files.
+- [Live threads](fallback.md) before writing or acting on a thread's status, when a thread stops or finishes, at the end of each step to keep sessions small, and before deleting a work copy or moved files.
 
 If a required reference is absent or belongs to a different installation, hold only the affected operation.
 Report the gap and verify the installed release and effective instructions before resuming.

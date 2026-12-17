@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -539,6 +540,273 @@ class FixtureTests(unittest.TestCase):
                     if reading["status"] != "unknown":
                         keys = {"status", "left_percent", "resets_at", "runs_out_at"}
                     self.assertEqual(set(reading), keys)
+
+
+def compact_line(record):
+    return json.dumps(record, separators=(",", ":")) + "\n"
+
+
+def claude_turn(fresh, written, read, text="private words"):
+    usage = {
+        "input_tokens": fresh,
+        "cache_creation_input_tokens": written,
+        "cache_read_input_tokens": read,
+        "output_tokens": 7,
+    }
+    message = {"content": [{"type": "text", "text": text}], "usage": usage}
+    return compact_line({"type": "assistant", "message": message})
+
+
+def codex_turn(tokens, window=258400):
+    last = {
+        "input_tokens": tokens,
+        "cached_input_tokens": tokens - 9,
+        "output_tokens": 4,
+    }
+    info = {
+        "total_token_usage": {"input_tokens": tokens * 3, "output_tokens": 12},
+        "last_token_usage": last,
+        "model_context_window": window,
+    }
+    return compact_line({"payload": {"type": "token_count", "info": info}})
+
+
+def user_turn(text):
+    return compact_line({"type": "user", "message": {"content": text}})
+
+
+class SessionSizeTests(unittest.TestCase):
+    """Read how full each session is from its token numbers alone."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def write(self, relative, *lines, age_hours=0):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes("".join(lines).encode())
+        moment = time.time() - age_hours * 3600
+        os.utime(path, (moment, moment))
+        return path
+
+    def sizes(self, *folders, hours=3):
+        return fallback.session_sizes([str(f) for f in folders or [self.root]], hours)
+
+    def test_lists_only_sessions_above_the_limit_newest_request_first(self):
+        self.write(
+            "projects/project-a/big.jsonl",
+            claude_turn(1, 2, 100_000),
+            user_turn("a later question"),
+            claude_turn(5, 5_000, 445_000),
+        )
+        self.write("projects/project-a/middle.jsonl", claude_turn(2, 3, 160_000))
+        self.write("projects/project-b/small.jsonl", claude_turn(2, 3, 90_000))
+        self.write("sessions/2030/01/02/rollout-one.jsonl", codex_turn(170_000))
+        result = self.sizes()
+        self.assertEqual(
+            [
+                (row["tokens"], row["session"], row["folder"])
+                for row in result["sessions"]
+            ],
+            [
+                (450_005, "big", "project-a"),
+                (170_000, "rollout-one", "02"),
+                (160_005, "middle", "project-a"),
+            ],
+        )
+        self.assertEqual(
+            [row["window"] for row in result["sessions"]], [None, 258400, None]
+        )
+        self.assertEqual(
+            (result["checked"], result["over_150000"], result["over_400000"]),
+            (4, 3, 1),
+        )
+        self.assertRegex(result["sessions"][0]["last_used"], r"^\d{4}-\d\d-\d\dT")
+
+    def test_message_text_is_never_read_as_a_number_or_returned(self):
+        fake = '"usage":{"input_tokens":999999,"cache_creation_input_tokens":1,"cache_read_input_tokens":1'
+        self.write(
+            "projects/project-a/quoted.jsonl",
+            claude_turn(1, 1, 200_000, text="secret-marker " + fake),
+            user_turn(
+                "secret-marker " + fake + ' "last_token_usage":{"input_tokens":888888}'
+            ),
+        )
+        result = self.sizes()
+        self.assertEqual([row["tokens"] for row in result["sessions"]], [200_002])
+        self.assertNotIn("secret-marker", json.dumps(result))
+        self.assertNotIn("999999", json.dumps(result))
+
+    def test_finds_the_newest_numbers_far_from_the_end_of_the_file(self):
+        filler = user_turn("x" * 5_000) * 40
+        self.write(
+            "projects/project-a/long.jsonl",
+            claude_turn(1, 1, 150_000),
+            claude_turn(1, 1, 300_000),
+            filler,
+        )
+        with mock.patch.object(fallback, "SIZE_BLOCK", 4096):
+            result = self.sizes()
+        self.assertEqual([row["tokens"] for row in result["sessions"]], [300_002])
+
+    def test_numbers_split_across_blocks_are_still_read(self):
+        line = claude_turn(1, 1, 250_000)
+        for offset in range(1, len(line), 7):
+            with self.subTest(offset=offset):
+                tail = "y" * (4096 - offset) + "\n"
+                self.write("projects/project-a/split.jsonl", line, tail)
+                with mock.patch.object(fallback, "SIZE_BLOCK", 4096):
+                    result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [250_002]
+                )
+
+    def test_malformed_empty_and_old_files_are_counted_never_guessed(self):
+        self.write("projects/p/empty.jsonl")
+        self.write("projects/p/binary.jsonl", "\x00\xff garbage {{{ \n")
+        self.write(
+            "projects/p/cut.jsonl",
+            claude_turn(1, 1, 180_000),
+            '{"message":{"usage":{"input_tokens":5,"cache_creat\n',
+            '{"message":{"usage":{"input_tokens":1,"cache_creation_input_tokens":1,'
+            '"cache_read_input_tokens":19',
+        )
+        self.write("projects/p/words.jsonl", user_turn("no numbers here"))
+        self.write("projects/p/old.jsonl", claude_turn(1, 1, 500_000), age_hours=5)
+        (self.root / "projects/p/folder.jsonl").mkdir()
+        result = self.sizes()
+        self.assertEqual([row["session"] for row in result["sessions"]], ["cut"])
+        self.assertEqual(result["checked"], 4)
+        self.assertEqual(result["without_numbers"], 3)
+        self.assertEqual(result["unreadable"], 0)
+
+    def test_missing_folders_and_vanished_or_locked_files_are_reported(self):
+        self.write("projects/p/gone.jsonl", claude_turn(1, 1, 200_000))
+        self.write("projects/p/locked.jsonl", claude_turn(1, 1, 200_000))
+        real_open = open
+
+        def refuse(path, *arguments, **options):
+            name = Path(path).name
+            if name == "gone.jsonl":
+                raise FileNotFoundError(path)
+            if name == "locked.jsonl":
+                raise PermissionError(path)
+            return real_open(path, *arguments, **options)
+
+        with mock.patch("builtins.open", refuse):
+            result = self.sizes(self.root, self.root / "missing")
+        self.assertEqual(result["sessions"], [])
+        self.assertEqual(result["unreadable"], 2)
+        self.assertEqual(result["missing"], [str(self.root / "missing")])
+
+    def test_command_line_prints_numbers_only_and_explains_bad_input(self):
+        self.write(
+            "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")
+        )
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["sizes", "--hours", "1", str(self.root)])
+        printed = json.loads(output.getvalue())
+        self.assertEqual(printed["sessions"][0]["tokens"], 400_002)
+        self.assertNotIn("secret-marker", output.getvalue())
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["sizes", str(self.root)])
+        self.assertEqual(json.loads(output.getvalue())["checked"], 1)
+        for arguments in (
+            ["sizes"],
+            ["sizes", "--hours", "soon", str(self.root)],
+            ["sizes", "--hours", "-1", str(self.root)],
+            ["sizes", "--hours", "1"],
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaisesRegex(SystemExit, "Usage|hours"),
+            ):
+                fallback.main(arguments)
+
+
+class SmallSessionRuleTests(unittest.TestCase):
+    """Keep sessions small with five ordered questions at the end of each step."""
+
+    @classmethod
+    def setUpClass(cls):
+        package = ROOT / "goblins"
+        look = (package / "fallback.md").read_text(encoding="utf-8")
+        cls.rule = look.split("### Keep sessions small\n")[1].split("\n### ")[0]
+        cls.look = look
+        cls.setup = (package / "setup.md").read_text(encoding="utf-8")
+        cls.skill = (package / "SKILL.md").read_text(encoding="utf-8")
+        cls.guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+
+    def test_five_questions_run_in_order_and_the_first_yes_wins(self):
+        questions = re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\*", self.rule)
+        self.assertEqual(
+            questions, ["Continue", "Start fresh", "Hand off", "Subagent", "Compact"]
+        )
+        for rule in (
+            r"end of each step.*never in the middle of a change",
+            r"first yes wins",
+            r"below about 150,000 tokens.*really needs the exact conversation",
+            r"Only if none of the above fits.*sentence about what must survive",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+        self.assertNotIn("Compact at a safe point", self.look)
+        self.assertNotIn("Never use `freshContext`", self.look)
+
+    def test_a_fresh_start_saves_everything_first_and_is_checked_after(self):
+        for rule in (
+            r"pushes? the branch.*updates? the list.*writes? the next step.*before",
+            r"`freshContext: true`",
+            r"helpers or commands.*still running.*refuses",
+            r"three lines.*open.*compares that with the list",
+            r"old conversation stays readable in T3",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+
+    def test_handoffs_and_helpers_use_the_companions_within_the_project(self):
+        for rule in (
+            r"`handoff`.*goal, state, evidence, blockers.*next action",
+            r"never a transcript",
+            r"rule itself is the permission for a handoff within the same project",
+            r"`ask-matt`",
+            r"new task gets a new helper with a handoff",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+        self.assertRegex(
+            self.skill,
+            r"end of each step.*\[Live threads\]|\[Live threads\].*end of each step",
+        )
+
+    def test_the_size_check_runs_at_the_end_of_a_step_and_reads_numbers_only(self):
+        self.assertRegex(self.rule, r'fallback\.py" sizes')
+        self.assertRegex(self.rule, r"(?s)token numbers.*never.*message text")
+        self.assertRegex(self.rule, r"(?s)above 150,000")
+
+    def test_setup_offers_the_safety_net_and_hook_only_with_a_yes(self):
+        net = self.setup.split("### Keep sessions small\n")[1].split("\n### ")[0]
+        for rule in (
+            r"`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`",
+            r"\*\*Auto-compact after\*\*",
+            r"read the size.*before and after|measure",
+            r"Codex",
+            r"`SessionStart`.*`compact`",
+            r"(?i)never install the hook silently",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(net, rf"(?s){rule}")
+        self.assertNotRegex(net, r"103,000|258,400")
+        self.assertRegex(self.setup, r"\[sessions small\]\(#keep-sessions-small\)")
+
+    def test_guide_explains_small_sessions_in_the_release_notes(self):
+        notes = self.guide.split("## Release notes\n")[1].split("**0.2.6**")[0]
+        self.assertRegex(notes, r"(?s)\(#keep-sessions-small\).*five questions")
+        self.assertIn("## Keep sessions small\n", self.guide)
 
 
 if __name__ == "__main__":

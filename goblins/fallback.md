@@ -192,9 +192,36 @@ Apply the first matching row to each pair of machines and each item of approved 
 Start no worker and move nothing, because the owner of the work decides under `placement.md`.
 This notice needs no `may_move`, but hold it while the receiver's account is out.
 
-### Compact at a safe point
+### Keep sessions small
 
-Compact when the provider warns that context is nearly full or the owner asks.
-Finish the current step, then record decisions, open work and live worker links.
-Send exactly `/compact` with `mode: "queue"`, then the continue message separately.
-Never use `freshContext`, which erases the conversation.
+A step ends when a plan is settled, a build is finished, a review is done or a release is live.
+Work that is not written down does not survive, so first push the branch and update the list.
+Then, at the end of each step and never in the middle of a change, go through these questions from top to bottom.
+The first yes wins.
+
+1. **Continue?** The session is below about 150,000 tokens, or the next step really needs the exact conversation.
+2. **Start fresh?** Everything that matters is written down: the list, the branch, the pull request and the project's memory.
+   The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
+   While helpers or commands of that chat are still running, T3 refuses a fresh start because it would end them, so wait until they have reported or give the remaining work to a new helper first.
+   Then send the same chat one message with `t3_thread_send` and `freshContext: true` that names the list's address, the branch and the next step.
+   Before doing anything, the new session says in three lines what is open and who is on it, and the manager or Global CEO compares that with the list.
+   If something is missing, the old conversation stays readable in T3 above the new session, so copy it from there into the list.
+3. **Hand off?** The work goes to another account, machine, project or helper.
+   Use the `handoff` companion if installed, otherwise write the same parts by hand: goal, state, evidence, blockers and next action, written fresh and never a transcript.
+   It goes into the list as a comment or into the project's private folder.
+   `handoff` waits for a request, and this rule itself is the permission for a handoff within the same project.
+   Moving work to another project, machine or account still needs the approval that move needs.
+4. **Subagent?** The task is tightly scoped and needs no steering, such as a review, a test run or a search.
+   It gets its own helper with its own small session.
+5. **Compact?** Only if none of the above fits, and with a sentence about what must survive.
+   Record decisions, open work and live helper links in the list, then send `/compact <what must survive>` with `mode: "queue"` and the continue message separately.
+   Claude Code reads the sentence after `/compact` as the focus of its summary.
+   Codex documents no such sentence, so send exactly `/compact` there and put the sentence in the continue message.
+
+- A new task gets a new helper with a handoff, never the same helper through one round after another all day.
+- To choose the process for the next step, use `ask-matt` if installed, otherwise take the smallest process that ends the step.
+- At the end of a step, `python -B "<installed skill>/fallback.py" sizes <folder>...` lists sessions above 150,000 tokens that were used in the last 3 hours, largest first, and `--hours` changes that time.
+  Give it each account's Claude Code `projects` folder and Codex `sessions` folder, inside the sign-in folder that `home` names in the approved list, otherwise `~/.claude` and `~/.codex`.
+  It reads only the token numbers of each session's newest request and never message text, and it prints only those numbers, the file and folder name and when the session was last used.
+  The file name is the provider's session ID, so match it to its chat by project and last-used time.
+- Automatic compaction is only the safety net for sessions that missed a step's end, and [setup](setup.md#keep-sessions-small) offers to start it earlier.

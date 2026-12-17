@@ -14,6 +14,7 @@ Record only an explicit grant in an approved private location, check scope at us
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
 Ask once whether helpers may push their work branches to GitHub, and the manager may create the project's list of picks as one GitHub issue that helpers comment on, saved as `push_work_branches` there, which stays off until the owner says yes, while merging, releases and deployments always ask.
+Offer the two choices that keep [sessions small](#keep-sessions-small), each separately and off until the owner says yes.
 Ask once whether Goblins may check the owner's other skills that come from GitHub each week, saved as `skill_updates` there, which stays off until the owner says yes, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
@@ -357,3 +358,21 @@ If it was edited or has no setup record, ask the owner whether to delete it, bec
 Ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
 Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
 Ask the owner to confirm once that a checker reply arrives.
+
+### Keep sessions small
+
+Offer each choice separately, and change no setting, hook or file before the owner's yes.
+Show the exact file and entry first, read the change back, keep it in the setup summary and reverse it on undo.
+
+- **Earlier automatic compaction.** Automatic compaction is only the safety net for sessions that missed a step's end, so offer to start it at about 40% of a 1,000,000-token Claude window instead of near its end.
+  For Claude Code, that is `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in the `env` of the provider's settings file, or **Auto-compact after** in T3's Claude instance settings.
+  Change only one of them and show the owner the current value of the other, because the percentage applies to the window.
+  Claude Code's documentation says higher values stop at its default threshold and that the value also applies to subagents, but measure what a value does instead of trusting a number.
+  After the change, run the [size check](fallback.md#keep-sessions-small) over the next days: the largest session should stay near the chosen point, and a session that compacted drops far below it.
+  Codex's window, shown as `model_context_window` in its session files, is smaller than that safety net, so none applies there.
+  Leave Codex's `model_auto_compact_token_limit` unset, because a value below 150,000 tokens would compact in the middle of a step.
+- **A reminder after compaction.** Claude Code runs `SessionStart` hooks with the matcher `compact` after automatic or manual compaction, and the hook's plain output reaches the new context.
+  T3's idle and scheduled compaction and its **Compact** chip send exactly `/compact`, with no sentence about what must survive.
+  So offer one hook that prints the list's address and asks the session to say in three lines what is open before acting.
+  Codex documents the same event with the source `compact`, so offer it there only after checking the installed version's hook documentation.
+  Never install the hook silently, and remove it on undo.
