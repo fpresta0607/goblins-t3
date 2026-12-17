@@ -431,9 +431,20 @@ class UnshippedPolicyTests(unittest.TestCase):
         self.assertRegex(
             setup, r"`cleanup`, `skill_updates` and `push_work_branches` choices"
         )
+        self.assertRegex(
+            setup,
+            r"helpers may push their work branches.*the manager may create the "
+            r"project's list of picks as one GitHub issue",
+        )
         skill = self.read("SKILL.md")
         self.assertNotIn("Stop local-only work before external writes.", skill)
-        self.assertRegex(skill, r"Push work branches only if the owner said yes")
+        self.assertRegex(
+            skill,
+            r"Push work branches and write the picks list only if the owner said yes",
+        )
+        self.assertRegex(
+            skill, r"Never override protections, force-push \(except.*train branch"
+        )
         self.assertRegex(skill, r"Merging, releases and deployments always ask")
         self.assertRegex(
             skill, r"setup yes counts as that permission for work branches only"
@@ -447,6 +458,14 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"keys, credentials and private notes",
             r"client names and private paths",
             r"never force-push a work branch",
+            r"push nothing until they are out, rewriting only commits not yet pushed",
+            r"already pushed, stop and tell the owner to rotate it",
+            (
+                r"`on: push`.*without a branch filter.*"
+                r"`branches-ignore: \['work/\*\*', 'ceo/train-\*\*'\]`.*blocker"
+            ),
+            r"head or base moved, rebuild the train and test again",
+            r"only allowed use of a force option",
             r"no pull request and start no CI",
             r"`git\.deploymentEnabled`.*`work/\*`.*`ceo/train-\*`",
             r"never push to a branch that deploys",
@@ -471,6 +490,14 @@ class UnshippedPolicyTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(train, rule)
 
+    def test_the_guide_asks_before_writing_the_picks_list(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            guide,
+            r"work branches are pushed and the picks list written only if you said"
+            r" yes at setup",
+        )
+
     def test_the_guide_explains_work_branches_and_trains(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         section = guide.split("### Work branches and the merge train\n")[1].split(
@@ -486,6 +513,8 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"every landing.*your yes",
             r"lone",
             r"deploying",
+            r"(?s)pushes nothing until they are out.*already pushed.*rotate",
+            r"`on: push`.*`branches-ignore`.*blocker",
         ):
             with self.subTest(text=text):
                 self.assertRegex(section, text)

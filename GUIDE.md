@@ -810,7 +810,7 @@ It follows local project rules and uses only the steps the work needs.
 
 The core option works without the reviewed adaptations of [Theo Browne’s tstack](https://github.com/t3dotgg/tstack).
 Check which skills are installed before using them.
-Local-only work ends before any external write, such as a pull request or deployment, and work branches are pushed only if you said yes at setup.
+Local-only work ends before any external write, such as a pull request or deployment, and work branches are pushed and the picks list written only if you said yes at setup.
 
 - For an authorized push or PR, use `full-stop` when installed or native verification and PR watches otherwise.
   Stay within that scope and leave the merge decision to a person.
@@ -977,9 +977,10 @@ Work waiting on someone outside comes back to you the same day and every day unt
 
 Helpers push their work to GitHub only if you say yes at setup.
 Each helper then pushes its own branch, named `work/<topic>`, whenever it stops, finished or not, so finished work never sits only on one PC.
-Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths.
-Work branches are never force-pushed.
+Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths, and pushes nothing until they are out.
+Work branches are never force-pushed, so a key or credential already pushed stops the work and you are asked to rotate it.
 A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys.
+Where a workflow runs `on: push` for every branch, it adds `branches-ignore` for work and train branches with your yes, or names it to you as a blocker.
 With your yes it turns off deploy previews for `work/*` and `ceo/train-*`, or names the preview to you as a blocker.
 Helpers share one GitHub issue per project listing open picks and branches, which the manager creates after your yes: each helper reads it before starting and leaves one comment when stopping, and only the manager edits it.
 

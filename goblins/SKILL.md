@@ -18,7 +18,7 @@ Goblins does not intercept system dialogs or monitor conversations while agents 
 Work directly in the verified project thread without a required manager or inbox.
 Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
 Keep unrelated clients separate and approvals and sign-in at source.
-Push work branches only if the owner said yes at setup, and stop local-only work before any other external write.
+Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Merging, releases and deployments always ask.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
@@ -150,7 +150,7 @@ For authorized pushes or PRs use `full-stop` when installed, stay within the gra
 Without add-ons, use native T3 execution, independent review and PR watches with the same gates.
 Use `full-send` only for an explicit scoped merge decision with current evidence and every gate satisfied.
 Emphasis or a skill name grants no permission.
-Never override protections, force-push or infer deployment, migration or spending authority.
+Never override protections, force-push (except the lease-guarded delete of a train branch below) or infer deployment, migration or spending authority.
 Use `sol-loop` only on explicit request for bounded independent review with a fresh reviewer per recheck.
 Reserve `council` for explicitly requested, justified, explicitly authorized and available providers, without substitution.
 Use `babysit-pr` for native watch requests and `takeover` for explicit handoffs after checking ownership and scope.
@@ -207,8 +207,10 @@ The approval card lists each item that is “chosen, but not in it” with the r
 ## Work branches and the merge train
 
 With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its own work branch `work/<topic>` whenever it stops, finished or not, including a pause or a limit.
-Before every push, check every commit and message in `origin/<default>..HEAD` for keys, credentials and private notes, and for a public repository also for client names and private paths, and clean the history before the first push, since you never force-push a work branch.
+Before every push, check every commit and message in `origin/<default>..HEAD` for keys, credentials and private notes, and for a public repository also for client names and private paths, and push nothing until they are out, rewriting only commits not yet pushed, since you never force-push a work branch.
+If a key or credential is already pushed, stop and tell the owner to rotate it.
 Open no pull request and start no CI for a work branch before its train.
+Before the first push, check the repository's workflows for an `on: push` trigger without a branch filter, and after the owner's yes add `branches-ignore: ['work/**', 'ceo/train-**']` to it or name it to the owner as a blocker.
 Work branch and train pushes can start deployment previews, such as Vercel's, so turn them off with `git.deploymentEnabled` patterns for `work/*` and `ceo/train-*` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
 A pushed branch not on the default branch is still “built, not live”.
 
@@ -224,8 +226,9 @@ Every landing, each green half included, needs the owner's yes.
 2. Open one train pull request, also for a lone rider, listing what is on board and what is left behind with the reason, so CI tests the combination once.
 3. Run failed checks again once, then halve the train until the breaking rider is found, and land every green half only after the same checks.
 4. Land only the tested combination: recheck the exact head and base, the successful check identities and each rider's eligibility, wait while the default branch is deploying, then merge with a merge commit pinned by `--match-head-commit`.
+   If the head or base moved, rebuild the train and test again.
 5. A policy or identity hold keeps the train's pull request open without starting CI again.
-6. If nothing lands, close the train's pull request with the reason, never `gh pr close --delete-branch`, and delete the train branch only while its remote head still matches the recorded head, with `git push --force-with-lease=refs/heads/<train>:<recorded head> origin --delete <train>`.
+6. If nothing lands, close the train's pull request with the reason, never `gh pr close --delete-branch`, and delete the train branch only while its remote head still matches the recorded head, with `git push --force-with-lease=refs/heads/<train>:<recorded head> origin --delete <train>`, the only allowed use of a force option.
 
 If work really has to be rebuilt, record “landed as <commit>” for the old branch the same day.
 Before every release, run `git fetch --prune` and compare `git branch -a --no-merged origin/<default>` with the list, so every branch, also one pushed from another machine, has an entry or a “landed as”.
