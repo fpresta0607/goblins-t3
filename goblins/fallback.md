@@ -130,6 +130,7 @@ Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <
 It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit in its history is on a live GitHub ref, no chat or program uses it and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
 An uncommitted link inside the copy to a folder outside it goes first, only the link and never its target, then `git worktree remove`, never `--force`.
 Anything in doubt stays, named with its reason, and with `cleanup` off the check only lists.
+If git could remove a copy only in part, the check says so with its path, so report it for removal by hand.
 Never delete a work copy any other way.
 End the report with one line: freed, skipped and why, such as “Cleanup: freed 2.1 GB from 2 copies, kept 1 with unsaved changes.”
 

@@ -69,7 +69,14 @@ class LeftoverTests(unittest.TestCase):
         (self.main / "app.txt").write_text("app\n", encoding="utf-8")
         git(self.main, "add", ".")
         git(self.main, "commit", "-q", "-m", "start")
-        git(self.main, "remote", "add", "origin", str(origin))
+        # The remote is a GitHub address served from a local folder.
+        git(self.main, "remote", "add", "origin", "https://github.com/example/main.git")
+        git(
+            self.main,
+            "config",
+            f"url.{origin.as_posix()}.insteadOf",
+            "https://github.com/example/main.git",
+        )
         git(self.main, "push", "-q", "origin", "main")
         package = self.main / "node_modules/package"
         package.mkdir(parents=True)
@@ -210,7 +217,18 @@ class LeftoverTests(unittest.TestCase):
 
     def test_an_unreachable_remote_keeps_every_copy(self):
         self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
-        git(self.main, "remote", "set-url", "origin", str(self.base / "missing.git"))
+        git(
+            self.main,
+            "config",
+            f"url.{(self.base / 'missing.git').as_posix()}.insteadOf",
+            "https://github.com/example/main.git",
+        )
+        git(
+            self.main,
+            "config",
+            "--unset",
+            f"url.{(self.base / 'origin.git').as_posix()}.insteadOf",
+        )
 
         states = self.states(self.check())
 
@@ -369,7 +387,8 @@ class LeftoverTests(unittest.TestCase):
         kept = self.remove_one(copy)
 
         self.assertEqual(
-            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+            (kept["state"], kept["reason"]),
+            ("kept", "rewritten history only on this machine"),
         )
 
     def test_changes_hidden_from_git_status_keep_the_copy(self):
@@ -404,6 +423,121 @@ class LeftoverTests(unittest.TestCase):
 
         self.assertEqual(kept["state"], "kept")
         self.assertIn("caf\u00e9 copy", kept["reason"])
+        self.assertTrue(copy.is_dir())
+
+    def test_an_unreadable_build_folder_keeps_that_copy_and_reports_the_rest(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        late = self.add_copy("zz-unreadable")
+        (late / ".next/cache").mkdir(parents=True)
+        walk = fallback._walk
+
+        def unreadable(root):
+            if Path(root).name == ".next" and Path(root).parent == late:
+                raise PermissionError(13, "Access is denied", str(root))
+            yield from walk(root)
+
+        with mock.patch.object(fallback, "_walk", unreadable):
+            result = fallback.leftovers(
+                self.record, self.main, [self.copies["finished"], late], []
+            )
+
+        states = {
+            os.path.basename(copy["path"]): (copy["state"], copy["reason"])
+            for copy in result["copies"]
+        }
+        self.assertEqual(states["finished"], ("removed", None))
+        self.assertEqual(
+            states["zz-unreadable"], ("kept", "files could not be checked")
+        )
+        self.assertTrue(late.is_dir())
+
+    @unittest.skipUnless(os.name == "nt", "Windows refuses to delete an open file")
+    def test_a_file_held_open_keeps_the_copy_whole(self):
+        copy = self.copies["finished"]
+        held = copy / ".next/cache/page.js"
+        with open(held, "rb"):
+            kept = self.remove_one(copy)
+            self.assertEqual(
+                (kept["state"], kept["reason"]),
+                ("kept", "a program has a file open in it"),
+            )
+            self.assertEqual(files(copy)[".next/cache/page.js"], b"x" * 4096)
+        self.assertIn(
+            copy.as_posix(), git(self.main, "worktree", "list").replace("\\", "/")
+        )
+
+    @unittest.skipUnless(os.name == "nt", "Windows refuses to delete an open file")
+    def test_a_partial_removal_is_reported_with_its_path(self):
+        copy = self.copies["finished"]
+        with (
+            open(copy / ".next/cache/page.js", "rb"),
+            mock.patch.object(fallback, "_is_held_open", return_value=False),
+        ):
+            kept = self.remove_one(copy)
+
+        self.assertEqual(kept["state"], "partly removed")
+        self.assertIn(str(copy), kept["reason"])
+
+    def test_secrets_with_other_names_inside_build_output_keep_the_copy(self):
+        for name in (
+            "id_rsa",
+            "credentials.json",
+            "secrets.yml",
+            ".npmrc",
+            ".netrc",
+            ".pgpass",
+            "vault.kdbx",
+            "release.jks",
+            "app.keystore",
+            "AuthKey.p8",
+        ):
+            with self.subTest(name=name):
+                copy = self.add_copy("secret-" + name.replace(".", "-"))
+                (copy / ".next").mkdir()
+                (copy / ".next" / name).write_text("x\n", encoding="utf-8")
+
+                kept = self.remove_one(copy)
+
+                self.assertEqual(kept["state"], "kept")
+                self.assertIn(f".next/{name}", kept["reason"])
+        copy = self.add_copy("public-key")
+        (copy / ".next").mkdir()
+        (copy / ".next/id_rsa.pub").write_text("ssh-rsa x\n", encoding="utf-8")
+        self.assertEqual(self.remove_one(copy)["state"], "removed")
+
+    def test_only_a_github_remote_counts_as_published(self):
+        mirror = self.base / "mirror.git"
+        git(self.base, "init", "-q", "--bare", str(mirror))
+        git(self.main, "remote", "add", "mirror", str(mirror))
+        git(self.main, "push", "-q", "mirror", "main")
+        git(self.main, "remote", "remove", "origin")
+
+        kept = self.remove_one(self.copies["finished"])
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "not published on GitHub")
+        )
+
+    def test_a_busy_main_checkout_does_not_keep_copies_inside_it(self):
+        copy = self.main / ".copies/inner"
+        git(self.main, "worktree", "add", "-q", "--detach", str(copy), "main")
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+
+        result = fallback.leftovers(self.record, self.main, [copy], [self.main])
+
+        inner = next(
+            item for item in result["copies"] if item["path"].endswith("inner")
+        )
+        self.assertEqual(inner["state"], "removed")
+
+    def test_programs_are_read_again_just_before_removal(self):
+        copy = self.copies["finished"]
+        readings = iter([set(), {os.path.normcase(os.path.realpath(copy))}])
+
+        with mock.patch.object(fallback, "_program_folders", lambda: next(readings)):
+            kept = self.remove_one(copy)
+
+        self.assertEqual((kept["state"], kept["reason"]), ("kept", "a program uses it"))
         self.assertTrue(copy.is_dir())
 
 

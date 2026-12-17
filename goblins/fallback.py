@@ -61,7 +61,10 @@ REBUILDABLE = {
     "test-results",
 }
 # Ignored files that may hold a secret even inside rebuildable output.
-SECRET_SUFFIXES = {".key", ".p12", ".pem", ".pfx"}
+SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", ".pfx"}
+SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
+SECRET_PREFIXES = (".env", "credentials", "secrets")
+GITHUB_SSH = re.compile(r"(?:ssh:/{2})?git@github\.com[:/][\w-]+/[\w.-]+?(?:\.git)?/?")
 # Windows refuses this when a program has the folder open as its working folder.
 SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
@@ -642,10 +645,24 @@ def _worktrees(repo):
     return copies
 
 
+def _is_secret_name(name):
+    lower = name.lower()
+    return (
+        lower.startswith(SECRET_PREFIXES)
+        or lower in SECRET_NAMES
+        or (lower.startswith("id_") and not lower.endswith(".pub"))
+        or Path(lower).suffix in SECRET_SUFFIXES
+    )
+
+
 def _remote_tips(repo):
-    """Commits at every live remote ref, or None if a remote did not answer."""
+    """Commits at every live GitHub ref, or None if a GitHub remote did not answer."""
     tips = set()
     for remote in _git(repo, "remote").stdout.split():
+        # Only GitHub counts as published, so read the address as configured.
+        url = _git(repo, "config", "--get", f"remote.{remote}.url").stdout.strip()
+        if not (_github_repository(url) or GITHUB_SSH.fullmatch(url)):
+            continue
         try:
             listed = _git(repo, "ls-remote", remote)
         except FallbackError:
@@ -656,12 +673,7 @@ def _remote_tips(repo):
     return tips
 
 
-def _is_on_remote(copy, head, tips):
-    """Whether head and every commit in the copy's own history are on a remote ref."""
-    history = _git(copy, "rev-list", "--walk-reflogs", "HEAD")
-    if history.returncode:
-        return False
-    commits = {head, *history.stdout.split()}
+def _are_on_remote(copy, commits, tips):
     if commits <= tips:
         return True
     known = _git(copy, "cat-file", "--batch-check", stdin="\n".join(tips) + "\n")
@@ -670,7 +682,7 @@ def _is_on_remote(copy, head, tips):
     ]
     if not local:
         return False
-    # Nothing left once every known tip is excluded means a tip contains the commit.
+    # Nothing left once every known tip is excluded means the tips contain them all.
     left = _git(
         copy,
         "rev-list",
@@ -678,6 +690,18 @@ def _is_on_remote(copy, head, tips):
         stdin="\n".join([*commits, *("^" + tip for tip in local)]) + "\n",
     )
     return left.returncode == 0 and not left.stdout.strip()
+
+
+def _unpublished(copy, head, tips):
+    """Why a copy holds work that is only on this machine, or None."""
+    if not _are_on_remote(copy, {head}, tips):
+        return "commit only on this machine"
+    history = _git(copy, "rev-list", "--walk-reflogs", "HEAD")
+    if history.returncode or not _are_on_remote(
+        copy, set(history.stdout.split()), tips
+    ):
+        return "rewritten history only on this machine"
+    return None
 
 
 def _program_folders():
@@ -772,8 +796,11 @@ def _check_copy(copy, head, tips, programs):
             return "unsaved changes", [], None
     if tips is None:
         return "GitHub could not be checked", [], None
-    if not _is_on_remote(copy, head, tips):
-        return "commit only on this machine", [], None
+    if not tips:
+        return "not published on GitHub", [], None
+    unpublished = _unpublished(copy, head, tips)
+    if unpublished:
+        return unpublished, [], None
     unusual = []
     for entry in filter(None, ignored.stdout.split("\0")):
         name = entry.rstrip("/")
@@ -783,15 +810,14 @@ def _check_copy(copy, head, tips, programs):
             unusual.append(name)
         elif Path(name).name != "node_modules" and (copy / name).is_dir():
             # Build output can still hold a secret someone put there.
-            unusual += [
-                path.relative_to(copy).as_posix()
-                for path, info in _walk(copy / name)
-                if stat.S_ISREG(info.st_mode)
-                and (
-                    path.name.startswith(".env")
-                    or path.suffix.lower() in SECRET_SUFFIXES
-                )
-            ]
+            try:
+                unusual += [
+                    path.relative_to(copy).as_posix()
+                    for path, info in _walk(copy / name)
+                    if stat.S_ISREG(info.st_mode) and _is_secret_name(path.name)
+                ]
+            except OSError:
+                return "files could not be checked", [], None
     if unusual:
         return "unusual ignored files: " + ", ".join(sorted(unusual)[:3]), [], None
     # Git removes committed links itself without following them.
@@ -829,6 +855,34 @@ def _is_outside_link(path, root):
     return _is_link(info) and not _is_inside(_target(path), root)
 
 
+def _is_held_open(copy):
+    """Whether Windows would refuse to delete something in the copy right now."""
+    if os.name != "nt":
+        return False
+    # Windows refuses to move a folder while a file inside it is open.
+    probe = copy.with_name(copy.name + ".goblins-check")
+    try:
+        os.rename(copy, probe)
+    except OSError:
+        return True
+    try:
+        os.rename(probe, copy)
+    except OSError:
+        raise FallbackError(
+            f"moved to {probe} while checking it, move it back"
+        ) from None
+    return False
+
+
+def _is_registered(repo, copy):
+    listed = _git(repo, "worktree", "list", "--porcelain")
+    return any(
+        _key(line[len("worktree ") :]) == _key(copy)
+        for line in listed.stdout.splitlines()
+        if line.startswith("worktree ")
+    )
+
+
 def _remove(repo, copy, links):
     for link in links:
         info = link.lstat()
@@ -853,6 +907,24 @@ def _remove(repo, copy, links):
         )
 
 
+def _remove_finished(repo, copy, links):
+    """Remove one finished copy after a last look, returning its state and reason."""
+    key = _key(copy)
+    # Programs can start while the list is made, so look again right before.
+    programs = _program_folders()
+    if programs is None or any(_is_inside(folder, key) for folder in programs):
+        return "kept", "a program uses it"
+    try:
+        if _is_held_open(copy):
+            return "kept", "a program has a file open in it"
+        _remove(repo, copy, links)
+    except (OSError, FallbackError) as error:
+        if copy.exists() and not _is_registered(repo, copy):
+            return "partly removed", f"partly removed, finish by hand: {copy}"
+        return "kept", f"removal stopped: {error}"
+    return "removed", None
+
+
 def leftovers(record, repo, named, busy):
     """List finished work copies of repo and remove the named ones if cleanup is on."""
     is_on = _is_opted_in(record, "cleanup")
@@ -870,9 +942,7 @@ def leftovers(record, repo, named, busy):
         seen.add(key)
         if "locked" in fields or "prunable" in fields or not copy.is_dir():
             reason, links, size = "locked or missing in git", [], None
-        elif any(
-            _is_inside(key, folder) or _is_inside(folder, key) for folder in busy_keys
-        ):
+        elif any(_is_inside(folder, key) for folder in busy_keys):
             reason, links, size = "a chat uses it", [], None
         else:
             try:
@@ -881,6 +951,8 @@ def leftovers(record, repo, named, busy):
                 )
             except FallbackError as error:
                 reason, links, size = str(error), [], None
+            except OSError:
+                reason, links, size = "files could not be checked", [], None
         state = "kept"
         if reason is None:
             state = "finished"
@@ -889,12 +961,8 @@ def leftovers(record, repo, named, busy):
             elif key not in named_keys:
                 reason = "not named by its owner"
             else:
-                try:
-                    _remove(repo, copy, links)
-                except (OSError, FallbackError) as error:
-                    state, reason = "kept", f"removal stopped: {error}"
-                else:
-                    state = "removed"
+                state, reason = _remove_finished(repo, copy, links)
+                if state == "removed":
                     result["freed"] += size
         result["copies"].append(
             {"path": str(copy), "state": state, "reason": reason, "bytes": size}
