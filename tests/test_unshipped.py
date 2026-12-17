@@ -140,7 +140,10 @@ class UnshippedTests(unittest.TestCase):
             (self.repo / "app.ts").rename(self.repo / "renamed.ts")
 
         def mode():
-            git(self.repo, "update-index", "--chmod=+x", "app.ts")
+            # Linux reads the file's own mode when staging, Windows the index's.
+            app = self.repo / "app.ts"
+            app.chmod(app.stat().st_mode | 0o111)
+            git(self.repo, "add", "--chmod=+x", "app.ts")
 
         moved = "second line of the list\nfirst line of the list\n"
         cases = {
