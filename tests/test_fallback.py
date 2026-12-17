@@ -701,6 +701,53 @@ class SessionSizeTests(unittest.TestCase):
         self.assertEqual(result["unreadable"], 2)
         self.assertEqual(result["missing"], [str(self.root / "missing")])
 
+    def test_unreadable_folders_are_counted_instead_of_skipped(self):
+        self.write("projects/open/seen.jsonl", claude_turn(1, 1, 200_000))
+        self.write("projects/closed/hidden.jsonl", claude_turn(1, 1, 300_000))
+        real_scandir = os.scandir
+
+        def refuse(path=".", *arguments, **options):
+            if Path(path).name == "closed":
+                raise PermissionError(path)
+            return real_scandir(path, *arguments, **options)
+
+        with mock.patch.object(os, "scandir", refuse):
+            result = self.sizes()
+        self.assertEqual([row["session"] for row in result["sessions"]], ["seen"])
+        self.assertEqual(result["unreadable"], 1)
+
+    def test_only_nonzero_numbers_of_the_session_itself_count(self):
+        nested = compact_line(
+            {
+                "type": "user",
+                "toolUseResult": {
+                    "usage": {
+                        "input_tokens": 3,
+                        "cache_creation_input_tokens": 4,
+                        "cache_read_input_tokens": 5,
+                    }
+                },
+            }
+        )
+        usage = json.loads(claude_turn(1, 1, 190_000))["message"]["usage"]
+        # Claude Code writes the line's type after the message.
+        type_last = compact_line(
+            {"message": {"usage": usage}, "requestId": "r", "type": "assistant"}
+        )
+        cases = {
+            "type after the numbers": (type_last, nested),
+            "zero Claude request": (claude_turn(1, 1, 190_000), claude_turn(0, 0, 0)),
+            "helper numbers in a tool result": (claude_turn(1, 1, 190_000), nested),
+            "zero Codex request": (codex_turn(190_002), codex_turn(0)),
+        }
+        for name, lines in cases.items():
+            with self.subTest(case=name):
+                self.write("projects/p/case.jsonl", *lines)
+                result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [190_002]
+                )
+
     def test_command_line_prints_numbers_only_and_explains_bad_input(self):
         self.write(
             "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")
@@ -749,7 +796,9 @@ class SmallSessionRuleTests(unittest.TestCase):
         for rule in (
             r"end of each step.*never in the middle of a change",
             r"first yes wins",
-            r"below about 150,000 tokens.*really needs the exact conversation",
+            r"expected to finish below about 150,000 tokens.*exact conversation",
+            r"In the middle of a step.*continue or give the rest to helpers",
+            r"Planning through tickets counts as one step",
             r"Only if none of the above fits.*sentence about what must survive",
         ):
             with self.subTest(rule=rule):
@@ -763,6 +812,7 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"`freshContext: true`",
             r"helpers or commands.*still running.*refuses",
             r"three lines.*open.*compares that with the list",
+            r"branch and pull request.*exist as described",
             r"old conversation stays readable in T3",
         ):
             with self.subTest(rule=rule):
@@ -774,7 +824,11 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"never a transcript",
             r"rule itself is the permission for a handoff within the same project",
             r"`ask-matt`",
-            r"new task gets a new helper with a handoff",
+            r"new task gets a new helper with a handoff, so",
+            r"reason behind each decision",
+            r"never a temporary folder, so",
+            r"permission for a handoff within the same project, so",
+            r"briefed with the same parts.*reports back",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(self.rule, rf"(?s){rule}")
@@ -782,6 +836,34 @@ class SmallSessionRuleTests(unittest.TestCase):
             self.skill,
             r"end of each step.*\[Live threads\]|\[Live threads\].*end of each step",
         )
+
+    def test_helpers_belong_to_the_subagent_question_alone(self):
+        questions = dict(re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\* (.*)$", self.rule))
+        self.assertEqual(
+            questions["Hand off"],
+            "The work goes to another account, machine or project.",
+        )
+        self.assertNotIn("helper", questions["Hand off"])
+
+    def test_handoff_companion_dates_points_and_suggests(self):
+        handoff = (ROOT / "companions/pocock/handoff/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for rule in (
+            r"date and time",
+            r"reason behind each decision",
+            r"(?i)link.*specifications, plans, issues.*commits.*instead of repeating",
+            r"(?i)skills.*next session",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(handoff, rf"(?s){rule}")
+
+    def test_upstream_links_use_the_companions_pin(self):
+        pins = set()
+        for path in (ROOT / "GUIDE.md", *(ROOT / "companions").rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            pins.update(re.findall(r"mattpocock/skills/(?:tree|blob)/(\w+)", text))
+        self.assertEqual(pins, {"665a2d04a818b88e57e5f535f958794134857c25"})
 
     def test_the_size_check_runs_at_the_end_of_a_step_and_reads_numbers_only(self):
         self.assertRegex(self.rule, r'fallback\.py" sizes')
@@ -797,6 +879,10 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"Codex",
             r"`SessionStart`.*`compact`",
             r"(?i)never install the hook silently",
+            r"only for a 1,000,000-token window.*smaller window, offer nothing",
+            r"last resort for sessions the five questions missed, not the defence",
+            r"defence is ending steps below about 150,000 tokens",
+            r"`\.claude/settings\.local\.json`.*each project.*own list",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(net, rf"(?s){rule}")
@@ -807,6 +893,16 @@ class SmallSessionRuleTests(unittest.TestCase):
         notes = self.guide.split("## Release notes\n")[1].split("**0.2.6**")[0]
         self.assertRegex(notes, r"(?s)\(#keep-sessions-small\).*five questions")
         self.assertIn("## Keep sessions small\n", self.guide)
+        small = self.guide.split("## Keep sessions small\n")[1].split("\n## ")[0]
+        for rule in (
+            r"next step is expected to finish below about 150,000 tokens",
+            r"In the middle of a step.*continue or give the rest to helpers",
+            r"branch and pull request.*exist",
+            r"Hand off\*\* to another account, machine or project",
+            r"dictionary-of-ai-coding/blob/8a56b8a\w*/dictionary/Clearing\.md",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(small, rf"(?s){rule}")
 
 
 if __name__ == "__main__":

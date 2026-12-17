@@ -11,13 +11,16 @@ Honor existing approvals within scope.
 
 Identify the next task and its intended recipient.
 Check the current project, revision, local changes and relevant results.
-Draft a dated, fresh summary here using only information appropriate for that recipient.
+Draft a fresh summary here, marked with the date and time, using only information appropriate for that recipient.
 
-- **Goal and scope**. State the intended outcome, exclusions and decisions already made.
+- **Goal and scope**. State the intended outcome, exclusions, decisions already made and the reason behind each decision.
 - **State**. Distinguish saved work, uncommitted changes, verified results and pending checks.
 - **Evidence**. Link only verified, shareable sources and name what each establishes.
 - **Blockers**. Describe dependencies and approvals still required.
 - **Next action**. Give one concrete step, its success check and what to revalidate first.
+  Name any installed skills that would help the next session.
+
+Link specifications, plans, issues and commits instead of repeating what they say.
 
 For example, a clean build at an earlier revision leaves the current revision unverified.
 Never include transcripts, raw logs, credentials, personal data or unrelated project context.
