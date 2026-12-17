@@ -66,6 +66,8 @@ For approved changes update the existing task by ID and re-list after an uncerta
   For each active local project folder, run `fallback.py leftovers ~/.goblins-inbox.json <folder>` without `--copy`, which only lists.
   Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `t3_thread_list` worktree paths.
   With no finished copies, add no line.
+  Add one line per machine where helpers ran with the size of the harness's own session temp folders there, such as `/tmp/claude-<uid>` on Linux, measured read-only by a helper on that machine with nothing removed.
+  With none on a machine, add no line for it, and say that removing them comes in a later release.
   For each active local project folder, also run `fallback.py unshipped <folder>`, which only reads.
   Add one line per project with work built, not live: how many branches and work copies, the oldest and why it is not live, such as only on this machine or not in a pull request.
   With none, no line.
