@@ -97,6 +97,9 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   Workers remove their build output and scratch before reporting, reviewers who only read get no install, and another round of the same work reuses its copy.
   Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
   Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
+- If you say yes in setup, the daily briefing checks your [other GitHub skills](#keep-your-other-skills-up-to-date) once a week and asks with one card when they changed.
+  A safety check flags risky changes such as new scripts or network calls, and a flagged skill is never recommended.
+  An update installs exactly the checked commit after a backup, keeps your local edits and restores the old version if it fails.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
 
@@ -569,6 +572,22 @@ For a withdrawn release, maintainers should warn users, withdraw the affected as
 Never silently redirect an existing version.
 Use recorded removal below to undo a fresh install or restore replaced files from a manual upgrade.
 Use **“Undo my Goblins setup”** in T3 for setup choices, including any rule added there.
+
+### Keep your other skills up to date
+
+Goblins can also check the skills you installed from GitHub with other tools, once a week in the daily briefing.
+Setup asks once, and until you say yes it never fetches anything.
+It reads each skill's source from the skills installer's `.skill-lock.json` or a `source:` line in the skill and compares the content with the source's current commit, without changing anything.
+A skill without a known source is listed once as “no source known”, never guessed.
+When nothing changed, the briefing adds no line.
+
+Otherwise you get one card with how many changed, their names, one line each on what is new and a safety result.
+The safety check treats the changes as untrusted text and flags new or changed scripts, network calls, new web addresses, reads outside the project, credentials, instructions that switch off checks, hide something or call other agents, and a source that moved to a new owner.
+A flagged skill is never in the recommended answer, though you can still choose it.
+
+Nothing is updated until you say yes.
+Goblins then installs exactly the commit it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
+It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
 
 ### Remove from this machine
 
