@@ -1,4 +1,4 @@
-"""Read account limits, finished work copies and skills that changed at their source.
+"""Read account limits, finished work copies, session sizes and changed skills.
 
 Never sends anything. Removes finished work copies or updates a skill only when the
 owner said yes.
@@ -34,6 +34,20 @@ MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 # Readings are whole percentages and 15 minutes can use about two points, so ten
 # leaves several saves.
 LOW_LEFT = 10
+# Session files are JSON Lines, where quotes inside message text are escaped, so
+# only the providers' own token fields match.
+CLAUDE_USAGE = re.compile(
+    rb'"usage":\{"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),'
+    rb'"cache_read_input_tokens":(\d+)(?=[,}])'
+)
+CODEX_USAGE = re.compile(
+    rb'"last_token_usage":\{"input_tokens":(\d+)[^{}]*\}'
+    rb'(?:,"model_context_window":(\d+)(?=[,}]))?'
+)
+SIZE_BLOCK = 1 << 20
+SIZE_OVERLAP = 4096
+SESSION_LIMIT = 150_000
+SESSION_HIGH = 400_000
 PROFILES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
     "codex": ("CODEX_HOME", ".codex"),
@@ -1356,6 +1370,84 @@ def compare(source, destination):
     }
 
 
+def _newest_size(path):
+    """Read the newest request's token numbers from the end, never decoding text."""
+    with open(path, "rb") as handle:
+        end = handle.seek(0, os.SEEK_END)
+        carried = b""
+        while end > 0:
+            start = max(0, end - SIZE_BLOCK)
+            handle.seek(start)
+            block = handle.read(end - start) + carried
+            matches = [*CLAUDE_USAGE.finditer(block), *CODEX_USAGE.finditer(block)]
+            if matches:
+                newest = max(matches, key=lambda match: match.start())
+                if newest.re is CODEX_USAGE:
+                    window = newest[2] and int(newest[2])
+                    return int(newest[1]), window
+                return sum(int(number) for number in newest.groups()), None
+            # Numbers cut by the block's start are read with the block before it.
+            carried = block[:SIZE_OVERLAP]
+            end = start
+    return None
+
+
+def session_sizes(folders: list[str], hours: float) -> dict:
+    """List sessions used in the last hours whose newest request is above the limit."""
+    since = datetime.now(timezone.utc).timestamp() - hours * 3600
+    sessions, missing = [], []
+    checked = without_numbers = unreadable = 0
+    for folder in folders:
+        if not Path(folder).is_dir():
+            missing.append(folder)
+            continue
+        for path in sorted(Path(folder).rglob("*.jsonl")):
+            try:
+                used = path.stat().st_mtime
+                if not path.is_file() or used < since:
+                    continue
+                checked += 1
+                size = _newest_size(path)
+            except OSError:
+                unreadable += 1
+                continue
+            if size is None:
+                without_numbers += 1
+                continue
+            tokens, window = size
+            sessions.append(
+                {
+                    "tokens": tokens,
+                    "window": window,
+                    "session": path.stem,
+                    "folder": path.parent.name,
+                    "last_used": datetime.fromtimestamp(used, timezone.utc).isoformat(
+                        timespec="minutes"
+                    ),
+                }
+            )
+    sessions.sort(key=lambda row: row["tokens"], reverse=True)
+    return {
+        "sessions": [row for row in sessions if row["tokens"] > SESSION_LIMIT],
+        "checked": checked,
+        "over_150000": sum(row["tokens"] > SESSION_LIMIT for row in sessions),
+        "over_400000": sum(row["tokens"] > SESSION_HIGH for row in sessions),
+        "without_numbers": without_numbers,
+        "unreadable": unreadable,
+        "missing": missing,
+    }
+
+
+def _hours(text):
+    try:
+        hours = float(text)
+    except ValueError:
+        hours = 0
+    if not 0 < hours < float("inf"):
+        raise FallbackError("--hours needs a positive number of hours")
+    return hours
+
+
 def _digest(path):
     digest = hashlib.sha256()
     with open(path, "rb") as file:
@@ -2043,6 +2135,7 @@ USAGE = (
     " | compare SOURCE DESTINATION"
     " | skills RECORD SKILLS... | skill-update RECORD SKILLS NAME COMMIT TREE"
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
+    " | sizes [--hours HOURS] FOLDER..."
 )
 
 
@@ -2071,6 +2164,12 @@ def main(arguments: list[str]) -> None:
             case ["mark", repo, tip, *words] if words:
                 stopped = "Mark stopped"
                 result = mark(repo, tip, " ".join(words))
+            case ["sizes", "--hours", hours, *folders] if folders:
+                stopped = "Size check stopped"
+                result = session_sizes(folders, _hours(hours))
+            case ["sizes", *folders] if folders and folders[0] != "--hours":
+                stopped = "Size check stopped"
+                result = session_sizes(folders, 3)
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["skills", record, *roots] if roots:

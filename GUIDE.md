@@ -108,6 +108,10 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - If you say yes at setup, a helper pushes its work [as a branch](#work-branches-and-the-merge-train) whenever it stops, after checking every commit for secrets, with no pull request or CI until its merge train.
   The train merges the pushed branches as they are with merge commits, tests them together once in one pull request, halves on a repeat failure and lands only the tested combination, each landing with your yes.
   The “built, not live” check counts a branch whose tip is exactly a merged pull request's head as live and lists pushed branches on no train.
+- Sessions [stay small](#keep-sessions-small).
+  At the end of each step a manager answers five questions in order: continue, start fresh, hand off, use a helper or, only when nothing else fits, compact.
+  A fresh start comes only after the branch is pushed and the list updated, and a read-only size check lists sessions above 150,000 tokens from their token numbers alone.
+  Setup offers earlier automatic compaction and a reminder after compaction, each only with your yes.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
 
@@ -1100,6 +1104,28 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.
 
 Moving a paused Claude turn, and phone alerts for checker messages, are based on T3's code and have not been tried live.
+
+## Keep sessions small
+
+Long chats get slower and less sharp, so the end of every step is the moment to choose how to go on.
+A step ends when a plan is settled, a build is finished, a review is done or a release is live, never in the middle of a change.
+First the branch is pushed and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
+
+1. **Continue** while the session is below about 150,000 tokens or the next step needs the exact conversation.
+2. **Start fresh** in the same chat when everything that matters is written down.
+   The new session first says in three lines what is open, and the manager compares that with the list.
+   The old conversation stays readable in T3 above the new session.
+3. **Hand off** to another account, machine, project or helper with a written handoff, never a transcript.
+4. **Use a helper** for a scoped task such as a review, a test run or a search.
+5. **Compact** only when nothing else fits, with a sentence about what must survive.
+
+A new task gets a new helper rather than the same one all day.
+A read-only size check lists sessions above 150,000 tokens from their token numbers alone and never reads their text.
+Setup offers, each separately and only with your yes, to start automatic compaction earlier and to add a reminder that points a compacted chat back at its list.
+Measure what an earlier compaction setting does with the size check instead of trusting a number.
+
+The order follows Matt Pocock's [phase boundaries](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering/ask-matt/PHASE-BOUNDARIES.md) ([MIT](https://github.com/mattpocock/skills/blob/61703f8f71d668e40369940cc95e0d758d02e67b/LICENSE)).
+His second question clears a session whose context no longer matters, while Goblins starts fresh only once the work is written down.
 
 ## Report a Goblins issue
 
