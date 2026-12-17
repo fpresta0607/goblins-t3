@@ -78,7 +78,9 @@ class DesignSkillTests(unittest.TestCase):
 
     def test_counts_hidden_by_a_filter_menu_are_caught(self):
         skill = SKILL.read_text("utf-8")
-        section = skill.split("## Tables, filters and dense screens\n")[1].split("\n## ")[0]
+        section = skill.split("## Tables, filters and dense screens\n")[1].split(
+            "\n## "
+        )[0]
         for expected in (
             r"tabs become filters, keep counts that need action in plain sight",
             r"list what a person can no longer find and check it against each job",

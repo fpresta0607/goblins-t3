@@ -765,7 +765,10 @@ class PackageTests(unittest.TestCase):
         )[1]
         self.assertRegex(check, r"\A\nGlobal CEO, managers and direct tasks.*every")
         self.assertRegex(check, r"context first.*up to four")
-        for role in ("## Start with the request\n", "## Report from a project manager\n"):
+        for role in (
+            "## Start with the request\n",
+            "## Report from a project manager\n",
+        ):
             part = read_policy().split(role)[1].split("\n## ")[0]
             self.assertRegex(part, r"(?i)before ending.*turn(?s:.*)closing check")
         ceo = read_policy().split("## In Global CEO\n")[1].split("\n### ")[0]
@@ -828,7 +831,8 @@ class PackageTests(unittest.TestCase):
             r"Already on a card.*\| Keep \|.*one line what is still open.*never ask twice",
         )
         self.assertRegex(
-            check, r"`send_to_user` where available, in parts of at most 4,000 characters"
+            check,
+            r"`send_to_user` where available, in parts of at most 4,000 characters",
         )
 
     def test_receiver_checks_for_newer_holds_on_arrival(self):
@@ -863,7 +867,9 @@ class PackageTests(unittest.TestCase):
         self.assertTrue(busy and idle)
         self.assertEqual(busy.groups(), ("75", "15"))
         self.assertEqual(idle.groups(), ("40", "50", "4"))
-        self.assertRegex(place, r"only CPU is high.*again about a minute later.*same run")
+        self.assertRegex(
+            place, r"only CPU is high.*again about a minute later.*same run"
+        )
         self.assertRegex(place, r"\*\*Unknown\*\*.*never idle")
 
         def load(reading):
@@ -942,9 +948,12 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(section, r"Without that list, allow none")
         self.assertRegex(section, r"send nothing for this check")
         self.assertRegex(section, r"one line per run.*all its items.*both machines")
-        self.assertRegex(look, r"machine that holds listed work is unreachable.*report a gap")
         self.assertRegex(
-            place, r"must stay there only if it is urgent or unblocks others.*wait for room"
+            look, r"machine that holds listed work is unreachable.*report a gap"
+        )
+        self.assertRegex(
+            place,
+            r"must stay there only if it is urgent or unblocks others.*wait for room",
         )
         self.assertRegex(prompt, r"Never approve.*start a worker")
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
@@ -964,17 +973,24 @@ class PackageTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 self.assertEqual(first_action(section, facts), "Skip")
         self.assertRegex(place, r"\*\*Unknown\*\* means off, unreachable.*never idle")
-        self.assertRegex(place, r"Never start or rent a machine without the owner's yes")
+        self.assertRegex(
+            place, r"Never start or rent a machine without the owner's yes"
+        )
         guide = GUIDE.read_text(encoding="utf-8")
         linked = guide.split("### How a linked machine qualifies\n")[1]
         linked = linked.split("\n### ")[0]
-        self.assertRegex(linked, r"(?s)Add environment > SSH.*Linked environments > Link")
+        self.assertRegex(
+            linked, r"(?s)Add environment > SSH.*Linked environments > Link"
+        )
         self.assertRegex(linked, r"off.*unavailable, never idle.*cost money.*your yes")
         self.assertRegex(linked, r"on the machine that sends the work.*one way")
-        self.assertRegex(guide, r"existing checker keeps its saved prompt until you approve")
+        self.assertRegex(
+            guide, r"existing checker keeps its saved prompt until you approve"
+        )
         schedules = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
         self.assertRegex(
-            schedules, r"existing checker keeps its saved prompt until the owner approves"
+            schedules,
+            r"existing checker keeps its saved prompt until the owner approves",
         )
 
     def issue_step(self, *facts):
@@ -1011,7 +1027,8 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(setup, r"With consent revoke grants")
         self.assertRegex(
-            setup, r"approved.*`issue_projects`.*`machines`.*inbox\.json.*remove revoked"
+            setup,
+            r"approved.*`issue_projects`.*`machines`.*inbox\.json.*remove revoked",
         )
 
     def test_issue_work_starts_only_when_nobody_else_is_on_it(self):
@@ -1030,9 +1047,12 @@ class PackageTests(unittest.TestCase):
         section = SKILL.read_text(encoding="utf-8")
         self.assertEqual(self.issue_step("Pull request finishes only part"), "Refs")
         self.assertEqual(self.issue_step("Pull request finishes the issue"), "Closes")
-        self.assertRegex(section, r"finishes only part \|.*“Refs #n” there and in commits")
         self.assertRegex(
-            section, r"finishes the issue \|.*“Closes #n” there and “Refs #n” in commits"
+            section, r"finishes only part \|.*“Refs #n” there and in commits"
+        )
+        self.assertRegex(
+            section,
+            r"finishes the issue \|.*“Closes #n” there and “Refs #n” in commits",
         )
         self.assertRegex(section, r"`owner/repo#n`.*another repository")
 
@@ -1041,7 +1061,9 @@ class PackageTests(unittest.TestCase):
         merged = "Finished by a merge into the repository's default branch"
         self.assertEqual(self.issue_step(merged), "Close")
         section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
-        self.assertRegex(section, r"still labelled \| Clear \| Remove only this work's label")
+        self.assertRegex(
+            section, r"still labelled \| Clear \| Remove only this work's label"
+        )
         self.assertRegex(
             section,
             r"default branch \| Close \| Verify the merge, then remove only this work's "
@@ -2124,7 +2146,9 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(place, r"usage limit or service failure stopped use only")
         prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
         prompt = prompt.split("### Monitor prompt\n")[1]
-        self.assertRegex(prompt, r"one action its row gives.*network or service failure")
+        self.assertRegex(
+            prompt, r"one action its row gives.*network or service failure"
+        )
         self.assertRegex(prompt, r"account or outage notice as a visible reply")
 
     def test_guide_says_a_sleeping_computer_runs_nothing(self):
