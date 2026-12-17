@@ -29,7 +29,7 @@ from offline_github import OFFLINE_CURL
 
 HELPERS = ("fill_status.py", "github_pulls.py", "fallback.md", "fallback.py")
 ASSETS = ("icon.png", "status.html", *HELPERS)
-PUBLISHED_VERSION = "0.2.6"
+PUBLISHED_VERSION = "0.3.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -44,7 +44,7 @@ KEPT_AFK = "Kept your existing afk folder. To switch, move it out of skills and 
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 DESIGN = "goblins-design/SKILL.md"
 OLD_DESIGN = "rea-design/SKILL.md"
-# The exact file every release from 0.1.0 through 0.2.5 installed.
+# The exact file every release from 0.1.0 through 0.2.6 installed.
 OLD_DESIGN_BYTES = (
     (ROOT / "tests/fixtures/rea-design-0.2.4.md").read_text(encoding="utf-8").encode()
 )
@@ -707,43 +707,47 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_replaces_changed_files_and_rolls_back(self):
-        changed = {
-            "SKILL.md": ("Release `0.2.6`.", "Release `0.2.5`."),
-            "schedules.md": (
-                "Goblins 0.2.6 fixes the install command on Macs",
-                "Goblins 0.2.5 adds fallback accounts for usage limits",
-            ),
-        }
-        previous = shutil.copytree(self.package, self.base / "previous")
-        for name, (current, earlier) in changed.items():
-            path = previous / "goblins" / name
-            content = path.read_bytes()
-            self.assertEqual(content.count(current.encode()), 1)
-            path.write_bytes(content.replace(current.encode(), earlier.encode()))
-        for bundle in ("core", "essentials", "all"):
-            with self.subTest(bundle=bundle):
-                flags = ("--agent", "codex", "claude-code", "--bundle", bundle)
-                self.run_command(*flags, "--apply", source=previous)
-                old = self.snapshot()
+    def test_upgrade_from_025_and_026_replaces_changed_files_and_rolls_back(self):
+        for version, notice in (
+            ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
+            ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
+        ):
+            changed = {
+                "SKILL.md": ("Release `0.3.0`.", f"Release `{version}`."),
+                "schedules.md": (
+                    "Goblins 0.3.0 continues chats after a network outage",
+                    notice,
+                ),
+            }
+            previous = shutil.copytree(self.package, self.base / version)
+            for name, (current, earlier) in changed.items():
+                path = previous / "goblins" / name
+                content = path.read_bytes()
+                self.assertEqual(content.count(current.encode()), 1)
+                path.write_bytes(content.replace(current.encode(), earlier.encode()))
+            for bundle in ("core", "essentials", "all"):
+                with self.subTest(version=version, bundle=bundle):
+                    flags = ("--agent", "codex", "claude-code", "--bundle", bundle)
+                    self.run_command(*flags, "--apply", source=previous)
+                    old = self.snapshot()
 
-                output = self.run_command("install").stdout
+                    output = self.run_command("install").stdout
 
-                self.assertTrue(output.startswith("Update Goblins 0.2.6 for "))
-                self.assertIn("(4 skill files and a private receipt)", output)
-                self.assertNotIn("?", output)
-                for folder in (self.codex, self.claude):
-                    for name in install.CORE_FILES:
-                        self.assertEqual(
-                            (folder / "goblins" / name).read_bytes(),
-                            (self.package / "goblins" / name).read_bytes(),
-                        )
-                self.run_command(*flags, "--verify")
-                self.run_command(*flags, "--rollback", previous, "--apply")
-                self.assertEqual(self.snapshot(), old)
-                self.run_command(*flags, "--rollback", previous, "--verify")
-                self.run_command("--uninstall", "--apply")
-                self.assertEqual(self.snapshot(), {})
+                    self.assertTrue(output.startswith("Update Goblins 0.3.0 for "))
+                    self.assertIn("(4 skill files and a private receipt)", output)
+                    self.assertNotIn("?", output)
+                    for folder in (self.codex, self.claude):
+                        for name in install.CORE_FILES:
+                            self.assertEqual(
+                                (folder / "goblins" / name).read_bytes(),
+                                (self.package / "goblins" / name).read_bytes(),
+                            )
+                    self.run_command(*flags, "--verify")
+                    self.run_command(*flags, "--rollback", previous, "--apply")
+                    self.assertEqual(self.snapshot(), old)
+                    self.run_command(*flags, "--rollback", previous, "--verify")
+                    self.run_command("--uninstall", "--apply")
+                    self.assertEqual(self.snapshot(), {})
 
     def test_skills_only_update_leaves_an_unrecorded_release_rule_unmanaged(self):
         self.install_previous()

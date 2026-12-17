@@ -62,7 +62,7 @@ RELEASE_RULES = {
 AFK_FILE = "afk/SKILL.md"
 DESIGN_FILE = "goblins-design/SKILL.md"
 LEGACY_DESIGN = "rea-design/SKILL.md"
-# All published releases from 0.1.0 through 0.2.5 installed the same bytes.
+# All published releases from 0.1.0 through 0.2.6 installed the same bytes.
 LEGACY_DESIGN_SHA256 = (
     "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
 )

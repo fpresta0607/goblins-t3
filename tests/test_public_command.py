@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 import release
 from offline_github import OFFLINE_CURL
 
-VERSION = "0.2.6"
+VERSION = "0.3.0"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
