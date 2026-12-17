@@ -73,6 +73,29 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 ## Release notes
 
+**0.3.0** · Work across machines and keep going after outages
+
+- Add a server or cloud machine the way T3 does, and Goblins offers it for approved work when it is [linked and idle](#how-a-linked-machine-qualifies).
+  A machine that is off counts as unknown, never as idle.
+  Renting or starting a machine can cost money, so it needs your yes.
+- Heavy test runs go to hosted runners or an approved machine first, with your PC last and one heavy run at a time.
+- After a network or provider outage, the checker continues each stopped chat once, starting with the one that holds your message.
+  A second identical failure is only reported, so nothing repeats in a loop.
+  A computer that is asleep runs nothing, so recovery starts after it wakes.
+- Every decision that needs you arrives on a question card.
+  A question typed into an ordinary reply no longer counts as asked, and closing a card ends only that question.
+- If you opt in for a project, Goblins [keeps its GitHub issues in step](#keep-github-issues-in-step) with the work from start to merge.
+  It is off by default, and the 15-minute checker never writes to GitHub.
+- Stops and corrections go out at once.
+  If one cannot take effect yet, Goblins says so, and stopped work shows as waiting only after the stop is read.
+- If you opt in, [thinking levels](#optional-models-and-reasoning) match the task, with more for final review and risky installer work and less for tests and small fixes.
+- Goals let long work continue toward one agreed outcome without skipping an approval.
+- Goblins design replaces the old `rea-design` companion and is now an optional [checklist](#optional-design-checklist) that installs only with `--with goblins-design`.
+  It catches layout, data and accessibility mistakes, and it does not make designs look better.
+  Updates leave an existing `rea-design` alone unless you add the checklist, and copies you edited or deleted stay that way.
+- Removal finishes even when a program holds a skill folder open, then names what is left to delete.
+- The two demo screenshots the README no longer shows are gone from the package.
+
 **0.2.6** · Fixed installation on Macs
 
 - On a Mac with Python from python.org, the install command could stop with `Goblins download failed - check your connection and retry (Nothing installed).` even when the connection was fine.
