@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT))
 
 from goblins import fallback
 
+PULL_REQUESTS = fallback._pull_requests
+REMOTE_ADDRESS = fallback._remote_address
 FEATURE = "export function openingHours() { return 'Mon to Sat'; }\n"
 APP = "export const appName = 'Example app';\n"
 LIST = "first line of the list\nsecond line of the list\n"
@@ -62,13 +64,19 @@ class UnshippedTests(unittest.TestCase):
         (self.repo / "list.ts").write_text(LIST, encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "start")
-        git(self.repo, "remote", "add", "origin", "https://github.com/example/app.git")
-        git(
-            self.repo,
-            "config",
-            f"url.{origin.as_posix()}.insteadOf",
-            "https://github.com/example/app.git",
+        # The remote is a local folder that the address check calls GitHub.
+        git(self.repo, "remote", "add", "origin", str(origin))
+        address = mock.patch.object(
+            fallback,
+            "_remote_address",
+            side_effect=lambda repo, remote: (
+                "https://github.com/example/app.git"
+                if remote == "origin"
+                else REMOTE_ADDRESS(repo, remote)
+            ),
         )
+        address.start()
+        self.addCleanup(address.stop)
         git(self.repo, "push", "-q", "-u", "origin", "main")
         git(self.repo, "remote", "set-head", "origin", "main")
         pulls = mock.patch.object(
@@ -198,6 +206,7 @@ class UnshippedTests(unittest.TestCase):
             "headRefName": "feature/squashed",
             "headRefOid": tip,
             "mergeCommit": {"oid": "0" * 40},
+            "baseRefName": "main",
         }
         self.pulls.return_value = {"open": [], "merged": [merged]}
         return tip
@@ -226,7 +235,12 @@ class UnshippedTests(unittest.TestCase):
         tip = self.branch("feature/opening-hours", {"hours.ts": FEATURE})
         self.pulls.return_value = {
             "open": [
-                {"number": 7, "headRefName": "feature/opening-hours", "headRefOid": tip}
+                {
+                    "number": 7,
+                    "headRefName": "feature/opening-hours",
+                    "headRefOid": tip,
+                    "baseRefName": "main",
+                }
             ],
             "merged": [],
         }
@@ -248,14 +262,57 @@ class UnshippedTests(unittest.TestCase):
                     "number": 9,
                     "headRefName": "feature/opening-hours",
                     "headRefOid": "1" * 40,
+                    "baseRefName": "main",
                 }
             ],
             "merged": [
-                {"headRefName": "feature/opening-hours", "headRefOid": "2" * 40}
+                {
+                    "headRefName": "feature/opening-hours",
+                    "headRefOid": "2" * 40,
+                    "baseRefName": "main",
+                }
             ],
         }
 
         self.assertEqual(self.state("feature/opening-hours")[0], "not live")
+
+    def test_a_pull_request_into_another_branch_counts_for_nothing(self):
+        tip = self.branch("feature/top", {"top.ts": FEATURE})
+        stacked = {
+            "number": 12,
+            "headRefName": "feature/top",
+            "headRefOid": tip,
+            "baseRefName": "feature/base",
+            "mergeCommit": {"oid": "3" * 40},
+        }
+        for pulls in (
+            {"open": [], "merged": [stacked]},
+            {"open": [stacked], "merged": []},
+        ):
+            with self.subTest(pulls=pulls):
+                self.pulls.return_value = pulls
+
+                self.assertEqual(
+                    self.state("feature/top"), ("not live", "only on this machine")
+                )
+
+    def test_pull_requests_are_read_with_their_base_branch(self):
+        calls = []
+
+        def gh(arguments, **options):
+            calls.append(arguments)
+            return subprocess.CompletedProcess(arguments, 0, "[]", "")
+
+        with (
+            mock.patch.object(fallback.shutil, "which", return_value="gh"),
+            mock.patch.object(fallback.subprocess, "run", gh),
+        ):
+            found = PULL_REQUESTS(self.repo)
+
+        self.assertEqual(found, {"open": [], "merged": []})
+        self.assertEqual(len(calls), 2)
+        for arguments in calls:
+            self.assertIn("baseRefName", arguments[arguments.index("--json") + 1])
 
     def test_without_gh_pull_requests_are_not_checked_and_said_so(self):
         self.branch("feature/opening-hours", {"hours.ts": FEATURE})
@@ -315,6 +372,22 @@ class UnshippedTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(fallback.FallbackError):
                 fallback.mark(self.repo, *bad)
 
+    def test_a_landed_as_commit_must_exist_and_be_in_the_default_branch(self):
+        tip = self.branch(
+            "feature/rename-app", {"app.ts": "export const appName = 'Renamed';\n"}
+        )
+        elsewhere = self.branch("feature/other", {"other.ts": FEATURE})
+        (self.repo / "local.ts").write_text("export const local = 1;\n", "utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "not pushed")
+        unpushed = git(self.repo, "rev-parse", "HEAD")
+
+        for landed in ("0" * 40, elsewhere, unpushed):
+            with self.subTest(landed=landed), self.assertRaises(fallback.FallbackError):
+                fallback.mark(self.repo, tip, f"landed as {landed}")
+
+        self.assertEqual(fallback._marks(self.repo), {})
+
     def test_stashes_and_tags_not_on_github_are_listed(self):
         tip = self.branch("feature/tagged", {"tagged.ts": "export const tagged = 1;\n"})
         git(self.repo, "tag", "local-only", tip)
@@ -335,6 +408,20 @@ class UnshippedTests(unittest.TestCase):
         git(self.repo, "push", "-q", "mirror", "feature/mirrored")
 
         branch = self.listed(fallback.unshipped(self.repo))["feature/mirrored"]
+
+        self.assertTrue(branch["only_here"])
+        self.assertEqual(branch["reason"], "only on this machine")
+
+    def test_an_address_rewritten_away_from_github_is_not_github(self):
+        github = "https://github.com/example/app.git"
+        git(self.repo, "remote", "set-url", "origin", github)
+        local = (self.base / "origin.git").as_posix()
+        git(self.repo, "config", f"url.{local}.insteadOf", github)
+        self.branch("feature/pushed", {"pushed.ts": FEATURE})
+        git(self.repo, "push", "-q", "origin", "feature/pushed")
+
+        with mock.patch.object(fallback, "_remote_address", REMOTE_ADDRESS):
+            branch = self.listed(fallback.unshipped(self.repo))["feature/pushed"]
 
         self.assertTrue(branch["only_here"])
         self.assertEqual(branch["reason"], "only on this machine")
@@ -395,7 +482,13 @@ class UnshippedTests(unittest.TestCase):
         train = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "checkout", "-q", "main")
         self.pulls.return_value = {
-            "open": [{"headRefName": "ceo/train-20261217-1200", "headRefOid": train}],
+            "open": [
+                {
+                    "headRefName": "ceo/train-20261217-1200",
+                    "headRefOid": train,
+                    "baseRefName": "main",
+                }
+            ],
             "merged": [],
         }
 
@@ -410,6 +503,22 @@ class UnshippedTests(unittest.TestCase):
 class UnshippedPolicyTests(unittest.TestCase):
     def read(self, name):
         return (ROOT / "goblins" / name).read_text(encoding="utf-8")
+
+    def test_the_check_names_what_it_writes_and_what_it_cannot_mark(self):
+        built = self.read("fallback.md").split("### Built, not live")[1]
+        built = built.split("\n### ")[0]
+        self.assertNotIn("changes nothing", built)
+        self.assertRegex(
+            built,
+            r"changes no branch, file or setting.*temporary git objects that nothing"
+            r" points to",
+        )
+        self.assertRegex(built, r"SHA-256.*cannot be marked.*stay listed")
+        self.assertRegex(built, r"[Oo]nly pull requests into the default branch count")
+        self.assertRegex(
+            built,
+            r"landed as.*commit must be on this machine and in the default branch",
+        )
 
     def test_reports_releases_waiting_and_briefing_follow_the_rules(self):
         skill = self.read("SKILL.md")
@@ -497,6 +606,13 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"work branches are pushed and the picks list written only if you said"
             r" yes at setup",
         )
+
+    def test_the_guide_says_what_the_check_writes(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        built = guide.split("### Work built but not live\n")[1].split("\n### ")[0]
+        self.assertNotIn("changes nothing", built)
+        self.assertRegex(built, r"changes no branch, file or setting")
+        self.assertRegex(built, r"into the default branch")
 
     def test_the_guide_explains_work_branches_and_trains(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")

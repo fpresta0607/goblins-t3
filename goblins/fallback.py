@@ -659,12 +659,17 @@ def _is_secret_name(name):
     )
 
 
+def _remote_address(repo, remote):
+    """The address git really uses, after any url.*.insteadOf rewriting."""
+    return _git(repo, "ls-remote", "--get-url", remote).stdout.strip()
+
+
 def _remote_tips(repo):
     """Commits at every live GitHub ref, or None if a GitHub remote did not answer."""
     tips = set()
     for remote in _git(repo, "remote").stdout.split():
-        # Only GitHub counts as published, so read the address as configured.
-        url = _git(repo, "config", "--get", f"remote.{remote}.url").stdout.strip()
+        # Only GitHub counts as published.
+        url = _remote_address(repo, remote)
         if not (_github_repository(url) or GITHUB_SSH.fullmatch(url)):
             continue
         try:
@@ -709,24 +714,29 @@ def _unpublished(copy, head, tips):
 
 
 def _program_paths():
-    """Working folders and open files of running programs, or None if unreadable.
+    """Working folders and open files of running programs, or None if unreadable,
+    and whether other users' programs could be read too.
 
     Windows is checked per folder instead, since it refuses to move one in use.
     """
     if os.name == "nt":
-        return set()
+        return set(), True
     paths = set()
     if Path("/proc/self/cwd").exists():
+        is_complete = True
         for entry in Path("/proc").iterdir():
             if not entry.name.isdigit() or int(entry.name) == os.getpid():
                 continue
-            with suppress(OSError):
+            try:
                 paths.add(_key(os.readlink(entry / "cwd")))
-            with suppress(OSError):
                 for handle in (entry / "fd").iterdir():
                     with suppress(OSError):
                         paths.add(_key(os.readlink(handle)))
-        return paths
+            except PermissionError:
+                is_complete = False
+            except OSError:
+                pass
+        return paths, is_complete
     lsof = shutil.which("lsof") or "/usr/sbin/lsof"
     try:
         listed = subprocess.run(
@@ -738,14 +748,15 @@ def _program_paths():
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return None
+        return None, False
     pid = None
     for line in listed.stdout.splitlines():
         if line.startswith("p"):
             pid = line[1:]
         elif line.startswith("n/") and pid != str(os.getpid()):
             paths.add(_key(line[1:]))
-    return paths if listed.stdout else None
+    # Only an administrator's lsof sees the files of other users' programs.
+    return (paths if listed.stdout else None), os.geteuid() == 0
 
 
 def _is_held_on_windows(folder):
@@ -778,7 +789,7 @@ def _is_held_on_windows(folder):
     return False
 
 
-def _check_copy(copy, head, tips, programs, default, pulls):
+def _check_copy(copy, head, tips, programs):
     """Return (reason to keep, links to remove first, size) for one work copy."""
     status = _git(copy, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     ignored = _git(
@@ -827,13 +838,6 @@ def _check_copy(copy, head, tips, programs, default, pulls):
         copy, set(kept_refs.stdout.split()), tips
     ):
         return "a ref only in this copy", [], None
-    if default is None:
-        return "no default branch to compare with", [], None
-    state, _ = _live_state(copy, head, default, pulls)
-    if state == "unclear":
-        return "unclear whether its work is live", [], None
-    if state != "live":
-        return "its work is not live", [], None
     unusual = []
     for entry in filter(None, ignored.stdout.split("\0")):
         name = entry.rstrip("/")
@@ -944,7 +948,7 @@ def _remove_finished(repo, copy, links):
     """Remove one finished copy after a last look, returning its state and reason."""
     key = _key(copy)
     # Programs can start while the list is made, so look again right before.
-    programs = _program_paths()
+    programs, _ = _program_paths()
     if programs is None or any(_is_inside(folder, key) for folder in programs):
         return "kept", "a program uses it"
     try:
@@ -970,20 +974,15 @@ def leftovers(record, repo, named, busy, announce=None):
     copies = _worktrees(repo)
     main, copies = copies[0], copies[1:]
     tips = _remote_tips(repo)
-    programs = _program_paths()
-    try:
-        default = _default_branch(repo)
-    except FallbackError:
-        default = None
-    found = []
-
-    def pulls():
-        # Read only when a copy's work is not on the default branch already.
-        if not found:
-            found.append(_pull_requests(repo))
-        return found[0]
-
-    result = {"cleanup": "on" if is_on else "off", "freed": 0, "copies": []}
+    programs, is_complete = _program_paths()
+    result = {
+        "cleanup": "on" if is_on else "off",
+        "freed": 0,
+        "programs": "checked"
+        if is_complete
+        else "other users' programs could not be checked",
+        "copies": [],
+    }
     seen, plans = set(), []
     for fields in copies:
         copy = Path(fields["worktree"])
@@ -996,7 +995,7 @@ def leftovers(record, repo, named, busy, announce=None):
         else:
             try:
                 reason, links, size = _check_copy(
-                    copy, fields.get("HEAD", ""), tips, programs, default, pulls
+                    copy, fields.get("HEAD", ""), tips, programs
                 )
             except FallbackError as error:
                 reason, links, size = str(error), [], None
@@ -1022,17 +1021,18 @@ def leftovers(record, repo, named, busy, announce=None):
         )
         plans.append((result["copies"][-1], copy, fields.get("HEAD", "")))
     if announce:
-        announce([dict(entry) for entry in result["copies"]])
+        announce({**result, "copies": [dict(entry) for entry in result["copies"]]})
     for entry, copy, head in plans:
         if entry["state"] != "to remove":
             continue
-        # Look again right before removing, in case work arrived after the plan.
+        # Look again right before removing, in case work arrived after the plan
+        # or its branch left GitHub, which would leave this copy its only home.
         now = _git(copy, "rev-parse", "--verify", "--quiet", "HEAD").stdout.strip()
         try:
             reason, links, _ = (
                 ("changed since the plan", [], None)
                 if now != head
-                else _check_copy(copy, head, tips, programs, default, pulls)
+                else _check_copy(copy, head, _remote_tips(repo), programs)
             )
         except (FallbackError, OSError):
             reason, links = "files could not be checked", []
@@ -1063,7 +1063,9 @@ def leftovers(record, repo, named, busy, announce=None):
 
 def _print_plan(plan):
     lines = ["Cleanup plan:"]
-    for entry in plan:
+    if plan["programs"] != "checked":
+        lines.append("  Other users' programs could not be checked.")
+    for entry in plan["copies"]:
         if entry["state"] in ("to remove", "kept"):
             label = entry["state"] + (
                 f" ({entry['reason']})" if entry["reason"] else ""
@@ -1097,8 +1099,8 @@ def _pull_requests(repo):
         return None
     found = {}
     for state, fields in (
-        ("open", "number,headRefName,headRefOid"),
-        ("merged", "number,headRefName,headRefOid,mergeCommit"),
+        ("open", "number,headRefName,headRefOid,baseRefName"),
+        ("merged", "number,headRefName,headRefOid,baseRefName,mergeCommit"),
     ):
         try:
             listed = subprocess.run(
@@ -1164,6 +1166,10 @@ def mark(repo, tip, text):
         raise FallbackError("Give the full commit of the branch tip")
     if not MARK.fullmatch(text):
         raise FallbackError("Write landed as <full commit> or replaced by <what>")
+    if text.startswith("landed as ") and not _contains(
+        repo, text.removeprefix("landed as "), _default_branch(repo)
+    ):
+        raise FallbackError("The landed commit must be in the default branch here")
     path = _marks_file(repo)
     saved = _marks(repo)
     saved[tip] = text
@@ -1173,11 +1179,10 @@ def mark(repo, tip, text):
     return {"tip": tip, "mark": text}
 
 
-def _live_state(repo, tip, default, pulls):
+def _live_state(repo, tip, default, found):
     """Whether a tip's work is live, proven not live, or unclear, and why."""
     if _contains(repo, tip, default):
         return "live", None
-    found = pulls() or {}
     merged = [pull.get("headRefOid") for pull in found.get("merged", [])]
     if tip in merged:
         return "live", None
@@ -1208,6 +1213,12 @@ def unshipped(repo):
     """Work built on this machine that is in neither the default branch nor a PR."""
     default = _default_branch(repo)
     pulls = _pull_requests(repo)
+    # A pull request into another branch, such as a stacked one, lands nothing yet.
+    base = default.split("/", 1)[1]
+    landing = {
+        state: [pull for pull in listed if pull.get("baseRefName") == base]
+        for state, listed in (pulls or {}).items()
+    }
     tips = _remote_tips(repo)
     marks = _marks(repo)
     branches, marked = [], []
@@ -1219,7 +1230,7 @@ def unshipped(repo):
     )
     for row in listed.splitlines():
         name, tip, when = row.split("\0")
-        state, reason = _live_state(repo, tip, default, lambda: pulls)
+        state, reason = _live_state(repo, tip, default, landing)
         if state in ("live", "in a pull request"):
             continue
         if tip in marks:

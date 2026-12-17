@@ -127,8 +127,10 @@ If the last message is not the report, read one earlier.
 In the same step, once the result is delivered and its pull request merged or rejected, the manager removes its own finished work copies.
 Take its own threads' and workers' worktree paths, and the paths of every running or waiting thread, from `t3_thread_list`.
 Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
-It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit in its history and its own refs is on a live GitHub ref, its work is proven live, no chat or program works in it or holds a file open there, and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
-It looks again just before removing, and a copy that changed since the plan stays.
+It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit at its head, in its history and in its own refs is on a live GitHub ref, no chat or program works in it or holds a file open there, and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
+Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, while anything not on GitHub keeps the copy.
+It looks again just before removing and reads GitHub's refs again just before each removal, so a copy that changed or whose branch left GitHub since the plan stays.
+Where other users' programs could not be checked, the plan says so.
 An uncommitted link inside the copy to a folder outside it goes first, only the link and never its target, then `git worktree remove`, never `--force`.
 Anything in doubt stays, named with its reason, and with `cleanup` off the check only lists.
 If git could remove a copy only in part, the check says so with its path, so report it for removal by hand.
@@ -137,7 +139,8 @@ End the report with one line: freed, skipped and why, such as “Cleanup: freed 
 
 ### Built, not live
 
-`python -B "<installed skill>/fallback.py" unshipped <project folder>` changes nothing and gives each local branch tip one of three answers.
+`python -B "<installed skill>/fallback.py" unshipped <project folder>` gives each local branch tip one of three answers.
+It changes no branch, file or setting, and its merge test leaves only temporary git objects that nothing points to, which git's own cleanup removes.
 
 | Answer | When |
 | --- | --- |
@@ -146,9 +149,12 @@ End the report with one line: freed, skipped and why, such as “Cleanup: freed 
 | Unclear | It conflicts, has commits after its merged pull request's head, or cannot be checked. |
 
 A tip in or under an open pull request's head counts as in that pull request, and a branch name never counts.
+Only pull requests into the default branch count, so a stacked one into another branch changes no answer.
 Not live names whether the tip is only on this machine or pushed to GitHub on no train.
 Unclear is never called live and never called forgotten, and stays listed until the owner says it landed as a commit or was replaced, recorded for exactly that tip with `fallback.py mark <project folder> <tip> landed as <commit>` or `replaced by <what>`.
+A landed as commit must be on this machine and in the default branch.
 A tip that moves is unclear again.
+A repository with SHA-256 commit IDs cannot be marked, so its unclear branches stay listed.
 It also lists stashes, tags not on GitHub and work copies with uncommitted or untracked files or commits on no branch, reads pull requests with the GitHub CLI and says when it could not.
 Report what it lists as “built, not live”, never as done, and keep every one of them until it is live or the owner drops it.
 

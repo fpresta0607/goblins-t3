@@ -101,9 +101,10 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   A safety check flags risky changes such as new scripts or network calls, and a flagged skill is never recommended.
   An update installs exactly the checked commit after a backup, keeps your local edits and restores the old version if it fails.
 - Work [built but not live](#work-built-but-not-live) stays in sight.
-  A read-only check calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
+  A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
   Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
-  Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, or a copy whose work is not proven live, and it shows its list before removing anything.
+  Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, and it shows its list before removing anything.
+  A clean copy whose every commit is on GitHub can go even when its work is not live or unclear, since the check keeps listing its branch.
 - If you say yes at setup, a helper pushes its work [as a branch](#work-branches-and-the-merge-train) whenever it stops, after checking every commit for secrets, with no pull request or CI until its merge train.
   The train merges the pushed branches as they are with merge commits, tests them together once in one pull request, halves on a repeat failure and lands only the tested combination, each landing with your yes.
   The “built, not live” check counts a branch whose tip is exactly a merged pull request's head as live and lists pushed branches on no train.
@@ -961,12 +962,12 @@ All native gates still apply, and a merge decision grants no permission to run m
 
 Finished work can sit on a branch on your PC and never reach your users.
 Goblins calls it “built, not live” and never “done” until it is on the default branch or in an open pull request.
-To list it for a project, a manager runs `python -B <installed skill>/fallback.py unshipped <project folder>`, which changes nothing.
+To list it for a project, a manager runs `python -B <installed skill>/fallback.py unshipped <project folder>`, which changes no branch, file or setting.
 It gives every local branch one of three answers.
 **Live** means it is in the default branch, is exactly the head of a merged pull request, or merging it would change nothing, so squashed work counts too.
 **Not live** means it merges cleanly and would still change something, and says whether it exists only on this machine.
 **Unclear** means it conflicts, has more commits after its merged pull request, or cannot be checked, and it stays on the list until you say where it landed or what replaced it.
-Work in an open pull request counts only when the pull request holds exactly that commit, never by branch name.
+Work in an open pull request counts only when the pull request holds exactly that commit, never by branch name, and only pull requests into the default branch count.
 It also lists stashes, tags not on GitHub and work copies with uncommitted or untracked files or commits on no branch.
 It reads pull requests with the GitHub CLI, and says so when it cannot.
 The daily briefing adds one line per project with how many, the oldest and why, and nothing when there are none.
@@ -997,7 +998,9 @@ Before its final report, each worker stops the servers it started and removes it
 The report ends with one line on what was freed, what was skipped and why.
 
 When a manager settles finished work, it removes its own work copies once the result is merged or rejected.
-It removes only a clean copy whose commits are on GitHub and whose work is proven live, that no chat or program uses and whose ignored files are only rebuildable output such as `node_modules` or `.next`, so a copy with a `.env` stays.
+It removes only a clean copy whose commits are on GitHub, that no chat or program uses and whose ignored files are only rebuildable output such as `node_modules` or `.next`, so a copy with a `.env` stays.
+Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, and anything not on GitHub keeps the copy.
+Goblins reads GitHub's refs again just before each removal, so a copy whose branch left GitHub since the plan stays.
 It never forces a removal and never deletes what a link inside the copy points to, such as a shared `node_modules` folder.
 Setup asks once whether managers may do this, and until you say yes the check only lists finished copies.
 The daily briefing adds one line when finished copies are still there, with their size and who should have removed them.

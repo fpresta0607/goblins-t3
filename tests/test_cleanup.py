@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from goblins import fallback
 
 HELPER = ROOT / "goblins/fallback.py"
+REMOTE_ADDRESS = fallback._remote_address
 COPIES = ("finished", "unsaved", "local", "program", "chat", "secret", "linked")
 
 
@@ -27,6 +29,12 @@ def git(folder, *arguments):
         check=True,
         timeout=60,
     ).stdout
+
+
+def github_origin(repo, remote):
+    if remote == "origin":
+        return "https://github.com/example/main.git"
+    return REMOTE_ADDRESS(repo, remote)
 
 
 def files(folder):
@@ -69,15 +77,14 @@ class LeftoverTests(unittest.TestCase):
         (self.main / "app.txt").write_text("app\n", encoding="utf-8")
         git(self.main, "add", ".")
         git(self.main, "commit", "-q", "-m", "start")
-        # The remote is a GitHub address served from a local folder.
-        git(self.main, "remote", "add", "origin", "https://github.com/example/main.git")
-        git(
-            self.main,
-            "config",
-            f"url.{origin.as_posix()}.insteadOf",
-            "https://github.com/example/main.git",
-        )
+        # The remote is a local folder that the address check calls GitHub.
+        git(self.main, "remote", "add", "origin", str(origin))
         git(self.main, "push", "-q", "origin", "main")
+        address = mock.patch.object(
+            fallback, "_remote_address", side_effect=github_origin
+        )
+        address.start()
+        self.addCleanup(address.stop)
         package = self.main / "node_modules/package"
         package.mkdir(parents=True)
         (package / "index.js").write_text("module.exports = 1\n", encoding="utf-8")
@@ -102,11 +109,6 @@ class LeftoverTests(unittest.TestCase):
             self.copies["linked"] / "node_modules", self.main / "node_modules"
         )
         self.record = self.base / "inbox.json"
-        pulls = mock.patch.object(
-            fallback, "_pull_requests", return_value={"open": [], "merged": []}
-        )
-        pulls.start()
-        self.addCleanup(pulls.stop)
 
     def link_directory(self, alias, target):
         if os.name == "nt":
@@ -222,18 +224,7 @@ class LeftoverTests(unittest.TestCase):
 
     def test_an_unreachable_remote_keeps_every_copy(self):
         self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
-        git(
-            self.main,
-            "config",
-            f"url.{(self.base / 'missing.git').as_posix()}.insteadOf",
-            "https://github.com/example/main.git",
-        )
-        git(
-            self.main,
-            "config",
-            "--unset",
-            f"url.{(self.base / 'origin.git').as_posix()}.insteadOf",
-        )
+        git(self.main, "remote", "set-url", "origin", str(self.base / "missing.git"))
 
         states = self.states(self.check())
 
@@ -289,7 +280,9 @@ class LeftoverTests(unittest.TestCase):
 
     def remove_one(self, path):
         self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
-        result = fallback.leftovers(self.record, self.main, [path], [])
+        return self.entry(fallback.leftovers(self.record, self.main, [path], []), path)
+
+    def entry(self, result, path):
         return next(
             copy
             for copy in result["copies"]
@@ -537,7 +530,9 @@ class LeftoverTests(unittest.TestCase):
 
     def test_programs_are_read_again_just_before_removal(self):
         copy = self.copies["finished"]
-        readings = iter([set(), {os.path.normcase(os.path.realpath(copy))}])
+        readings = iter(
+            [(set(), True), ({os.path.normcase(os.path.realpath(copy))}, True)]
+        )
 
         with mock.patch.object(fallback, "_program_paths", lambda: next(readings)):
             kept = self.remove_one(copy)
@@ -623,37 +618,63 @@ class LeftoverTests(unittest.TestCase):
 
         self.assertEqual(events[0][0], "list")
         planned = {
-            os.path.basename(copy["path"]): copy["state"] for copy in events[0][1]
+            os.path.basename(copy["path"]): copy["state"]
+            for copy in events[0][1]["copies"]
         }
         self.assertEqual(planned["finished"], "to remove")
         self.assertEqual(planned["unsaved"], "kept")
         self.assertEqual([event[0] for event in events[1:]], ["remove", "remove"])
 
+    def run_command(self, *arguments):
+        output, errors = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            fallback.main(["leftovers", str(self.record), str(self.main), *arguments])
+        return json.loads(output.getvalue()), errors.getvalue()
+
     def test_the_command_prints_the_list_before_it_removes(self):
         self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
 
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(HELPER),
-                "leftovers",
-                str(self.record),
-                str(self.main),
-                "--copy",
-                str(self.copies["finished"]),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=300,
-        )
+        _, errors = self.run_command("--copy", str(self.copies["finished"]))
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Cleanup plan:", result.stderr)
-        self.assertIn(f"to remove: {self.copies['finished']}", result.stderr)
-        self.assertIn("kept (unsaved changes):", result.stderr)
+        self.assertIn("Cleanup plan:", errors)
+        self.assertIn(f"to remove: {self.copies['finished']}", errors)
+        self.assertIn("kept (unsaved changes):", errors)
         self.assertFalse(self.copies["finished"].exists())
+
+    def test_the_plan_says_when_other_users_programs_were_not_checked(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+
+        for is_complete, said in ((False, True), (True, False)):
+            with (
+                self.subTest(is_complete=is_complete),
+                mock.patch.object(
+                    fallback, "_program_paths", return_value=(set(), is_complete)
+                ),
+            ):
+                result, errors = self.run_command()
+
+                self.assertEqual(
+                    "Other users' programs could not be checked." in errors, said
+                )
+                self.assertEqual(
+                    result["programs"],
+                    "checked"
+                    if is_complete
+                    else "other users' programs could not be checked",
+                )
+
+    @unittest.skipUnless(
+        os.name != "nt" and Path("/proc/self/cwd").exists(), "reads /proc"
+    )
+    def test_programs_of_other_users_are_counted_as_not_checked(self):
+        def refuse(path):
+            raise PermissionError(path)
+
+        with mock.patch.object(fallback.os, "readlink", refuse):
+            paths, is_complete = fallback._program_paths()
+
+        self.assertEqual(paths, set())
+        self.assertFalse(is_complete)
 
     def pushed_branch_copy(self, name, text, *, conflict=None):
         copy = self.base / "copies" / name
@@ -667,25 +688,137 @@ class LeftoverTests(unittest.TestCase):
             git(self.main, "push", "-q", "origin", "main")
         return copy
 
-    def test_a_copy_whose_work_is_not_live_is_kept_even_on_github(self):
-        copy = self.pushed_branch_copy("pushed", "pushed change\n")
+    def branches(self):
+        with mock.patch.object(
+            fallback, "_pull_requests", return_value={"open": [], "merged": []}
+        ):
+            listed = fallback.unshipped(self.main)["branches"]
+        return {branch["branch"]: branch["state"] for branch in listed}
+
+    def test_a_clean_pushed_copy_goes_even_when_its_work_is_not_live(self):
+        for name, conflict, state in (
+            ("pushed", None, "not live"),
+            ("conflict", "our change\n", "unclear"),
+        ):
+            with self.subTest(state=state):
+                copy = self.pushed_branch_copy(
+                    name, f"{name} change\n", conflict=conflict
+                )
+
+                removed = self.remove_one(copy)
+
+                self.assertEqual(
+                    (removed["state"], removed["reason"]), ("removed", None)
+                )
+                self.assertFalse(copy.exists())
+                self.assertEqual(self.branches()[f"work/{name}"], state)
+
+    def test_work_only_in_a_pushed_copy_keeps_it(self):
+        def extra_commit(copy):
+            (copy / "extra.txt").write_text("extra\n", encoding="utf-8")
+            git(copy, "add", "extra.txt")
+            git(copy, "commit", "-q", "-m", "only here")
+
+        def commit_in_history(copy):
+            extra_commit(copy)
+            git(copy, "reset", "-q", "--hard", "HEAD~1")
+
+        def copy_ref(copy):
+            unique = git(
+                copy, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "kept"
+            ).strip()
+            git(copy, "update-ref", "refs/worktree/keep", unique)
+
+        for change, reason in (
+            (extra_commit, "commit only on this machine"),
+            (commit_in_history, "rewritten history only on this machine"),
+            (copy_ref, "a ref only in this copy"),
+        ):
+            with self.subTest(reason=reason):
+                copy = self.pushed_branch_copy(change.__name__, "pushed change\n")
+                change(copy)
+
+                kept = self.remove_one(copy)
+
+                self.assertEqual((kept["state"], kept["reason"]), ("kept", reason))
+                self.assertTrue(copy.is_dir())
+
+    def test_a_pushed_copy_stays_when_github_cannot_vouch_for_it(self):
+        origin = str(self.base / "origin.git")
+        for change, undo, reason in (
+            (
+                ("remote", "rename", "origin", "elsewhere"),
+                ("remote", "rename", "elsewhere", "origin"),
+                "not published on GitHub",
+            ),
+            (
+                ("remote", "set-url", "origin", str(self.base / "gone.git")),
+                ("remote", "set-url", "origin", origin),
+                "GitHub could not be checked",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                copy = self.pushed_branch_copy(change[1], "pushed change\n")
+                git(self.main, *change)
+
+                kept = self.remove_one(copy)
+
+                git(self.main, *undo)
+                self.assertEqual((kept["state"], kept["reason"]), ("kept", reason))
+                self.assertTrue(copy.is_dir())
+
+    def test_a_copy_pushed_only_to_another_host_is_kept(self):
+        mirror = self.base / "mirror.git"
+        git(self.base, "init", "-q", "--bare", str(mirror))
+        git(self.main, "remote", "add", "mirror", str(mirror))
+        copy = self.base / "copies/mirrored"
+        git(
+            self.main, "worktree", "add", "-q", "-b", "work/mirrored", str(copy), "main"
+        )
+        (copy / "app.txt").write_text("mirrored change\n", encoding="utf-8")
+        git(copy, "commit", "-q", "-am", "work on mirrored")
+        git(copy, "push", "-q", "-u", "mirror", "work/mirrored")
 
         kept = self.remove_one(copy)
 
         self.assertEqual(
-            (kept["state"], kept["reason"]), ("kept", "its work is not live")
+            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+        )
+        self.assertTrue(copy.is_dir())
+
+    def test_a_github_branch_deleted_after_the_plan_keeps_the_copy(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        copy = self.pushed_branch_copy("deleted", "deleted change\n")
+        planned = []
+
+        def delete_on_github(plan):
+            planned.extend(entry["state"] for entry in plan["copies"])
+            git(self.main, "push", "-q", "origin", "--delete", "work/deleted")
+
+        result = fallback.leftovers(
+            self.record, self.main, [copy], [], announce=delete_on_github
         )
 
-    def test_a_copy_whose_work_is_unclear_is_never_removed(self):
-        copy = self.pushed_branch_copy(
-            "conflict", "their change\n", conflict="our change\n"
-        )
-
-        kept = self.remove_one(copy)
-
+        self.assertIn("to remove", planned)
+        kept = self.entry(result, copy)
         self.assertEqual(
-            (kept["state"], kept["reason"]),
-            ("kept", "unclear whether its work is live"),
+            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+        )
+        self.assertTrue((copy / "app.txt").is_file())
+
+    def test_an_address_rewritten_away_from_github_is_not_github(self):
+        github = "https://github.com/example/main.git"
+        git(self.main, "remote", "set-url", "origin", github)
+        self.assertEqual(REMOTE_ADDRESS(self.main, "origin"), github)
+        local = (self.base / "origin.git").as_posix()
+        git(self.main, "config", f"url.{local}.insteadOf", github)
+
+        with mock.patch.object(fallback, "_remote_address", REMOTE_ADDRESS):
+            kept = self.remove_one(self.copies["finished"])
+
+        self.assertEqual(REMOTE_ADDRESS(self.main, "origin"), local)
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "not published on GitHub")
         )
 
     def test_a_commit_made_after_the_plan_keeps_the_copy(self):
@@ -751,7 +884,9 @@ class LeftoverTests(unittest.TestCase):
             self.record, self.main, [self.copies["linked"]], [], announce=plans.append
         )
 
-        linked = next(entry for entry in plans[0] if entry["path"].endswith("linked"))
+        linked = next(
+            entry for entry in plans[0]["copies"] if entry["path"].endswith("linked")
+        )
         self.assertEqual(
             [os.path.basename(link) for link in linked["links"]], ["node_modules"]
         )
@@ -867,6 +1002,22 @@ class CleanupPolicyTests(unittest.TestCase):
         self.assertRegex(
             fallback_rules, r"T3's 7 days.*settling, which deletes nothing"
         )
+
+    def test_cleanup_keeps_only_what_github_does_not_hold(self):
+        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = finished.split("\n### ")[0]
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        clean = guide.split("### Clean up finished work\n")[1].split("\n### ")[0]
+        notes = guide.split("\n**0.3.0**")[1].split("\n**0.2.6**")[0]
+        for name, text in (("fallback", finished), ("guide", clean), ("notes", notes)):
+            with self.subTest(name=name):
+                self.assertNotIn("proven live", text)
+                self.assertRegex(text, r"even when its work is not live or unclear")
+        for name, text in (("fallback", finished), ("guide", clean)):
+            with self.subTest(name=name):
+                self.assertRegex(text, r"GitHub's refs again just before each removal")
+                self.assertRegex(text, r"`unshipped` keeps listing")
+        self.assertRegex(finished, r"[Oo]ther users' programs.*the plan says so")
 
     def test_settling_runs_the_leftover_check_without_force(self):
         finished = self.read("fallback.md").split("### Finished and reported")[1]
