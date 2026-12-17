@@ -24,7 +24,7 @@ Apply the first matching row per thread.
 | --- | --- | --- |
 | Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
 | Stopped by a service failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account, as below. |
-| Finished and reported | Settle | Settle the top-level thread. |
+| Finished and reported | Settle | Settle the top-level thread and remove its finished work copies. |
 | Marked Working, unfinished, with nobody on it | Return | Send the approved work back to its manager once. |
 | Working, idle, or waiting on the owner or a date | Leave | Change nothing. |
 
@@ -123,6 +123,29 @@ Never settle Global CEO or a pinned thread, or drop a PR watch.
 Settle a failed thread only if a replacement verifiably has its work.
 A message or child result reopens a settled thread.
 If the last message is not the report, read one earlier.
+
+In the same step, once the result is delivered and its pull request merged or rejected, the manager removes its own finished work copies.
+Take its own threads' and workers' worktree paths, and the paths of every running or waiting thread, from `t3_thread_list`.
+Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
+It removes a copy only when `cleanup` is true in that record and the copy is clean, its commit is on a live GitHub ref, no chat or program uses it and its ignored files are only rebuildable output such as `node_modules` or `.next`.
+A link inside the copy to a folder outside it goes first, only the link and never its target, then `git worktree remove`, never `--force`.
+Anything in doubt stays, named with its reason, and with `cleanup` off the check only lists.
+Never delete a work copy any other way.
+End the report with one line: freed, skipped and why, such as “Cleanup: freed 2.1 GB from 2 copies, kept 1 with unsaved changes.”
+
+### What stays and for how long
+
+| What | Kept | Then |
+| --- | --- | --- |
+| Work copy | Until its result is delivered and merged or rejected | Its manager removes it when settling, as above. |
+| Build output, test browsers and scratch | Until the worker's final report | The worker removes its own before reporting. |
+| Proof and screenshots | Until the decision plus 7 days | Remove only proof you made that no open review points at. |
+| Raw files of a project with its own storage | Move them there | Delete the local copy only after `fallback.py compare <local folder> <storage folder>` reports every file the same. |
+
+If the compare check lists a missing or changed file, keep the local copy and report it.
+Never touch chats, transcripts, memory, client files, backups, credentials, unsaved work or work only on this machine.
+Chat history follows T3's and the provider's own limits.
+T3's 7 days is settling, which deletes nothing.
 
 ### Busy machine beside an idle one
 

@@ -12,6 +12,7 @@ Offer safe public issue reporting as a separate, revocable setup choice, off by 
 Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub and may create the “in progress” label.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
+Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
 The standing grant authorizes no unrelated chats, pins, schedules or project work and by itself makes no thread changes during setup.
@@ -191,7 +192,7 @@ If declined, unsupported or unsafe, explain that the skill-only fallback needs a
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
    Check the thread menu for guest sharing without creating a link and check any checker separately.
-   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists approved above.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup` choice approved above.
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
@@ -269,7 +270,9 @@ Use `t3_project_read` to tell project overrides from inherited defaults.
 Treat mixed, hidden or unreadable values as unknown.
 
 - **Visibility.** Check device alerts for completion, failure and input, including OS permission and any mobile sharing requirements.
-- **Continuity.** Verify the default workspace, worktree base and cleanup policy before assigning writers.
+- **Continuity.** Verify the default workspace and worktree base before assigning writers.
+  For T3's own cleanup in **Settings > Worktrees**, recommend `worktreeOnMerge` on with `worktreeKeepWhen` set to `any-local-files`, and optionally `worktreeSettledAfterDays` of 7 to 14 for copies without a pull request.
+  The other modes delete ignored files such as `.env` with the copy, so list those files first and recommend them only after the owner has seen that list.
   Check auto-settle and archive status before relying on a persistent thread.
 - **Access.** Leave unrelated integrations, sharing, credentials, permissions and experiments alone.
   **Labs > Agent feedback** controls external product reports to T3 and may allow automatic reporting.

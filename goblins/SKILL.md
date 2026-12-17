@@ -30,7 +30,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
-- [Live threads](fallback.md) before writing or acting on a thread's status, and when a thread stops, finishes or needs compaction.
+- [Live threads](fallback.md) before writing or acting on a thread's status, when a thread stops, finishes or needs compaction, and before deleting a work copy or moved files.
 
 If a required reference is absent or belongs to a different installation, hold only the affected operation.
 Report the gap and verify the installed release and effective instructions before resuming.
@@ -219,6 +219,8 @@ Pushing a branch to a public repository publishes it, so first get the owner's p
 This rule grants no permission to push.
 Never run untrusted code on shared self-hosted machines.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
+Before the final report, stop the servers you started and remove your own build output, test browsers and scratch, keeping the results and proof the report names.
+End the final report with one cleanup line: what was freed, what was skipped and why.
 Keep every required gate even when a narrower local check passes.
 
 ### Ready to push

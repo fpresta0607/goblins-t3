@@ -138,6 +138,8 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
    If you start it on a busy machine, the brief says why in a few words, such as “needs files only on this PC” or “project isn't set up there”.
    Use `isolation: "worktree"` for each independent writer and let T3 allocate the worktrees.
+   A reviewer who only reads gets no install and no work copy of its own and reads the exact commit with `git show` and `git diff`.
+   A further round of the same work, such as a fix after review, reuses its copy at the exact commit instead of a new one.
    Before launch, verify the parent commit contains all dependencies because worktrees exclude uncommitted edits.
    Have each writer confirm its starting commit before editing.
 4. At launch, use `t3_thread_read` on the returned child's environment to verify its machine, actual provider, title, project, interactive status and direct `link`.
@@ -150,7 +152,7 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread, grouped by deliverable and dependency.
 5. Follow each delegation's `next` instructions and completion notifications without polling.
    As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
-   For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff.
+   For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
    Preserve all required checks and approvals and never merge automatically.
 
 Use a durable workflow only when explicitly requested.

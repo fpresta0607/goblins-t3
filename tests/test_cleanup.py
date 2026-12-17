@@ -1,0 +1,374 @@
+"""Remove only finished work copies and check moved files before deleting them."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from goblins import fallback
+
+HELPER = ROOT / "goblins/fallback.py"
+COPIES = ("finished", "unsaved", "local", "program", "chat", "secret", "linked")
+
+
+def git(folder, *arguments):
+    return subprocess.run(
+        ["git", "-C", str(folder), *arguments],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+
+
+def files(folder):
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+class LeftoverTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(os.path.realpath(temporary.name))
+        config = self.base / "gitconfig"
+        config.write_text("", encoding="utf-8")
+        environment = mock.patch.dict(
+            os.environ,
+            {
+                "GIT_CONFIG_GLOBAL": str(config),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.main = self.base / "main"
+        self.main.mkdir()
+        origin = self.base / "origin.git"
+        git(self.base, "init", "-q", "--bare", str(origin))
+        git(self.main, "init", "-q")
+        git(self.main, "checkout", "-q", "-b", "main")
+        (self.main / ".gitignore").write_text(
+            "node_modules/\n.next/\n.env\n", encoding="utf-8"
+        )
+        (self.main / "app.txt").write_text("app\n", encoding="utf-8")
+        git(self.main, "add", ".")
+        git(self.main, "commit", "-q", "-m", "start")
+        git(self.main, "remote", "add", "origin", str(origin))
+        git(self.main, "push", "-q", "origin", "main")
+        package = self.main / "node_modules/package"
+        package.mkdir(parents=True)
+        (package / "index.js").write_text("module.exports = 1\n", encoding="utf-8")
+        (package / "README.md").write_text("Package\n", encoding="utf-8")
+        self.modules = files(self.main / "node_modules")
+
+        self.copies = {}
+        for name in COPIES:
+            path = self.base / "copies" / name
+            git(self.main, "worktree", "add", "-q", "--detach", str(path), "main")
+            self.copies[name] = path
+        build = self.copies["finished"] / ".next/cache"
+        build.mkdir(parents=True)
+        (build / "page.js").write_bytes(b"x" * 4096)
+        (self.copies["unsaved"] / "app.txt").write_text("edit\n", encoding="utf-8")
+        local = self.copies["local"]
+        (local / "new.txt").write_text("new\n", encoding="utf-8")
+        git(local, "add", "new.txt")
+        git(local, "commit", "-q", "-m", "only here")
+        (self.copies["secret"] / ".env").write_text("TOKEN=1\n", encoding="utf-8")
+        self.link_directory(
+            self.copies["linked"] / "node_modules", self.main / "node_modules"
+        )
+        self.record = self.base / "inbox.json"
+
+    def link_directory(self, alias, target):
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(alias))
+        else:
+            alias.symlink_to(target, target_is_directory=True)
+
+    @contextmanager
+    def hold(self, folder):
+        with subprocess.Popen(
+            [sys.executable, "-c", "print(flush=True); input()"],
+            cwd=folder,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as process:
+            process.stdout.readline()
+            try:
+                yield
+            finally:
+                process.communicate(b"\n")
+
+    def check(self, *, copies=COPIES):
+        with self.hold(self.copies["program"]):
+            return fallback.leftovers(
+                self.record,
+                self.main,
+                [self.copies[name] for name in copies],
+                [self.copies["chat"]],
+            )
+
+    def states(self, result):
+        named = {os.path.normcase(path): name for name, path in self.copies.items()}
+        return {
+            named[os.path.normcase(os.path.realpath(copy["path"]))]: (
+                copy["state"],
+                copy["reason"],
+            )
+            for copy in result["copies"]
+        }
+
+    def assert_kept(self, states):
+        reasons = {
+            "unsaved": "unsaved changes",
+            "local": "commit only on this machine",
+            "program": "a program uses it",
+            "chat": "a chat uses it",
+            "secret": ".env",
+        }
+        for name, reason in reasons.items():
+            state, text = states[name]
+            self.assertEqual(state, "kept", name)
+            self.assertIn(reason, text, name)
+            self.assertTrue(self.copies[name].is_dir(), name)
+
+    def test_cleanup_removes_only_finished_and_linked_copies(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+
+        result = self.check()
+
+        states = self.states(result)
+        self.assertEqual(states["finished"], ("removed", None))
+        self.assertEqual(states["linked"], ("removed", None))
+        self.assert_kept(states)
+        self.assertFalse(self.copies["finished"].exists())
+        self.assertFalse(self.copies["linked"].exists())
+        self.assertEqual(files(self.main / "node_modules"), self.modules)
+        self.assertGreaterEqual(result["freed"], 4096)
+        self.assertEqual(result["cleanup"], "on")
+        listed = git(self.main, "worktree", "list", "--porcelain")
+        for name in COPIES:
+            self.assertEqual(
+                self.copies[name].as_posix() in listed.replace("\\", "/"),
+                name not in ("finished", "linked"),
+                name,
+            )
+
+    def test_cleanup_off_lists_and_removes_nothing(self):
+        for record in (None, {"private": True}, {"cleanup": False}):
+            with self.subTest(record=record):
+                if record is not None:
+                    self.record.write_text(json.dumps(record), encoding="utf-8")
+
+                result = self.check()
+
+                states = self.states(result)
+                self.assertEqual(result["cleanup"], "off")
+                self.assertEqual(result["freed"], 0)
+                for name in ("finished", "linked"):
+                    self.assertEqual(states[name], ("finished", "cleanup is off"))
+                    self.assertTrue(self.copies[name].is_dir())
+                self.assert_kept(states)
+                self.assertEqual(files(self.main / "node_modules"), self.modules)
+
+    def test_an_unnamed_copy_is_listed_but_never_removed(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+
+        result = self.check(copies=())
+
+        states = self.states(result)
+        self.assertEqual(states["finished"], ("finished", "not named by its owner"))
+        self.assertGreaterEqual(
+            next(
+                copy["bytes"]
+                for copy in result["copies"]
+                if copy["state"] == "finished"
+            ),
+            0,
+        )
+        for path in self.copies.values():
+            self.assertTrue(path.is_dir())
+
+    def test_an_unreachable_remote_keeps_every_copy(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        git(self.main, "remote", "set-url", "origin", str(self.base / "missing.git"))
+
+        states = self.states(self.check())
+
+        for name in ("finished", "linked"):
+            self.assertEqual(states[name][0], "kept")
+            self.assertIn("GitHub could not be checked", states[name][1])
+            self.assertTrue(self.copies[name].is_dir())
+
+    def test_command_prints_the_list_and_rejects_a_broken_record(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(HELPER),
+                "leftovers",
+                str(self.record),
+                str(self.main),
+                "--copy",
+                str(self.copies["finished"]),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listed = json.loads(result.stdout)
+        self.assertEqual(listed["cleanup"], "off")
+        self.assertTrue(self.copies["finished"].is_dir())
+        self.record.write_text(json.dumps({"cleanup": "yes"}), encoding="utf-8")
+        broken = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(HELPER),
+                "leftovers",
+                str(self.record),
+                str(self.main),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("cleanup must be true or false", broken.stderr)
+        self.assertTrue(self.copies["finished"].is_dir())
+
+
+class MovedFileTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.source = base / "source"
+        self.destination = base / "destination"
+        for root in (self.source, self.destination):
+            (root / "sub").mkdir(parents=True)
+            (root / "a.txt").write_text("a\n", encoding="utf-8")
+            (root / "b.txt").write_text("b\n", encoding="utf-8")
+            (root / "sub/c.txt").write_text("c\n", encoding="utf-8")
+
+    def run_compare(self):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(HELPER),
+                "compare",
+                str(self.source),
+                str(self.destination),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    def test_identical_copy_passes(self):
+        result = self.run_compare()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout), {"same": True, "missing": [], "changed": []}
+        )
+
+    def test_missing_and_changed_files_fail_the_check(self):
+        (self.destination / "sub/c.txt").unlink()
+        (self.destination / "b.txt").write_text("B\n", encoding="utf-8")
+
+        result = self.run_compare()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"same": False, "missing": ["sub/c.txt"], "changed": ["b.txt"]},
+        )
+        self.assertTrue((self.source / "sub/c.txt").is_file())
+
+
+class CleanupPolicyTests(unittest.TestCase):
+    def read(self, name):
+        return (ROOT / "goblins" / name).read_text(encoding="utf-8")
+
+    def test_retention_table_and_never_touched_items(self):
+        fallback_rules = self.read("fallback.md")
+        for row in (
+            "| Work copy | Until its result is delivered and merged or rejected |",
+            "| Build output, test browsers and scratch | Until the worker's final report |",
+            "| Proof and screenshots | Until the decision plus 7 days |",
+            "| Raw files of a project with its own storage | Move them there |",
+        ):
+            self.assertIn(row, fallback_rules)
+        self.assertRegex(
+            fallback_rules,
+            r"Never touch chats, transcripts, memory, client files, backups, credentials, "
+            r"unsaved work or work only on this machine",
+        )
+        self.assertRegex(
+            fallback_rules, r"T3's 7 days.*settling, which deletes nothing"
+        )
+
+    def test_settling_runs_the_leftover_check_without_force(self):
+        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = finished.split("\n### ")[0]
+        self.assertIn('fallback.py" leftovers', finished)
+        self.assertIn("never `--force`", finished)
+        self.assertRegex(finished, r"one line.*freed.*skipped")
+
+    def test_setup_asks_once_and_names_the_t3_setting(self):
+        setup = self.read("setup.md")
+        self.assertRegex(setup, r"`cleanup`.*off until.*yes")
+        self.assertIn("`worktreeOnMerge`", setup)
+        self.assertIn("`any-local-files`", setup)
+        self.assertIn("`worktreeSettledAfterDays`", setup)
+        self.assertRegex(setup, r"other modes.*delete ignored files such as `\.env`")
+
+    def test_workers_clean_up_and_reviewers_reuse_copies(self):
+        placement = self.read("placement.md")
+        self.assertRegex(placement, r"reviewer who only reads.*no install")
+        self.assertRegex(placement, r"same work.*reuses its copy at the exact commit")
+        self.assertRegex(
+            placement, r"fresh, independent `delegate_task`.*existing copy"
+        )
+        skill = self.read("SKILL.md")
+        self.assertRegex(
+            skill,
+            r"Before the final report.*servers.*build output.*test browsers.*scratch",
+        )
+        self.assertRegex(skill, r"one cleanup line.*freed.*skipped and why")
+
+    def test_daily_briefing_reports_finished_copies_in_one_line(self):
+        schedules = self.read("schedules.md")
+        self.assertRegex(
+            schedules, r"(?s)leftovers.*one line.*size.*should have removed"
+        )
+        self.assertRegex(schedules, r"[Nn]o finished copies.*no line")
+
+
+if __name__ == "__main__":
+    unittest.main()

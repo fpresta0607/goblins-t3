@@ -63,6 +63,9 @@ For approved changes update the existing task by ID and re-list after an uncerta
 - **Daily briefing.** For a new briefing use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true` and a `fixed_time` schedule at the owner's chosen time.
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
   Include the read-only briefing and daily release notice rules above and send one short summary to the verified private inbox under the reporting rules.
+  For each active local project folder, run `fallback.py leftovers ~/.goblins-inbox.json <folder>` without `--copy`, which only lists.
+  Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `t3_thread_list` worktree paths.
+  With no finished copies, add no line.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.

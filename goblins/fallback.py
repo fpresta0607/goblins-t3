@@ -1,11 +1,16 @@
-"""Read how much is left on each approved account. Never sends anything."""
+"""Read how much is left on each approved account and which work copies are finished.
 
+Never sends anything. Removes only finished work copies, and only when the owner said yes.
+"""
+
+import hashlib
 import json
 import os
 import queue
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +40,23 @@ CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
 # Inherited settings could point the CLI at another instance's account.
 SIGN_IN_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
 CLAUDE_FAMILIES = {"opus", "sonnet", "haiku", "fable"}
+# Ignored folders a project rebuilds by itself. Any other ignored file, such as
+# `.env`, keeps the work copy.
+REBUILDABLE = {
+    ".cache",
+    ".next",
+    ".pytest_cache",
+    ".turbo",
+    "__pycache__",
+    "build",
+    "coverage",
+    "dist",
+    "node_modules",
+    "playwright-report",
+    "test-results",
+}
+# Windows refuses this when a program has the folder open as its working folder.
+SHARING_VIOLATION = 32
 CLAUDE_LIMIT = re.compile(
     r"Current (session|week \(([^)]+)\)): (\d+(?:\.\d+)?)% used"
     r"(?:.*? · resets (.+?) \(([^)]+)\))?"
@@ -383,33 +405,410 @@ def read_limits(approved: dict, now: datetime) -> dict:
     return readings
 
 
-def _load(path):
+def _load(path, name="The approved list"):
     try:
         # Windows editors may save a byte order mark.
         return json.loads(Path(path).expanduser().read_text("utf-8-sig"))
     except FileNotFoundError:
-        raise FallbackError("The approved list is missing") from None
+        raise FallbackError(f"{name} is missing") from None
     except OSError:
-        raise FallbackError("The approved list cannot be opened") from None
+        raise FallbackError(f"{name} cannot be opened") from None
     except UnicodeDecodeError:
-        raise FallbackError("The approved list is not UTF-8 text") from None
+        raise FallbackError(f"{name} is not UTF-8 text") from None
     except json.JSONDecodeError as error:
         raise FallbackError(
-            f"The approved list is not valid JSON at line {error.lineno}"
+            f"{name} is not valid JSON at line {error.lineno}"
         ) from None
 
 
+def _is_cleanup_on(record):
+    if not Path(record).expanduser().exists():
+        return False
+    saved = _load(record, "The inbox record")
+    if not isinstance(saved, dict):
+        raise FallbackError("The inbox record must be a JSON object")
+    if not isinstance(saved.get("cleanup", False), bool):
+        raise FallbackError("cleanup must be true or false")
+    return saved.get("cleanup", False)
+
+
+def _git(folder, *arguments, stdin=None):
+    try:
+        return subprocess.run(
+            ["git", "-C", str(folder), *arguments],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TIMEOUT,
+            check=False,
+            # Never prompt for a password or refresh the index of a copy in use.
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
+        )
+    except FileNotFoundError:
+        raise FallbackError("git is not available") from None
+
+
+def _key(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _is_inside(path, folder):
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _is_link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _walk(root):
+    """Yield every entry below root without entering links or junctions."""
+    pending = [root]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                path = Path(entry.path)
+                yield path, info
+                if stat.S_ISDIR(info.st_mode) and not _is_link(info):
+                    pending.append(path)
+
+
+def _target(link):
+    """Where a link points, or None if it cannot be read."""
+    try:
+        target = os.readlink(link).removeprefix("\\\\?\\")
+    except OSError:
+        return None
+    return _key(os.path.join(link.parent, target))
+
+
+def _worktrees(repo):
+    listed = _git(repo, "worktree", "list", "--porcelain")
+    if listed.returncode:
+        raise FallbackError("This folder is not a git repository")
+    copies = []
+    for block in listed.stdout.strip().split("\n\n"):
+        fields = dict(
+            (line.split(" ", 1) + [""])[:2] for line in block.splitlines() if line
+        )
+        copies.append(fields)
+    return copies
+
+
+def _remote_tips(repo):
+    """Commits at every live remote ref, or None if a remote did not answer."""
+    tips = set()
+    for remote in _git(repo, "remote").stdout.split():
+        try:
+            listed = _git(repo, "ls-remote", remote)
+        except subprocess.TimeoutExpired:
+            return None
+        if listed.returncode:
+            return None
+        tips.update(line.split("\t")[0] for line in listed.stdout.splitlines())
+    return tips
+
+
+def _is_on_remote(copy, head, tips):
+    if head in tips:
+        return True
+    known = _git(copy, "cat-file", "--batch-check", stdin="\n".join(tips) + "\n")
+    local = [
+        line.split()[0] for line in known.stdout.splitlines() if " missing" not in line
+    ]
+    if not local:
+        return False
+    # Nothing left once every known tip is excluded means a tip contains the commit.
+    left = _git(
+        copy,
+        "rev-list",
+        "--stdin",
+        stdin="\n".join([head, *("^" + tip for tip in local)]) + "\n",
+    )
+    return left.returncode == 0 and not left.stdout.strip()
+
+
+def _program_folders():
+    """Working folders of running programs, or None where they cannot be read."""
+    if os.name == "nt":
+        return set()
+    folders = set()
+    if Path("/proc/self/cwd").exists():
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit() and int(entry.name) != os.getpid():
+                with suppress(OSError):
+                    folders.add(_key(os.readlink(entry / "cwd")))
+        return folders
+    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
+    try:
+        listed = subprocess.run(
+            [lsof, "-nP", "-d", "cwd", "-Fpn"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    pid = None
+    for line in listed.stdout.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        elif line.startswith("n") and pid != str(os.getpid()):
+            folders.add(_key(line[1:]))
+    return folders if listed.stdout else None
+
+
+def _is_held_on_windows(folder):
+    """Whether a program works in this folder. Opens and closes, changes nothing."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    delete, share_all, open_existing = 0x00010000, 7, 3
+    folder_flags = 0x02000000 | 0x00200000
+    handle = kernel.CreateFileW(
+        str(folder), delete, share_all, None, open_existing, folder_flags, None
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        if ctypes.get_last_error() == SHARING_VIOLATION:
+            return True
+        raise OSError("The folder could not be checked")
+    kernel.CloseHandle(handle)
+    return False
+
+
+def _check_copy(copy, head, tips, programs):
+    """Return (reason to keep, links to remove first, size) for one work copy."""
+    status = _git(copy, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    ignored = _git(
+        copy,
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-z",
+    )
+    if status.returncode or ignored.returncode:
+        return "git could not read it", [], None
+    root = _key(copy)
+    for entry in filter(None, status.stdout.split("\0")):
+        path = copy / entry[3:]
+        if not entry.startswith("?? ") or not _is_outside_link(path, root):
+            return "unsaved changes", [], None
+    if tips is None:
+        return "GitHub could not be checked", [], None
+    if not _is_on_remote(copy, head, tips):
+        return "commit only on this machine", [], None
+    unusual = [
+        entry.rstrip("/")
+        for entry in filter(None, ignored.stdout.split("\0"))
+        if Path(entry.rstrip("/")).name not in REBUILDABLE
+        and not _is_outside_link(copy / entry.rstrip("/"), root)
+    ]
+    if unusual:
+        return "unusual ignored files: " + ", ".join(sorted(unusual)[:3]), [], None
+    links, size = [], 0
+    try:
+        if os.name == "nt" and _is_held_on_windows(copy):
+            return "a program uses it", [], None
+        for path, info in _walk(copy):
+            if _is_link(info):
+                target = _target(path)
+                if target is None:
+                    return f"a link could not be read: {path.name}", [], None
+                if not _is_inside(target, root):
+                    links.append(path)
+            elif stat.S_ISDIR(info.st_mode):
+                if os.name == "nt" and _is_held_on_windows(path):
+                    return "a program uses it", [], None
+            else:
+                size += info.st_size
+    except OSError:
+        return "programs or files could not be checked", [], None
+    if programs is None:
+        return "programs could not be checked", [], None
+    if any(_is_inside(folder, root) for folder in programs):
+        return "a program uses it", [], None
+    return None, links, size
+
+
+def _is_outside_link(path, root):
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    target = _target(path) if _is_link(info) else None
+    return target is not None and not _is_inside(target, root)
+
+
+def _remove(repo, copy, links):
+    for link in links:
+        info = link.lstat()
+        if not _is_link(info):
+            raise OSError(f"{link.name} is no longer a link")
+        # Remove only the link. Its target outside the copy stays untouched.
+        if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+            os.rmdir(link)
+        else:
+            os.unlink(link)
+    removed = _git(repo, "worktree", "remove", str(copy))
+    if removed.returncode:
+        raise OSError(
+            removed.stderr.strip().splitlines()[-1] if removed.stderr else "git failed"
+        )
+
+
+def leftovers(record, repo, named, busy):
+    """List finished work copies of repo and remove the named ones if cleanup is on."""
+    is_on = _is_cleanup_on(record)
+    named_keys = {_key(path): path for path in named}
+    busy_keys = [_key(path) for path in busy]
+    copies = _worktrees(repo)
+    main, copies = copies[0], copies[1:]
+    tips = _remote_tips(repo)
+    programs = _program_folders()
+    result = {"cleanup": "on" if is_on else "off", "freed": 0, "copies": []}
+    seen = set()
+    for fields in copies:
+        copy = Path(fields["worktree"])
+        key = _key(copy)
+        seen.add(key)
+        if "locked" in fields or "prunable" in fields or not copy.is_dir():
+            reason, links, size = "locked or missing in git", [], None
+        elif any(
+            _is_inside(key, folder) or _is_inside(folder, key) for folder in busy_keys
+        ):
+            reason, links, size = "a chat uses it", [], None
+        else:
+            reason, links, size = _check_copy(
+                copy, fields.get("HEAD", ""), tips, programs
+            )
+        state = "kept"
+        if reason is None:
+            state = "finished"
+            if not is_on:
+                reason = "cleanup is off"
+            elif key not in named_keys:
+                reason = "not named by its owner"
+            else:
+                try:
+                    _remove(repo, copy, links)
+                except OSError as error:
+                    state, reason = "kept", f"removal stopped: {error}"
+                else:
+                    state = "removed"
+                    result["freed"] += size
+        result["copies"].append(
+            {"path": str(copy), "state": state, "reason": reason, "bytes": size}
+        )
+    for key, path in named_keys.items():
+        if key not in seen:
+            reason = (
+                "the main folder is never removed"
+                if key == _key(main["worktree"])
+                else "not a work copy of this repository"
+            )
+            result["copies"].append(
+                {"path": str(path), "state": "kept", "reason": reason, "bytes": None}
+            )
+    return result
+
+
+def compare(source, destination):
+    """Check that every file under source is in destination with the same bytes."""
+    if not Path(source).is_dir():
+        raise FallbackError("The source folder is missing")
+    missing, changed = [], []
+    for path, info in _walk(Path(source)):
+        if stat.S_ISDIR(info.st_mode) and not _is_link(info):
+            continue
+        relative = path.relative_to(source).as_posix()
+        other = Path(destination) / relative
+        try:
+            other_info = other.lstat()
+        except FileNotFoundError:
+            missing.append(relative)
+            continue
+        except OSError:
+            changed.append(relative)
+            continue
+        if _is_link(info):
+            is_same = _is_link(other_info) and os.readlink(path) == os.readlink(other)
+        else:
+            is_same = (
+                stat.S_ISREG(other_info.st_mode)
+                and other_info.st_size == info.st_size
+                and _digest(path) == _digest(other)
+            )
+        if not is_same:
+            changed.append(relative)
+    return {
+        "same": not missing and not changed,
+        "missing": sorted(missing),
+        "changed": sorted(changed),
+    }
+
+
+def _digest(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+USAGE = (
+    "Usage: fallback.py limits LIST"
+    " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
+    " | compare SOURCE DESTINATION"
+)
+
+
 def main(arguments: list[str]) -> None:
-    """Print what is left on each account in the approved list."""
+    """Print account limits, finished work copies or a moved-file check."""
+    stopped = "Cleanup check stopped"
     try:
         match arguments:
             case ["limits", path]:
+                stopped = "Limit check stopped"
                 result = read_limits(_load(path), datetime.now(timezone.utc))
+            case ["leftovers", record, repo, *options] if len(options) % 2 == 0:
+                pairs = list(zip(options[::2], options[1::2]))
+                if any(flag not in ("--copy", "--busy") for flag, _ in pairs):
+                    raise FallbackError(USAGE)
+                result = leftovers(
+                    record,
+                    repo,
+                    [Path(path) for flag, path in pairs if flag == "--copy"],
+                    [Path(path) for flag, path in pairs if flag == "--busy"],
+                )
+            case ["compare", source, destination]:
+                result = compare(source, destination)
             case _:
-                raise FallbackError("Usage: fallback.py limits LIST")
+                raise FallbackError(USAGE)
     except FallbackError as error:
-        sys.exit(f"Limit check stopped: {error}")
+        sys.exit(f"{stopped}: {error}")
     print(json.dumps(result, indent=2))
+    if result.get("same") is False:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
