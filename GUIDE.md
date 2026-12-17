@@ -438,7 +438,7 @@ In a blind trial of 12 pairs of small screens matched to a reference, reviewers 
 It runs no hooks and requires no separate runtime.
 Using the optional Dembrandt tool requires your permission.
 
-Add `--with goblins-design` to an install, update, preview or rollback command to include it.
+Add `--with goblins-design` to an install, update or preview command to include it.
 
 ```sh
 python -B install.py install --with goblins-design
@@ -563,7 +563,11 @@ Never pass an edited installation as the trusted previous release.
 
 For rollback to [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
 Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.3.0 folder.
-Match the original provider and bundle selection, adding `--with goblins-design` if you installed the design checklist, then append `--apply` after approval.
+Match the original provider and bundle selection, then append `--apply` after approval.
+Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
+If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
+To keep your edits, move that `goblins-design` folder out of the skills folder, then repeat the same rollback command.
+It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
