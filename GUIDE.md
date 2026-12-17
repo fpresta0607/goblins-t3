@@ -582,11 +582,13 @@ A skill without a known source is listed once as “no source known”, never gu
 When nothing changed, the briefing adds no line.
 
 Otherwise you get one card with how many changed, their names, one line each on what is new and a safety result.
-The safety check treats the changes as untrusted text and flags new or changed scripts, network calls, new web addresses, reads outside the project, credentials, instructions that switch off checks, hide something or call other agents, and a source that moved to a new owner.
+The safety check treats the changes and commit messages as untrusted text.
+It flags new scripts and other new files that are not Markdown, binary files, package manifests, network calls, encoded commands, new web addresses, reads outside the project, credentials, instructions that switch off checks, hide something or call other agents, a changed source line and a source that moved to a new owner.
+Anything it cannot check, such as a file name that would leave the skill's folder, counts as flagged.
 A flagged skill is never in the recommended answer, though you can still choose it.
 
 Nothing is updated until you say yes.
-Goblins then installs exactly the commit it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
+Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
 It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
 
 ### Remove from this machine

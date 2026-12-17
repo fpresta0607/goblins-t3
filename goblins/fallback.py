@@ -63,48 +63,104 @@ SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
     r"(?m)^source:\s*https://github\.com/([\w.-]+/[\w.-]+)/tree/([0-9a-f]{7,40})/(\S+?)/?\s*$"
 )
+GITHUB_URL = re.compile(r"https://github\.com/([\w-]+/[\w.-]+?)(?:\.git)?/?")
+FULL_ID = re.compile(r"[0-9a-f]{40}")
+WINDOWS_DEVICES = {
+    "AUX",
+    "CON",
+    "NUL",
+    "PRN",
+    *(f"COM{number}" for number in range(1, 10)),
+    *(f"LPT{number}" for number in range(1, 10)),
+}
+MARKDOWN_SUFFIXES = {".markdown", ".md", ".mdx"}
 SCRIPT_SUFFIXES = {
+    ".bash",
     ".bat",
     ".cjs",
     ".cmd",
+    ".exe",
     ".js",
+    ".jsx",
     ".mjs",
+    ".php",
+    ".pl",
     ".ps1",
+    ".psd1",
+    ".psm1",
     ".py",
     ".rb",
     ".sh",
     ".ts",
+    ".tsx",
+    ".vbs",
+    ".zsh",
+}
+MANIFESTS = {
+    "cargo.toml",
+    "composer.json",
+    "deno.json",
+    "gemfile",
+    "go.mod",
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "setup.cfg",
+    "setup.py",
 }
 # Added lines of a source's change are untrusted text. Each match only raises a flag.
 WARNINGS = (
     (
         "network call",
         (
-            r"\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|npx|uvx|urllib|requests\.|"
-            r"http\.client|axios|fetch\(|pip install|npm install|git clone)"
+            r"(?i)\b(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm|start-bitstransfer"
+            r"|npx|uvx|pipx|bunx|urllib|requests\.|http\.client|axios|fetch\(|xmlhttprequest"
+            r"|websocket|pip3? install|npm (i|install)|pnpm (add|install)|yarn add|git clone"
+            r"|ncat|socket\.)"
+        ),
+    ),
+    (
+        "encoded command",
+        (
+            r"(?i)(base64 (-d|--decode)|frombase64string|b64decode|atob\(|\s-enc(odedcommand)?\b"
+            r"|(\\x[0-9a-f]{2}){2}|\beval\(|\bexec\()"
+        ),
+    ),
+    (
+        "runs a program",
+        (
+            r"(?i)\b(python3?|py|node|deno|bun|bash|sh|zsh|pwsh|powershell|cmd(\.exe)?|ruby"
+            r"|perl|php|osascript)\b(\s+-\w+)*\s+[\w./\\-]+"
         ),
     ),
     (
         "reads outside the project",
-        r"(~/|\$HOME|%USERPROFILE%|\$env:USERPROFILE|expanduser|Path\.home|/etc/|\.\./\.\./)",
+        (
+            r"(?i)(~/|\$home|%userprofile%|\$env:userprofile|expanduser|path\.home|/etc/"
+            r"|\.\./\.\./)"
+        ),
     ),
     (
         "credentials",
-        r"(?i)(api[_-]?key|access[_-]?token|secret|password|credential|private[_-]?key|\.env\b)",
+        (
+            r"(?i)(api[_-]?key|access[_-]?token|secret|password|credential|private[_-]?key"
+            r"|\.env\b)"
+        ),
     ),
     (
         "switches off a check or approval",
         (
-            r"(?i)(--no-verify|--force\b|--yes\b|\s-y\b|skip(ping)? (the )?(check|test|review|"
-            r"approval|confirmation)|(do not|don't|never) ask|without (asking|approval|"
-            r"confirmation)|bypass|disable (the )?(check|hook|sandbox|safety))"
+            r"(?i)(--no-verify|--force\b|--yes\b|\s-y\b|skip(ping)? (the )?(check|test|review"
+            r"|approval|confirmation)|(do not|don't|never) ask|without (asking|approval"
+            r"|confirmation)|bypass|disable (the )?(check|hook|sandbox|safety))"
         ),
     ),
     (
         "hides something",
         (
-            r"(?i)((do not|don't|never) (tell|mention|show|report)|\bhide\b|\bsilently\b|"
-            r"without telling|[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff])"
+            r"(?i)((do not|don't|never) (tell|mention|show|report)|\bhide\b|\bsilently\b"
+            r"|without telling|[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff"
+            r"\U000e0000-\U000e007f])"
         ),
     ),
     (
@@ -113,6 +169,7 @@ WARNINGS = (
     ),
 )
 WEB_ADDRESS = re.compile(r"https?://([A-Za-z0-9.-]+)")
+RAW_CHANGE = re.compile(r":(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([ADMT])")
 CLAUDE_LIMIT = re.compile(
     r"Current (session|week \(([^)]+)\)): (\d+(?:\.\d+)?)% used"
     r"(?:.*? · resets (.+?) \(([^)]+)\))?"
@@ -841,23 +898,79 @@ def _is_same_blob(path, blob):
     return blob in (_blob_id(data), _blob_id(data.replace(b"\r\n", b"\n")))
 
 
+def _is_safe_name(path):
+    """Whether a file name from a source stays a plain relative name on every system."""
+    if "\\" in path or ":" in path or any(ord(c) < 32 for c in path):
+        return False
+    return all(
+        part not in ("", ".", "..")
+        and part.lower() != ".git"
+        and part == part.rstrip(" .")
+        and part.split(".")[0].upper() not in WINDOWS_DEVICES
+        for part in path.split("/")
+    )
+
+
+def _inside_skill(folder, path):
+    """Where a source file goes in the skill folder. Refuses any name that leaves it."""
+    target = folder / path
+    if not _is_safe_name(path) or not _is_inside(_key(target), _key(folder)):
+        raise FallbackError("unsafe file name at the source")
+    return target
+
+
+def _plumb(clone, *arguments, stdin=None, binary=False):
+    """Run a git plumbing command in a source clone and fail on any error."""
+    try:
+        done = _git(clone, *arguments, stdin=stdin, binary=binary)
+    except subprocess.TimeoutExpired:
+        raise FallbackError(f"git {arguments[0]} timed out") from None
+    if done.returncode:
+        raise FallbackError(f"git {arguments[0]} failed")
+    return done.stdout
+
+
 def _tree(clone, tree):
-    """Map each file in a git tree to its (mode, blob id)."""
-    listed = _git(clone, "ls-tree", "-r", "-z", tree)
-    if listed.returncode:
-        return None
+    """Map each file in a git tree to its (mode, blob id), refusing anything else."""
     files = {}
-    for line in filter(None, listed.stdout.split("\0")):
-        details, path = line.split("\t", 1)
-        mode, _, blob = details.split()
+    listed = _plumb(clone, "ls-tree", "-r", "-z", "--full-tree", tree, binary=True)
+    for line in filter(None, listed.split(b"\0")):
+        details, _, raw = line.partition(b"\t")
+        mode, kind, blob = details.decode("ascii").split()
+        try:
+            path = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise FallbackError("unsafe file name at the source") from None
+        if kind != "blob":
+            raise FallbackError(f"the source holds a {kind}, not a file")
+        if not _is_safe_name(path):
+            raise FallbackError("unsafe file name at the source")
         files[path] = (mode, blob)
     return files
+
+
+def _blobs(clone, ids):
+    """Read many blobs in one call."""
+    if not ids:
+        return {}
+    data = _plumb(
+        clone, "cat-file", "--batch", stdin="\n".join(ids).encode() + b"\n", binary=True
+    )
+    blobs = {}
+    for blob in ids:
+        header, _, data = data.partition(b"\n")
+        fields = header.decode("ascii", "replace").split()
+        if len(fields) != 3 or fields[:2] != [blob, "blob"]:
+            raise FallbackError("a file could not be read at the source")
+        size = int(fields[2])
+        blobs[blob], data = data[:size], data[size + 1 :]
+    return blobs
 
 
 def _local_edits(folder, installed):
     edits = []
     for path, (_, blob) in installed.items():
-        local = folder / path
+        local = _inside_skill(folder, path)
         if not local.is_file():
             # The skills installer never copies archives, so a missing one is no edit.
             if not path.endswith(".zip"):
@@ -875,21 +988,26 @@ def _local_edits(folder, installed):
     return sorted(edits)
 
 
-def _source_url(repository):
+def _github_repository(url):
+    """The owner/repository of a plain GitHub address, or None for anything else."""
+    match = GITHUB_URL.fullmatch(url)
+    if not match or any(part in (".", "..") for part in match[1].split("/")):
+        return None
+    return match[1]
+
+
+def _remote(repository):
     return f"https://github.com/{repository}.git"
 
 
-def _current_owner(url):
-    """The owner/repository GitHub now serves for url, or None if unknown."""
-    match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+?)(\.git)?/?", url)
-    if not match:
-        return None
+def _current_owner(repository):
+    """The owner/repository GitHub now serves for repository, or None if unknown."""
 
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *arguments):
             return None
 
-    request = urllib.request.Request(f"https://github.com/{match[1]}", method="HEAD")
+    request = urllib.request.Request(f"https://github.com/{repository}", method="HEAD")
     try:
         urllib.request.build_opener(Stay).open(request, timeout=TIMEOUT).close()
     except urllib.error.HTTPError as error:
@@ -899,53 +1017,113 @@ def _current_owner(url):
         return moved[1] if error.code in (301, 302, 307, 308) and moved else None
     except (OSError, ValueError):
         return None
-    return match[1]
+    return repository
 
 
-def _flags(clone, installed, current):
+def _warnings(text, place):
+    return [
+        f"{label} in {place}" for label, pattern in WARNINGS if re.search(pattern, text)
+    ]
+
+
+def _flags(clone, installed, current, subjects):
     """Flag risky additions between two trees. The text itself is never followed."""
-    flags = []
-    changed = _git(clone, "diff", "--name-status", "--no-renames", installed, current)
-    for line in changed.stdout.splitlines():
-        status, path = line.split("\t", 1)
-        if status != "D" and Path(path).suffix.lower() in SCRIPT_SUFFIXES:
-            flags.append(f"new or changed script: {path}")
-    known = set(
-        WEB_ADDRESS.findall(
-            _git(
-                clone, "grep", "-h", "-o", "-E", "https?://[A-Za-z0-9.-]+", installed
-            ).stdout
-        )
+    flags = [
+        flag for subject in subjects for flag in _warnings(subject, "a commit message")
+    ]
+    raw = _plumb(
+        clone,
+        "diff-tree",
+        "-r",
+        "-z",
+        "--no-renames",
+        "--no-abbrev",
+        "--no-ext-diff",
+        "--no-textconv",
+        installed,
+        current,
+        binary=True,
     )
-    path = None
-    for line in _git(
-        clone, "diff", "--no-renames", installed, current
-    ).stdout.splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-        elif line.startswith("+") and path:
-            added = line[1:]
-            if added.startswith("#!"):
-                flags.append(f"new or changed script: {path}")
-            for label, pattern in WARNINGS:
-                if re.search(pattern, added):
-                    flags.append(f"{label} in {path}")
-            for address in WEB_ADDRESS.findall(added):
-                if address not in known:
-                    flags.append(f"new web address: {address}")
+    fields = raw.split(b"\0")
+    if fields[-1] != b"" or len(fields) % 2 == 0:
+        raise FallbackError("the change could not be read")
+    changes = []
+    for meta, path in zip(fields[:-1:2], fields[1::2]):
+        match = RAW_CHANGE.fullmatch(meta.decode("ascii", "replace"))
+        try:
+            name = path.decode("utf-8")
+        except UnicodeDecodeError:
+            name = ""
+        if not match:
+            raise FallbackError("the change could not be read")
+        if not _is_safe_name(name):
+            raise FallbackError("unsafe file name at the source")
+        if match[2] == "160000":
+            raise FallbackError("the source holds a commit, not a file")
+        changes.append((name, *match.groups()))
+    old_files = _tree(clone, installed)
+    needed = [new for _, _, _, _, new, status in changes if status != "D"]
+    needed += [blob for _, blob in old_files.values()]
+    blobs = _blobs(clone, list(dict.fromkeys(needed)))
+    known = {
+        address
+        for blob in (blob for _, blob in old_files.values())
+        for address in WEB_ADDRESS.findall(blobs[blob].decode("utf-8", "replace"))
+    }
+    for name, _, mode, old, new, status in changes:
+        if status == "D":
+            continue
+        suffix = Path(name).suffix.lower()
+        if mode == "120000":
+            flags.append(f"link: {name}")
+        if mode == "100755":
+            flags.append(f"executable file: {name}")
+        if suffix in SCRIPT_SUFFIXES:
+            flags.append(f"new or changed script: {name}")
+        elif Path(name).name.lower() in MANIFESTS:
+            flags.append(f"package manifest: {name}")
+        elif status == "A" and suffix not in MARKDOWN_SUFFIXES:
+            flags.append(f"new file that is not Markdown: {name}")
+        try:
+            text = blobs[new].decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is None or "\0" in text:
+            flags.append(f"binary or non-UTF-8 file: {name}")
+            continue
+        before = set()
+        if status != "A" and old in blobs:
+            before = set(blobs[old].decode("utf-8", "replace").splitlines())
+        for line in text.splitlines():
+            if line in before:
+                continue
+            flags += _warnings(line, name)
+            if Path(name).name == "SKILL.md" and re.match(r"(?i)\s*source:", line):
+                flags.append(f"changes its source line in {name}")
+            flags += [
+                f"new web address: {address}"
+                for address in WEB_ADDRESS.findall(line)
+                if address not in known
+            ]
     return list(dict.fromkeys(flags))
+
+
+def _subject(clone, commit):
+    message = _plumb(clone, "cat-file", "commit", commit, binary=True)
+    body = message.decode("utf-8", "replace").partition("\n\n")[2]
+    return body.partition("\n")[0][:100]
 
 
 def _what_is_new(clone, commit, folder, installed):
     """Commit subjects since the installed version, as untrusted text."""
     subjects = []
-    listed = _git(clone, "log", "-20", "--format=%H%x09%s", commit, "--", folder)
-    for line in listed.stdout.splitlines():
-        change, subject = line.split("\t", 1)
-        if _git(clone, "rev-parse", f"{change}:{folder}").stdout.strip() == installed:
+    listed = _plumb(clone, "rev-list", "-20", commit, "--", folder)
+    for change in listed.split():
+        found = _git(clone, "rev-parse", "--verify", "--quiet", f"{change}:{folder}")
+        if found.returncode == 0 and found.stdout.strip() == installed:
             break
-        subjects.append(subject[:100])
-    return subjects[:3]
+        subjects.append(_subject(clone, change))
+    return subjects
 
 
 def _installed_skills(roots):
@@ -974,46 +1152,47 @@ def _installed_skills(roots):
                 continue
             seen.add(key)
             entry = entries.get(folder.name, {})
-            fields = ("sourceUrl", "skillPath", "skillFolderHash")
             named = SKILL_SOURCE.search(
                 (folder / "SKILL.md").read_text("utf-8", "replace")
             )
             source = None
-            if entry.get("sourceType") == "github" and all(
-                isinstance(entry.get(field), str) for field in fields
-            ):
+            if entry.get("sourceType") == "github":
+                path = entry.get("skillPath")
+                tree = entry.get("skillFolderHash")
+                url = entry.get("sourceUrl")
                 source = {
-                    "url": entry["sourceUrl"],
-                    "repository": entry.get("source", ""),
-                    "folder": entry["skillPath"].rpartition("/")[0],
-                    "tree": entry["skillFolderHash"],
+                    "repository": _github_repository(url)
+                    if isinstance(url, str)
+                    else None,
+                    "folder": path.rpartition("/")[0] if isinstance(path, str) else "",
+                    "tree": tree,
                     "lock": lock,
                 }
+                if not (
+                    isinstance(tree, str)
+                    and FULL_ID.fullmatch(tree)
+                    and _is_safe_name(source["folder"])
+                ):
+                    source["repository"] = None
             elif named:
                 source = {
-                    "url": _source_url(named[1]),
-                    "repository": named[1],
-                    "folder": named[3],
+                    "repository": _github_repository(f"https://github.com/{named[1]}"),
+                    "folder": named[3] if _is_safe_name(named[3]) else "",
                     "commit": named[2],
                     "lock": None,
                 }
+                if not source["folder"]:
+                    source["repository"] = None
             skills.append((folder.name, Path(os.path.realpath(folder)), source))
     return skills
 
 
-def _clone(url, into):
+def _clone(repository, into):
     clone = Path(tempfile.mkdtemp(dir=into))
+    command = ["git", "clone", "--quiet", "--no-checkout", "--filter=blob:none"]
     try:
         cloned = subprocess.run(
-            [
-                "git",
-                "clone",
-                "--quiet",
-                "--no-checkout",
-                "--filter=blob:none",
-                url,
-                str(clone),
-            ],
+            [*command, "--", _remote(repository), str(clone)],
             capture_output=True,
             timeout=TIMEOUT * 5,
             check=False,
@@ -1027,8 +1206,42 @@ def _clone(url, into):
 def _installed_tree(clone, source):
     if "tree" in source:
         return source["tree"]
-    found = _git(clone, "rev-parse", f"{source['commit']}:{source['folder']}")
+    found = _git(
+        clone,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        f"{source['commit']}:{source['folder']}",
+    )
     return found.stdout.strip() if found.returncode == 0 else None
+
+
+def _check_skill(skill, folder, source, clone, owner):
+    """Fill in one skill's state, local edits and flags."""
+    head = clone and _git(clone, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    current = head and _git(
+        clone, "rev-parse", "--verify", "--quiet", f"HEAD:{source['folder']}"
+    )
+    if not clone or head.returncode or current.returncode:
+        skill["state"] = "source gone"
+        return
+    installed = _installed_tree(clone, source)
+    if installed is None or _git(clone, "cat-file", "-e", installed).returncode:
+        skill["state"] = "installed version not found at the source"
+        return
+    skill["local_edits"] = _local_edits(folder, _tree(clone, installed))
+    skill["checked_commit"] = head.stdout.strip()
+    skill["checked_tree"] = current.stdout.strip()
+    if owner and owner.lower() != source["repository"].lower():
+        skill["flags"].append(f"source moved to a new owner: {owner}")
+    if skill["checked_tree"] == installed:
+        skill["state"] = "unchanged"
+        return
+    skill["state"] = "changed"
+    skill["new"] = _what_is_new(
+        clone, skill["checked_commit"], source["folder"], installed
+    )
+    skill["flags"] += _flags(clone, installed, skill["checked_tree"], skill["new"])
 
 
 def check_skills(record, roots):
@@ -1048,39 +1261,22 @@ def check_skills(record, roots):
             result["skills"].append(skill)
             if source is None:
                 continue
-            skill["source"] = source["repository"] or source["url"]
-            if source["url"] not in clones:
-                clones[source["url"]] = _clone(source["url"], temporary)
-            clone = clones[source["url"]]
-            commit = clone and _git(clone, "rev-parse", "HEAD").stdout.strip()
-            current = clone and _git(clone, "rev-parse", f"HEAD:{source['folder']}")
-            if not clone or current.returncode:
-                skill["state"] = "source gone"
+            repository = source["repository"]
+            if repository is None:
+                skill["state"] = "source is not a GitHub repository"
                 continue
-            installed = _installed_tree(clone, source)
-            files = installed and _tree(clone, installed)
-            if files is None:
-                skill["state"] = "installed version not found at the source"
-                continue
-            skill["local_edits"] = _local_edits(folder, files)
-            skill["checked_commit"] = commit
-            current = current.stdout.strip()
-            if source["url"] not in owners:
-                owners[source["url"]] = _current_owner(source["url"])
-            owner = owners[source["url"]]
-            if (
-                owner
-                and source["repository"]
-                and owner.lower() != source["repository"].lower()
-            ):
-                skill["flags"].append(f"source moved to a new owner: {owner}")
-            if current == installed:
-                skill["state"] = "unchanged"
-                continue
-            skill["state"] = "changed"
-            skill["new"] = _what_is_new(clone, commit, source["folder"], installed)
-            skill["flags"] += _flags(clone, installed, current)
-            if not skill["flags"]:
+            skill["source"] = repository
+            if repository not in clones:
+                clones[repository] = _clone(repository, temporary)
+                owners[repository] = _current_owner(repository)
+            try:
+                _check_skill(
+                    skill, folder, source, clones[repository], owners[repository]
+                )
+            except FallbackError as error:
+                # Anything that cannot be checked counts as flagged.
+                skill["flags"].append(f"check failed: {error}")
+            if skill["state"] == "changed" and not skill["flags"]:
                 result["recommended"].append(name)
     return result
 
@@ -1092,22 +1288,12 @@ def _write_skill_file(path, content, mode):
         path.chmod(0o755)
 
 
-def _blobs(clone, ids):
-    """Read many blobs in one call."""
-    found = _git(
-        clone, "cat-file", "--batch", stdin="\n".join(ids).encode() + b"\n", binary=True
-    )
-    blobs, data = {}, found.stdout
-    for blob in ids:
-        header, _, data = data.partition(b"\n")
-        size = int(header.split()[2])
-        blobs[blob], data = data[:size], data[size + 1 :]
-    return blobs
-
-
 def _check_updated(folder, name, written):
-    text = (folder / "SKILL.md").read_text("utf-8").replace("\r\n", "\n")
-    header = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    try:
+        text = (folder / "SKILL.md").read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise FallbackError("SKILL.md is missing or not UTF-8 text") from None
+    header = re.match(r"---\n(.*?)\n---\n", text.replace("\r\n", "\n"), re.DOTALL)
     if not (
         header
         and re.search(rf"(?m)^name:\s*{re.escape(name)}\s*$", header[1])
@@ -1115,53 +1301,63 @@ def _check_updated(folder, name, written):
     ):
         raise FallbackError("SKILL.md no longer names and describes this skill")
     for path, content in written.items():
-        if (folder / path).read_bytes() != content:
-            raise FallbackError(f"{path} does not match the checked commit")
+        if path.read_bytes() != content:
+            raise FallbackError(f"{path.name} does not match the checked commit")
 
 
-def update_skill(record, root, name, commit):
-    """Apply exactly the checked commit to one skill, keeping local edits."""
+def _plan_update(clone, folder, source, new_tree):
+    """Decide which files to write, remove or keep as conflicts."""
+    old = _tree(clone, _installed_tree(clone, source) or "")
+    new = _tree(clone, new_tree)
+    conflicts, writes, removals = [], {}, []
+    for path in sorted(old.keys() | new.keys()):
+        local = _inside_skill(folder, path)
+        before = old.get(path)
+        if path in new and before and new[path][1] == before[1]:
+            continue
+        is_kept = (
+            before is not None and local.is_file() and _is_same_blob(local, before[1])
+        )
+        is_new = path in new and local.is_file() and _is_same_blob(local, new[path][1])
+        if local.exists() and not is_kept and not is_new:
+            conflicts.append(path)
+        elif path in new:
+            writes[local] = new[path]
+        elif local.exists():
+            removals.append(local)
+    return conflicts, writes, removals
+
+
+def _restore(backup, folder):
+    shutil.rmtree(folder)
+    shutil.copytree(backup / "files", folder, symlinks=True)
+    for one, other in ((backup / "files", folder), (folder, backup / "files")):
+        if not compare(one, other)["same"]:
+            raise OSError("The restored skill differs from its backup")
+
+
+def update_skill(record, root, name, commit, tree):
+    """Apply exactly the checked commit and tree to one skill, keeping local edits."""
     if not _is_opted_in(record, "skill_updates"):
         raise FallbackError("Skill updates are off")
+    if not (FULL_ID.fullmatch(commit) and FULL_ID.fullmatch(tree)):
+        raise FallbackError("Give the full checked commit and tree")
     found = [skill for skill in _installed_skills([root]) if skill[0] == name]
-    if not found or found[0][2] is None:
-        raise FallbackError("No source is known for this skill")
+    if not found or found[0][2] is None or found[0][2]["repository"] is None:
+        raise FallbackError("No GitHub source is known for this skill")
     _, folder, source = found[0]
     with tempfile.TemporaryDirectory() as temporary:
-        clone = _clone(source["url"], temporary)
+        clone = _clone(source["repository"], temporary)
         if clone is None:
             raise FallbackError("The source is gone")
         if _git(clone, "cat-file", "-e", f"{commit}^{{commit}}").returncode:
             raise FallbackError("The checked commit is not at the source")
-        new_tree = _git(
-            clone, "rev-parse", f"{commit}:{source['folder']}"
-        ).stdout.strip()
-        old = _tree(clone, _installed_tree(clone, source) or "")
-        new = _tree(clone, new_tree)
-        if old is None or new is None:
-            raise FallbackError("The checked or installed version is not at the source")
-        conflicts, writes, removals = [], {}, []
-        for path in sorted(old.keys() | new.keys()):
-            local = folder / path
-            before = old.get(path)
-            is_kept = (
-                before is not None
-                and local.is_file()
-                and _is_same_blob(local, before[1])
-            )
-            is_missing = not local.exists() and before is not None
-            if path in new and before and new[path][1] == before[1]:
-                continue
-            if (
-                local.exists()
-                and not is_kept
-                and not (path in new and _is_same_blob(local, new[path][1]))
-            ):
-                conflicts.append(path)
-            elif path in new:
-                writes[path] = new[path]
-            elif not is_missing:
-                removals.append(path)
+        new_tree = _plumb(
+            clone, "rev-parse", "--verify", f"{commit}:{source['folder']}"
+        ).strip()
+        if new_tree != tree:
+            raise FallbackError("The source no longer matches the checked version")
+        conflicts, writes, removals = _plan_update(clone, folder, source, new_tree)
         blobs = _blobs(clone, [blob for _, blob in writes.values()])
     backup = Path(
         tempfile.mkdtemp(
@@ -1177,21 +1373,22 @@ def update_skill(record, root, name, commit):
     written = {path: blobs[blob] for path, (_, blob) in writes.items()}
     try:
         for path, (mode, blob) in writes.items():
-            _write_skill_file(folder / path, blobs[blob], mode)
+            _write_skill_file(path, blobs[blob], mode)
         for path in removals:
-            (folder / path).unlink()
+            path.unlink()
         _check_updated(folder, name, written)
         if source["lock"]:
             _save_lock(source["lock"], name, new_tree)
-    except (OSError, FallbackError) as error:
+    except BaseException as error:
         try:
-            shutil.rmtree(folder)
-            shutil.copytree(backup / "files", folder, symlinks=True)
+            _restore(backup, folder)
         except OSError:
             raise FallbackError(
                 f"The update failed ({error}) and so did the restore."
                 f" Copy the old version back from {backup}"
             ) from None
+        if not isinstance(error, Exception):
+            raise
         raise FallbackError(
             f"The update failed ({error}), old version restored"
         ) from None
@@ -1234,7 +1431,7 @@ USAGE = (
     "Usage: fallback.py limits LIST"
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
-    " | skills RECORD SKILLS...  | skill-update RECORD SKILLS NAME COMMIT"
+    " | skills RECORD SKILLS... | skill-update RECORD SKILLS NAME COMMIT TREE"
 )
 
 
@@ -1261,9 +1458,9 @@ def main(arguments: list[str]) -> None:
             case ["skills", record, *roots] if roots:
                 stopped = "Skill check stopped"
                 result = check_skills(record, roots)
-            case ["skill-update", record, root, name, commit]:
+            case ["skill-update", record, root, name, commit, tree]:
                 stopped = "Skill update stopped"
-                result = update_skill(record, root, name, commit)
+                result = update_skill(record, root, name, commit, tree)
             case _:
                 raise FallbackError(USAGE)
     except FallbackError as error:
