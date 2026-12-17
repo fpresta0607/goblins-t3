@@ -84,6 +84,8 @@ class DesignSkillTests(unittest.TestCase):
             r"list what a person can no longer find and check it against each job",
             r"active filter say what it shows and how to clear it",
             r"longest name, number and warning together at the narrowest width",
+            r"largest amount and total just either side of each width where the layout",
+            r"date more than a year old.*shows its year",
         ):
             with self.subTest(expected=expected):
                 self.assertRegex(section, expected)

@@ -53,6 +53,8 @@ Give each row one strong weight, on what the user scans for.
 Make an active filter say what it shows and how to clear it.
 When tabs become filters, keep counts that need action in plain sight, such as overdue or on hold.
 Test the longest name, number and warning together at the narrowest width.
+Test the largest amount and total just either side of each width where the layout changes, so no number breaks across lines.
+Include a date more than a year old and check that it shows its year.
 After removing or moving anything, list what a person can no longer find and check it against each job they do.
 To settle a disagreement, compare clicks, tabs, sections and words before and after.
 
