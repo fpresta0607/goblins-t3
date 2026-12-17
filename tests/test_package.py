@@ -340,7 +340,7 @@ class PackageTests(unittest.TestCase):
             r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
             r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
             r"Pushing.*public repository publishes.*owner's permission.*private data",
-            r"This rule grants no permission to push",
+            r"setup yes counts as that permission for work branches only.*grants no other permission to push",
             r"[Nn]ever run untrusted code on shared self-hosted machines",
         ):
             with self.subTest(rule=rule):

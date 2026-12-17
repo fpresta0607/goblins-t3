@@ -206,27 +206,29 @@ The approval card lists each item that is “chosen, but not in it” with the r
 
 ## Work branches and the merge train
 
-With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its work as a branch whenever it stops and at the end of the day, finished or not.
-Before each push, check the files and commit messages for keys, credentials and private notes, and for a public repository also for client names and private paths, and push nothing until they are out.
+With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its own work branch `work/<topic>` whenever it stops, finished or not, including a pause or a limit.
+Before every push, check every commit and message in `origin/<default>..HEAD` for keys, credentials and private notes, and for a public repository also for client names and private paths, and clean the history before the first push, since you never force-push a work branch.
 Open no pull request and start no CI for a work branch before its train.
-If a push would start a deployment preview, such as Vercel's, turn previews off for work branches with `git.deploymentEnabled` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
+Work branch and train pushes can start deployment previews, such as Vercel's, so turn them off with `git.deploymentEnabled` patterns for `work/*` and `ceo/train-*` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
 A pushed branch not on the default branch is still “built, not live”.
 
-Every brief carries the address of the project's list of open picks and branches.
+The project's list of open picks and branches is one GitHub issue the manager creates after the owner's yes, and every brief carries its address.
 A helper reads it before starting and leaves one comment when stopping, with its branch, last commit, what is done and not, and files others should know, and only the manager edits the list.
-In a public repository it holds no client names or private notes.
+The setup yes covers creating the issue and those comments, and in a public repository the list holds no client names or private notes.
 
-The manager lands reviewed work with one merge train per project at a time, following the [code-goblins merge-train rules](https://github.com/fpresta0607/code-goblins/blob/main/docs/contract/delivery-merge-trains.md):
+The manager lands reviewed work with one merge train per project at a time, following the [code-goblins merge-train rules](https://github.com/fpresta0607/code-goblins/blob/main/docs/contract/delivery-merge-trains.md).
+Every landing, each green half included, needs the owner's yes.
 
-1. Rebase each rider on the default branch, then merge the real branches in order onto `ceo/train-<date>-<time>`, each with a merge commit, and never cherry-pick, copy or squash, so git and GitHub know each one landed.
-2. Open one pull request for the train, listing what is on board and what is left behind with the reason, so CI tests the combination once, and let a lone rider land on its own run.
+1. Merge the pushed branch tips as they are, in order, onto the tip of the default branch on `ceo/train-<date>-<time>`, each with a merge commit, and never rebase, cherry-pick, copy or squash, so git and GitHub know each one landed.
+   A rider that does not merge cleanly is left off, and its helper merges the default branch into its work branch for the next train.
+2. Open one train pull request, also for a lone rider, listing what is on board and what is left behind with the reason, so CI tests the combination once.
 3. Run failed checks again once, then halve the train until the breaking rider is found, and land every green half only after the same checks.
-4. With the owner's yes, land only the tested combination: recheck the exact head and base, the successful check identities and each rider's eligibility, then merge with a merge commit pinned by `--match-head-commit`.
+4. Land only the tested combination: recheck the exact head and base, the successful check identities and each rider's eligibility, wait while the default branch is deploying, then merge with a merge commit pinned by `--match-head-commit`.
 5. A policy or identity hold keeps the train's pull request open without starting CI again.
-6. If nothing lands, close the train's pull request with the reason, and delete the train branch only while its remote head still matches the recorded head.
+6. If nothing lands, close the train's pull request with the reason, never `gh pr close --delete-branch`, and delete the train branch only while its remote head still matches the recorded head, with `git push --force-with-lease=refs/heads/<train>:<recorded head> origin --delete <train>`.
 
 If work really has to be rebuilt, record “landed as <commit>” for the old branch the same day.
-Before every release, compare `git branch --no-merged origin/main` with the list, so every branch has an entry or a “landed as”.
+Before every release, run `git fetch --prune` and compare `git branch -a --no-merged origin/<default>` with the list, so every branch, also one pushed from another machine, has an entry or a “landed as”.
 
 ## Verify the candidate
 
@@ -243,7 +245,7 @@ Use the owner's PC last, where only the few tests for the change run freely.
 Allow one heavy run at a time there across all projects, after reading its load with `t3_environment_read`.
 Treat a timeout on a busy machine as neither a pass nor a bug until the test has run on a quiet one.
 Pushing a branch to a public repository publishes it, so first get the owner's permission and scan for private data.
-This rule grants no permission to push.
+The `push_work_branches` setup yes counts as that permission for work branches only, and this rule grants no other permission to push.
 Never run untrusted code on shared self-hosted machines.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 Before the final report, stop the servers you started and remove your own build output, test browsers and scratch, keeping the results and proof the report names.

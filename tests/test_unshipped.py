@@ -421,31 +421,71 @@ class UnshippedPolicyTests(unittest.TestCase):
 
     def test_work_branches_are_pushed_only_after_a_yes_and_land_by_train(self):
         setup = self.read("setup.md")
-        self.assertRegex(setup, r"`push_work_branches`.*off until the owner says yes")
+        self.assertRegex(
+            setup,
+            r"helpers may push their work branches.*`push_work_branches`.*off until the owner says yes",
+        )
+        self.assertRegex(
+            setup, r"`cleanup`, `skill_updates` and `push_work_branches` choices"
+        )
         skill = self.read("SKILL.md")
         self.assertNotIn("Stop local-only work before external writes.", skill)
         self.assertRegex(skill, r"Push work branches only if the owner said yes")
         self.assertRegex(skill, r"Merging, releases and deployments always ask")
+        self.assertRegex(
+            skill, r"setup yes counts as that permission for work branches only"
+        )
         train = skill.split("## Work branches and the merge train")[1].split("\n## ")[0]
+        self.assertNotIn("end of the day", train)
+        self.assertNotRegex(train, r"(?i)\brebase each")
         for rule in (
+            r"helper pushes its own work branch `work/<topic>`",
+            r"every commit and message in `origin/<default>\.\.HEAD`",
             r"keys, credentials and private notes",
             r"client names and private paths",
+            r"never force-push a work branch",
             r"no pull request and start no CI",
-            r"`git\.deploymentEnabled`",
+            r"`git\.deploymentEnabled`.*`work/\*`.*`ceo/train-\*`",
             r"never push to a branch that deploys",
-            r"`ceo/train-<date>-<time>`",
-            r"never cherry-pick, copy or squash",
-            r"one pull request",
+            r"GitHub issue.*the manager creates after the owner's yes",
+            r"setup yes covers.*comments",
+            r"only the manager edits the list",
+            r"tips as they are.*onto the tip of the default branch.*`ceo/train-<date>-<time>`",
+            r"never rebase, cherry-pick, copy or squash",
+            r"left off.*merges the default branch into its work branch",
+            r"one train pull request, also for a lone rider",
             r"once.*halve",
+            r"Every landing, each green half included, needs the owner's yes",
             r"`--match-head-commit`",
+            r"default branch is deploying",
             r"hold keeps the train's pull request open",
             r"close.*with the reason",
-            r"remote head still matches",
+            r"`git push --force-with-lease=refs/heads/<train>:<recorded head> origin --delete <train>`",
+            r"never `gh pr close --delete-branch`",
             r"landed as <commit>",
-            r"`git branch --no-merged origin/main`",
-            r"only the manager edits the list",
+            r"`git fetch --prune`.*`git branch -a --no-merged origin/<default>`",
         ):
-            self.assertRegex(train, rule)
+            with self.subTest(rule=rule):
+                self.assertRegex(train, rule)
+
+    def test_the_guide_explains_work_branches_and_trains(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        section = guide.split("### Work branches and the merge train\n")[1].split(
+            "\n### "
+        )[0]
+        for text in (
+            r"only if you say yes at setup",
+            r"`work/<topic>`",
+            r"every commit",
+            r"never force-pushed",
+            r"GitHub issue",
+            r"merged as they are.*merge commits",
+            r"every landing.*your yes",
+            r"lone",
+            r"deploying",
+        ):
+            with self.subTest(text=text):
+                self.assertRegex(section, text)
 
 
 if __name__ == "__main__":

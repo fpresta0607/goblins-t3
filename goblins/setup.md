@@ -13,7 +13,7 @@ Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by def
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
-Ask once whether managers may push work branches to GitHub, saved as `push_work_branches` there, which stays off until the owner says yes, while merging, releases and deployments always ask.
+Ask once whether helpers may push their work branches to GitHub and comment on the project's list of picks, saved as `push_work_branches` there, which stays off until the owner says yes, while merging, releases and deployments always ask.
 Ask once whether Goblins may check the owner's other skills that come from GitHub each week, saved as `skill_updates` there, which stays off until the owner says yes, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
