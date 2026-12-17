@@ -46,6 +46,7 @@ CODEX_USAGE = re.compile(
 )
 SIZE_BLOCK = 1 << 20
 SIZE_OVERLAP = 4096
+CLAUDE_REQUEST = b'"type":"assistant"'
 SESSION_LIMIT = 150_000
 SESSION_HIGH = 400_000
 PROFILES = {
@@ -1370,6 +1371,24 @@ def compare(source, destination):
     }
 
 
+def _is_claude_request(handle, block, start, match):
+    """Whether numbers belong to the request on their own line, not a tool result."""
+    line_start = block.rfind(b"\n", 0, match.start()) + 1
+    if CLAUDE_REQUEST in block[line_start : match.start()]:
+        return True
+    # Claude Code writes the type after the message, so read on to the line's end.
+    handle.seek(start + match.end())
+    carried = b""
+    while chunk := handle.read(SIZE_BLOCK):
+        part = (carried + chunk).split(b"\n", 1)
+        if CLAUDE_REQUEST in part[0]:
+            return True
+        if len(part) > 1:
+            return False
+        carried = part[0][-len(CLAUDE_REQUEST) :]
+    return False
+
+
 def _newest_size(path):
     """Read the newest request's token numbers from the end, never decoding text."""
     with open(path, "rb") as handle:
@@ -1380,12 +1399,14 @@ def _newest_size(path):
             handle.seek(start)
             block = handle.read(end - start) + carried
             matches = [*CLAUDE_USAGE.finditer(block), *CODEX_USAGE.finditer(block)]
-            if matches:
-                newest = max(matches, key=lambda match: match.start())
-                if newest.re is CODEX_USAGE:
-                    window = newest[2] and int(newest[2])
-                    return int(newest[1]), window
-                return sum(int(number) for number in newest.groups()), None
+            for match in sorted(matches, key=lambda match: -match.start()):
+                if match.re is CODEX_USAGE:
+                    if int(match[1]):
+                        return int(match[1]), match[2] and int(match[2])
+                    continue
+                tokens = sum(int(number) for number in match.groups())
+                if tokens and _is_claude_request(handle, block, start, match):
+                    return tokens, None
             # Numbers cut by the block's start are read with the block before it.
             carried = block[:SIZE_OVERLAP]
             end = start
@@ -1397,11 +1418,15 @@ def session_sizes(folders: list[str], hours: float) -> dict:
     since = datetime.now(timezone.utc).timestamp() - hours * 3600
     sessions, missing = [], []
     checked = without_numbers = unreadable = 0
+    errors = []
     for folder in folders:
         if not Path(folder).is_dir():
             missing.append(folder)
             continue
-        for path in sorted(Path(folder).rglob("*.jsonl")):
+        found = []
+        for parent, _, names in os.walk(folder, onerror=errors.append):
+            found += [Path(parent, name) for name in names if name.endswith(".jsonl")]
+        for path in sorted(found):
             try:
                 used = path.stat().st_mtime
                 if not path.is_file() or used < since:
@@ -1433,7 +1458,7 @@ def session_sizes(folders: list[str], hours: float) -> dict:
         "over_150000": sum(row["tokens"] > SESSION_LIMIT for row in sessions),
         "over_400000": sum(row["tokens"] > SESSION_HIGH for row in sessions),
         "without_numbers": without_numbers,
-        "unreadable": unreadable,
+        "unreadable": unreadable + len(errors),
         "missing": missing,
     }
 
