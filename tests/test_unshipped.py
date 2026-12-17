@@ -570,7 +570,8 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"push nothing until they are out, rewriting only commits not yet pushed",
             r"already pushed, stop and tell the owner to rotate it",
             (
-                r"`on: push`.*without a branch filter.*"
+                r"`on: push` trigger with no `branches`, `branches-ignore`, `tags` or"
+                r" `tags-ignore` filter.*"
                 r"`branches-ignore: \['work/\*\*', 'ceo/train-\*\*'\]`.*blocker"
             ),
             r"head or base moved, rebuild the train and test again",
@@ -630,7 +631,10 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"lone",
             r"deploying",
             r"(?s)pushes nothing until they are out.*already pushed.*rotate",
-            r"`on: push`.*`branches-ignore`.*blocker",
+            (
+                r"`on: push` with no `branches`, `branches-ignore`, `tags` or"
+                r" `tags-ignore` filter.*`branches-ignore`.*blocker"
+            ),
         ):
             with self.subTest(text=text):
                 self.assertRegex(section, text)

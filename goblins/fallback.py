@@ -789,7 +789,7 @@ def _is_held_on_windows(folder):
     return False
 
 
-def _check_copy(copy, head, tips, programs):
+def _check_copy(copy, head, tips, programs, live_state):
     """Return (reason to keep, links to remove first, size) for one work copy."""
     status = _git(copy, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     ignored = _git(
@@ -838,6 +838,22 @@ def _check_copy(copy, head, tips, programs):
         copy, set(kept_refs.stdout.split()), tips
     ):
         return "a ref only in this copy", [], None
+    held = _git(
+        copy, "for-each-ref", "--points-at", head, "--format=%(refname)", "refs/heads"
+    )
+    if held.returncode:
+        return "git could not read it", [], None
+    # `unshipped` lists only local branches, so a copy none holds goes only when live.
+    if not held.stdout.strip():
+        state = live_state(head)
+        if state == "unclear":
+            return (
+                "no branch here holds it and it is unclear whether its work is live",
+                [],
+                None,
+            )
+        if state != "live":
+            return "no branch here holds it and its work is not live", [], None
     unusual = []
     for entry in filter(None, ignored.stdout.split("\0")):
         name = entry.rstrip("/")
@@ -975,6 +991,21 @@ def leftovers(record, repo, named, busy, announce=None):
     main, copies = copies[0], copies[1:]
     tips = _remote_tips(repo)
     programs, is_complete = _program_paths()
+    found = {}
+
+    def live_state(head):
+        # Read the default branch and pull requests only for a copy no branch holds.
+        if not found:
+            try:
+                found["default"] = _default_branch(repo)
+            except FallbackError:
+                found["default"] = None
+            else:
+                found["pulls"] = _landing_pulls(_pull_requests(repo), found["default"])
+        if found["default"] is None:
+            return "unclear"
+        return _live_state(repo, head, found["default"], found["pulls"])[0]
+
     result = {
         "cleanup": "on" if is_on else "off",
         "freed": 0,
@@ -995,7 +1026,7 @@ def leftovers(record, repo, named, busy, announce=None):
         else:
             try:
                 reason, links, size = _check_copy(
-                    copy, fields.get("HEAD", ""), tips, programs
+                    copy, fields.get("HEAD", ""), tips, programs, live_state
                 )
             except FallbackError as error:
                 reason, links, size = str(error), [], None
@@ -1032,7 +1063,7 @@ def leftovers(record, repo, named, busy, announce=None):
             reason, links, _ = (
                 ("changed since the plan", [], None)
                 if now != head
-                else _check_copy(copy, head, _remote_tips(repo), programs)
+                else _check_copy(copy, head, _remote_tips(repo), programs, live_state)
             )
         except (FallbackError, OSError):
             reason, links = "files could not be checked", []
@@ -1119,6 +1150,15 @@ def _pull_requests(repo):
         except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
             return None
     return found
+
+
+def _landing_pulls(pulls, default):
+    """Pull requests into the default branch: one into another branch lands nothing yet."""
+    base = default.split("/", 1)[1]
+    return {
+        state: [pull for pull in listed if pull.get("baseRefName") == base]
+        for state, listed in (pulls or {}).items()
+    }
 
 
 def _contains(repo, ancestor, descendant):
@@ -1213,12 +1253,7 @@ def unshipped(repo):
     """Work built on this machine that is in neither the default branch nor a PR."""
     default = _default_branch(repo)
     pulls = _pull_requests(repo)
-    # A pull request into another branch, such as a stacked one, lands nothing yet.
-    base = default.split("/", 1)[1]
-    landing = {
-        state: [pull for pull in listed if pull.get("baseRefName") == base]
-        for state, listed in (pulls or {}).items()
-    }
+    landing = _landing_pulls(pulls, default)
     tips = _remote_tips(repo)
     marks = _marks(repo)
     branches, marked = [], []

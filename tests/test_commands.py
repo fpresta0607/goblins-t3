@@ -2876,9 +2876,11 @@ try {{
                     self.run_command(*arguments, answers="no\n", umask=mask)
                     self.assertEqual(receipt.stat().st_mode & 0o777, 0o644)
                 receipt.chmod(0o400)
-                self.run_command("--agent", "codex", "--apply", success=False)
-                self.assertEqual(receipt.stat().st_mode & 0o777, 0o400)
-                receipt.chmod(0o644)
+                try:
+                    self.run_command("--agent", "codex", "--apply", success=False)
+                    self.assertEqual(receipt.stat().st_mode & 0o777, 0o400)
+                finally:
+                    receipt.chmod(0o644)
                 self.run_command("--agent", "codex", "--apply", umask=mask)
                 self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
                 self.run_command("--uninstall", "--apply")

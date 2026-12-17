@@ -210,7 +210,7 @@ With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its o
 Before every push, check every commit and message in `origin/<default>..HEAD` for keys, credentials and private notes, and for a public repository also for client names and private paths, and push nothing until they are out, rewriting only commits not yet pushed, since you never force-push a work branch.
 If a key or credential is already pushed, stop and tell the owner to rotate it.
 Open no pull request and start no CI for a work branch before its train.
-Before the first push, check the repository's workflows for an `on: push` trigger without a branch filter, and after the owner's yes add `branches-ignore: ['work/**', 'ceo/train-**']` to it or name it to the owner as a blocker.
+Before the first push, check the repository's workflows for an `on: push` trigger with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, and after the owner's yes add `branches-ignore: ['work/**', 'ceo/train-**']` to it or name it to the owner as a blocker.
 Work branch and train pushes can start deployment previews, such as Vercel's, so turn them off with `git.deploymentEnabled` patterns for `work/*` and `ceo/train-*` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
 A pushed branch not on the default branch is still “built, not live”.
 
@@ -252,6 +252,10 @@ The `push_work_branches` setup yes counts as that permission for work branches o
 Never run untrusted code on shared self-hosted machines.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 Before the final report, stop the servers you started and remove your own build output, test browsers and scratch, keeping the results and proof the report names.
+This covers every machine it ran on and the temp folders it made, also outside its work copy.
+Anything it locked on purpose, such as read-only files or denied ACLs, gets its access back in a `finally` or teardown before deleting it, also when a test fails.
+On a linked machine, large files go to a work folder on disk, never `/tmp` or `/dev/shm`, which can be memory there.
+Remove only what it made for this finished task, never the only copy of results or the proof the report names.
 End the final report with one cleanup line: what was freed, what was skipped and why.
 Keep every required gate even when a narrower local check passes.
 

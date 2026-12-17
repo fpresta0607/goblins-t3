@@ -104,7 +104,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
   Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
   Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, and it shows its list before removing anything.
-  A clean copy whose every commit is on GitHub can go even when its work is not live or unclear, since the check keeps listing its branch.
+  A clean copy whose every commit is on GitHub can go even when its work is not live or unclear, since the check keeps listing its branch, and a copy no local branch points at goes only when its work is live.
 - If you say yes at setup, a helper pushes its work [as a branch](#work-branches-and-the-merge-train) whenever it stops, after checking every commit for secrets, with no pull request or CI until its merge train.
   The train merges the pushed branches as they are with merge commits, tests them together once in one pull request, halves on a repeat failure and lands only the tested combination, each landing with your yes.
   The “built, not live” check counts a branch whose tip is exactly a merged pull request's head as live and lists pushed branches on no train.
@@ -981,7 +981,7 @@ Each helper then pushes its own branch, named `work/<topic>`, whenever it stops,
 Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths, and pushes nothing until they are out.
 Work branches are never force-pushed, so a key or credential already pushed stops the work and you are asked to rotate it.
 A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys.
-Where a workflow runs `on: push` for every branch, it adds `branches-ignore` for work and train branches with your yes, or names it to you as a blocker.
+Where a workflow runs `on: push` with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, so on every branch, it adds `branches-ignore` for work and train branches with your yes, or names it to you as a blocker.
 With your yes it turns off deploy previews for `work/*` and `ceo/train-*`, or names the preview to you as a blocker.
 Helpers share one GitHub issue per project listing open picks and branches, which the manager creates after your yes: each helper reads it before starting and leaves one comment when stopping, and only the manager edits it.
 
@@ -995,20 +995,28 @@ Before every release, every branch that is not merged, also one pushed from anot
 Goblins makes fewer work copies to begin with.
 A reviewer who only reads gets no install or copy of its own, and a further round of the same work reuses its copy at the same commit.
 Before its final report, each worker stops the servers it started and removes its own build output, test browsers and scratch.
+That covers every machine it ran on and the temp folders it made, also outside its work copy.
+Anything it locked on purpose, such as read-only files or denied ACLs, gets its access back in a `finally` or teardown before deleting it, also when the test fails.
+On a linked machine it puts large files in a work folder on disk, never `/tmp` or `/dev/shm`, which can be memory there.
+It removes only what it made for this finished task, never the only copy of results or the proof the report names.
 The report ends with one line on what was freed, what was skipped and why.
 
 When a manager settles finished work, it removes its own work copies once the result is merged or rejected.
 It removes only a clean copy whose commits are on GitHub, that no chat or program uses and whose ignored files are only rebuildable output such as `node_modules` or `.next`, so a copy with a `.env` stays.
 Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, and anything not on GitHub keeps the copy.
+`unshipped` lists only local branches, so a copy no local branch points at goes only when its work is live.
 Goblins reads GitHub's refs again just before each removal, so a copy whose branch left GitHub since the plan stays.
 It never forces a removal and never deletes what a link inside the copy points to, such as a shared `node_modules` folder.
 Setup asks once whether managers may do this, and until you say yes the check only lists finished copies.
 The daily briefing adds one line when finished copies are still there, with their size and who should have removed them.
+It also adds one line per machine where helpers ran with the size of the harness's own session temp folders there, such as `/tmp/claude-<uid>` on Linux, measured read-only by a helper on that machine with nothing removed, and no line where there are none.
+Removing those folders comes in a later release.
 
 | What | Kept until |
 | --- | --- |
 | Work copy | Its result is delivered and merged or rejected |
 | Build output, test browsers and scratch | The worker's final report |
+| Temp folders it made, on every machine it ran on | The worker's final report |
 | Proof and screenshots | The decision plus 7 days |
 | Raw files of a project with its own storage | They are moved there and every file is checked |
 

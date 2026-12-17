@@ -713,6 +713,32 @@ class LeftoverTests(unittest.TestCase):
                 self.assertFalse(copy.exists())
                 self.assertEqual(self.branches()[f"work/{name}"], state)
 
+    def test_a_detached_copy_stays_unless_its_work_is_live(self):
+        for name, pushed_to, state, reason in (
+            (
+                "detached",
+                "work/detached",
+                "kept",
+                "no branch here holds it and its work is not live",
+            ),
+            ("landed", "main", "removed", None),
+        ):
+            with self.subTest(name=name):
+                copy = self.add_copy(name)
+                (copy / "app.txt").write_text(f"{name} change\n", encoding="utf-8")
+                git(copy, "commit", "-q", "-am", f"work on {name}")
+                git(copy, "push", "-q", "origin", f"HEAD:refs/heads/{pushed_to}")
+
+                with mock.patch.object(
+                    fallback, "_pull_requests", return_value={"open": [], "merged": []}
+                ):
+                    entry = self.remove_one(copy)
+
+                self.assertEqual((entry["state"], entry["reason"]), (state, reason))
+                self.assertEqual(copy.is_dir(), state == "kept")
+        # unshipped lists only local branches, so nothing else would list it.
+        self.assertNotIn("work/detached", self.branches())
+
     def test_work_only_in_a_pushed_copy_keeps_it(self):
         def extra_commit(copy):
             (copy / "extra.txt").write_text("extra\n", encoding="utf-8")
@@ -1013,6 +1039,10 @@ class CleanupPolicyTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn("proven live", text)
                 self.assertRegex(text, r"even when its work is not live or unclear")
+                self.assertRegex(
+                    text,
+                    r"copy no local branch points at goes only when its work is live",
+                )
         for name, text in (("fallback", finished), ("guide", clean)):
             with self.subTest(name=name):
                 self.assertRegex(text, r"GitHub's refs again just before each removal")
@@ -1047,6 +1077,58 @@ class CleanupPolicyTests(unittest.TestCase):
             r"Before the final report.*servers.*build output.*test browsers.*scratch",
         )
         self.assertRegex(skill, r"one cleanup line.*freed.*skipped and why")
+
+    def test_workers_free_temp_folders_on_every_machine(self):
+        skill = self.read("SKILL.md")
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        clean = guide.split("### Clean up finished work\n")[1].split("\n### ")[0]
+        for name, text in (("skill", skill), ("guide", clean)):
+            for rule in (
+                r"every machine it ran on",
+                r"temp folders it made, also outside its work copy",
+                (
+                    r"locked on purpose.*read-only files or denied ACLs.*access back"
+                    r" in a `finally` or teardown before deleting it, also when"
+                    r" (a|the) test fails"
+                ),
+                r"linked machine.*large files.*work folder on disk.*never `/tmp`",
+                r"never `/tmp` or `/dev/shm`",
+                r"never the only copy of results or the proof",
+                r"only what it made for this finished task.*never the only copy of",
+            ):
+                with self.subTest(name=name, rule=rule):
+                    self.assertRegex(text, rule)
+        self.assertIn(
+            "| Temp folders it made, on every machine it ran on"
+            " | The worker's final report |",
+            clean,
+        )
+
+    def test_daily_briefing_names_session_temp_folder_sizes_per_machine(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        clean = guide.split("### Clean up finished work\n")[1].split("\n### ")[0]
+        for name, text in (
+            ("schedules", self.read("schedules.md")),
+            ("fallback", self.read("fallback.md")),
+            ("guide", clean),
+        ):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    text,
+                    r"one line per machine where helpers ran.*size of the harness's"
+                    r" own session temp folders|session temp folders.*`/tmp/claude-<uid>`"
+                    r".*one line per machine where helpers ran",
+                )
+                self.assertRegex(text, r"`/tmp/claude-<uid>`")
+                self.assertRegex(
+                    text, r"measured read-only by a helper on that machine"
+                )
+                self.assertRegex(
+                    text, r"(?i)removing (them|those folders) comes in a later release"
+                )
+        self.assertRegex(
+            self.read("schedules.md"), r"With none on a machine, add no line"
+        )
 
     def test_daily_briefing_reports_finished_copies_in_one_line(self):
         schedules = self.read("schedules.md")
