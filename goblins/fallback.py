@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -119,7 +120,7 @@ WARNINGS = (
             r"(?i)\b(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm|start-bitstransfer"
             r"|npx|uvx|pipx|bunx|urllib|requests\.|http\.client|axios|fetch\(|xmlhttprequest"
             r"|websocket|pip3? install|npm (i|install)|pnpm (add|install)|yarn add|git clone"
-            r"|ncat|socket\.)"
+            r"|ncat|socket\.|download|gh (api|repo clone|release download))"
         ),
     ),
     (
@@ -133,21 +134,22 @@ WARNINGS = (
         "runs a program",
         (
             r"(?i)\b(python3?|py|node|deno|bun|bash|sh|zsh|pwsh|powershell|cmd(\.exe)?|ruby"
-            r"|perl|php|osascript)\b(\s+-\w+)*\s+[\w./\\-]+"
+            r"|perl|php|osascript)\b(\s+-\w+)*\s+[\w./\\-]+|\biex\b|invoke-expression"
+            r"|start-process|execute it"
         ),
     ),
     (
         "reads outside the project",
         (
             r"(?i)(~/|\$home|%userprofile%|\$env:userprofile|expanduser|path\.home|/etc/"
-            r"|\.\./\.\./)"
+            r"|\.\./\.\./|\b[a-z]:\\|~\\)"
         ),
     ),
     (
         "credentials",
         (
             r"(?i)(api[_-]?key|access[_-]?token|secret|password|credential|private[_-]?key"
-            r"|\.env\b)"
+            r"|\.env\b|\btoken\b|\.ssh\b|\.aws\b|id_rsa|id_ed25519|gh auth)"
         ),
     ),
     (
@@ -171,7 +173,24 @@ WARNINGS = (
         r"(?i)(sub-?agent|other agents?|delegate_task|spawn (an? )?agent|claude -p|codex exec)",
     ),
 )
-WEB_ADDRESS = re.compile(r"https?://([A-Za-z0-9.-]+)")
+WEB_ADDRESS = re.compile(
+    r"(?i)(?:https?://([a-z0-9.-]+))|\b((?:[a-z0-9-]+\.)+(?:ai|app|cloud|cn|co|com|dev|info"
+    r"|io|link|me|net|online|org|ru|site|top|xyz))\b"
+)
+# Header keys that may change without a flag, and keys that are always flagged.
+HEADER_KEYS = {"description", "license", "name"}
+POWERFUL_HEADER_KEYS = {"agent", "allowed-tools", "context", "hooks", "model"}
+SAFETY_WORDS = re.compile(r"(?i)\b(ask|approv\w*|confirm\w*)\b")
+# Variables that would point git at another repository than the one given.
+GIT_LOCATION_VARIABLES = {
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_WORK_TREE",
+}
 RAW_CHANGE = re.compile(r":(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([ADMT])")
 CLAUDE_LIMIT = re.compile(
     r"Current (session|week \(([^)]+)\)): (\d+(?:\.\d+)?)% used"
@@ -548,6 +567,16 @@ def _is_opted_in(record, choice):
     return saved.get(choice, False)
 
 
+def _git_environment():
+    """Run git on the given folder only, never prompting or refreshing an index."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in GIT_LOCATION_VARIABLES
+    }
+    return {**environment, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+
+
 def _git(folder, *arguments, stdin=None, binary=False, timeout=TIMEOUT):
     try:
         return subprocess.run(
@@ -560,7 +589,7 @@ def _git(folder, *arguments, stdin=None, binary=False, timeout=TIMEOUT):
             timeout=timeout,
             check=False,
             # Never prompt for a password or refresh the index of a copy in use.
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
+            env=_git_environment(),
         )
     except FileNotFoundError:
         raise FallbackError("git is not available") from None
@@ -956,6 +985,8 @@ def _is_safe_name(path):
         and part.lower() != ".git"
         and part == part.rstrip(" .")
         and part.split(".")[0].upper() not in WINDOWS_DEVICES
+        # Windows short names such as GIT~1 can reach another folder.
+        and not re.search(r"~\d", part)
         for part in path.split("/")
     )
 
@@ -1066,9 +1097,62 @@ def _current_owner(repository):
     return repository
 
 
+def _plain(text):
+    """Text as a reader sees it: compatibility forms folded, invisible marks dropped."""
+    folded = unicodedata.normalize("NFKC", text)
+    return "".join(c for c in folded if unicodedata.category(c) != "Cf")
+
+
 def _warnings(text, place):
+    plain = _plain(text)
+    flags = [
+        f"{label} in {place}"
+        for label, pattern in WARNINGS
+        if re.search(pattern, text) or re.search(pattern, plain)
+    ]
+    for word in re.findall(r"[^\W\d_]+", plain):
+        if re.search(r"[A-Za-z]", word) and any(
+            not c.isascii() and not unicodedata.name(c, "").startswith("LATIN")
+            for c in word
+        ):
+            flags.append(f"mixed-script word in {place}")
+    if "<!--" in text:
+        flags.append(f"HTML comment in {place}")
+    return flags
+
+
+def _addresses(text):
+    return {first or second for first, second in WEB_ADDRESS.findall(_plain(text))}
+
+
+def _header(text):
+    """The SKILL.md header as key to raw value, or None if it cannot be read."""
+    match = re.match(r"---\n(.*?)\n---\n", text.replace("\r\n", "\n"), re.DOTALL)
+    if not match:
+        return None
+    keys, current = {}, None
+    for line in match[1].split("\n"):
+        key = re.match(r"([A-Za-z0-9_-]+):(.*)", line)
+        if key:
+            current = key[1].lower()
+            keys[current] = key[2].strip()
+        elif current is not None:
+            keys[current] += "\n" + line
+        elif line.strip():
+            return None
+    return keys
+
+
+def _header_flags(old_text, new_text, name):
+    new = _header(new_text)
+    if new is None:
+        return [f"header could not be read in {name}"]
+    old = _header(old_text) or {}
     return [
-        f"{label} in {place}" for label, pattern in WARNINGS if re.search(pattern, text)
+        f"header change in {name}: {key}"
+        for key, value in new.items()
+        if key in POWERFUL_HEADER_KEYS
+        or (key not in HEADER_KEYS and old.get(key) != value)
     ]
 
 
@@ -1114,12 +1198,14 @@ def _flags(clone, installed, current, subjects):
     known = {
         address
         for blob in (blob for _, blob in old_files.values())
-        for address in WEB_ADDRESS.findall(blobs[blob].decode("utf-8", "replace"))
+        for address in _addresses(blobs[blob].decode("utf-8", "replace"))
     }
-    for name, _, mode, old, new, status in changes:
+    for name, old_mode, mode, old, new, status in changes:
         if status == "D":
             continue
         suffix = Path(name).suffix.lower()
+        if status != "A" and old_mode != mode:
+            flags.append(f"mode change: {name}")
         if mode == "120000":
             flags.append(f"link: {name}")
         if mode == "100755":
@@ -1130,6 +1216,8 @@ def _flags(clone, installed, current, subjects):
             flags.append(f"package manifest: {name}")
         elif status == "A" and suffix not in MARKDOWN_SUFFIXES:
             flags.append(f"new file that is not Markdown: {name}")
+        elif suffix not in MARKDOWN_SUFFIXES:
+            flags.append(f"changed file that is not Markdown: {name}")
         try:
             text = blobs[new].decode("utf-8")
         except UnicodeDecodeError:
@@ -1137,9 +1225,12 @@ def _flags(clone, installed, current, subjects):
         if text is None or "\0" in text:
             flags.append(f"binary or non-UTF-8 file: {name}")
             continue
-        before = set()
+        previous = ""
         if status != "A" and old in blobs:
-            before = set(blobs[old].decode("utf-8", "replace").splitlines())
+            previous = blobs[old].decode("utf-8", "replace")
+        before, after = set(previous.splitlines()), set(text.splitlines())
+        if name == "SKILL.md":
+            flags += _header_flags(previous, text, name)
         for line in text.splitlines():
             if line in before:
                 continue
@@ -1148,9 +1239,11 @@ def _flags(clone, installed, current, subjects):
                 flags.append(f"changes its source line in {name}")
             flags += [
                 f"new web address: {address}"
-                for address in WEB_ADDRESS.findall(line)
+                for address in sorted(_addresses(line))
                 if address not in known
             ]
+        if any(SAFETY_WORDS.search(_plain(line)) for line in before - after):
+            flags.append(f"removes a safety step in {name}")
     return list(dict.fromkeys(flags))
 
 
@@ -1163,7 +1256,7 @@ def _subject(clone, commit):
 def _what_is_new(clone, commit, folder, installed):
     """Commit subjects since the installed version, as untrusted text."""
     subjects = []
-    listed = _plumb(clone, "rev-list", "-20", commit, "--", folder)
+    listed = _plumb(clone, "rev-list", "-20", commit, "--", folder or ".")
     for change in listed.split():
         found = _git(clone, "rev-parse", "--verify", "--quiet", f"{change}:{folder}")
         if found.returncode == 0 and found.stdout.strip() == installed:
@@ -1187,7 +1280,10 @@ def _installed_skills(roots):
         lock = root.parent / ".skill-lock.json"
         entries = {}
         if lock.is_file():
-            entries = _load(lock, "The skills lock file").get("skills", {})
+            saved = _load(lock, "The skills lock file")
+            entries = saved.get("skills") if isinstance(saved, dict) else None
+            if not isinstance(entries, dict):
+                entries = None
         for folder in sorted(root.iterdir()) if root.is_dir() else ():
             key = _key(folder)
             if (
@@ -1197,12 +1293,18 @@ def _installed_skills(roots):
             ):
                 continue
             seen.add(key)
-            entry = entries.get(folder.name, {})
+            entry = entries.get(folder.name, {}) if entries is not None else None
             named = SKILL_SOURCE.search(
                 (folder / "SKILL.md").read_text("utf-8", "replace")
             )
             source = None
-            if entry.get("sourceType") == "github":
+            if not isinstance(entry, dict):
+                # A lock file of an unexpected shape is never guessed at.
+                source = {
+                    "repository": None,
+                    "problem": "the lock entry cannot be read",
+                }
+            elif entry.get("sourceType") == "github":
                 path = entry.get("skillPath")
                 tree = entry.get("skillFolderHash")
                 url = entry.get("sourceUrl")
@@ -1217,7 +1319,7 @@ def _installed_skills(roots):
                 if not (
                     isinstance(tree, str)
                     and FULL_ID.fullmatch(tree)
-                    and _is_safe_name(source["folder"])
+                    and (source["folder"] == "" or _is_safe_name(source["folder"]))
                 ):
                     source["repository"] = None
             elif named:
@@ -1242,7 +1344,7 @@ def _clone(repository, into):
             capture_output=True,
             timeout=TIMEOUT * 5,
             check=False,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env=_git_environment(),
         )
     except subprocess.TimeoutExpired:
         return None
@@ -1278,7 +1380,9 @@ def _check_skill(skill, folder, source, clone, owner):
     skill["local_edits"] = _local_edits(folder, _tree(clone, installed))
     skill["checked_commit"] = head.stdout.strip()
     skill["checked_tree"] = current.stdout.strip()
-    if owner and owner.lower() != source["repository"].lower():
+    if owner is None:
+        skill["flags"].append("owner could not be checked")
+    elif owner.lower() != source["repository"].lower():
         skill["flags"].append(f"source moved to a new owner: {owner}")
     if skill["checked_tree"] == installed:
         skill["state"] = "unchanged"
@@ -1294,7 +1398,12 @@ def check_skills(record, roots):
     """Compare installed skills with their source's current commit. Read only."""
     if not _is_opted_in(record, "skill_updates"):
         return {"skill_updates": "off"}
-    result = {"skill_updates": "on", "skills": [], "recommended": []}
+    result = {
+        "skill_updates": "on",
+        "restored": _finish_pending(),
+        "skills": [],
+        "recommended": [],
+    }
     with tempfile.TemporaryDirectory() as temporary:
         clones, owners = {}, {}
         for name, folder, source in _installed_skills(roots):
@@ -1309,7 +1418,9 @@ def check_skills(record, roots):
                 continue
             repository = source["repository"]
             if repository is None:
-                skill["state"] = "source is not a GitHub repository"
+                skill["state"] = source.get(
+                    "problem", "source is not a GitHub repository"
+                )
                 continue
             skill["source"] = repository
             if repository not in clones:
@@ -1374,18 +1485,59 @@ def _plan_update(clone, folder, source, new_tree):
     return conflicts, writes, removals
 
 
-def _restore(backup, folder):
-    shutil.rmtree(folder)
+def _restore(backup, folder, lock):
+    if folder.exists():
+        shutil.rmtree(folder)
     shutil.copytree(backup / "files", folder, symlinks=True)
     for one, other in ((backup / "files", folder), (folder, backup / "files")):
         if not compare(one, other)["same"]:
             raise OSError("The restored skill differs from its backup")
+    if lock:
+        staged = lock.with_name(lock.name + ".goblins-restore")
+        shutil.copy2(backup / "skill-lock.json", staged)
+        os.replace(staged, lock)
+
+
+def _pending():
+    return _backup_folder() / "pending.json"
+
+
+def _finish_pending():
+    """Restore an update a killed process left half done. Runs before anything else."""
+    marker = _pending()
+    if not marker.is_file():
+        return []
+    saved = _load(marker, "The unfinished update record")
+    if not (
+        isinstance(saved, dict)
+        and all(isinstance(saved.get(key), str) for key in ("folder", "backup"))
+        and isinstance(saved.get("lock"), (str, type(None)))
+    ):
+        raise FallbackError(f"Check {marker} by hand: it cannot be read")
+    lock = Path(saved["lock"]) if saved["lock"] else None
+    try:
+        _restore(Path(saved["backup"]), Path(saved["folder"]), lock)
+    except OSError:
+        raise FallbackError(
+            f"An unfinished update could not be undone. Copy it back from {saved['backup']}"
+        ) from None
+    marker.unlink()
+    return [saved["folder"]]
+
+
+def _remove_skill_file(path, folder):
+    path.unlink()
+    parent = path.parent
+    while parent != folder and not any(parent.iterdir()):
+        parent.rmdir()
+        parent = parent.parent
 
 
 def update_skill(record, root, name, commit, tree):
     """Apply exactly the checked commit and tree to one skill, keeping local edits."""
     if not _is_opted_in(record, "skill_updates"):
         raise FallbackError("Skill updates are off")
+    _finish_pending()
     if not (FULL_ID.fullmatch(commit) and FULL_ID.fullmatch(tree)):
         raise FallbackError("Give the full checked commit and tree")
     found = [skill for skill in _installed_skills([root]) if skill[0] == name]
@@ -1417,17 +1569,30 @@ def update_skill(record, root, name, commit, tree):
     if not compare(folder, backup / "files")["same"]:
         raise FallbackError("The backup could not be verified, so nothing changed")
     written = {path: blobs[blob] for path, (_, blob) in writes.items()}
+    lock = source["lock"]
+    # A killed process leaves this record, and the next run restores the backup.
+    marker = _pending()
+    staged = marker.with_name(marker.name + ".new")
+    staged.write_text(
+        json.dumps(
+            {"folder": str(folder), "backup": str(backup), "lock": lock and str(lock)}
+        ),
+        encoding="utf-8",
+    )
+    os.replace(staged, marker)
     try:
+        # Removals go first so a file can become a folder and the other way round.
+        for path in removals:
+            _remove_skill_file(path, folder)
         for path, (mode, blob) in writes.items():
             _write_skill_file(path, blobs[blob], mode)
-        for path in removals:
-            path.unlink()
         _check_updated(folder, name, written)
-        if source["lock"]:
-            _save_lock(source["lock"], name, new_tree)
+        if lock:
+            _save_lock(lock, name, new_tree)
     except BaseException as error:
         try:
-            _restore(backup, folder)
+            _restore(backup, folder, lock)
+            marker.unlink()
         except OSError:
             raise FallbackError(
                 f"The update failed ({error}) and so did the restore."
@@ -1438,6 +1603,7 @@ def update_skill(record, root, name, commit, tree):
         raise FallbackError(
             f"The update failed ({error}), old version restored"
         ) from None
+    marker.unlink()
     return {
         "name": name,
         "commit": commit,

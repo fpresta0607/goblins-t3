@@ -587,13 +587,16 @@ When nothing changed, the briefing adds no line.
 
 Otherwise you get one card with how many changed, their names, one line each on what is new and a safety result.
 The safety check treats the changes and commit messages as untrusted text.
-It flags new scripts and other new files that are not Markdown, binary files, package manifests, network calls, encoded commands, new web addresses, reads outside the project, credentials, instructions that switch off checks, hide something or call other agents, a changed source line and a source that moved to a new owner.
-Anything it cannot check, such as a file name that would leave the skill's folder, counts as flagged.
+It recommends an update only when every change is plain Markdown text and the source's owner is confirmed unchanged.
+A change to the skill's header beyond its name, description or license, a new or changed file that is not Markdown, a link, an HTML comment, a word mixing alphabets or a removed line that asked for approval is always flagged.
+Its other flags, for words about scripts, network calls, credentials, hidden or skipped steps and other agents, are hints, not a guarantee, so you decide.
+Anything it cannot check, such as a file name that would leave the skill's folder or an owner it cannot confirm, counts as flagged.
 A flagged skill is never in the recommended answer, though you can still choose it.
 
 Nothing is updated until you say yes.
 Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
 It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
+If the update is cut off, for example by a restart, the next check puts the old version and lock entry back first.
 
 ### Remove from this machine
 
