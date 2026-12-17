@@ -259,6 +259,153 @@ class LeftoverTests(unittest.TestCase):
         self.assertIn("cleanup must be true or false", broken.stderr)
         self.assertTrue(self.copies["finished"].is_dir())
 
+    def add_copy(self, name):
+        path = self.base / "copies" / name
+        git(self.main, "worktree", "add", "-q", "--detach", str(path), "main")
+        return path
+
+    def remove_one(self, path):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        result = fallback.leftovers(self.record, self.main, [path], [])
+        return next(
+            copy
+            for copy in result["copies"]
+            if os.path.normcase(os.path.realpath(copy["path"]))
+            == os.path.normcase(os.path.realpath(path))
+        )
+
+    def test_a_committed_link_to_an_outside_folder_is_left_to_git(self):
+        outside = self.base / "outside"
+        (outside / "keep.txt").parent.mkdir()
+        (outside / "keep.txt").write_text("keep\n", encoding="utf-8")
+        git(self.main, "config", "core.symlinks", "true")
+        target = self.blob(
+            os.path.relpath(outside, self.base / "copies/x").replace("\\", "/")
+        )
+        git(
+            self.main, "update-index", "--add", "--cacheinfo", f"120000,{target},shared"
+        )
+        git(self.main, "commit", "-q", "-m", "share a folder")
+        git(self.main, "push", "-q", "origin", "main")
+        copy = self.add_copy("committed-link")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(kept["state"], "removed", kept["reason"])
+        self.assertFalse(copy.exists())
+        self.assertEqual((outside / "keep.txt").read_text("utf-8"), "keep\n")
+
+    def blob(self, text):
+        return (
+            subprocess.run(
+                ["git", "-C", str(self.main), "hash-object", "-w", "--stdin"],
+                input=text.encode(),
+                capture_output=True,
+                check=True,
+            )
+            .stdout.decode()
+            .strip()
+        )
+
+    def test_a_copy_with_a_submodule_is_kept_with_its_links(self):
+        first = git(self.main, "rev-parse", "main").strip()
+        git(self.main, "update-index", "--add", "--cacheinfo", f"160000,{first},sub")
+        git(self.main, "commit", "-q", "-m", "add a submodule")
+        git(self.main, "push", "-q", "origin", "main")
+        copy = self.add_copy("submodule")
+        self.link_directory(copy / "node_modules", self.main / "node_modules")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual((kept["state"], kept["reason"]), ("kept", "has submodules"))
+        self.assertTrue(os.path.lexists(copy / "node_modules"))
+        self.assertEqual(files(self.main / "node_modules"), self.modules)
+
+    def test_a_git_timeout_keeps_the_copy_and_still_prints_a_list(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        run = subprocess.run
+        removals = []
+
+        def slow_status(command, *arguments, **options):
+            if "status" in command:
+                raise subprocess.TimeoutExpired(command, options.get("timeout"))
+            if "remove" in command:
+                removals.append(options.get("timeout"))
+            return run(command, *arguments, **options)
+
+        with mock.patch.object(fallback.subprocess, "run", slow_status):
+            result = fallback.leftovers(
+                self.record, self.main, [self.copies["finished"]], []
+            )
+
+        states = self.states(result)
+        self.assertEqual(states["finished"], ("kept", "git status timed out"))
+        self.assertTrue(self.copies["finished"].is_dir())
+        self.assertEqual(removals, [])
+
+    def test_removal_has_no_time_limit(self):
+        run = subprocess.run
+        limits = []
+
+        def record_limit(command, *arguments, **options):
+            if "remove" in command:
+                limits.append(options.get("timeout"))
+            return run(command, *arguments, **options)
+
+        with mock.patch.object(fallback.subprocess, "run", record_limit):
+            self.assertEqual(
+                self.remove_one(self.copies["finished"])["state"], "removed"
+            )
+
+        self.assertEqual(limits, [None])
+
+    def test_a_commit_only_in_the_copy_history_keeps_it(self):
+        copy = self.copies["finished"]
+        (copy / "lost.txt").write_text("lost\n", encoding="utf-8")
+        git(copy, "add", "lost.txt")
+        git(copy, "commit", "-q", "-m", "only here")
+        git(copy, "checkout", "-q", "--detach", "main")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+        )
+
+    def test_changes_hidden_from_git_status_keep_the_copy(self):
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            with self.subTest(flag=flag):
+                copy = self.add_copy("hidden" + flag)
+                (copy / "app.txt").write_text("hidden edit\n", encoding="utf-8")
+                git(copy, "update-index", flag, "app.txt")
+
+                kept = self.remove_one(copy)
+
+                self.assertEqual(
+                    (kept["state"], kept["reason"]),
+                    ("kept", "changes hidden from git status"),
+                )
+
+    def test_a_secret_inside_build_output_keeps_the_copy(self):
+        copy = self.copies["finished"]
+        (copy / ".next/.env.local").write_text("TOKEN=1\n", encoding="utf-8")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(kept["state"], "kept")
+        self.assertIn(".next/.env.local", kept["reason"])
+
+    def test_a_refused_removal_names_a_non_ascii_path_readably(self):
+        copy = self.add_copy("caf\u00e9 copy")
+        (copy / "untracked.txt").write_text("x\n", encoding="utf-8")
+
+        with mock.patch.object(fallback, "_check_copy", return_value=(None, [], 0)):
+            kept = self.remove_one(copy)
+
+        self.assertEqual(kept["state"], "kept")
+        self.assertIn("caf\u00e9 copy", kept["reason"])
+        self.assertTrue(copy.is_dir())
+
 
 class MovedFileTests(unittest.TestCase):
     def setUp(self):
@@ -309,6 +456,32 @@ class MovedFileTests(unittest.TestCase):
             {"same": False, "missing": ["sub/c.txt"], "changed": ["b.txt"]},
         )
         self.assertTrue((self.source / "sub/c.txt").is_file())
+
+    def test_the_same_folder_is_never_proof_of_a_move(self):
+        link = self.source.parent / "link"
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(self.source), str(link))
+        else:
+            link.symlink_to(self.source, target_is_directory=True)
+        places = [self.source, link, self.source / "sub", self.source.parent]
+        if os.name == "nt":
+            places.append(Path(str(self.source).upper()))
+        for place in places:
+            with self.subTest(place=place):
+                with self.assertRaisesRegex(fallback.FallbackError, "same place"):
+                    fallback.compare(self.source, place)
+                self.destination = place
+                self.assertEqual(self.run_compare().returncode, 1)
+
+    def test_a_file_that_is_the_same_file_counts_as_not_moved(self):
+        (self.destination / "a.txt").unlink()
+        os.link(self.source / "a.txt", self.destination / "a.txt")
+
+        result = fallback.compare(self.source, self.destination)
+
+        self.assertEqual(result, {"same": False, "missing": ["a.txt"], "changed": []})
 
 
 class CleanupPolicyTests(unittest.TestCase):

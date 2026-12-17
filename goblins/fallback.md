@@ -127,8 +127,8 @@ If the last message is not the report, read one earlier.
 In the same step, once the result is delivered and its pull request merged or rejected, the manager removes its own finished work copies.
 Take its own threads' and workers' worktree paths, and the paths of every running or waiting thread, from `t3_thread_list`.
 Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
-It removes a copy only when `cleanup` is true in that record and the copy is clean, its commit is on a live GitHub ref, no chat or program uses it and its ignored files are only rebuildable output such as `node_modules` or `.next`.
-A link inside the copy to a folder outside it goes first, only the link and never its target, then `git worktree remove`, never `--force`.
+It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit in its history is on a live GitHub ref, no chat or program uses it and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
+An uncommitted link inside the copy to a folder outside it goes first, only the link and never its target, then `git worktree remove`, never `--force`.
 Anything in doubt stays, named with its reason, and with `cleanup` off the check only lists.
 Never delete a work copy any other way.
 End the report with one line: freed, skipped and why, such as “Cleanup: freed 2.1 GB from 2 copies, kept 1 with unsaved changes.”
@@ -140,7 +140,7 @@ End the report with one line: freed, skipped and why, such as “Cleanup: freed 
 | Work copy | Until its result is delivered and merged or rejected | Its manager removes it when settling, as above. |
 | Build output, test browsers and scratch | Until the worker's final report | The worker removes its own before reporting. |
 | Proof and screenshots | Until the decision plus 7 days | Remove only proof you made that no open review points at. |
-| Raw files of a project with its own storage | Move them there | Delete the local copy only after `fallback.py compare <local folder> <storage folder>` reports every file the same. |
+| Raw files of a project with its own storage | Move them there | Delete the local copy only after `fallback.py compare <local folder> <storage folder>` reports every file the same, which it refuses for two names of one folder. |
 
 If the compare check lists a missing or changed file, keep the local copy and report it.
 Never touch chats, transcripts, memory, client files, backups, credentials, unsaved work or work only on this machine.

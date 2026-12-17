@@ -6,6 +6,7 @@ owner said yes.
 
 import hashlib
 import json
+import locale
 import os
 import queue
 import re
@@ -58,6 +59,8 @@ REBUILDABLE = {
     "playwright-report",
     "test-results",
 }
+# Ignored files that may hold a secret even inside rebuildable output.
+SECRET_SUFFIXES = {".key", ".p12", ".pem", ".pfx"}
 # Windows refuses this when a program has the folder open as its working folder.
 SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
@@ -545,22 +548,24 @@ def _is_opted_in(record, choice):
     return saved.get(choice, False)
 
 
-def _git(folder, *arguments, stdin=None, binary=False):
+def _git(folder, *arguments, stdin=None, binary=False, timeout=TIMEOUT):
     try:
         return subprocess.run(
-            ["git", "-C", str(folder), *arguments],
+            ["git", "-c", "core.quotePath=false", "-C", str(folder), *arguments],
             input=stdin,
             capture_output=True,
             text=not binary,
             encoding=None if binary else "utf-8",
             errors=None if binary else "replace",
-            timeout=TIMEOUT,
+            timeout=timeout,
             check=False,
             # Never prompt for a password or refresh the index of a copy in use.
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
         )
     except FileNotFoundError:
         raise FallbackError("git is not available") from None
+    except subprocess.TimeoutExpired:
+        raise FallbackError(f"git {arguments[0]} timed out") from None
 
 
 def _key(path):
@@ -591,12 +596,8 @@ def _walk(root):
 
 
 def _target(link):
-    """Where a link points, or None if it cannot be read."""
-    try:
-        target = os.readlink(link).removeprefix("\\\\?\\")
-    except OSError:
-        return None
-    return _key(os.path.join(link.parent, target))
+    """Where a link finally points, including network paths."""
+    return _key(link)
 
 
 def _worktrees(repo):
@@ -618,7 +619,7 @@ def _remote_tips(repo):
     for remote in _git(repo, "remote").stdout.split():
         try:
             listed = _git(repo, "ls-remote", remote)
-        except subprocess.TimeoutExpired:
+        except FallbackError:
             return None
         if listed.returncode:
             return None
@@ -627,7 +628,12 @@ def _remote_tips(repo):
 
 
 def _is_on_remote(copy, head, tips):
-    if head in tips:
+    """Whether head and every commit in the copy's own history are on a remote ref."""
+    history = _git(copy, "rev-list", "--walk-reflogs", "HEAD")
+    if history.returncode:
+        return False
+    commits = {head, *history.stdout.split()}
+    if commits <= tips:
         return True
     known = _git(copy, "cat-file", "--batch-check", stdin="\n".join(tips) + "\n")
     local = [
@@ -640,7 +646,7 @@ def _is_on_remote(copy, head, tips):
         copy,
         "rev-list",
         "--stdin",
-        stdin="\n".join([head, *("^" + tip for tip in local)]) + "\n",
+        stdin="\n".join([*commits, *("^" + tip for tip in local)]) + "\n",
     )
     return left.returncode == 0 and not left.stdout.strip()
 
@@ -719,8 +725,17 @@ def _check_copy(copy, head, tips, programs):
         "--directory",
         "-z",
     )
-    if status.returncode or ignored.returncode:
+    staged = _git(copy, "ls-files", "--stage", "-z")
+    tagged = _git(copy, "ls-files", "-v", "-z")
+    if any(result.returncode for result in (status, ignored, staged, tagged)):
         return "git could not read it", [], None
+    if any(entry.startswith("160000 ") for entry in staged.stdout.split("\0")):
+        return "has submodules", [], None
+    # Lower-case tags mark assume-unchanged files and S marks skip-worktree files.
+    if any(
+        entry[:1].islower() or entry[:1] == "S" for entry in tagged.stdout.split("\0")
+    ):
+        return "changes hidden from git status", [], None
     root = _key(copy)
     for entry in filter(None, status.stdout.split("\0")):
         path = copy / entry[3:]
@@ -730,24 +745,38 @@ def _check_copy(copy, head, tips, programs):
         return "GitHub could not be checked", [], None
     if not _is_on_remote(copy, head, tips):
         return "commit only on this machine", [], None
-    unusual = [
-        entry.rstrip("/")
-        for entry in filter(None, ignored.stdout.split("\0"))
-        if Path(entry.rstrip("/")).name not in REBUILDABLE
-        and not _is_outside_link(copy / entry.rstrip("/"), root)
-    ]
+    unusual = []
+    for entry in filter(None, ignored.stdout.split("\0")):
+        name = entry.rstrip("/")
+        if _is_outside_link(copy / name, root):
+            continue
+        if Path(name).name not in REBUILDABLE:
+            unusual.append(name)
+        elif Path(name).name != "node_modules" and (copy / name).is_dir():
+            # Build output can still hold a secret someone put there.
+            unusual += [
+                path.relative_to(copy).as_posix()
+                for path, info in _walk(copy / name)
+                if stat.S_ISREG(info.st_mode)
+                and (
+                    path.name.startswith(".env")
+                    or path.suffix.lower() in SECRET_SUFFIXES
+                )
+            ]
     if unusual:
         return "unusual ignored files: " + ", ".join(sorted(unusual)[:3]), [], None
+    # Git removes committed links itself without following them.
+    tracked = set(staged.stdout.split("\0"))
+    tracked = {entry.split("\t", 1)[-1] for entry in tracked if "\t" in entry}
     links, size = [], 0
     try:
         if os.name == "nt" and _is_held_on_windows(copy):
             return "a program uses it", [], None
         for path, info in _walk(copy):
             if _is_link(info):
-                target = _target(path)
-                if target is None:
-                    return f"a link could not be read: {path.name}", [], None
-                if not _is_inside(target, root):
+                if path.relative_to(copy).as_posix() not in tracked and not _is_inside(
+                    _target(path), root
+                ):
                     links.append(path)
             elif stat.S_ISDIR(info.st_mode):
                 if os.name == "nt" and _is_held_on_windows(path):
@@ -768,8 +797,7 @@ def _is_outside_link(path, root):
         info = path.lstat()
     except OSError:
         return False
-    target = _target(path) if _is_link(info) else None
-    return target is not None and not _is_inside(target, root)
+    return _is_link(info) and not _is_inside(_target(path), root)
 
 
 def _remove(repo, copy, links):
@@ -782,10 +810,17 @@ def _remove(repo, copy, links):
             os.rmdir(link)
         else:
             os.unlink(link)
-    removed = _git(repo, "worktree", "remove", str(copy))
+    # A large copy can take long to delete, and stopping partway would break it.
+    removed = _git(repo, "worktree", "remove", str(copy), binary=True, timeout=None)
     if removed.returncode:
+        try:
+            message = removed.stderr.decode("utf-8")
+        except UnicodeDecodeError:
+            message = removed.stderr.decode(
+                locale.getpreferredencoding(False), "replace"
+            )
         raise OSError(
-            removed.stderr.strip().splitlines()[-1] if removed.stderr else "git failed"
+            message.strip().splitlines()[-1] if message.strip() else "git failed"
         )
 
 
@@ -811,9 +846,12 @@ def leftovers(record, repo, named, busy):
         ):
             reason, links, size = "a chat uses it", [], None
         else:
-            reason, links, size = _check_copy(
-                copy, fields.get("HEAD", ""), tips, programs
-            )
+            try:
+                reason, links, size = _check_copy(
+                    copy, fields.get("HEAD", ""), tips, programs
+                )
+            except FallbackError as error:
+                reason, links, size = str(error), [], None
         state = "kept"
         if reason is None:
             state = "finished"
@@ -824,7 +862,7 @@ def leftovers(record, repo, named, busy):
             else:
                 try:
                     _remove(repo, copy, links)
-                except OSError as error:
+                except (OSError, FallbackError) as error:
                     state, reason = "kept", f"removal stopped: {error}"
                 else:
                     state = "removed"
@@ -849,6 +887,13 @@ def compare(source, destination):
     """Check that every file under source is in destination with the same bytes."""
     if not Path(source).is_dir():
         raise FallbackError("The source folder is missing")
+    first, second = _key(source), _key(destination)
+    if (
+        _is_inside(first, second)
+        or _is_inside(second, first)
+        or (Path(destination).exists() and os.path.samefile(source, destination))
+    ):
+        raise FallbackError("Both folders are the same place, so nothing was moved")
     missing, changed = [], []
     for path, info in _walk(Path(source)):
         if stat.S_ISDIR(info.st_mode) and not _is_link(info):
@@ -862,6 +907,10 @@ def compare(source, destination):
             continue
         except OSError:
             changed.append(relative)
+            continue
+        if os.path.samefile(path, other):
+            # Two names for one file prove nothing was moved.
+            missing.append(relative)
             continue
         if _is_link(info):
             is_same = _is_link(other_info) and os.readlink(path) == os.readlink(other)
@@ -921,10 +970,7 @@ def _inside_skill(folder, path):
 
 def _plumb(clone, *arguments, stdin=None, binary=False):
     """Run a git plumbing command in a source clone and fail on any error."""
-    try:
-        done = _git(clone, *arguments, stdin=stdin, binary=binary)
-    except subprocess.TimeoutExpired:
-        raise FallbackError(f"git {arguments[0]} timed out") from None
+    done = _git(clone, *arguments, stdin=stdin, binary=binary)
     if done.returncode:
         raise FallbackError(f"git {arguments[0]} failed")
     return done.stdout
