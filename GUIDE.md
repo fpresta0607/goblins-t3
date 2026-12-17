@@ -104,6 +104,9 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   A read-only check lists branches whose changes are in neither the default branch nor an open pull request, and work copies with uncommitted files, comparing content so squashed work counts as live.
   Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
   Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, and it shows its list before removing anything.
+- If you say yes at setup, work is [pushed as a branch](#work-branches-and-the-merge-train) whenever a helper stops and at the end of the day, after a check for secrets, with no pull request or CI until its merge train.
+  The train merges the real branches with merge commits, tests them together once, halves on a repeat failure and lands only the tested combination with your yes.
+  The “built, not live” check counts a merged pull request by its merge commit and lists pushed branches on no train.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
 
@@ -807,7 +810,7 @@ It follows local project rules and uses only the steps the work needs.
 
 The core option works without the reviewed adaptations of [Theo Browne’s tstack](https://github.com/t3dotgg/tstack).
 Check which skills are installed before using them.
-Local-only work ends before any external write, including a push, pull request or deployment.
+Local-only work ends before any external write, such as a pull request or deployment, and work branches are pushed only if you said yes at setup.
 
 - For an authorized push or PR, use `full-stop` when installed or native verification and PR watches otherwise.
   Stay within that scope and leave the merge decision to a person.
@@ -965,6 +968,17 @@ It reads open pull requests with the GitHub CLI, and says so when it cannot.
 The daily briefing adds one line per project with how many, the oldest and why, and nothing when there are none.
 Before a release, the approval card lists what you chose but is not in it, with the reason.
 Work waiting on someone outside comes back to you the same day and every day until you decide.
+
+### Work branches and the merge train
+
+If you say yes at setup, helpers push their work to GitHub as a branch whenever they stop and at the end of the day, so finished work never sits only on one PC.
+Before each push they check for keys, credentials and private notes, and in a public repository also client names and private paths.
+A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys or starts a preview without your yes.
+Helpers share one list of open picks and branches per project: each reads it before starting and leaves one comment when stopping, and only the manager edits it.
+
+Reviewed work lands on a merge train, as in the first Goblins: the real branches are merged onto `ceo/train-<date>-<time>` with merge commits, never copied or squashed, and one pull request tests them together once.
+A failed run is tried once more, then the train is halved until the breaking branch is found, and only the exact tested combination lands, with your yes.
+Before every release, every branch that is not merged has an entry on the list or a note saying where it landed.
 
 ### Clean up finished work
 
