@@ -93,6 +93,10 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - Goblins design replaces the old `rea-design` companion and is now an optional [checklist](#optional-design-checklist) that installs only with `--with goblins-design`.
   It catches layout, data and accessibility mistakes, and it does not make designs look better.
   Updates leave an existing `rea-design` alone unless you add the checklist, and copies you edited or deleted stay that way.
+- Finished work [cleans up after itself](#clean-up-finished-work).
+  Workers remove their build output and scratch before reporting, reviewers who only read get no install, and another round of the same work reuses its copy.
+  Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
+  Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
 
@@ -917,6 +921,32 @@ On recovery, the manager checks whether the watch is active and reports any gap 
 For a pull request, the manager brings you the PR link, migration impact, rollback plan, outstanding checks and approvals, and a recommendation.
 You decide explicitly whether to merge.
 All native gates still apply, and a merge decision grants no permission to run migrations or release.
+
+### Clean up finished work
+
+Goblins makes fewer work copies to begin with.
+A reviewer who only reads gets no install or copy of its own, and a further round of the same work reuses its copy at the same commit.
+Before its final report, each worker stops the servers it started and removes its own build output, test browsers and scratch.
+The report ends with one line on what was freed, what was skipped and why.
+
+When a manager settles finished work, it removes its own work copies once the result is merged or rejected.
+It removes only a clean copy whose commit is on GitHub, that no chat or program uses and whose ignored files are only rebuildable output such as `node_modules` or `.next`, so a copy with a `.env` stays.
+It never forces a removal and never deletes what a link inside the copy points to, such as a shared `node_modules` folder.
+Setup asks once whether managers may do this, and until you say yes the check only lists finished copies.
+The daily briefing adds one line when finished copies are still there, with their size and who should have removed them.
+
+| What | Kept until |
+| --- | --- |
+| Work copy | Its result is delivered and merged or rejected |
+| Build output, test browsers and scratch | The worker's final report |
+| Proof and screenshots | The decision plus 7 days |
+| Raw files of a project with its own storage | They are moved there and every file is checked |
+
+Goblins never touches chats, transcripts, memory, client files, backups, credentials, unsaved work or work that exists only on this machine.
+Chat history follows T3's and your provider's own limits.
+T3's 7 days only settle a chat, which deletes nothing.
+For T3's own cleanup in **Settings > Worktrees**, keep `worktreeOnMerge` on with `any-local-files`, and optionally set `worktreeSettledAfterDays` to 7 to 14 for copies without a pull request.
+The other modes delete ignored files such as `.env` with the copy, so look at those files first.
 
 ## How managers verify changes
 
