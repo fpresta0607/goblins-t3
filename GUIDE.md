@@ -100,6 +100,10 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - If you say yes in setup, the daily briefing checks your [other GitHub skills](#keep-your-other-skills-up-to-date) once a week and asks with one card when they changed.
   A safety check flags risky changes such as new scripts or network calls, and a flagged skill is never recommended.
   An update installs exactly the checked commit after a backup, keeps your local edits and restores the old version if it fails.
+- Work [built but not live](#work-built-but-not-live) stays in sight.
+  A read-only check lists branches whose changes are in neither the default branch nor an open pull request, and work copies with uncommitted files, comparing content so squashed work counts as live.
+  Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
+  Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, and it shows its list before removing anything.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
 
@@ -949,6 +953,18 @@ On recovery, the manager checks whether the watch is active and reports any gap 
 For a pull request, the manager brings you the PR link, migration impact, rollback plan, outstanding checks and approvals, and a recommendation.
 You decide explicitly whether to merge.
 All native gates still apply, and a merge decision grants no permission to run migrations or release.
+
+### Work built but not live
+
+Finished work can sit on a branch on your PC and never reach your users.
+Goblins calls it “built, not live” and never “done” until it is on the default branch or in an open pull request.
+To list it for a project, a manager runs `python -B <installed skill>/fallback.py unshipped <project folder>`, which changes nothing.
+It shows local branches whose changes are in neither the default branch nor an open pull request, with their age and whether they exist only on this machine, and work copies with uncommitted or untracked files.
+It compares content, so work that was squashed or rebuilt into the default branch counts as live.
+It reads open pull requests with the GitHub CLI, and says so when it cannot.
+The daily briefing adds one line per project with how many, the oldest and why, and nothing when there are none.
+Before a release, the approval card lists what you chose but is not in it, with the reason.
+Work waiting on someone outside comes back to you the same day and every day until you decide.
 
 ### Clean up finished work
 
