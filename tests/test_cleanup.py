@@ -540,6 +540,116 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual((kept["state"], kept["reason"]), ("kept", "a program uses it"))
         self.assertTrue(copy.is_dir())
 
+    def test_the_only_copy_of_uncommitted_or_untracked_files_is_never_removed(self):
+        for name, change in (("untracked", "new.md"), ("uncommitted", "app.txt")):
+            with self.subTest(name=name):
+                copy = self.add_copy("only-" + name)
+                (copy / change).write_text("only here\n", encoding="utf-8")
+
+                kept = self.remove_one(copy)
+
+                self.assertEqual(
+                    (kept["state"], kept["reason"]), ("kept", "unsaved changes")
+                )
+                self.assertEqual((copy / change).read_text("utf-8"), "only here\n")
+
+    def test_the_only_copy_of_a_branch_is_never_removed(self):
+        copy = self.base / "copies/only-branch"
+        git(
+            self.main,
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "work/only-here",
+            str(copy),
+            "main",
+        )
+        (copy / "feature.txt").write_text("feature\n", encoding="utf-8")
+        git(copy, "add", "feature.txt")
+        subprocess.run(
+            ["git", "-C", str(copy), "commit", "-q", "-m", "old work"],
+            env=dict(
+                os.environ,
+                GIT_COMMITTER_DATE="2020-01-01T00:00:00",
+                GIT_AUTHOR_DATE="2020-01-01T00:00:00",
+            ),
+            check=True,
+            capture_output=True,
+        )
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+        )
+        self.assertTrue((copy / "feature.txt").is_file())
+
+    def test_the_only_copy_of_a_commit_is_never_removed(self):
+        copy = self.add_copy("only-commit")
+        (copy / "commit.txt").write_text("commit\n", encoding="utf-8")
+        git(copy, "add", "commit.txt")
+        git(copy, "commit", "-q", "-m", "detached work")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "commit only on this machine")
+        )
+        self.assertTrue((copy / "commit.txt").is_file())
+
+    def test_cleanup_shows_its_list_before_removing_anything(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        events = []
+        remove = fallback._remove
+
+        def record_removal(repo, copy, links):
+            events.append(("remove", os.path.basename(str(copy))))
+            remove(repo, copy, links)
+
+        with mock.patch.object(fallback, "_remove", record_removal):
+            fallback.leftovers(
+                self.record,
+                self.main,
+                [self.copies["finished"], self.copies["linked"]],
+                [],
+                announce=lambda plan: events.append(("list", plan)),
+            )
+
+        self.assertEqual(events[0][0], "list")
+        planned = {
+            os.path.basename(copy["path"]): copy["state"] for copy in events[0][1]
+        }
+        self.assertEqual(planned["finished"], "to remove")
+        self.assertEqual(planned["unsaved"], "kept")
+        self.assertEqual([event[0] for event in events[1:]], ["remove", "remove"])
+
+    def test_the_command_prints_the_list_before_it_removes(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(HELPER),
+                "leftovers",
+                str(self.record),
+                str(self.main),
+                "--copy",
+                str(self.copies["finished"]),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cleanup plan:", result.stderr)
+        self.assertIn(f"to remove: {self.copies['finished']}", result.stderr)
+        self.assertIn("kept (unsaved changes):", result.stderr)
+        self.assertFalse(self.copies["finished"].exists())
+
 
 class MovedFileTests(unittest.TestCase):
     def setUp(self):

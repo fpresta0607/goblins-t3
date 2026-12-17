@@ -134,6 +134,12 @@ If git could remove a copy only in part, the check says so with its path, so rep
 Never delete a work copy any other way.
 End the report with one line: freed, skipped and why, such as “Cleanup: freed 2.1 GB from 2 copies, kept 1 with unsaved changes.”
 
+### Built, not live
+
+`python -B "<installed skill>/fallback.py" unshipped <project folder>` changes nothing and lists local branches whose changes are in neither the default branch nor an open pull request, with their age and whether they exist only on this machine, and work copies with uncommitted files or commits on no branch.
+It compares content, so squashed or rebuilt work counts as live, reads pull requests with the GitHub CLI and says when it could not.
+Report what it lists as “built, not live”, never as done, and keep every one of them until it is live or the owner drops it.
+
 ### What stays and for how long
 
 | What | Kept | Then |

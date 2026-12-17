@@ -200,6 +200,8 @@ Apply the first matching row when a request arrives in any thread.
 
 Review the list after release.
 Neither urgency nor adding an item grants permission to publish.
+Before a release, compare everything the owner chose since the last release with what the release holds, using the “built, not live” check in `fallback.md`.
+The approval card lists each item that is “chosen, but not in it” with the reason, so nothing is left out unseen.
 
 ## Verify the candidate
 
@@ -279,6 +281,9 @@ Report each open item in the project thread with exactly one status.
 
 - **Working** names the verified active worker, their link and the next check.
 - **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
+
+Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
+An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
 
 End the turn after reporting, without waiting for workers, reviews or checks.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.

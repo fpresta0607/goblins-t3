@@ -65,6 +65,10 @@ SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", 
 SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
 SECRET_PREFIXES = (".env", "credentials", "secrets")
 GITHUB_SSH = re.compile(r"(?:ssh:/{2})?git@github\.com[:/][\w-]+/[\w.-]+?(?:\.git)?/?")
+# Files tools write by themselves, never someone's unsaved work.
+GENERATED_FILES = {"next-env.d.ts", "tsconfig.tsbuildinfo"}
+# Git's empty tree, the base of a branch that shares no history.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Windows refuses this when a program has the folder open as its working folder.
 SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
@@ -925,8 +929,11 @@ def _remove_finished(repo, copy, links):
     return "removed", None
 
 
-def leftovers(record, repo, named, busy):
-    """List finished work copies of repo and remove the named ones if cleanup is on."""
+def leftovers(record, repo, named, busy, announce=None):
+    """List finished work copies of repo and remove the named ones if cleanup is on.
+
+    The whole list goes to announce before anything is removed.
+    """
     is_on = _is_opted_in(record, "cleanup")
     named_keys = {_key(path): path for path in named}
     busy_keys = [_key(path) for path in busy]
@@ -935,7 +942,7 @@ def leftovers(record, repo, named, busy):
     tips = _remote_tips(repo)
     programs = _program_folders()
     result = {"cleanup": "on" if is_on else "off", "freed": 0, "copies": []}
-    seen = set()
+    seen, plans = set(), []
     for fields in copies:
         copy = Path(fields["worktree"])
         key = _key(copy)
@@ -961,12 +968,18 @@ def leftovers(record, repo, named, busy):
             elif key not in named_keys:
                 reason = "not named by its owner"
             else:
-                state, reason = _remove_finished(repo, copy, links)
-                if state == "removed":
-                    result["freed"] += size
+                state = "to remove"
         result["copies"].append(
             {"path": str(copy), "state": state, "reason": reason, "bytes": size}
         )
+        plans.append((result["copies"][-1], copy, links))
+    if announce:
+        announce([dict(entry) for entry in result["copies"]])
+    for entry, copy, links in plans:
+        if entry["state"] == "to remove":
+            entry["state"], entry["reason"] = _remove_finished(repo, copy, links)
+            if entry["state"] == "removed":
+                result["freed"] += entry["bytes"]
     for key, path in named_keys.items():
         if key not in seen:
             reason = (
@@ -978,6 +991,185 @@ def leftovers(record, repo, named, busy):
                 {"path": str(path), "state": "kept", "reason": reason, "bytes": None}
             )
     return result
+
+
+def _print_plan(plan):
+    lines = ["Cleanup plan:"]
+    for entry in plan:
+        if entry["state"] in ("to remove", "kept"):
+            label = entry["state"] + (
+                f" ({entry['reason']})" if entry["reason"] else ""
+            )
+        else:
+            label = f"{entry['state']}, {entry['reason']}"
+        lines.append(f"  {label}: {entry['path']}")
+    print("\n".join(lines), file=sys.stderr, flush=True)
+
+
+def _default_branch(repo):
+    """The remote default branch as last fetched. This check never fetches."""
+    named = _git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    candidates = [named.stdout.strip()] if named.returncode == 0 else []
+    for ref in [*candidates, "origin/main", "origin/master"]:
+        if not _git(
+            repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+        ).returncode:
+            return ref
+    raise FallbackError("No default branch was found on the remote")
+
+
+def _live_lines(repo, ref):
+    """Every trimmed line of the text files at ref."""
+    listed = _plumb(repo, "ls-tree", "-r", "-z", "-l", ref, binary=True)
+    blobs = []
+    for line in filter(None, listed.split(b"\0")):
+        details = line.partition(b"\t")[0].decode("ascii").split()
+        if details[1] == "blob" and details[3] != "-" and int(details[3]) < 1_000_000:
+            blobs.append(details[2])
+    lines = set()
+    for data in _blobs(repo, blobs).values():
+        if b"\0" not in data:
+            lines.update(
+                line.strip() for line in data.decode("utf-8", "replace").splitlines()
+            )
+    return lines
+
+
+def _added_lines(repo, base, branch):
+    """Lines a branch adds since base, skipping lock files and snapshots."""
+    patch = _plumb(
+        repo,
+        "diff-tree",
+        "-r",
+        "-p",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--unified=0",
+        base,
+        branch,
+        "--",
+        ".",
+        ":(exclude)*lock*",
+        ":(exclude)*.snap",
+    )
+    return [
+        line[1:].strip()
+        for line in patch.splitlines()
+        if line.startswith("+")
+        and not line.startswith("+++ ")
+        and len(line.strip()) > 12
+    ]
+
+
+def _open_pull_requests(repo):
+    """Open pull requests from the GitHub CLI, or None when it cannot say."""
+    gh = shutil.which("gh")
+    if not gh:
+        return None
+    try:
+        listed = subprocess.run(
+            [gh, "pr", "list", "--state", "open", "--limit", "1000"]
+            + ["--json", "number,headRefName,headRefOid"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+            check=False,
+            env=_git_environment(),
+        )
+        return json.loads(listed.stdout) if listed.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+
+
+def _loose_files(copy):
+    """Uncommitted and untracked files, leaving out rebuildable output."""
+    status = _git(copy, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+    if status.returncode:
+        return None
+    return sorted(
+        entry[3:].rstrip("/")
+        for entry in filter(None, status.stdout.split("\0"))
+        if len(entry) > 3
+        and not REBUILDABLE.intersection(Path(entry[3:]).parts)
+        and Path(entry[3:]).name not in GENERATED_FILES
+    )
+
+
+def unshipped(repo):
+    """Work built on this machine that is in neither the default branch nor a PR."""
+    default = _default_branch(repo)
+    pulls = _open_pull_requests(repo)
+    in_pulls = {pull.get("headRefName") for pull in pulls or []}
+    in_pulls |= {pull.get("headRefOid") for pull in pulls or []}
+    live = None
+    branches = []
+    listed = _plumb(
+        repo,
+        "for-each-ref",
+        "--format=%(refname:short)%00%(objectname)%00%(committerdate:unix)",
+        "refs/heads",
+    )
+    for row in listed.splitlines():
+        name, tip, when = row.split("\0")
+        if name in in_pulls or tip in in_pulls:
+            continue
+        if not _git(repo, "merge-base", "--is-ancestor", tip, default).returncode:
+            continue
+        base = _git(repo, "merge-base", tip, default).stdout.strip()
+        added = _added_lines(repo, base or EMPTY_TREE, tip)
+        if live is None:
+            live = _live_lines(repo, default)
+        missing = [line for line in added if line not in live]
+        if not missing:
+            continue
+        only_here = _plumb(repo, "rev-list", "--count", tip, "--not", "--remotes")
+        branches.append(
+            {
+                "branch": name,
+                "age_days": int(
+                    (datetime.now(timezone.utc).timestamp() - int(when)) // 86400
+                ),
+                "only_here": int(only_here.strip()) > 0,
+                "lines_not_live": len(missing),
+                "live_percent": round(100 * (len(added) - len(missing)) / len(added)),
+            }
+        )
+    copies = []
+    for fields in _worktrees(repo):
+        copy = Path(fields["worktree"])
+        if not copy.is_dir():
+            continue
+        loose = _loose_files(copy)
+        commits = 0
+        if "detached" in fields:
+            counted = _git(
+                copy, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes"
+            )
+            commits = int(counted.stdout.strip() or 0) if counted.returncode == 0 else 0
+        if loose is None or loose or commits:
+            copies.append(
+                {
+                    "path": str(copy),
+                    "branch": fields.get("branch", "no branch").removeprefix(
+                        "refs/heads/"
+                    ),
+                    "uncommitted": loose
+                    if loose is not None
+                    else ["could not be read"],
+                    "loose_commits": commits,
+                }
+            )
+    return {
+        "default": default,
+        "pull_requests": "checked"
+        if pulls is not None
+        else "not checked, so nothing counts as in a pull request",
+        "branches": sorted(branches, key=lambda branch: -branch["age_days"]),
+        "work_copies": copies,
+    }
 
 
 def compare(source, destination):
@@ -1712,6 +1904,7 @@ USAGE = (
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
     " | skills RECORD SKILLS... | skill-update RECORD SKILLS NAME COMMIT TREE"
+    " | unshipped REPO"
 )
 
 
@@ -1732,7 +1925,11 @@ def main(arguments: list[str]) -> None:
                     repo,
                     [Path(path) for flag, path in pairs if flag == "--copy"],
                     [Path(path) for flag, path in pairs if flag == "--busy"],
+                    announce=_print_plan,
                 )
+            case ["unshipped", repo]:
+                stopped = "Built, not live check stopped"
+                result = unshipped(repo)
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["skills", record, *roots] if roots:

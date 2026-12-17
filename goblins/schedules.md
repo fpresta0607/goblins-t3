@@ -66,6 +66,9 @@ For approved changes update the existing task by ID and re-list after an uncerta
   For each active local project folder, run `fallback.py leftovers ~/.goblins-inbox.json <folder>` without `--copy`, which only lists.
   Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `t3_thread_list` worktree paths.
   With no finished copies, add no line.
+  For each active local project folder, also run `fallback.py unshipped <folder>`, which only reads.
+  Add one line per project with work built, not live: how many branches and work copies, the oldest and why it is not live, such as only on this machine or not in a pull request.
+  With none, no line.
   On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#update-other-skills) once a week with `fallback.py skills`, which only reads.
   No change means no line.
   Otherwise ask with one card: how many changed, their names, one line each on what is new in your own words, and the safety result, recommending only the skills it recommends.
