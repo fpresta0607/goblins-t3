@@ -67,8 +67,8 @@ SECRET_PREFIXES = (".env", "credentials", "secrets")
 GITHUB_SSH = re.compile(r"(?:ssh:/{2})?git@github\.com[:/][\w-]+/[\w.-]+?(?:\.git)?/?")
 # Files tools write by themselves, never someone's unsaved work.
 GENERATED_FILES = {"next-env.d.ts", "tsconfig.tsbuildinfo"}
-# Git's empty tree, the base of a branch that shares no history.
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# What a person may record for a branch tip whose work went live another way.
+MARK = re.compile(r"landed as [0-9a-f]{40}|replaced by \S.*")
 # Windows refuses this when a program has the folder open as its working folder.
 SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
@@ -708,21 +708,29 @@ def _unpublished(copy, head, tips):
     return None
 
 
-def _program_folders():
-    """Working folders of running programs, or None where they cannot be read."""
+def _program_paths():
+    """Working folders and open files of running programs, or None if unreadable.
+
+    Windows is checked per folder instead, since it refuses to move one in use.
+    """
     if os.name == "nt":
         return set()
-    folders = set()
+    paths = set()
     if Path("/proc/self/cwd").exists():
         for entry in Path("/proc").iterdir():
-            if entry.name.isdigit() and int(entry.name) != os.getpid():
-                with suppress(OSError):
-                    folders.add(_key(os.readlink(entry / "cwd")))
-        return folders
+            if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                continue
+            with suppress(OSError):
+                paths.add(_key(os.readlink(entry / "cwd")))
+            with suppress(OSError):
+                for handle in (entry / "fd").iterdir():
+                    with suppress(OSError):
+                        paths.add(_key(os.readlink(handle)))
+        return paths
     lsof = shutil.which("lsof") or "/usr/sbin/lsof"
     try:
         listed = subprocess.run(
-            [lsof, "-nP", "-d", "cwd", "-Fpn"],
+            [lsof, "-nP", "-Fpn"],
             capture_output=True,
             text=True,
             errors="replace",
@@ -735,9 +743,9 @@ def _program_folders():
     for line in listed.stdout.splitlines():
         if line.startswith("p"):
             pid = line[1:]
-        elif line.startswith("n") and pid != str(os.getpid()):
-            folders.add(_key(line[1:]))
-    return folders if listed.stdout else None
+        elif line.startswith("n/") and pid != str(os.getpid()):
+            paths.add(_key(line[1:]))
+    return paths if listed.stdout else None
 
 
 def _is_held_on_windows(folder):
@@ -770,7 +778,7 @@ def _is_held_on_windows(folder):
     return False
 
 
-def _check_copy(copy, head, tips, programs):
+def _check_copy(copy, head, tips, programs, default, pulls):
     """Return (reason to keep, links to remove first, size) for one work copy."""
     status = _git(copy, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     ignored = _git(
@@ -805,6 +813,27 @@ def _check_copy(copy, head, tips, programs):
     unpublished = _unpublished(copy, head, tips)
     if unpublished:
         return unpublished, [], None
+    kept_refs = _git(
+        copy,
+        "for-each-ref",
+        "--format=%(objectname)",
+        "refs/worktree",
+        "refs/bisect",
+        "refs/rewritten",
+    )
+    if kept_refs.returncode:
+        return "git could not read it", [], None
+    if kept_refs.stdout.split() and not _are_on_remote(
+        copy, set(kept_refs.stdout.split()), tips
+    ):
+        return "a ref only in this copy", [], None
+    if default is None:
+        return "no default branch to compare with", [], None
+    state, _ = _live_state(copy, head, default, pulls)
+    if state == "unclear":
+        return "unclear whether its work is live", [], None
+    if state != "live":
+        return "its work is not live", [], None
     unusual = []
     for entry in filter(None, ignored.stdout.split("\0")):
         name = entry.rstrip("/")
@@ -915,7 +944,7 @@ def _remove_finished(repo, copy, links):
     """Remove one finished copy after a last look, returning its state and reason."""
     key = _key(copy)
     # Programs can start while the list is made, so look again right before.
-    programs = _program_folders()
+    programs = _program_paths()
     if programs is None or any(_is_inside(folder, key) for folder in programs):
         return "kept", "a program uses it"
     try:
@@ -925,7 +954,8 @@ def _remove_finished(repo, copy, links):
     except (OSError, FallbackError) as error:
         if copy.exists() and not _is_registered(repo, copy):
             return "partly removed", f"partly removed, finish by hand: {copy}"
-        return "kept", f"removal stopped: {error}"
+        after = ", after removing its links to outside folders" if links else ""
+        return "kept", f"removal stopped: {error}{after}"
     return "removed", None
 
 
@@ -940,7 +970,19 @@ def leftovers(record, repo, named, busy, announce=None):
     copies = _worktrees(repo)
     main, copies = copies[0], copies[1:]
     tips = _remote_tips(repo)
-    programs = _program_folders()
+    programs = _program_paths()
+    try:
+        default = _default_branch(repo)
+    except FallbackError:
+        default = None
+    found = []
+
+    def pulls():
+        # Read only when a copy's work is not on the default branch already.
+        if not found:
+            found.append(_pull_requests(repo))
+        return found[0]
+
     result = {"cleanup": "on" if is_on else "off", "freed": 0, "copies": []}
     seen, plans = set(), []
     for fields in copies:
@@ -954,7 +996,7 @@ def leftovers(record, repo, named, busy, announce=None):
         else:
             try:
                 reason, links, size = _check_copy(
-                    copy, fields.get("HEAD", ""), tips, programs
+                    copy, fields.get("HEAD", ""), tips, programs, default, pulls
                 )
             except FallbackError as error:
                 reason, links, size = str(error), [], None
@@ -970,16 +1012,36 @@ def leftovers(record, repo, named, busy, announce=None):
             else:
                 state = "to remove"
         result["copies"].append(
-            {"path": str(copy), "state": state, "reason": reason, "bytes": size}
+            {
+                "path": str(copy),
+                "state": state,
+                "reason": reason,
+                "bytes": size,
+                "links": [str(link) for link in links],
+            }
         )
-        plans.append((result["copies"][-1], copy, links))
+        plans.append((result["copies"][-1], copy, fields.get("HEAD", "")))
     if announce:
         announce([dict(entry) for entry in result["copies"]])
-    for entry, copy, links in plans:
-        if entry["state"] == "to remove":
-            entry["state"], entry["reason"] = _remove_finished(repo, copy, links)
-            if entry["state"] == "removed":
-                result["freed"] += entry["bytes"]
+    for entry, copy, head in plans:
+        if entry["state"] != "to remove":
+            continue
+        # Look again right before removing, in case work arrived after the plan.
+        now = _git(copy, "rev-parse", "--verify", "--quiet", "HEAD").stdout.strip()
+        try:
+            reason, links, _ = (
+                ("changed since the plan", [], None)
+                if now != head
+                else _check_copy(copy, head, tips, programs, default, pulls)
+            )
+        except (FallbackError, OSError):
+            reason, links = "files could not be checked", []
+        if reason:
+            entry["state"], entry["reason"] = "kept", reason
+            continue
+        entry["state"], entry["reason"] = _remove_finished(repo, copy, links)
+        if entry["state"] == "removed":
+            result["freed"] += entry["bytes"]
     for key, path in named_keys.items():
         if key not in seen:
             reason = (
@@ -988,7 +1050,13 @@ def leftovers(record, repo, named, busy, announce=None):
                 else "not a work copy of this repository"
             )
             result["copies"].append(
-                {"path": str(path), "state": "kept", "reason": reason, "bytes": None}
+                {
+                    "path": str(path),
+                    "state": "kept",
+                    "reason": reason,
+                    "bytes": None,
+                    "links": [],
+                }
             )
     return result
 
@@ -1003,6 +1071,10 @@ def _print_plan(plan):
         else:
             label = f"{entry['state']}, {entry['reason']}"
         lines.append(f"  {label}: {entry['path']}")
+        if entry["state"] == "to remove" and entry["links"]:
+            lines.append(
+                "    first removes only these links: " + ", ".join(entry["links"])
+            )
     print("\n".join(lines), file=sys.stderr, flush=True)
 
 
@@ -1016,51 +1088,6 @@ def _default_branch(repo):
         ).returncode:
             return ref
     raise FallbackError("No default branch was found on the remote")
-
-
-def _live_lines(repo, ref):
-    """Every trimmed line of the text files at ref."""
-    listed = _plumb(repo, "ls-tree", "-r", "-z", "-l", ref, binary=True)
-    blobs = []
-    for line in filter(None, listed.split(b"\0")):
-        details = line.partition(b"\t")[0].decode("ascii").split()
-        if details[1] == "blob" and details[3] != "-" and int(details[3]) < 1_000_000:
-            blobs.append(details[2])
-    lines = set()
-    for data in _blobs(repo, blobs).values():
-        if b"\0" not in data:
-            lines.update(
-                line.strip() for line in data.decode("utf-8", "replace").splitlines()
-            )
-    return lines
-
-
-def _added_lines(repo, base, branch):
-    """Lines a branch adds since base, skipping lock files and snapshots."""
-    patch = _plumb(
-        repo,
-        "diff-tree",
-        "-r",
-        "-p",
-        "--no-renames",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        "--unified=0",
-        base,
-        branch,
-        "--",
-        ".",
-        ":(exclude)*lock*",
-        ":(exclude)*.snap",
-    )
-    return [
-        line[1:].strip()
-        for line in patch.splitlines()
-        if line.startswith("+")
-        and not line.startswith("+++ ")
-        and len(line.strip()) > 12
-    ]
 
 
 def _pull_requests(repo):
@@ -1115,14 +1142,75 @@ def _loose_files(copy):
     )
 
 
+def _marks_file(repo):
+    common = _plumb(repo, "rev-parse", "--git-common-dir").strip()
+    return (Path(repo) / common).resolve() / "goblins-marks.json"
+
+
+def _marks(repo):
+    path = _marks_file(repo)
+    if not path.is_file():
+        return {}
+    saved = _load(path, "The marks record")
+    return saved if isinstance(saved, dict) else {}
+
+
+def mark(repo, tip, text):
+    """Record that the work at exactly this tip went live another way."""
+    if (
+        not FULL_ID.fullmatch(tip)
+        or _git(repo, "cat-file", "-e", f"{tip}^{{commit}}").returncode
+    ):
+        raise FallbackError("Give the full commit of the branch tip")
+    if not MARK.fullmatch(text):
+        raise FallbackError("Write landed as <full commit> or replaced by <what>")
+    path = _marks_file(repo)
+    saved = _marks(repo)
+    saved[tip] = text
+    staged = path.with_name(path.name + ".new")
+    staged.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+    os.replace(staged, path)
+    return {"tip": tip, "mark": text}
+
+
+def _live_state(repo, tip, default, pulls):
+    """Whether a tip's work is live, proven not live, or unclear, and why."""
+    if _contains(repo, tip, default):
+        return "live", None
+    found = pulls() or {}
+    merged = [pull.get("headRefOid") for pull in found.get("merged", [])]
+    if tip in merged:
+        return "live", None
+    if any(
+        _contains(repo, tip, pull.get("headRefOid")) for pull in found.get("open", [])
+    ):
+        return "in a pull request", None
+    if any(head and _contains(repo, head, tip) for head in merged):
+        return "unclear", "commits after its merged pull request"
+    # A merge that would change nothing proves the work is already in.
+    merged_tree = _git(
+        repo, "merge-tree", "--write-tree", "--no-messages", default, tip
+    )
+    if merged_tree.returncode == 1:
+        return "unclear", "conflicts with the default branch"
+    result = merged_tree.stdout.split("\n", 1)[0].strip()
+    if merged_tree.returncode or not FULL_ID.fullmatch(result):
+        return "unclear", "could not be checked"
+    current = _git(repo, "rev-parse", f"{default}^{{tree}}").stdout.strip()
+    return ("live", None) if result == current else ("not live", None)
+
+
+def _not_on_github(repo, commits, tips):
+    return tips is None or not _are_on_remote(repo, set(commits), tips)
+
+
 def unshipped(repo):
     """Work built on this machine that is in neither the default branch nor a PR."""
     default = _default_branch(repo)
     pulls = _pull_requests(repo)
-    opened = (pulls or {}).get("open", [])
-    merged = (pulls or {}).get("merged", [])
-    live = None
-    branches = []
+    tips = _remote_tips(repo)
+    marks = _marks(repo)
+    branches, marked = [], []
     listed = _plumb(
         repo,
         "for-each-ref",
@@ -1131,55 +1219,37 @@ def unshipped(repo):
     )
     for row in listed.splitlines():
         name, tip, when = row.split("\0")
-        # In an open pull request, or riding a train whose pull request holds it.
-        if any(
-            name == pull.get("headRefName")
-            or _contains(repo, tip, pull.get("headRefOid"))
-            for pull in opened
-        ):
+        state, reason = _live_state(repo, tip, default, lambda: pulls)
+        if state in ("live", "in a pull request"):
             continue
-        if _contains(repo, tip, default):
+        if tip in marks:
+            marked.append({"branch": name, "mark": marks[tip]})
             continue
-        reason = None
-        landed = [
-            pull["mergeCommit"]["oid"]
-            for pull in merged
-            if pull.get("headRefName") == name
-            and pull.get("headRefOid") == tip
-            and (pull.get("mergeCommit") or {}).get("oid")
-        ]
-        if landed:
-            # A merged pull request's merge commit says where the work went.
-            if any(_contains(repo, commit, default) for commit in landed):
-                continue
-            reason = "its merged pull request is not on the default branch"
-            added = missing = []
-        else:
-            base = _git(repo, "merge-base", tip, default).stdout.strip()
-            added = _added_lines(repo, base or EMPTY_TREE, tip)
-            if live is None:
-                live = _live_lines(repo, default)
-            missing = [line for line in added if line not in live]
-            if not missing:
-                continue
-        only_here = int(
-            _plumb(repo, "rev-list", "--count", tip, "--not", "--remotes").strip()
-        )
+        only_here = None if tips is None else _not_on_github(repo, [tip], tips)
+        if state == "not live":
+            reason = {
+                True: "only on this machine",
+                False: "pushed, on no train",
+                None: "GitHub could not be checked",
+            }[only_here]
         branches.append(
             {
                 "branch": name,
+                "state": state,
+                "reason": reason,
                 "age_days": int(
                     (datetime.now(timezone.utc).timestamp() - int(when)) // 86400
                 ),
-                "only_here": only_here > 0,
-                "reason": reason
-                or ("only on this machine" if only_here else "pushed, on no train"),
-                "lines_not_live": len(missing),
-                "live_percent": round(100 * (len(added) - len(missing)) / len(added))
-                if added
-                else 0,
+                "only_here": only_here,
             }
         )
+    stashes = _git(repo, "stash", "list", "--format=%H%x00%gs")
+    tags = _git(
+        repo,
+        "for-each-ref",
+        "--format=%(refname:short)%00%(objectname)%00%(*objectname)",
+        "refs/tags",
+    )
     copies = []
     for fields in _worktrees(repo):
         copy = Path(fields["worktree"])
@@ -1210,7 +1280,21 @@ def unshipped(repo):
         "pull_requests": "checked"
         if pulls is not None
         else "not checked, so nothing counts as in a pull request",
+        "github": "checked" if tips is not None else "could not be checked",
         "branches": sorted(branches, key=lambda branch: -branch["age_days"]),
+        "marked": marked,
+        "stashes": [
+            {"commit": line.split("\0")[0], "message": line.split("\0")[-1][:100]}
+            for line in stashes.stdout.splitlines()
+            if stashes.returncode == 0 and line
+        ],
+        "tags": [
+            {"tag": name, "commit": peeled or target}
+            for name, target, peeled in (
+                line.split("\0") for line in tags.stdout.splitlines() if line
+            )
+            if _not_on_github(repo, [peeled or target], tips)
+        ],
         "work_copies": copies,
     }
 
@@ -1240,12 +1324,12 @@ def compare(source, destination):
         except OSError:
             changed.append(relative)
             continue
-        if os.path.samefile(path, other):
+        if _is_link(info):
+            is_same = _is_link(other_info) and os.readlink(path) == os.readlink(other)
+        elif os.path.samefile(path, other):
             # Two names for one file prove nothing was moved.
             missing.append(relative)
             continue
-        if _is_link(info):
-            is_same = _is_link(other_info) and os.readlink(path) == os.readlink(other)
         else:
             is_same = (
                 stat.S_ISREG(other_info.st_mode)
@@ -1947,7 +2031,7 @@ USAGE = (
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
     " | skills RECORD SKILLS... | skill-update RECORD SKILLS NAME COMMIT TREE"
-    " | unshipped REPO"
+    " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
 )
 
 
@@ -1973,6 +2057,9 @@ def main(arguments: list[str]) -> None:
             case ["unshipped", repo]:
                 stopped = "Built, not live check stopped"
                 result = unshipped(repo)
+            case ["mark", repo, tip, *words] if words:
+                stopped = "Mark stopped"
+                result = mark(repo, tip, " ".join(words))
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["skills", record, *roots] if roots:

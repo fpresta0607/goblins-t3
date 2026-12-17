@@ -102,6 +102,11 @@ class LeftoverTests(unittest.TestCase):
             self.copies["linked"] / "node_modules", self.main / "node_modules"
         )
         self.record = self.base / "inbox.json"
+        pulls = mock.patch.object(
+            fallback, "_pull_requests", return_value={"open": [], "merged": []}
+        )
+        pulls.start()
+        self.addCleanup(pulls.stop)
 
     def link_directory(self, alias, target):
         if os.name == "nt":
@@ -534,7 +539,7 @@ class LeftoverTests(unittest.TestCase):
         copy = self.copies["finished"]
         readings = iter([set(), {os.path.normcase(os.path.realpath(copy))}])
 
-        with mock.patch.object(fallback, "_program_folders", lambda: next(readings)):
+        with mock.patch.object(fallback, "_program_paths", lambda: next(readings)):
             kept = self.remove_one(copy)
 
         self.assertEqual((kept["state"], kept["reason"]), ("kept", "a program uses it"))
@@ -650,6 +655,107 @@ class LeftoverTests(unittest.TestCase):
         self.assertIn("kept (unsaved changes):", result.stderr)
         self.assertFalse(self.copies["finished"].exists())
 
+    def pushed_branch_copy(self, name, text, *, conflict=None):
+        copy = self.base / "copies" / name
+        git(self.main, "worktree", "add", "-q", "-b", f"work/{name}", str(copy), "main")
+        (copy / "app.txt").write_text(text, encoding="utf-8")
+        git(copy, "commit", "-q", "-am", f"work on {name}")
+        git(copy, "push", "-q", "origin", f"work/{name}")
+        if conflict:
+            (self.main / "app.txt").write_text(conflict, encoding="utf-8")
+            git(self.main, "commit", "-q", "-am", "main moves on")
+            git(self.main, "push", "-q", "origin", "main")
+        return copy
+
+    def test_a_copy_whose_work_is_not_live_is_kept_even_on_github(self):
+        copy = self.pushed_branch_copy("pushed", "pushed change\n")
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "its work is not live")
+        )
+
+    def test_a_copy_whose_work_is_unclear_is_never_removed(self):
+        copy = self.pushed_branch_copy(
+            "conflict", "their change\n", conflict="our change\n"
+        )
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]),
+            ("kept", "unclear whether its work is live"),
+        )
+
+    def test_a_commit_made_after_the_plan_keeps_the_copy(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        copy = self.copies["finished"]
+
+        def commit_meanwhile(plan):
+            (copy / "late.txt").write_text("late\n", encoding="utf-8")
+            git(copy, "add", "late.txt")
+            git(copy, "commit", "-q", "-m", "made after the plan")
+
+        result = fallback.leftovers(
+            self.record, self.main, [copy], [], announce=commit_meanwhile
+        )
+
+        self.assertEqual(
+            self.states(result)["finished"], ("kept", "changed since the plan")
+        )
+        self.assertTrue((copy / "late.txt").is_file())
+
+    def test_a_ref_kept_only_in_one_copy_keeps_it(self):
+        copy = self.copies["finished"]
+        unique = git(
+            copy, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "kept by a ref"
+        ).strip()
+        git(copy, "update-ref", "refs/worktree/keep", unique)
+
+        kept = self.remove_one(copy)
+
+        self.assertEqual(
+            (kept["state"], kept["reason"]), ("kept", "a ref only in this copy")
+        )
+
+    def test_a_file_held_open_by_a_program_keeps_the_copy(self):
+        copy = self.copies["finished"]
+        held = copy / ".next/cache/page.js"
+        with subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys; f = open(sys.argv[1], 'rb'); print(flush=True); input()",
+                str(held),
+            ],
+            cwd=self.base,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as process:
+            process.stdout.readline()
+            try:
+                kept = self.remove_one(copy)
+            finally:
+                process.communicate(b"\n")
+
+        self.assertEqual(kept["state"], "kept")
+        self.assertIn("program", kept["reason"])
+        self.assertTrue(held.is_file())
+
+    def test_the_plan_names_the_links_removed_first(self):
+        self.record.write_text(json.dumps({"cleanup": True}), encoding="utf-8")
+        plans = []
+
+        fallback.leftovers(
+            self.record, self.main, [self.copies["linked"]], [], announce=plans.append
+        )
+
+        linked = next(entry for entry in plans[0] if entry["path"].endswith("linked"))
+        self.assertEqual(
+            [os.path.basename(link) for link in linked["links"]], ["node_modules"]
+        )
+
 
 class MovedFileTests(unittest.TestCase):
     def setUp(self):
@@ -726,6 +832,18 @@ class MovedFileTests(unittest.TestCase):
         result = fallback.compare(self.source, self.destination)
 
         self.assertEqual(result, {"same": False, "missing": ["a.txt"], "changed": []})
+
+    def test_links_are_compared_by_where_they_point(self):
+        target = self.source.parent / "target.txt"
+        target.write_text("t\n", encoding="utf-8")
+        for root in (self.source, self.destination):
+            (root / "absolute").symlink_to(target)
+            (root / "broken").symlink_to(self.source.parent / "missing.txt")
+
+        self.assertEqual(
+            fallback.compare(self.source, self.destination),
+            {"same": True, "missing": [], "changed": []},
+        )
 
 
 class CleanupPolicyTests(unittest.TestCase):

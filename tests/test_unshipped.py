@@ -14,6 +14,8 @@ sys.path.insert(0, str(ROOT))
 from goblins import fallback
 
 FEATURE = "export function openingHours() { return 'Mon to Sat'; }\n"
+APP = "export const appName = 'Example app';\n"
+LIST = "first line of the list\nsecond line of the list\n"
 
 
 def git(folder, *arguments, environment=None):
@@ -56,9 +58,8 @@ class UnshippedTests(unittest.TestCase):
         (self.repo / ".gitignore").write_text(
             "node_modules/\n.next/\n", encoding="utf-8"
         )
-        (self.repo / "app.ts").write_text(
-            "export const appName = 'Example app';\n", encoding="utf-8"
-        )
+        (self.repo / "app.ts").write_text(APP, encoding="utf-8", newline="\n")
+        (self.repo / "list.ts").write_text(LIST, encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "start")
         git(self.repo, "remote", "add", "origin", "https://github.com/example/app.git")
@@ -76,59 +77,182 @@ class UnshippedTests(unittest.TestCase):
         self.pulls = pulls.start()
         self.addCleanup(pulls.stop)
 
-    def branch(self, name, files, *, date=None):
+    def branch(self, name, files=None, *, date=None, change=None):
         git(self.repo, "checkout", "-q", "-b", name, "main")
-        for path, text in files.items():
-            (self.repo / path).write_text(text, encoding="utf-8")
+        for path, text in (files or {}).items():
+            target = self.repo / path
+            if isinstance(text, bytes):
+                target.write_bytes(text)
+            else:
+                target.write_text(text, encoding="utf-8", newline="\n")
+        if change:
+            change()
         git(self.repo, "add", "-A")
         environment = dict(os.environ)
         if date:
             environment.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
         git(self.repo, "commit", "-q", "-m", f"work on {name}", environment=environment)
         git(self.repo, "checkout", "-q", "main")
+        return git(self.repo, "rev-parse", name)
+
+    def on_main(self, files, message="main moves on"):
+        for path, text in files.items():
+            (self.repo / path).write_text(text, encoding="utf-8", newline="\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", message)
+        git(self.repo, "push", "-q", "origin", "main")
 
     def listed(self, result):
         return {branch["branch"]: branch for branch in result["branches"]}
+
+    def state(self, name):
+        branch = self.listed(fallback.unshipped(self.repo)).get(name)
+        return (branch["state"], branch["reason"]) if branch else ("live", None)
 
     def test_unpushed_and_pushed_work_not_in_main_is_listed(self):
         self.branch(
             "feature/opening-hours", {"hours.ts": FEATURE}, date="2026-01-01T12:00:00"
         )
         self.branch(
-            "feature/pushed",
-            {"pushed.ts": "export const pushedFeature = 'ready to ship';\n"},
+            "feature/pushed", {"pushed.ts": "export const pushedFeature = 'ready';\n"}
         )
         git(self.repo, "push", "-q", "origin", "feature/pushed")
 
         branches = self.listed(fallback.unshipped(self.repo))
 
         self.assertEqual(set(branches), {"feature/opening-hours", "feature/pushed"})
-        self.assertTrue(branches["feature/opening-hours"]["only_here"])
-        self.assertFalse(branches["feature/pushed"]["only_here"])
-        self.assertGreater(branches["feature/opening-hours"]["age_days"], 300)
-        self.assertEqual(branches["feature/opening-hours"]["live_percent"], 0)
+        hours, pushed = branches["feature/opening-hours"], branches["feature/pushed"]
+        self.assertEqual(
+            (hours["state"], hours["reason"]), ("not live", "only on this machine")
+        )
+        self.assertEqual(
+            (pushed["state"], pushed["reason"]), ("not live", "pushed, on no train")
+        )
+        self.assertTrue(hours["only_here"])
+        self.assertFalse(pushed["only_here"])
+        self.assertGreater(hours["age_days"], 300)
 
-    def test_squashed_or_rebuilt_work_counts_as_live(self):
+    def test_every_kind_of_change_that_merges_cleanly_is_not_live(self):
+        def delete():
+            (self.repo / "app.ts").unlink()
+
+        def rename():
+            (self.repo / "app.ts").rename(self.repo / "renamed.ts")
+
+        def mode():
+            git(self.repo, "update-index", "--chmod=+x", "app.ts")
+
+        moved = "second line of the list\nfirst line of the list\n"
+        cases = {
+            "delete-only": ({}, delete),
+            "lock-in-a-name": ({"Block.tsx": "export const block = 1;\n"}, None),
+            "lock-in-a-name-too": ({"clock.py": "tick = 1\n"}, None),
+            "rename": ({}, rename),
+            "moved-lines": ({"list.ts": moved}, None),
+            "re-indent": (
+                {"list.ts": "  first line of the list\nsecond line of the list\n"},
+                None,
+            ),
+            "line-endings": ({"app.ts": APP.replace("\n", "\r\n").encode()}, None),
+            "binary": ({"logo.bin": bytes(range(256))}, None),
+            "mode": ({}, mode),
+            "short-lines": ({"x.ts": "a=1\n"}, None),
+            "lines-elsewhere": ({"copy.ts": APP}, None),
+        }
+        for name, (files, change) in cases.items():
+            self.branch("case/" + name, files, change=change)
+
+        branches = self.listed(fallback.unshipped(self.repo))
+
+        for name in cases:
+            with self.subTest(case=name):
+                self.assertEqual(branches["case/" + name]["state"], "not live")
+
+    def test_work_already_in_main_counts_as_live(self):
         self.branch("feature/opening-hours", {"hours.ts": FEATURE})
-        git(self.repo, "checkout", "-q", "main")
-        (self.repo / "hours.ts").write_text(FEATURE, encoding="utf-8")
+        self.on_main({"hours.ts": FEATURE}, "squashed opening hours")
+
+        self.assertEqual(self.state("feature/opening-hours"), ("live", None))
+
+    def test_a_conflicting_branch_without_a_pull_request_is_unclear(self):
+        self.branch(
+            "feature/rename-app", {"app.ts": "export const appName = 'Renamed';\n"}
+        )
+        self.on_main({"app.ts": "export const appName = 'Other name';\n"})
+
+        self.assertEqual(
+            self.state("feature/rename-app"),
+            ("unclear", "conflicts with the default branch"),
+        )
+
+    def squash_merge_then_change_main(self):
+        tip = self.branch(
+            "feature/squashed", {"app.ts": "export const appName = 'Squashed';\n"}
+        )
+        self.on_main({"app.ts": "export const appName = 'Squashed';\n"}, "Squash PR #4")
+        self.on_main({"app.ts": "export const appName = 'Changed again';\n"})
+        merged = {
+            "headRefName": "feature/squashed",
+            "headRefOid": tip,
+            "mergeCommit": {"oid": "0" * 40},
+        }
+        self.pulls.return_value = {"open": [], "merged": [merged]}
+        return tip
+
+    def test_a_squash_merged_branch_is_live_through_its_pull_request(self):
+        self.squash_merge_then_change_main()
+
+        self.assertEqual(self.state("feature/squashed"), ("live", None))
+
+    def test_a_commit_after_the_merged_head_makes_it_unclear(self):
+        self.squash_merge_then_change_main()
+        git(self.repo, "checkout", "-q", "feature/squashed")
+        (self.repo / "later.ts").write_text(
+            "export const later = 1;\n", encoding="utf-8"
+        )
         git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "squashed opening hours")
-        git(self.repo, "push", "-q", "origin", "main")
+        git(self.repo, "commit", "-q", "-m", "after the merge")
+        git(self.repo, "checkout", "-q", "main")
 
-        self.assertEqual(fallback.unshipped(self.repo)["branches"], [])
+        self.assertEqual(
+            self.state("feature/squashed"),
+            ("unclear", "commits after its merged pull request"),
+        )
 
-    def test_work_in_an_open_pull_request_is_not_listed(self):
-        self.branch("feature/opening-hours", {"hours.ts": FEATURE})
+    def test_an_open_pull_request_counts_only_by_its_head_commit(self):
+        tip = self.branch("feature/opening-hours", {"hours.ts": FEATURE})
         self.pulls.return_value = {
-            "open": [{"number": 7, "headRefName": "feature/opening-hours"}],
+            "open": [
+                {"number": 7, "headRefName": "feature/opening-hours", "headRefOid": tip}
+            ],
             "merged": [],
         }
+        self.assertEqual(self.state("feature/opening-hours"), ("live", None))
 
-        result = fallback.unshipped(self.repo)
+        git(self.repo, "checkout", "-q", "feature/opening-hours")
+        (self.repo / "more.ts").write_text("export const more = 1;\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "not pushed to the pull request")
+        git(self.repo, "checkout", "-q", "main")
 
-        self.assertEqual(result["pull_requests"], "checked")
-        self.assertEqual(result["branches"], [])
+        self.assertEqual(self.state("feature/opening-hours")[0], "not live")
+
+    def test_a_pull_request_with_the_same_branch_name_hides_nothing(self):
+        self.branch("feature/opening-hours", {"hours.ts": FEATURE})
+        self.pulls.return_value = {
+            "open": [
+                {
+                    "number": 9,
+                    "headRefName": "feature/opening-hours",
+                    "headRefOid": "1" * 40,
+                }
+            ],
+            "merged": [
+                {"headRefName": "feature/opening-hours", "headRefOid": "2" * 40}
+            ],
+        }
+
+        self.assertEqual(self.state("feature/opening-hours")[0], "not live")
 
     def test_without_gh_pull_requests_are_not_checked_and_said_so(self):
         self.branch("feature/opening-hours", {"hours.ts": FEATURE})
@@ -141,6 +265,76 @@ class UnshippedTests(unittest.TestCase):
             "not checked, so nothing counts as in a pull request",
         )
         self.assertIn("feature/opening-hours", self.listed(result))
+
+    def test_without_merge_tree_every_unproven_branch_is_unclear(self):
+        self.branch("feature/opening-hours", {"hours.ts": FEATURE})
+        run = fallback._git
+
+        def old_git(folder, *arguments, **options):
+            if arguments[:1] == ("merge-tree",):
+                return subprocess.CompletedProcess(arguments, 129, "", "unknown option")
+            return run(folder, *arguments, **options)
+
+        with mock.patch.object(fallback, "_git", old_git):
+            self.assertEqual(
+                self.state("feature/opening-hours"), ("unclear", "could not be checked")
+            )
+
+    def test_a_mark_for_the_exact_tip_takes_an_unclear_branch_off_the_list(self):
+        self.branch(
+            "feature/rename-app", {"app.ts": "export const appName = 'Renamed';\n"}
+        )
+        self.on_main({"app.ts": "export const appName = 'Other name';\n"})
+        tip = git(self.repo, "rev-parse", "feature/rename-app")
+        main = git(self.repo, "rev-parse", "main")
+
+        fallback.mark(self.repo, tip, f"landed as {main}")
+
+        result = fallback.unshipped(self.repo)
+        self.assertNotIn("feature/rename-app", self.listed(result))
+        self.assertEqual(
+            result["marked"],
+            [{"branch": "feature/rename-app", "mark": f"landed as {main}"}],
+        )
+        git(self.repo, "checkout", "-q", "feature/rename-app")
+        (self.repo / "later.ts").write_text(
+            "export const later = 1;\n", encoding="utf-8"
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "moved on")
+        git(self.repo, "checkout", "-q", "main")
+        self.assertEqual(self.state("feature/rename-app")[0], "unclear")
+        for bad in (
+            ("main", "landed as x"),
+            (tip, "done"),
+            (tip[:12], f"landed as {main}"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(fallback.FallbackError):
+                fallback.mark(self.repo, *bad)
+
+    def test_stashes_and_tags_not_on_github_are_listed(self):
+        tip = self.branch("feature/tagged", {"tagged.ts": "export const tagged = 1;\n"})
+        git(self.repo, "tag", "local-only", tip)
+        git(self.repo, "tag", "on-github", "main")
+        (self.repo / "app.ts").write_text("stashed edit\n", encoding="utf-8")
+        git(self.repo, "stash", "push", "-q", "-m", "half done")
+
+        result = fallback.unshipped(self.repo)
+
+        self.assertEqual([tag["tag"] for tag in result["tags"]], ["local-only"])
+        self.assertEqual(len(result["stashes"]), 1)
+
+    def test_only_github_counts_for_only_here(self):
+        mirror = self.base / "mirror.git"
+        git(self.base, "init", "-q", "--bare", str(mirror))
+        git(self.repo, "remote", "add", "mirror", str(mirror))
+        self.branch("feature/mirrored", {"mirrored.ts": "export const mirrored = 1;\n"})
+        git(self.repo, "push", "-q", "mirror", "feature/mirrored")
+
+        branch = self.listed(fallback.unshipped(self.repo))["feature/mirrored"]
+
+        self.assertTrue(branch["only_here"])
+        self.assertEqual(branch["reason"], "only on this machine")
 
     def test_uncommitted_and_untracked_files_in_work_copies_are_listed(self):
         copy = self.base / "copies/one"
@@ -182,57 +376,15 @@ class UnshippedTests(unittest.TestCase):
         self.assertEqual(git(self.repo, "for-each-ref"), refs)
         self.assertEqual(git(self.repo, "status", "--porcelain"), status)
 
-    def test_a_merged_pull_request_counts_when_its_merge_commit_is_on_main(self):
-        self.branch("feature/rebuilt", {"rebuilt.ts": FEATURE})
-        tip = git(self.repo, "rev-parse", "feature/rebuilt")
-        (self.repo / "rebuilt.ts").write_text(
-            "export const reworded = 'rebuilt';\n", encoding="utf-8"
-        )
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "Merge pull request #3 as rebuilt")
-        git(self.repo, "push", "-q", "origin", "main")
-        merge = git(self.repo, "rev-parse", "main")
-        merged = {
-            "headRefName": "feature/rebuilt",
-            "headRefOid": tip,
-            "mergeCommit": {"oid": merge},
-        }
-        self.pulls.return_value = {"open": [], "merged": [merged]}
-
-        self.assertEqual(fallback.unshipped(self.repo)["branches"], [])
-
-    def test_a_merged_pull_request_whose_merge_commit_is_not_on_main_is_listed(self):
-        self.branch("feature/elsewhere", {"elsewhere.ts": FEATURE})
-        tip = git(self.repo, "rev-parse", "feature/elsewhere")
-        self.branch(
-            "release/old", {"old.ts": "export const oldRelease = 'not main';\n"}
-        )
-        other = git(self.repo, "rev-parse", "release/old")
-        merged = {
-            "headRefName": "feature/elsewhere",
-            "headRefOid": tip,
-            "mergeCommit": {"oid": other},
-        }
-        self.pulls.return_value = {"open": [], "merged": [merged]}
-
-        branches = self.listed(fallback.unshipped(self.repo))
-
-        self.assertEqual(
-            branches["feature/elsewhere"]["reason"],
-            "its merged pull request is not on the default branch",
-        )
-
     def test_pushed_branches_on_no_train_are_listed_and_riders_are_not(self):
         self.branch(
-            "feature/pushed",
-            {"pushed.ts": "export const pushedFeature = 'ready to ship';\n"},
+            "feature/pushed", {"pushed.ts": "export const pushedFeature = 'ready';\n"}
         )
         self.branch(
-            "feature/rider",
-            {"rider.ts": "export const riderFeature = 'on the train';\n"},
+            "feature/rider", {"rider.ts": "export const riderFeature = 'riding';\n"}
         )
         self.branch(
-            "feature/local", {"local.ts": "export const localFeature = 'only here';\n"}
+            "feature/local", {"local.ts": "export const localFeature = 'here';\n"}
         )
         git(self.repo, "push", "-q", "origin", "feature/pushed", "feature/rider")
         git(self.repo, "checkout", "-q", "-b", "ceo/train-20261217-1200", "main")
