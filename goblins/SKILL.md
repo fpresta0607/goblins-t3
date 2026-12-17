@@ -26,7 +26,7 @@ Do not infer permission for new chats, provider changes outside the approved fal
 
 Read only the relevant file next to this skill, when its trigger applies.
 
-- [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, connections, provider discovery, settings and undo.
+- [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, updating other skills, connections, provider discovery, settings and undo.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision, reporting to the inbox, linking a PR or showing a status snapshot.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.

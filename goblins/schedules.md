@@ -66,6 +66,9 @@ For approved changes update the existing task by ID and re-list after an uncerta
   For each active local project folder, run `fallback.py leftovers ~/.goblins-inbox.json <folder>` without `--copy`, which only lists.
   Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `t3_thread_list` worktree paths.
   With no finished copies, add no line.
+  On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#update-other-skills) once a week with `fallback.py skills`, which only reads.
+  No change means no line.
+  Otherwise ask with one card: how many changed, their names, one line each on what is new in your own words, and the safety result, recommending only the skills it recommends.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.
