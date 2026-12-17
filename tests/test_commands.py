@@ -161,6 +161,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
         success=True,
         cut=False,
         is_detached_pipe=False,
+        options=(),
     ):
         windows = os.name == "nt"
         script = ROOT / ("install.ps1" if windows else "install.sh")
@@ -210,8 +211,10 @@ for ($n = {first}; $n -lt {last}; $n++) {{
             script_text = "[IO.File]::ReadAllText('mock.ps1')"
             url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
-            if action == "update":
-                invocation = f"& ([scriptblock]::Create({script_text})) update"
+            if action == "update" or options:
+                invocation = " ".join(
+                    (f"& ([scriptblock]::Create({script_text}))", action, *options)
+                )
             else:
                 invocation = next(line for line in lines if url in line).replace(
                     f"irm {url}", script_text
@@ -250,8 +253,8 @@ try {{
                 return result
         else:
             command = [shutil.which("bash"), "-c", source, "--"]
-            if action == "update":
-                command.append(action)
+            if action == "update" or options:
+                command.extend((action, *options))
             if is_detached_pipe:
                 command = [shutil.which("bash")]
                 answers = source + answers
@@ -336,7 +339,7 @@ try {{
         self.assertEqual(self.snapshot(), {})
         installed = self.run_bootstrap("install", "yes\n")
         for folder in (self.codex, self.claude):
-            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 46)
+            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
         self.assertFalse(self.rules.exists())
         self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
         before = self.snapshot()
@@ -358,6 +361,33 @@ try {{
         self.assertEqual(self.snapshot(), before)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_bootstrap_passes_the_design_option_through(self):
+        self.prepare_offline_download()
+        for tool in ("codex", "claude"):
+            path = self.base / (tool + ".cmd" if os.name == "nt" else tool)
+            path.touch(mode=0o755)
+        for options in (
+            ("--with",),
+            ("--with", "afk"),
+            ("--with", "goblins-design", "extra"),
+            ("--bundle", "all"),
+        ):
+            with self.subTest(options=options):
+                result = self.run_bootstrap("install", options=options, success=False)
+                self.assertIn("--with goblins-design", result.stderr)
+                self.assertEqual(self.snapshot(), {})
+        self.run_bootstrap("install", "yes\n")
+        for folder in (self.codex, self.claude):
+            self.assertFalse((folder / DESIGN).exists())
+
+        self.run_bootstrap("update", "yes\n", options=("--with", "goblins-design"))
+
+        content = (self.package / "companions/goblins" / DESIGN).read_bytes()
+        for folder in (self.codex, self.claude):
+            self.assertEqual((folder / DESIGN).read_bytes(), content)
+        preview = self.run_bootstrap("preview", options=("--with", "goblins-design"))
+        self.assertIn("already up to date", preview.stdout)
 
     @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
     def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
@@ -389,7 +419,7 @@ try {{
         (self.base / "python.cmd").write_bytes(launcher)
         self.run_bootstrap("install", "yes\n")
         for folder in (self.codex, self.claude):
-            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 46)
+            self.assertEqual(len(list(folder.glob("*/SKILL.md"))), 45)
         (self.base / "python.cmd").rename(self.base / "python3.cmd")
         (self.base / "python.exe").touch()
         result = self.run_bootstrap("update")
@@ -537,6 +567,8 @@ try {{
             "claude-code",
             "--bundle",
             bundle,
+            # Every release before 0.3.0 installed a design skill with its companions.
+            *(() if bundle == "core" else ("--with", "goblins-design")),
             "--apply",
             source=previous,
         )
@@ -656,14 +688,10 @@ try {{
                 previous = self.install_previous(bundle=bundle, version="0.2.4")
                 old = self.snapshot()
 
-                is_core = bundle == "core"
-                output = self.run_command(
-                    "install", answers="" if is_core else "yes\n"
-                ).stdout
+                output = self.run_command("install").stdout
 
-                count = 8 if is_core else 12
-                self.assertIn(f"({count} skill files and a private receipt)", output)
-                self.assertEqual("?" in output, not is_core)
+                self.assertIn("(8 skill files and a private receipt)", output)
+                self.assertNotIn("?", output)
                 for folder in (self.codex, self.claude):
                     for name in install.CORE_FILES:
                         self.assertEqual(
@@ -819,7 +847,11 @@ try {{
         with ExitStack() as stack:
             stack.enter_context(patch.dict(os.environ, self.environment, clear=True))
             output = stack.enter_context(redirect_stdout(StringIO()))
-            stack.enter_context(patch.object(sys, "argv", ["install.py", "update"]))
+            stack.enter_context(
+                patch.object(
+                    sys, "argv", ["install.py", "update", "--with", "goblins-design"]
+                )
+            )
             forbidden = {self.rules, self.claude.parent / "CLAUDE.md"}
             forbidden.update(
                 self.claude / "goblins" / name for name in install.CORE_FILES
@@ -954,7 +986,7 @@ try {{
         receipt = self.home / install.RECEIPT
         original = self.snapshot()
 
-        self.run_command("update", answers="yes\n")
+        self.run_command("update", "--with", "goblins-design", answers="yes\n")
         self.assertFalse(old.exists())
         self.assertTrue(new.exists())
         rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
@@ -979,6 +1011,124 @@ try {{
             sha256(OLD_DESIGN_BYTES).hexdigest(), install.LEGACY_DESIGN_SHA256
         )
 
+    def test_fresh_install_adds_the_design_skill_only_when_asked(self):
+        unmanaged = self.claude / DESIGN
+        unmanaged.parent.mkdir(parents=True)
+        unmanaged.write_bytes(
+            b"---\nname: goblins-design\ndescription: Mine\n---\nMine\n"
+        )
+        mine = unmanaged.read_bytes()
+
+        self.run_command("install", "--agent", "codex", "claude-code", answers="yes\n")
+
+        self.assertFalse((self.codex / DESIGN).parent.exists())
+        self.assertEqual(unmanaged.read_bytes(), mine)
+        for folder in (self.codex, self.claude):
+            self.assertTrue((folder / "afk/SKILL.md").is_file())
+            self.assertEqual(
+                len(list(folder.glob("*/SKILL.md"))), 45 + (folder == self.claude)
+            )
+        receipt = self.home / install.RECEIPT
+        files = json.loads(receipt.read_bytes())["files"]
+        self.assertFalse(any(key.endswith(DESIGN) for key in files))
+        self.assertIn("already up to date", self.run_command("update").stdout)
+
+        output = self.run_command("update", "--with", "goblins-design", answers="yes\n")
+
+        content = (self.package / "companions/goblins" / DESIGN).read_bytes()
+        self.assertEqual((self.codex / DESIGN).read_bytes(), content)
+        self.assertEqual(unmanaged.read_bytes(), mine)
+        self.assertIn("Kept 1 custom companion file.", output.stdout)
+        files = json.loads(receipt.read_bytes())["files"]
+        self.assertIn(f".agents/skills/{DESIGN}", files)
+        self.assertNotIn(f".claude/skills/{DESIGN}", files)
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {unmanaged: mine})
+
+    def test_fresh_install_with_the_design_skill_records_it_for_both_providers(self):
+        flags = ("--agent", "codex", "claude-code", "--with", "goblins-design")
+        self.run_command(*flags, "--apply")
+
+        content = (self.package / "companions/goblins" / DESIGN).read_bytes()
+        files = json.loads((self.home / install.RECEIPT).read_bytes())["files"]
+        for folder in (self.codex, self.claude):
+            self.assertEqual((folder / DESIGN).read_bytes(), content)
+            self.assertIn((folder / DESIGN).relative_to(self.home).as_posix(), files)
+        self.run_command(*flags, "--verify")
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {})
+
+    def test_design_option_is_rejected_for_removal_and_unknown_skills(self):
+        self.run_command("--agent", "codex", "--apply")
+        original = self.snapshot()
+        for arguments, error in (
+            (("--uninstall", "--with", "goblins-design"), "Omit provider and setup"),
+            (("install", "--with", "afk"), "invalid choice"),
+            (("install", "--with"), "expected one argument"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.run_command(*arguments, success=False)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(self.snapshot(), original)
+
+    def test_updates_keep_a_chosen_design_skill_edited_or_not(self):
+        self.package = shutil.copytree(self.package, self.base / "current")
+        self.run_command(
+            "install",
+            *("--agent", "codex", "claude-code", "--with", "goblins-design"),
+            answers="yes\n",
+        )
+        edited = self.claude / DESIGN
+        edited.write_bytes(edited.read_bytes() + b"My own checklist item.\n")
+        mine = edited.read_bytes()
+        source = self.package / "companions/goblins" / DESIGN
+        source.write_bytes(source.read_bytes() + b"Updated design.\n")
+
+        output = self.run_command("update").stdout
+
+        self.assertEqual((self.codex / DESIGN).read_bytes(), source.read_bytes())
+        self.assertEqual(edited.read_bytes(), mine)
+        self.assertIn("Kept 1 custom companion file.", output)
+        for bundle in ("core", "essentials", "all"):
+            with self.subTest(bundle=bundle):
+                self.run_command("update", "--bundle", bundle)
+                self.assertEqual(
+                    (self.codex / DESIGN).read_bytes(), source.read_bytes()
+                )
+                self.assertEqual(edited.read_bytes(), mine)
+        (self.codex / DESIGN).unlink()
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        self.assertFalse((self.codex / DESIGN).exists())
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {edited: mine})
+
+    def test_rea_design_is_replaced_only_when_the_design_skill_is_chosen(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        original = self.snapshot()
+
+        output = self.run_command("update", answers="yes\n").stdout
+
+        self.assertNotIn("goblins-design", output)
+        for folder in (self.codex, self.claude):
+            self.assertEqual((folder / OLD_DESIGN).read_bytes(), OLD_DESIGN_BYTES)
+            self.assertFalse((folder / DESIGN).parent.exists())
+        output = self.run_command(
+            "update", "--with", "goblins-design", answers="yes\n"
+        ).stdout
+        self.assertIn(
+            "Replace managed rea-design with goblins-design in shared skills, Claude Code.",
+            output,
+        )
+        for folder in (self.codex, self.claude):
+            self.assertFalse((folder / OLD_DESIGN).parent.exists())
+            self.assertTrue((folder / DESIGN).is_file())
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command(*rollback, "--apply")
+        self.run_command(*rollback, "--with", "goblins-design", "--verify")
+        self.assertEqual(self.snapshot(), original)
+
     def test_update_respects_a_design_skill_deleted_before_the_upgrade(self):
         previous = self.install_previous(bundle="essentials", version="0.2.4")
         (self.codex / OLD_DESIGN).unlink()
@@ -988,9 +1138,10 @@ try {{
 
         output = self.run_command("update", answers="yes\n").stdout
 
-        self.assertIn("goblins-design in Claude Code.\n", output)
+        self.assertNotIn("goblins-design", output)
         self.assertFalse((self.codex / DESIGN).exists())
-        self.assertTrue((self.claude / DESIGN).is_file())
+        self.assertFalse((self.claude / DESIGN).exists())
+        self.assertEqual((self.claude / OLD_DESIGN).read_bytes(), OLD_DESIGN_BYTES)
         files = json.loads((self.home / install.RECEIPT).read_bytes())["files"]
         self.assertIn(key, files)
         self.assertNotIn(f".agents/skills/{DESIGN}", files)
@@ -1006,7 +1157,7 @@ try {{
 
     def test_update_respects_a_design_skill_deleted_after_the_upgrade(self):
         previous = self.install_previous(bundle="essentials", version="0.2.4")
-        self.run_command("update", answers="yes\n")
+        self.run_command("update", "--with", "goblins-design", answers="yes\n")
         new = self.codex / DESIGN
         new.unlink()
         deleted = self.snapshot()
@@ -1041,7 +1192,7 @@ try {{
         self.assertEqual(self.snapshot(), {})
 
     def test_removal_accepts_a_deleted_design_skill(self):
-        self.run_command("--agent", "codex", "--apply")
+        self.run_command("--agent", "codex", "--with", "goblins-design", "--apply")
         (self.codex / DESIGN).unlink()
 
         self.run_command("--uninstall", "--apply")
@@ -1049,16 +1200,16 @@ try {{
         self.assertEqual(self.snapshot(), {})
         self.assertFalse(self.codex.exists())
 
-    def test_choosing_a_bundle_again_restores_a_deleted_design_skill(self):
+    def test_choosing_the_design_skill_again_restores_a_deleted_one(self):
         previous = self.install_previous(bundle="essentials", version="0.2.4")
         old = self.codex / OLD_DESIGN
         old.unlink()
         original = self.snapshot()
 
-        preview = self.run_command("update", "--bundle", "essentials", "--preview")
+        preview = self.run_command("update", "--with", "goblins-design", "--preview")
         self.assertNotIn(PROMPT, preview.stdout)
         self.assertEqual(self.snapshot(), original)
-        self.run_command("update", "--bundle", "essentials", answers="yes\n")
+        self.run_command("update", "--with", "goblins-design", answers="yes\n")
 
         content = (self.package / "companions/goblins" / DESIGN).read_bytes()
         self.assertEqual((self.codex / DESIGN).read_bytes(), content)
@@ -1073,8 +1224,16 @@ try {{
 
     def test_rollback_verification_rejects_a_changed_design_skill(self):
         previous = self.install_previous(bundle="essentials", version="0.2.4")
-        self.run_command("update", answers="yes\n")
-        rollback = ("--agent", "codex", "claude-code", "--rollback", previous)
+        self.run_command("update", "--with", "goblins-design", answers="yes\n")
+        rollback = (
+            "--agent",
+            "codex",
+            "claude-code",
+            "--rollback",
+            previous,
+            "--with",
+            "goblins-design",
+        )
         self.run_command(*rollback, "--apply")
         self.run_command(*rollback, "--verify")
         for folder in (self.codex, self.claude):
@@ -1102,7 +1261,9 @@ try {{
 
         with (
             patch.dict(os.environ, self.environment, clear=True),
-            patch.object(sys, "argv", ["install.py", "update"]),
+            patch.object(
+                sys, "argv", ["install.py", "update", "--with", "goblins-design"]
+            ),
             patch.object(install, "ask", return_value="yes"),
             patch.object(Path, "rmdir", rmdir),
             redirect_stdout(output),
@@ -1170,7 +1331,9 @@ try {{
         original = self.snapshot()
         folder = (self.codex / OLD_DESIGN).parent
         with self.hold_folder(folder):
-            result = self.run_command("update", answers="yes\n")
+            result = self.run_command(
+                "update", "--with", "goblins-design", answers="yes\n"
+            )
 
         self.assertIn(f"Could not remove the folder {folder}.", result.stdout)
         self.assertTrue((self.codex / DESIGN).is_file())
@@ -1187,7 +1350,7 @@ try {{
         receipt = self.home / install.RECEIPT
         (old.parent / "notes").write_bytes(b"Personal notes")
         original = self.snapshot()
-        args = ("update", "--agent", "codex")
+        args = ("update", "--agent", "codex", "--with", "goblins-design")
 
         preview = self.run_command(*args, "--preview", "--details").stdout
         self.assertIn(
@@ -1257,7 +1420,7 @@ try {{
         (previous / "companions/goblins" / DESIGN).write_bytes(existing.read_bytes())
         original = self.snapshot()
 
-        flags = ("--agent", "codex", "claude-code")
+        flags = ("--agent", "codex", "claude-code", "--with", "goblins-design")
         result = self.run_command(*flags, "--previous", previous, "--apply")
         self.assertIn(
             "Keep rea-design and add goblins-design in shared skills.", result.stdout
@@ -1272,7 +1435,7 @@ try {{
         (previous / "companions/goblins" / DESIGN).unlink()
         self.run_command(*flags, "--rollback", previous, "--apply")
         self.assertEqual(self.snapshot(), original)
-        self.run_command("update", answers="yes\n")
+        self.run_command("update", "--with", "goblins-design", answers="yes\n")
         new = self.codex / DESIGN
         new.write_bytes(b"New design with local edits")
         preserved = {
@@ -1281,7 +1444,7 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), preserved)
 
-    def test_design_only_replaces_a_previously_selected_skill_on_implicit_update(self):
+    def test_a_recorded_rea_design_alone_never_selects_the_design_skill(self):
         previous = self.install_previous(bundle="essentials")
         receipt = self.home / install.RECEIPT
         state = json.loads(receipt.read_bytes())
@@ -1295,11 +1458,16 @@ try {{
         self.run_command("update", "--bundle", "core")
         self.assertTrue((self.codex / OLD_DESIGN).is_file())
         self.assertFalse((self.codex / DESIGN).exists())
-        self.run_command("install", answers="yes\n")
+        self.assertIn("already up to date", self.run_command("install").stdout)
+        self.assertTrue((self.codex / OLD_DESIGN).is_file())
+        self.assertFalse((self.codex / DESIGN).exists())
+        self.run_command(
+            "install", "--agent", "codex", "--with", "goblins-design", answers="yes\n"
+        )
         self.assertTrue((self.codex / DESIGN).is_file())
         self.assertFalse((self.codex / OLD_DESIGN).exists())
         self.assertFalse((self.claude / DESIGN).exists())
-        self.assertTrue((self.codex / "afk/SKILL.md").is_file())
+        self.assertFalse((self.codex / "afk").exists())
         self.assertIn("already up to date", self.run_command("update").stdout)
         self.run_command(
             "--agent", "codex", "claude-code", "--rollback", previous, "--apply"
@@ -1312,7 +1480,9 @@ try {{
         self.install_previous(bundle="essentials")
         self.share_recorded_skills("rea-design")
         original = self.snapshot()
-        result = self.run_command("update", answers="yes\n", success=False)
+        result = self.run_command(
+            "update", "--with", "goblins-design", answers="yes\n", success=False
+        )
         self.assertIn("linked rea-design", result.stderr)
         self.assertNotIn(PROMPT, result.stdout)
         self.assertEqual(self.snapshot(), original)
@@ -1363,7 +1533,7 @@ try {{
         new.write_bytes((self.package / "companions/goblins" / DESIGN).read_bytes())
         original = self.snapshot()
 
-        flags = ("--agent", "codex", "claude-code")
+        flags = ("--agent", "codex", "claude-code", "--with", "goblins-design")
         self.run_command(*flags, "--apply")
         receipt = self.home / install.RECEIPT
         records = json.loads(receipt.read_bytes())["files"]
@@ -1382,7 +1552,7 @@ try {{
         flags = ("--agent", "codex", "--bundle", "essentials")
         summary = (
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex (18 skills, 29 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 28 files and a private receipt).\n"
         )
 
         preview = self.run_command("install", *flags, "--preview")
@@ -1438,7 +1608,7 @@ try {{
         self.assertEqual(
             output.getvalue(),
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 110 files and a private receipt).\n"
             + f"Verified the installed files.\n{NEXT_STEP}\n",
         )
         receipt = self.home / install.RECEIPT
@@ -1517,7 +1687,7 @@ try {{
             "install", *flags, "--bundle", "essentials", "--preview"
         )
         self.assertEqual(preview.stdout.count(KEPT_AFK), 1)
-        self.assertIn("19 skills, 59 files", preview.stdout)
+        self.assertIn("18 skills, 57 files", preview.stdout)
         result = self.run_command(*flags, "--apply")
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
         self.assertEqual(custom.read_bytes(), draft)
@@ -1549,7 +1719,7 @@ try {{
         result = self.run_command("install", "--agent", "claude-code", answers="yes\n")
 
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
-        self.assertIn("45 skills, 56 files", result.stdout)
+        self.assertIn("44 skills, 55 files", result.stdout)
         self.run_command("--uninstall", "--apply")
         self.assertTrue(alias.samefile(folder))
         self.assertEqual(list(folder.iterdir()), [])
@@ -1627,7 +1797,7 @@ try {{
                 self.assertEqual(self.snapshot(), original)
         result = self.run_command("update", answers="yes\n")
 
-        self.assertIn("(19 skill files", result.stdout)
+        self.assertIn("(15 skill files", result.stdout)
         self.assertIn(PROMPT, result.stdout)
         self.assertEqual(
             path.read_bytes(),
@@ -1716,10 +1886,10 @@ try {{
                 flags = ("--agent", "codex", "claude-code")
                 result = self.run_command("install", *flags, answers="yes\n")
 
-                self.assertIn("46 skills, 57 files", result.stdout)
-                self.assertEqual(len(list(root.glob("*/SKILL.md"))), 46)
+                self.assertIn("45 skills, 56 files", result.stdout)
+                self.assertEqual(len(list(root.glob("*/SKILL.md"))), 45)
                 state = json.loads((home / install.RECEIPT).read_bytes())
-                self.assertEqual(len(state["files"]), 57)
+                self.assertEqual(len(state["files"]), 56)
                 for key, entry in state["files"].items():
                     file = (home / key).relative_to(root).as_posix()
                     self.assertEqual(
@@ -1781,7 +1951,9 @@ try {{
                 ).encode()
                 receipt.write_bytes(old)
 
-                result = self.run_command("update", answers="yes\n")
+                result = self.run_command(
+                    "update", "--with", "goblins-design", answers="yes\n"
+                )
 
                 self.assertIn("Codex, Claude Code (10 skill files", result.stdout)
                 self.assertIn(PROMPT, result.stdout)
@@ -2281,11 +2453,11 @@ try {{
 
         self.assertEqual(
             result.stdout,
-            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
+            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
             f"{PROMPT}\nVerified the installed files.\n{NEXT_STEP}\n",
         )
         self.assert_linked(links, b"Shared\n")
-        self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 92)
+        self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 90)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), before)
 
@@ -2442,7 +2614,7 @@ try {{
             install.main()
 
         self.assertEqual(attempts, [])
-        self.assertIn("for Codex (46 skills, 57 files", output.getvalue())
+        self.assertIn("for Codex (45 skills, 56 files", output.getvalue())
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_skips_only_that_provider_and_preserves_its_receipt(self):
@@ -3026,7 +3198,7 @@ try {{
             (self.codex / "pr/SKILL.md").read_bytes(),
             (self.package / "companions/pocock/pr/SKILL.md").read_bytes(),
         )
-        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 19)
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 18)
         self.assertEqual(len(list(self.claude.glob("*/SKILL.md"))), 2)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), {custom: b"My own skill"})
@@ -3074,7 +3246,7 @@ try {{
         ):
             with self.subTest(provider=provider):
                 self.run_command("install", "--agent", provider, answers="yes\n")
-                self.assertEqual(len(list(selected.glob("*/SKILL.md"))), 46)
+                self.assertEqual(len(list(selected.glob("*/SKILL.md"))), 45)
                 receipt = json.loads((self.home / ".goblins-install.json").read_bytes())
                 for name in ASSETS:
                     path = selected / "goblins" / name
@@ -3110,7 +3282,7 @@ try {{
                 self.assertNotIn("Codex", result.stdout)
                 self.assertFalse(self.rules.exists())
                 self.assertFalse(self.claude.exists())
-                self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 46)
+                self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
                 self.run_command("--agent", client, "--bundle", "all", "--verify")
                 self.run_command("install")
                 self.run_command("--uninstall", "--apply")
@@ -3121,7 +3293,7 @@ try {{
             "install", "--agent", "codex", "pi", "antigravity", answers="yes\n"
         )
         self.assertIn("Codex, Pi, Antigravity", result.stdout)
-        self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 46)
+        self.assertEqual(len(list(self.home.rglob("SKILL.md"))), 45)
         self.assertFalse(self.rules.exists())
         self.assertFalse((self.home / ".gemini").exists())
         self.assertFalse((self.home / ".pi").exists())
@@ -3144,9 +3316,9 @@ try {{
         self.assertIn("Apply these changes?", preview)
         self.assertEqual(self.snapshot(), original)
         self.run_command(*flags, "essentials", answers="yes\n")
-        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 19)
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 18)
         self.run_command(*flags, "all", answers="yes\n")
-        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 46)
+        self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 45)
         self.assertEqual(len(list(self.claude.glob("*/SKILL.md"))), 1)
 
     def test_bootstrap_upgrade_preserves_rules_and_custom_skills_and_can_roll_back(

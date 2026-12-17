@@ -240,7 +240,8 @@ Never carry a replaced revision's results forward.
 Keep routine updates in text in the owning thread.
 Before visual work, every goblin reads the project's existing design rules, including `DESIGN.md` if present.
 Keep one source current with approved decisions and ask before creating a design file.
-Only when the owner asks for design work or a design review, use `goblins-design` when present or follow the comparison steps below.
+Only when the owner asks for design work or a design review, use the optional `goblins-design` checklist when present or follow the comparison steps below.
+It catches layout, data and accessibility mistakes, so never present it as making designs look better.
 Compare the rendered interface with an authorized reference side by side at the same size and state.
 Compare a changed element with its neighbors at rest, on hover, on keyboard focus and at phone width.
 Give every difference a reason or remove it, and show reviewers the whole page or group, never only the changed element.

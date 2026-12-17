@@ -65,7 +65,8 @@ Start with one request, such as **“What’s blocking this project? Show me the
 <details>
 <summary>What gets installed, and how to inspect it first</summary>
 
-A new install offers 45 companion skills, an icon, a status template and three helpers alongside Goblins.
+A new install offers 44 companion skills, an icon, a status template and three helpers alongside Goblins.
+The [design checklist](GUIDE.md#optional-design-checklist) is optional and installs only when you ask for it.
 The commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.2.6/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.2.6/install.sh) installer for **0.2.6**.
 You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6) and [install it manually](GUIDE.md#preview-and-install).
 
@@ -135,6 +136,6 @@ The [upgrade guide](GUIDE.md#update-and-roll-back) covers manual installs and go
 
 Goblins is an independent, unofficial project for T3 Code, built by [SIQstack](https://siqstack.com).
 The bundled [AFK shortcut](companions/goblins/afk/SKILL.md) uses the same away rules as Goblins.
-[Goblins design](companions/goblins/goblins-design/SKILL.md) adapts guidance from Taste Skill and VoltAgent’s awesome-design-md for websites, apps and dashboards.
+The optional [Goblins design](companions/goblins/goblins-design/SKILL.md) checklist adapts guidance from Taste Skill and VoltAgent’s awesome-design-md for websites, apps and dashboards.
 The other companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md) and [Theo Browne’s tstack](companions/tstack/CATALOG.md).
 See the [license](LICENSE) and the [guide](GUIDE.md) for attribution and the complete setup.

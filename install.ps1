@@ -8,8 +8,11 @@ function Stop-GoblinsInstall($exitCode) {
 
 $actions = Get-Variable -Name args -Scope 1 -ValueOnly
 $GoblinsAction = if ($actions.Count) { $actions[0] } else { 'install' }
-if ($actions.Count -gt 1 -or $GoblinsAction -cnotin 'install', 'update', 'preview') {
-    [Console]::Error.WriteLine('Use install.ps1 with install, update or preview.')
+$GoblinsOptions = @()
+if ($actions.Count -gt 1) { $GoblinsOptions = @($actions[1..($actions.Count - 1)]) }
+if ($GoblinsAction -cnotin 'install', 'update', 'preview' -or ($GoblinsOptions.Count -and (
+    $GoblinsOptions.Count -ne 2 -or $GoblinsOptions[0] -cne '--with' -or $GoblinsOptions[1] -cne 'goblins-design'))) {
+    [Console]::Error.WriteLine('Use install.ps1 with install, update or preview, optionally followed by --with goblins-design.')
     Stop-GoblinsInstall 2
 }
 
@@ -126,11 +129,11 @@ with tempfile.TemporaryDirectory() as folder:
         sys.exit('Cannot extract Goblins - check disk space and retry (Nothing installed).')
     args = ['install', '--preview'] if sys.argv[1] == 'preview' else [sys.argv[1]]
     result = subprocess.run(
-        [sys.executable, '-I', '-B', 'install.py', *args],
+        [sys.executable, '-I', '-B', 'install.py', *args, *sys.argv[2:]],
         cwd=Path(folder) / release, check=False,
     )
     sys.exit(result.returncode)
 '@
-& $python -I -B -c $program $GoblinsAction
+& $python -I -B -c $program $GoblinsAction @GoblinsOptions
 if ($LASTEXITCODE -ne 0) { Stop-GoblinsInstall $LASTEXITCODE }
 }

@@ -67,7 +67,7 @@ LEGACY_DESIGN_SHA256 = (
     "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
 )
 ESSENTIALS = {
-    "goblins": ["afk", "goblins-design"],
+    "goblins": ["afk"],
     "pocock": [
         "ask-matt",
         "grilling",
@@ -252,16 +252,17 @@ def read_package(root, *, allow_legacy=False):
     return files
 
 
-def companions(bundle, root=ROOT):
+def companions(bundle, root=ROOT, *, has_design=False):
     sources = {}
-    for group in (ESSENTIALS, EXTRAS) if bundle == "all" else (ESSENTIALS,):
-        for collection, names in group.items():
-            for name in names:
-                sources[name] = root / "companions" / collection / name / "SKILL.md"
-        if group is ESSENTIALS:
-            # Keep the design slot last in essentials for the archive and preview.
-            sources["goblins-design"] = sources.pop("goblins-design")
-    return sources if bundle != "core" else {}
+    if bundle != "core":
+        for group in (ESSENTIALS, EXTRAS) if bundle == "all" else (ESSENTIALS,):
+            for collection, names in group.items():
+                for name in names:
+                    sources[name] = root / "companions" / collection / name / "SKILL.md"
+    if has_design:
+        # No bundle includes the design checklist. Only --with or the receipt adds it.
+        sources["goblins-design"] = root / "companions/goblins" / DESIGN_FILE
+    return sources
 
 
 def inside_example(text):
@@ -653,14 +654,6 @@ def is_unchanged_design(name, content, entry):
     ) and sha256(content).hexdigest() == entry["digest"]
 
 
-def has_recorded_design(home, folder, records):
-    # A deleted design skill is declined, including one deleted before its replacement.
-    for file in (DESIGN_FILE, LEGACY_DESIGN):
-        if f"{folder}/{file}" in records:
-            return checked_path(home, home / folder / file) is not None
-    return False
-
-
 def skill_locations(aliases, file):
     return ", ".join(
         "shared skills" if agent == "codex" else "Claude Code"
@@ -677,12 +670,14 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
     if args.uninstall:
         requested = {home / key: key.split("/", 2)[2] for key in records}
     else:
-        managed = {
-            alias.replace(LEGACY_DESIGN, DESIGN_FILE)
-            for entry in records.values()
-            for alias in entry["aliases"]
-        }
+        managed = {alias for entry in records.values() for alias in entry["aliases"]}
         bundles, fresh = select_scope(home, args, managed, custom_claude, shared)
+
+        def has_design(agent):
+            return (
+                bool(args.design) or f"{PROVIDERS[agent][0]}/{DESIGN_FILE}" in managed
+            )
+
         current = read_package(ROOT)
         old = read_package(args.previous, allow_legacy=True) if args.previous else {}
         if args.rollback:
@@ -706,8 +701,10 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
             raise ValueError("Check the release version in goblins/SKILL.md.")
         sources = {f"goblins/{name}": value for name, value in current.items()}
         selected = {}
-        for bundle in set(bundles.values()):
-            selected.update(companions(bundle, args.rollback or ROOT))
+        for agent, bundle in bundles.items():
+            selected.update(
+                companions(bundle, args.rollback or ROOT, has_design=has_design(agent))
+            )
         if (
             "goblins-design" in selected
             and "rea-design" in shared
@@ -765,7 +762,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                     file = f"goblins/{name}"
                     requested[home / folder / file] = file
             is_implicit = not args.bundle and agent not in fresh
-            for name in companions(bundle):
+            for name in companions(bundle, has_design=has_design(agent)):
                 file = f"{name}/SKILL.md"
                 path = home / folder / file
                 if (
@@ -781,18 +778,17 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 link = shared.get(name) or unmanaged_links.get(name)
                 if link and link[0] != agent:
                     continue
+                # A design skill kept only by its receipt stays deleted once deleted.
+                is_kept_design = file == DESIGN_FILE and not (
+                    args.design or args.rollback
+                )
                 if (
                     file != AFK_FILE
                     and not args.verify
                     and (
                         name in unmanaged_links
-                        or (
-                            is_implicit
-                            and not (
-                                file == DESIGN_FILE
-                                and has_recorded_design(home, folder, records)
-                            )
-                        )
+                        or (is_implicit and file != DESIGN_FILE)
+                        or is_kept_design
                     )
                 ):
                     if not checked_path(home, path):
@@ -1256,7 +1252,7 @@ def install(home, args):
     known = (
         {LEGACY_DESIGN}
         | {f"goblins/{name}" for name in CORE_FILES}
-        | {f"{name}/SKILL.md" for name in companions("all")}
+        | {f"{name}/SKILL.md" for name in companions("all", has_design=True)}
     )
     permitted = {
         f"{folder}/{file}" for folder, _ in PROVIDERS.values() for file in known
@@ -1452,6 +1448,12 @@ def main():
     )
     parser.add_argument("--agent", choices=PROVIDER_TOOLS, nargs="+")
     parser.add_argument("--bundle", choices=("core", "essentials", "all"))
+    parser.add_argument(
+        "--with",
+        choices=("goblins-design",),
+        dest="design",
+        help="Also install the optional design checklist",
+    )
     parser.add_argument("--details", action="store_true", help="List tools and files")
     parser.add_argument(
         "--preview",
@@ -1486,7 +1488,7 @@ def main():
     elif args.preview:
         parser.error("Use --preview with install or update.")
     elif args.uninstall:
-        if args.agent or args.bundle or args.previous:
+        if args.agent or args.bundle or args.design or args.previous:
             parser.error(
                 "Removal uses the recorded installation. Omit provider and setup options."
             )

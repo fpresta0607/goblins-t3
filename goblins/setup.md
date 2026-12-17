@@ -68,7 +68,8 @@ The public core at `ce0580ef601e` lacks an installer and companions.
 If only core is present, offer an explicit manual core-only choice or a verified local release and wait for that choice.
 If a full package is incomplete, stop before writes.
 
-From the verified extracted release, `python -B install.py install` offers Goblins and 45 companions to detected providers or updates the recorded selection.
+From the verified extracted release, `python -B install.py install` offers Goblins and 44 companions to detected providers or updates the recorded selection.
+Add `--with goblins-design` only when the owner asks for the optional design checklist.
 The older `python -B install.py update` command still works.
 Preview the requested providers with `--preview --details`, adding `--bundle all` for the full bundle.
 Preserve skipped profiles, custom companions and local edits, show conflicts and obtain approval before applying.

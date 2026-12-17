@@ -10,8 +10,9 @@ if [[ ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
     fi
 fi
 if [[ $# == 0 ]]; then set -- install; fi
-if [[ $# != 1 || ($1 != install && $1 != update && $1 != preview) ]]; then
-    echo 'Usage: bash install.sh install|update|preview' >&2
+if [[ ($1 != install && $1 != update && $1 != preview)
+    || ($# != 1 && ($# != 3 || $2 != --with || $3 != goblins-design)) ]]; then
+    echo 'Usage: bash install.sh install|update|preview [--with goblins-design]' >&2
     exit 2
 fi
 for python in python3 python; do
@@ -99,11 +100,11 @@ with tempfile.TemporaryDirectory() as folder:
         sys.exit('Cannot extract Goblins - check disk space and retry (Nothing installed).')
     args = ['install', '--preview'] if sys.argv[1] == 'preview' else [sys.argv[1]]
     result = subprocess.run(
-        [sys.executable, '-I', '-B', 'install.py', *args],
+        [sys.executable, '-I', '-B', 'install.py', *args, *sys.argv[2:]],
         cwd=Path(folder) / release, check=False,
     )
     sys.exit(result.returncode)
 PY
 )
-exec "$python" -I -B -c "$program" "$1"
+exec "$python" -I -B -c "$program" "$@"
 }

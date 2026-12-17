@@ -50,7 +50,7 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
 HELPERS = {
     "goblins/fill_status.py",
     "goblins/github_pulls.py",
@@ -60,7 +60,6 @@ HELPERS = {
 AFK = "afk/SKILL.md"
 DESIGN = "goblins-design/SKILL.md"
 OLD_DESIGN = "rea-design/SKILL.md"
-KEEP_DESIGN = "Keep rea-design and add goblins-design in shared skills, Claude Code.\n"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
 INSTRUCTIONS = (
@@ -175,6 +174,8 @@ class PublicCommandTests(unittest.TestCase):
                     "/SKILL.md"
                 ):
                     cls.skills["/".join(name.split("/")[-2:])] = archive.read(name)
+        # The release ships the design checklist, but only --with installs it.
+        del cls.skills[DESIGN]
 
         script = "install.ps1" if os.name == "nt" else "install.sh"
         source = (ROOT / script).read_text(encoding="utf-8")
@@ -396,7 +397,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             {
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
-                for name in self.skills
+                for name in (*self.skills, *((DESIGN,) if previous else ()))
                 if not previous or name != AFK
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (
@@ -436,7 +437,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.custom[existing] = existing.read_bytes()
         folders = self.missing_folders(linked_skills, previous=True)
         for folder in (self.shared, self.claude):
-            for name, content in (self.skills | PREVIOUS).items():
+            for name, content in (self.skills | PREVIOUS | {DESIGN: b""}).items():
                 if name in HELPERS or name == AFK:
                     continue
                 if name == DESIGN:
@@ -543,10 +544,8 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         has_custom = scenario not in ("managed", "custom Claude")
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
-        expected = KEEP_DESIGN + (
-            "Kept 4 custom companion files.\n" if has_custom else COMPANIONS
-        )
-        count = 20
+        expected = COMPANIONS if has_custom else ""
+        count = 18
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -572,17 +571,13 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.environment["CLAUDE_CONFIG_DIR"] = str(custom)
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
-            expected = (
-                SKIPPED_CLAUDE
-                + "Keep rea-design and add goblins-design in shared skills.\n"
-                "Kept 1 custom companion file.\n"
-            )
-            count = 10
+            expected = SKIPPED_CLAUDE
+            count = 9
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
             if not (should_skip_claude and folder == self.claude):
-                for name in (AFK, DESIGN):
+                for name in (AFK,):
                     state["folders"].append(
                         (folder / name).parent.relative_to(self.home).as_posix()
                     )
@@ -637,22 +632,16 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(12 skill files and a private receipt).\n"
+            "(10 skill files and a private receipt).\n"
         )
         self.run_pipeline(
-            KEEP_DESIGN
-            + "Kept 18 custom companion files.\n"
-            + update
-            + PROMPT
-            + VERIFIED
-            + PRESERVED
-            + NEXT_STEP,
+            kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
             answer="yes\n",
         )
 
         installed = self.snapshot(self.profile)
         added = {self.shared / name for name in HELPERS}
-        for root, name in product((self.shared, self.claude), (AFK, DESIGN)):
+        for root, name in product((self.shared, self.claude), (AFK,)):
             path = root / name
             added.update((path.parent, path))
             self.assertEqual(installed[path][-1], self.skills[name])
@@ -776,7 +765,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 57)
+        self.assertEqual(len(self.skills), 56)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")

@@ -20,7 +20,10 @@ FILES = (
     "companions/pocock/CATALOG.md",
     "companions/tstack/LICENSE",
     "companions/tstack/CATALOG.md",
-    *(path.relative_to(ROOT).as_posix() for path in companions("all").values()),
+    *(
+        path.relative_to(ROOT).as_posix()
+        for path in companions("all", has_design=True).values()
+    ),
 )
 
 

@@ -523,7 +523,9 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(routing, r"(?is)skill-only.*explicit.*other threads")
 
     def test_core_keeps_provider_specific_steps_optional(self):
-        optional = "|".join(re.escape(name) for name in install.companions("all"))
+        optional = "|".join(
+            re.escape(name) for name in install.companions("all", has_design=True)
+        )
         dependency = re.compile(
             rf"`(?:{optional}|request_user_input_async|AskUserQuestion|dataviz)`"
             r"|\b(?:haiku|sonnet|opus|gpt-\d|gemini-\d)\b",
@@ -2723,21 +2725,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_bundles_install_repeat_and_remove_offline(self):
-        for option in ("essentials", "all"):
+        for option, has_design in (
+            ("essentials", False),
+            ("all", False),
+            ("essentials", True),
+        ):
             args = ["--agent", "codex", "claude-code"]
             if option == "all":
                 args.extend(["--bundle", option])
+            if has_design:
+                args.extend(["--with", "goblins-design"])
             self.run_install(*args)
             self.run_install(*args, "--verify", expected_status=1)
             self.assertFalse(any(self.home.rglob("SKILL.md")))
             self.run_install(*args, "--apply")
             self.run_install(*args, "--verify")
-            expected = {"goblins", *install.companions(option)}
-            self.assertTrue(
-                {"afk", "ask-matt", "full-stop", "goblins-design"} <= expected
-            )
+            selected = install.companions(option, has_design=has_design)
+            expected = {"goblins", *selected}
+            self.assertTrue({"afk", "ask-matt", "full-stop"} <= expected)
+            self.assertEqual("goblins-design" in expected, has_design)
             self.assertNotIn("rea-design", expected)
-            self.assertEqual(list(install.companions(option))[17], "goblins-design")
             for provider in (".agents", ".claude"):
                 root = self.home / provider / "skills"
                 for skill in sorted(expected):
@@ -2757,7 +2764,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(
                     {p.parent.name for p in root.glob("*/SKILL.md")}, expected
                 )
-                for name, source in install.companions(option).items():
+                for name, source in selected.items():
                     self.assertEqual(
                         (root / name / "SKILL.md").read_bytes(),
                         (self.package / source.relative_to(ROOT)).read_bytes(),

@@ -24,7 +24,8 @@ Use the verified **0.2.6** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-The same command offers Goblins, 45 companion skills, an icon, a status template and three helpers on a fresh install or updates your existing selection.
+The same command offers Goblins, 44 companion skills, an icon, a status template and three helpers on a fresh install or updates your existing selection.
+The [design checklist](#optional-design-checklist) is optional and installs only when you ask for it.
 
 ```sh
 python -B install.py install
@@ -174,7 +175,7 @@ Run “Set up Goblins” as a read-only preview and report missing steps.
 Leave user instructions, chats, settings, permissions and schedules alone.
 ```
 
-This requests all 46 skills and leaves routing for a separate decision in T3.
+This requests all 45 skills, leaves out the optional design checklist and leaves routing for a separate decision in T3.
 
 In the project, ask **“Which machines can take this project's next independent task, and what evidence is missing?”** for a read-only placement preview.
 
@@ -321,7 +322,7 @@ The feature changes no permissions, budgets or schedules.
 Ask **“Sketch two ways to present the evidence for a design decision. Compare phone and desktop layouts. Keep the result local.”**
 
 1. Start with the project's design rules.
-   [Goblins design](companions/goblins/goblins-design/SKILL.md) uses the existing guide and keeps approved decisions there.
+   If you installed the optional [design checklist](#optional-design-checklist), it uses the existing guide and keeps approved decisions there.
    If none exists, Goblins asks before creating a single `DESIGN.md`.
 2. Compare each mock with a real, authorized reference side by side at the same phone and desktop widths.
    Use fictional data and realistic labels.
@@ -382,17 +383,14 @@ File checks cannot confirm sign-in, tool access or discovery in a running sessio
 ### Choose the scope once
 
 The **core** option installs Goblins with its routing template, icon, status template and helpers.
-The advanced commands below default to **essentials**, with Goblins and 18 companions.
+The advanced commands below default to **essentials**, with Goblins and 17 companions.
 
 - The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#away-mode) in Goblins.
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
-- [Goblins design](companions/goblins/goblins-design/SKILL.md) covers app screens, dashboards and websites.
-  It runs no hooks and requires no separate runtime.
-  Using the optional Dembrandt tool requires your permission.
 
-Choose `--bundle all` for 46 skills, or `--bundle core` to skip companions.
-All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, Goblins design, AFK and Goblins.
+Choose `--bundle all` for 45 skills, or `--bundle core` to skip companions.
+All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, AFK and Goblins.
 The catalogs identify the six Pocock omissions, optional prerequisites and excluded provider metadata and scripts.
 Both upstream collections use the MIT license.
 These are fixed local selections, with no downloads or automatic upstream updates.
@@ -400,6 +398,26 @@ Choosing a smaller bundle on a later run leaves the other installed skills alone
 No setting, permission or workflow is implied by installing a skill.
 A provider, access to the relevant project, and the actual T3 tools for a particular operation are separate prerequisites.
 Use `python -B install.py install --preview --details` to list tools and planned skill changes without prompts or writes.
+
+### Optional design checklist
+
+[Goblins design](companions/goblins/goblins-design/SKILL.md) is optional, and no bundle includes it.
+It is a checklist for catching layout, data and accessibility mistakes in app screens, dashboards and websites.
+It does not make designs look better.
+In a blind trial of 12 pairs of small screens matched to a reference, reviewers found no measurable difference.
+It runs no hooks and requires no separate runtime.
+Using the optional Dembrandt tool requires your permission.
+
+Add `--with goblins-design` to an install, update, preview or rollback command to include it.
+
+```sh
+python -B install.py install --with goblins-design
+```
+
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/install.sh | bash -s -- install --with goblins-design`.
+Once it is installed, updates keep it current without the option.
+If you delete it, updates leave it out until you add the option again.
 
 ### Preview and install
 
@@ -495,9 +513,10 @@ If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to 
 Run the [install command](README.md#install) again for a managed upgrade.
 The previous public update syntax still works, including `python -B install.py update` from the extracted 0.2.6 folder.
 A download URL that names an older release still downloads that version.
-Goblins design replaces the old `rea-design` companion only when the installer can verify its unchanged, managed copy.
+Updates leave the old `rea-design` companion in place.
+With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
 Your edits and personal copies stay in place.
-If you deleted the design skill, updates leave it out until you choose a bundle again, for example with `--bundle essentials`.
+If you deleted the design skill, updates leave it out until you add `--with goblins-design` again.
 If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
 It keeps your other selections, including any companions you skipped.
 Core-only installations stay core-only.
@@ -514,7 +533,7 @@ Never pass an edited installation as the trusted previous release.
 
 For rollback to [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
 Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.2.6 folder.
-Match the original provider and bundle selection, then append `--apply` after approval.
+Match the original provider and bundle selection, adding `--with goblins-design` if you installed the design checklist, then append `--apply` after approval.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
