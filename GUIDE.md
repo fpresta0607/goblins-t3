@@ -104,8 +104,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   A read-only check calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
   Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
   Cleanup never removes the only copy of uncommitted files, a branch or a commit that is not on GitHub, or a copy whose work is not proven live, and it shows its list before removing anything.
-- If you say yes at setup, work is [pushed as a branch](#work-branches-and-the-merge-train) whenever a helper stops and at the end of the day, after a check for secrets, with no pull request or CI until its merge train.
-  The train merges the real branches with merge commits, tests them together once, halves on a repeat failure and lands only the tested combination with your yes.
+- If you say yes at setup, a helper pushes its work [as a branch](#work-branches-and-the-merge-train) whenever it stops, after checking every commit for secrets, with no pull request or CI until its merge train.
+  The train merges the pushed branches as they are with merge commits, tests them together once in one pull request, halves on a repeat failure and lands only the tested combination, each landing with your yes.
   The “built, not live” check counts a branch whose tip is exactly a merged pull request's head as live and lists pushed branches on no train.
 - Removal finishes even when a program holds a skill folder open, then names what is left to delete.
 - The two demo screenshots the README no longer shows are gone from the package.
@@ -975,14 +975,18 @@ Work waiting on someone outside comes back to you the same day and every day unt
 
 ### Work branches and the merge train
 
-If you say yes at setup, helpers push their work to GitHub as a branch whenever they stop and at the end of the day, so finished work never sits only on one PC.
-Before each push they check for keys, credentials and private notes, and in a public repository also client names and private paths.
-A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys or starts a preview without your yes.
-Helpers share one list of open picks and branches per project: each reads it before starting and leaves one comment when stopping, and only the manager edits it.
+Helpers push their work to GitHub only if you say yes at setup.
+Each helper then pushes its own branch, named `work/<topic>`, whenever it stops, finished or not, so finished work never sits only on one PC.
+Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths.
+Work branches are never force-pushed.
+A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys.
+With your yes it turns off deploy previews for `work/*` and `ceo/train-*`, or names the preview to you as a blocker.
+Helpers share one GitHub issue per project listing open picks and branches, which the manager creates after your yes: each helper reads it before starting and leaves one comment when stopping, and only the manager edits it.
 
-Reviewed work lands on a merge train, as in the first Goblins: the real branches are merged onto `ceo/train-<date>-<time>` with merge commits, never copied or squashed, and one pull request tests them together once.
-A failed run is tried once more, then the train is halved until the breaking branch is found, and only the exact tested combination lands, with your yes.
-Before every release, every branch that is not merged has an entry on the list or a note saying where it landed.
+Reviewed work lands on a merge train, as in the first Goblins: the pushed branches are merged as they are onto the default branch's tip on `ceo/train-<date>-<time>` with merge commits, never rebased, copied or squashed.
+One pull request tests them together once, even a lone branch, and a branch that conflicts waits for the next train after its helper merges the default branch into it.
+A failed run is tried once more, then the train is halved until the breaking branch is found, and every landing, each passing half included, needs your yes and waits while the default branch is deploying.
+Before every release, every branch that is not merged, also one pushed from another machine, has an entry on the list or a note saying where it landed.
 
 ### Clean up finished work
 
