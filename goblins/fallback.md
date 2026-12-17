@@ -137,7 +137,8 @@ End the report with one line: freed, skipped and why, such as “Cleanup: freed 
 ### Built, not live
 
 `python -B "<installed skill>/fallback.py" unshipped <project folder>` changes nothing and lists local branches whose changes are in neither the default branch nor an open pull request, with their age and whether they exist only on this machine, and work copies with uncommitted files or commits on no branch.
-It compares content, so squashed or rebuilt work counts as live, reads pull requests with the GitHub CLI and says when it could not.
+A branch whose merged pull request has its merge commit on the default branch counts as live, and other branches are compared by content, so squashed or rebuilt work counts as live too.
+It reads pull requests with the GitHub CLI and says when it could not, and names each pushed branch on no train.
 Report what it lists as “built, not live”, never as done, and keep every one of them until it is live or the owner drops it.
 
 ### What stays and for how long

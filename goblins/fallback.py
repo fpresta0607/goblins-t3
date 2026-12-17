@@ -1063,25 +1063,42 @@ def _added_lines(repo, base, branch):
     ]
 
 
-def _open_pull_requests(repo):
-    """Open pull requests from the GitHub CLI, or None when it cannot say."""
+def _pull_requests(repo):
+    """Open and merged pull requests from the GitHub CLI, or None when it cannot say."""
     gh = shutil.which("gh")
     if not gh:
         return None
-    try:
-        listed = subprocess.run(
-            [gh, "pr", "list", "--state", "open", "--limit", "1000"]
-            + ["--json", "number,headRefName,headRefOid"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT,
-            check=False,
-            env=_git_environment(),
-        )
-        return json.loads(listed.stdout) if listed.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-        return None
+    found = {}
+    for state, fields in (
+        ("open", "number,headRefName,headRefOid"),
+        ("merged", "number,headRefName,headRefOid,mergeCommit"),
+    ):
+        try:
+            listed = subprocess.run(
+                [gh, "pr", "list", "--state", state, "--limit", "1000"]
+                + ["--json", fields],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                timeout=TIMEOUT,
+                check=False,
+                env=_git_environment(),
+            )
+            if listed.returncode:
+                return None
+            found[state] = json.loads(listed.stdout)
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            return None
+    return found
+
+
+def _contains(repo, ancestor, descendant):
+    return (
+        bool(descendant)
+        and not _git(
+            repo, "merge-base", "--is-ancestor", ancestor, descendant
+        ).returncode
+    )
 
 
 def _loose_files(copy):
@@ -1101,9 +1118,9 @@ def _loose_files(copy):
 def unshipped(repo):
     """Work built on this machine that is in neither the default branch nor a PR."""
     default = _default_branch(repo)
-    pulls = _open_pull_requests(repo)
-    in_pulls = {pull.get("headRefName") for pull in pulls or []}
-    in_pulls |= {pull.get("headRefOid") for pull in pulls or []}
+    pulls = _pull_requests(repo)
+    opened = (pulls or {}).get("open", [])
+    merged = (pulls or {}).get("merged", [])
     live = None
     branches = []
     listed = _plumb(
@@ -1114,27 +1131,53 @@ def unshipped(repo):
     )
     for row in listed.splitlines():
         name, tip, when = row.split("\0")
-        if name in in_pulls or tip in in_pulls:
+        # In an open pull request, or riding a train whose pull request holds it.
+        if any(
+            name == pull.get("headRefName")
+            or _contains(repo, tip, pull.get("headRefOid"))
+            for pull in opened
+        ):
             continue
-        if not _git(repo, "merge-base", "--is-ancestor", tip, default).returncode:
+        if _contains(repo, tip, default):
             continue
-        base = _git(repo, "merge-base", tip, default).stdout.strip()
-        added = _added_lines(repo, base or EMPTY_TREE, tip)
-        if live is None:
-            live = _live_lines(repo, default)
-        missing = [line for line in added if line not in live]
-        if not missing:
-            continue
-        only_here = _plumb(repo, "rev-list", "--count", tip, "--not", "--remotes")
+        reason = None
+        landed = [
+            pull["mergeCommit"]["oid"]
+            for pull in merged
+            if pull.get("headRefName") == name
+            and pull.get("headRefOid") == tip
+            and (pull.get("mergeCommit") or {}).get("oid")
+        ]
+        if landed:
+            # A merged pull request's merge commit says where the work went.
+            if any(_contains(repo, commit, default) for commit in landed):
+                continue
+            reason = "its merged pull request is not on the default branch"
+            added = missing = []
+        else:
+            base = _git(repo, "merge-base", tip, default).stdout.strip()
+            added = _added_lines(repo, base or EMPTY_TREE, tip)
+            if live is None:
+                live = _live_lines(repo, default)
+            missing = [line for line in added if line not in live]
+            if not missing:
+                continue
+        only_here = int(
+            _plumb(repo, "rev-list", "--count", tip, "--not", "--remotes").strip()
+        )
         branches.append(
             {
                 "branch": name,
                 "age_days": int(
                     (datetime.now(timezone.utc).timestamp() - int(when)) // 86400
                 ),
-                "only_here": int(only_here.strip()) > 0,
+                "only_here": only_here > 0,
+                "reason": reason
+                or ("only on this machine" if only_here else "pushed, on no train"),
                 "lines_not_live": len(missing),
-                "live_percent": round(100 * (len(added) - len(missing)) / len(added)),
+                "live_percent": round(100 * (len(added) - len(missing)) / len(added))
+                if added
+                else 0,
             }
         )
     copies = []

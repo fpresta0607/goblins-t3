@@ -18,7 +18,8 @@ Goblins does not intercept system dialogs or monitor conversations while agents 
 Work directly in the verified project thread without a required manager or inbox.
 Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
 Keep unrelated clients separate and approvals and sign-in at source.
-Stop local-only work before external writes.
+Push work branches only if the owner said yes at setup, and stop local-only work before any other external write.
+Merging, releases and deployments always ask.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
@@ -202,6 +203,30 @@ Review the list after release.
 Neither urgency nor adding an item grants permission to publish.
 Before a release, compare everything the owner chose since the last release with what the release holds, using the “built, not live” check in `fallback.md`.
 The approval card lists each item that is “chosen, but not in it” with the reason, so nothing is left out unseen.
+
+## Work branches and the merge train
+
+With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its work as a branch whenever it stops and at the end of the day, finished or not.
+Before each push, check the files and commit messages for keys, credentials and private notes, and for a public repository also for client names and private paths, and push nothing until they are out.
+Open no pull request and start no CI for a work branch before its train.
+If a push would start a deployment preview, such as Vercel's, turn previews off for work branches with `git.deploymentEnabled` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
+A pushed branch not on the default branch is still “built, not live”.
+
+Every brief carries the address of the project's list of open picks and branches.
+A helper reads it before starting and leaves one comment when stopping, with its branch, last commit, what is done and not, and files others should know, and only the manager edits the list.
+In a public repository it holds no client names or private notes.
+
+The manager lands reviewed work with one merge train per project at a time, following the [code-goblins merge-train rules](https://github.com/fpresta0607/code-goblins/blob/main/docs/contract/delivery-merge-trains.md):
+
+1. Rebase each rider on the default branch, then merge the real branches in order onto `ceo/train-<date>-<time>`, each with a merge commit, and never cherry-pick, copy or squash, so git and GitHub know each one landed.
+2. Open one pull request for the train, listing what is on board and what is left behind with the reason, so CI tests the combination once, and let a lone rider land on its own run.
+3. Run failed checks again once, then halve the train until the breaking rider is found, and land every green half only after the same checks.
+4. With the owner's yes, land only the tested combination: recheck the exact head and base, the successful check identities and each rider's eligibility, then merge with a merge commit pinned by `--match-head-commit`.
+5. A policy or identity hold keeps the train's pull request open without starting CI again.
+6. If nothing lands, close the train's pull request with the reason, and delete the train branch only while its remote head still matches the recorded head.
+
+If work really has to be rebuilt, record “landed as <commit>” for the old branch the same day.
+Before every release, compare `git branch --no-merged origin/main` with the list, so every branch has an entry or a “landed as”.
 
 ## Verify the candidate
 

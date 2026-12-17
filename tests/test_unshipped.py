@@ -70,7 +70,9 @@ class UnshippedTests(unittest.TestCase):
         )
         git(self.repo, "push", "-q", "-u", "origin", "main")
         git(self.repo, "remote", "set-head", "origin", "main")
-        pulls = mock.patch.object(fallback, "_open_pull_requests", return_value=[])
+        pulls = mock.patch.object(
+            fallback, "_pull_requests", return_value={"open": [], "merged": []}
+        )
         self.pulls = pulls.start()
         self.addCleanup(pulls.stop)
 
@@ -118,9 +120,10 @@ class UnshippedTests(unittest.TestCase):
 
     def test_work_in_an_open_pull_request_is_not_listed(self):
         self.branch("feature/opening-hours", {"hours.ts": FEATURE})
-        self.pulls.return_value = [
-            {"number": 7, "headRefName": "feature/opening-hours"}
-        ]
+        self.pulls.return_value = {
+            "open": [{"number": 7, "headRefName": "feature/opening-hours"}],
+            "merged": [],
+        }
 
         result = fallback.unshipped(self.repo)
 
@@ -179,6 +182,75 @@ class UnshippedTests(unittest.TestCase):
         self.assertEqual(git(self.repo, "for-each-ref"), refs)
         self.assertEqual(git(self.repo, "status", "--porcelain"), status)
 
+    def test_a_merged_pull_request_counts_when_its_merge_commit_is_on_main(self):
+        self.branch("feature/rebuilt", {"rebuilt.ts": FEATURE})
+        tip = git(self.repo, "rev-parse", "feature/rebuilt")
+        (self.repo / "rebuilt.ts").write_text(
+            "export const reworded = 'rebuilt';\n", encoding="utf-8"
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "Merge pull request #3 as rebuilt")
+        git(self.repo, "push", "-q", "origin", "main")
+        merge = git(self.repo, "rev-parse", "main")
+        merged = {
+            "headRefName": "feature/rebuilt",
+            "headRefOid": tip,
+            "mergeCommit": {"oid": merge},
+        }
+        self.pulls.return_value = {"open": [], "merged": [merged]}
+
+        self.assertEqual(fallback.unshipped(self.repo)["branches"], [])
+
+    def test_a_merged_pull_request_whose_merge_commit_is_not_on_main_is_listed(self):
+        self.branch("feature/elsewhere", {"elsewhere.ts": FEATURE})
+        tip = git(self.repo, "rev-parse", "feature/elsewhere")
+        self.branch(
+            "release/old", {"old.ts": "export const oldRelease = 'not main';\n"}
+        )
+        other = git(self.repo, "rev-parse", "release/old")
+        merged = {
+            "headRefName": "feature/elsewhere",
+            "headRefOid": tip,
+            "mergeCommit": {"oid": other},
+        }
+        self.pulls.return_value = {"open": [], "merged": [merged]}
+
+        branches = self.listed(fallback.unshipped(self.repo))
+
+        self.assertEqual(
+            branches["feature/elsewhere"]["reason"],
+            "its merged pull request is not on the default branch",
+        )
+
+    def test_pushed_branches_on_no_train_are_listed_and_riders_are_not(self):
+        self.branch(
+            "feature/pushed",
+            {"pushed.ts": "export const pushedFeature = 'ready to ship';\n"},
+        )
+        self.branch(
+            "feature/rider",
+            {"rider.ts": "export const riderFeature = 'on the train';\n"},
+        )
+        self.branch(
+            "feature/local", {"local.ts": "export const localFeature = 'only here';\n"}
+        )
+        git(self.repo, "push", "-q", "origin", "feature/pushed", "feature/rider")
+        git(self.repo, "checkout", "-q", "-b", "ceo/train-20261217-1200", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-edit", "feature/rider")
+        train = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        self.pulls.return_value = {
+            "open": [{"headRefName": "ceo/train-20261217-1200", "headRefOid": train}],
+            "merged": [],
+        }
+
+        branches = self.listed(fallback.unshipped(self.repo))
+
+        self.assertEqual(branches["feature/pushed"]["reason"], "pushed, on no train")
+        self.assertEqual(branches["feature/local"]["reason"], "only on this machine")
+        self.assertNotIn("feature/rider", branches)
+        self.assertNotIn("ceo/train-20261217-1200", branches)
+
 
 class UnshippedPolicyTests(unittest.TestCase):
     def read(self, name):
@@ -194,6 +266,34 @@ class UnshippedPolicyTests(unittest.TestCase):
             schedules, r"(?s)fallback\.py unshipped.*one line per project.*oldest"
         )
         self.assertRegex(schedules, r"(?s)built, not live.*none, no line")
+
+    def test_work_branches_are_pushed_only_after_a_yes_and_land_by_train(self):
+        setup = self.read("setup.md")
+        self.assertRegex(setup, r"`push_work_branches`.*off until the owner says yes")
+        skill = self.read("SKILL.md")
+        self.assertNotIn("Stop local-only work before external writes.", skill)
+        self.assertRegex(skill, r"Push work branches only if the owner said yes")
+        self.assertRegex(skill, r"Merging, releases and deployments always ask")
+        train = skill.split("## Work branches and the merge train")[1].split("\n## ")[0]
+        for rule in (
+            r"keys, credentials and private notes",
+            r"client names and private paths",
+            r"no pull request and start no CI",
+            r"`git\.deploymentEnabled`",
+            r"never push to a branch that deploys",
+            r"`ceo/train-<date>-<time>`",
+            r"never cherry-pick, copy or squash",
+            r"one pull request",
+            r"once.*halve",
+            r"`--match-head-commit`",
+            r"hold keeps the train's pull request open",
+            r"close.*with the reason",
+            r"remote head still matches",
+            r"landed as <commit>",
+            r"`git branch --no-merged origin/main`",
+            r"only the manager edits the list",
+        ):
+            self.assertRegex(train, rule)
 
 
 if __name__ == "__main__":

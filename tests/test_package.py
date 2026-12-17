@@ -2203,7 +2203,11 @@ class PackageTests(unittest.TestCase):
 
     def test_local_only_work_and_public_issues_stay_private(self):
         entry = SKILL.read_text("utf-8")
-        self.assertIn("\nStop local-only work before external writes.\n", entry)
+        self.assertIn(
+            "\nPush work branches only if the owner said yes at setup, and stop local-only"
+            " work before any other external write.\n",
+            entry,
+        )
         clean = next(
             line for line in entry.splitlines() if line.startswith("| Private detail")
         )

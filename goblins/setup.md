@@ -13,6 +13,7 @@ Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by def
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
+Ask once whether managers may push work branches to GitHub, saved as `push_work_branches` there, which stays off until the owner says yes, while merging, releases and deployments always ask.
 Ask once whether Goblins may check the owner's other skills that come from GitHub each week, saved as `skill_updates` there, which stays off until the owner says yes, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
 Confirm the scope in the private inbox and recheck it on use, including later restrictions or revocation.
@@ -208,7 +209,7 @@ Report the backup path, conflicts and any failure.
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
    Check the thread menu for guest sharing without creating a link and check any checker separately.
-   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup` choice approved above.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup`, `skill_updates` and `push_work_branches` choices approved above.
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.
