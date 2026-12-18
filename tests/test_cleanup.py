@@ -714,24 +714,46 @@ class LeftoverTests(unittest.TestCase):
                 self.assertEqual(self.branches()[f"work/{name}"], state)
 
     def test_a_detached_copy_stays_unless_its_work_is_live(self):
-        for name, pushed_to, state, reason in (
+        for name, pushed_to, pulls, state, reason in (
             (
                 "detached",
                 "work/detached",
+                "none",
                 "kept",
                 "no branch here holds it and its work is not live",
             ),
-            ("landed", "main", "removed", None),
+            (
+                "reviewed",
+                "work/reviewed",
+                "open",
+                "kept",
+                "no branch here holds it and its work is in a pull request",
+            ),
+            (
+                "unread",
+                "work/unread",
+                None,
+                "kept",
+                "no branch here holds it and it is unclear whether its work is live",
+            ),
+            ("landed", "main", "none", "removed", None),
         ):
             with self.subTest(name=name):
                 copy = self.add_copy(name)
                 (copy / "app.txt").write_text(f"{name} change\n", encoding="utf-8")
                 git(copy, "commit", "-q", "-am", f"work on {name}")
                 git(copy, "push", "-q", "origin", f"HEAD:refs/heads/{pushed_to}")
+                head = git(copy, "rev-parse", "HEAD").strip()
+                found = {
+                    "none": {"open": [], "merged": []},
+                    "open": {
+                        "open": [{"headRefOid": head, "baseRefName": "main"}],
+                        "merged": [],
+                    },
+                    None: None,
+                }[pulls]
 
-                with mock.patch.object(
-                    fallback, "_pull_requests", return_value={"open": [], "merged": []}
-                ):
+                with mock.patch.object(fallback, "_pull_requests", return_value=found):
                     entry = self.remove_one(copy)
 
                 self.assertEqual((entry["state"], entry["reason"]), (state, reason))
@@ -1127,7 +1149,12 @@ class CleanupPolicyTests(unittest.TestCase):
                     text, r"(?i)removing (them|those folders) comes in a later release"
                 )
         self.assertRegex(
-            self.read("schedules.md"), r"With none on a machine, add no line"
+            self.read("schedules.md"), r"With none on a machine, add no line for it\.\n"
+        )
+        self.assertRegex(
+            self.read("schedules.md"),
+            r"one line per machine where helpers ran[^\n]*removing them comes in a"
+            r" later release",
         )
 
     def test_daily_briefing_reports_finished_copies_in_one_line(self):
