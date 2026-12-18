@@ -98,7 +98,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
   Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
 - If you say yes in setup, the daily briefing checks your [other GitHub skills](#keep-your-other-skills-up-to-date) once a week and asks with one card when they changed.
-  An update is recommended only when every change is plain text in the body of a Markdown file that already existed, and anything else is left to you to look at.
+  An update is recommended only when it only adds plain text to the body of a Markdown file that already existed, and the card then shows every added line for you to read.
+  Anything else, including any removed or edited line, is left to you to look at.
   An update installs exactly the checked commit after a backup, keeps your local edits and restores the old version if it fails.
 - Work [built but not live](#work-built-but-not-live) stays in sight.
   A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
@@ -599,16 +600,18 @@ When nothing changed, the briefing adds no line.
 
 Otherwise you get one card with how many changed, their names, one line each on what is new and a safety result.
 The safety check treats the changes and commit messages as untrusted text.
-It recommends an update only when every change is plain text added or changed in the body of a Markdown file that already existed, and the source's owner is confirmed unchanged.
-Plain text means ordinary printable characters with no hidden or control characters, and no link, web address, bare domain, HTML, comment, code or reference definition.
-Anything else comes back as “look at it yourself”, without the check judging it: any change to the skill's header, which is compared byte for byte, a deleted or renamed file, a new file, a removed line with a rule or with never, always, ask, approve or confirm, a script or other file that is not Markdown, a link target, a mode change, or anything it cannot check, such as an owner it cannot confirm.
-Its word flags, for scripts, network calls, credentials, hidden or skipped steps and other agents, are hints shown on the card.
+It recommends an update only when the change only adds plain text to the body of a Markdown file that already existed, and the source's owner is confirmed unchanged.
+“Recommended” does not mean the text is harmless: it means only new text was added, shown here: read it, and the card shows every added line in full.
+Plain text means ordinary printable characters with no hidden or control characters, and no link, web address or bare domain, including one in another script, with an ideographic full stop, with “dot” spelled out or with a host and port, and no HTML, comment, code or reference definition.
+Anything else comes back as “look at it yourself”, without the check judging it: any removed or edited line, any change to a skill's header, also in a subfolder, which is compared byte for byte, a deleted or renamed file, a new file, a script or other file that is not Markdown, a link target, a mode change, or anything it cannot check, such as an owner it cannot confirm.
+Its word flags, for scripts, network calls, credentials, hidden or skipped steps, a removed line with a rule or with never, always, ask, approve or confirm, and other agents, are hints shown on the card.
 You can still choose any skill.
 
 Nothing is updated until you say yes.
 Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
 It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
-If the update is cut off, for example by a restart, the next check checks the backup and puts back only that skill and its own lock entry first.
+If the update is cut off, for example by a restart, the next check of that skills folder checks the backup and puts back only that skill and its own lock entry first.
+If you removed, edited or added to the skill since, it restores nothing and asks you to check by hand.
 Only one skill update or check runs at a time: if another update or check is running, it stops and says so.
 
 ### Remove from this machine

@@ -211,8 +211,14 @@ RULE_WORDS = re.compile(
     r"|rules?|forbid\w*|do not|don't)\b"
 )
 # Anything that can make text a link, an address or markup is left to the owner.
-LINK_LIKE = re.compile(r"(?i)[\[\]@]|://|\bwww\.|[a-z0-9-]\.[a-z]{2,}|\d\.\d+\.\d")
+# Dots include the ideographic ones, words any script, and "dot" spelled out.
+LINK_LIKE = re.compile(
+    r"(?i)[\[\]@]|://|\bwww\.|(?:[^\W_]|-)[.\u3002\uff0e\uff61][^\W\d_]{2,}"
+    r"|\d\.\d+\.\d|\bdot\b|[^\W\d_]:\d"
+)
 FENCE = re.compile(r"[ \t>]*(`{3,}|~{3,})")
+# Indented code, also inside block quotes.
+INDENTED = re.compile(r"\s*(>\s*)*( {4}|\t)")
 # Raw HTML blocks that run past a blank line, and what ends each.
 HTML_BLOCKS = (
     ("<!--", "-->"),
@@ -1748,12 +1754,22 @@ def _code_lines(lines):
             inside.add(index)
         else:
             is_raw = False
+    # A fence inside a list item or quote is not parsed: its whole block counts as code.
+    block = []
+    for index, line in enumerate([*lines, ""]):
+        if line.strip():
+            block.append(index)
+            continue
+        if any(re.search(r"`{3}|~{3}", lines[other]) for other in block):
+            inside.update(block)
+        block = []
     return inside
 
 
 def _body_flags(name, previous, text):
-    """Why changed lines are not plainly harmless prose, plus keyword hints."""
+    """Flags for a change that is more than added plain prose, and the added lines."""
     flags = []
+    is_skill = Path(name).name.lower() == "skill.md"
     old, new = _lines(previous), _lines(text)
     code = _code_lines(new)
     added, removed = [], []
@@ -1772,25 +1788,27 @@ def _body_flags(name, previous, text):
             flags.append(f"link or web address in {name}")
         if "<" in line or "<" in plain or re.search(r"&(#|\w+;)", plain):
             flags.append(f"HTML or angle bracket in {name}")
-        if (
-            index in code
-            or "`" in plain
-            or "~~~" in plain
-            or line.startswith(("\t", "    "))
-        ):
+        if index in code or "`" in plain or "~~~" in plain or INDENTED.match(line):
             flags.append(f"code in {name}")
-        if name == "SKILL.md" and line.strip() in ("---", "..."):
+        if is_skill and line.strip() in ("---", "..."):
             flags.append(f"header marker in {name}")
         flags += _warnings(line, name)
-        if name == "SKILL.md" and re.match(r"(?i)\s*source:", plain):
+        if is_skill and re.match(r"(?i)\s*source:", plain):
             flags.append(f"changes its source line in {name}")
+    if removed:
+        # Only added text can be shown in full, so any other change is the owner's.
+        flags.append(f"removes or changes a line in {name}")
     if any(RULE_WORDS.search(_plain(line)) for line in removed):
         flags.append(f"removes a safety step in {name}")
-    return flags
+    return flags, [new[index] for index in added]
 
 
 def _flags(clone, installed, current, subjects):
-    """Flag risky additions between two trees. The text itself is never followed."""
+    """Flag risky changes between two trees and list the added lines of each file.
+
+    The text itself is never followed.
+    """
+    added = {}
     flags = [
         flag for subject in subjects for flag in _warnings(subject, "a commit message")
     ]
@@ -1864,13 +1882,14 @@ def _flags(clone, installed, current, subjects):
         previous = b""
         if status != "A" and old in blobs:
             previous = blobs[old]
-        if name == "SKILL.md":
+        if Path(name).name.lower() == "skill.md":
             # Compared as raw bytes, so no way of writing a header can slip past.
             header = _header_bytes(blobs[new])
             if header is None or header != _header_bytes(previous):
                 flags.append(f"header change in {name}")
         previous_text = previous.decode("utf-8", "replace")
-        flags += _body_flags(name, previous_text, text)
+        body_flags, added[name] = _body_flags(name, previous_text, text)
+        flags += body_flags
         before = set(_lines(previous_text))
         flags += [
             f"new web address: {address}"
@@ -1879,7 +1898,7 @@ def _flags(clone, installed, current, subjects):
             for address in sorted(_addresses(line))
             if address not in known
         ]
-    return list(dict.fromkeys(flags))
+    return list(dict.fromkeys(flags)), added
 
 
 def _subject(clone, commit):
@@ -2000,18 +2019,18 @@ def _installed_tree(clone, source):
 
 
 def _check_skill(skill, folder, source, clone, owner):
-    """Fill in one skill's state, local edits and flags."""
+    """Fill in one skill's state, local edits and flags, and return the added lines."""
     head = clone and _git(clone, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     current = head and _git(
         clone, "rev-parse", "--verify", "--quiet", f"HEAD:{source['folder']}"
     )
     if not clone or head.returncode or current.returncode:
         skill["state"] = "source gone"
-        return
+        return {}
     installed = _installed_tree(clone, source)
     if installed is None or _git(clone, "cat-file", "-e", installed).returncode:
         skill["state"] = "installed version not found at the source"
-        return
+        return {}
     skill["local_edits"] = _local_edits(folder, _tree(clone, installed))
     skill["checked_commit"] = head.stdout.strip()
     skill["checked_tree"] = current.stdout.strip()
@@ -2021,12 +2040,14 @@ def _check_skill(skill, folder, source, clone, owner):
         skill["flags"].append(f"source moved to a new owner: {owner}")
     if skill["checked_tree"] == installed:
         skill["state"] = "unchanged"
-        return
+        return {}
     skill["state"] = "changed"
     skill["new"] = _what_is_new(
         clone, skill["checked_commit"], source["folder"], installed
     )
-    skill["flags"] += _flags(clone, installed, skill["checked_tree"], skill["new"])
+    flags, added = _flags(clone, installed, skill["checked_tree"], skill["new"])
+    skill["flags"] += flags
+    return added
 
 
 def check_skills(record, roots):
@@ -2063,19 +2084,24 @@ def check_skills(record, roots):
             if repository not in clones:
                 clones[repository] = _clone(repository, temporary)
                 owners[repository] = _current_owner(repository)
+            added = {}
             try:
-                _check_skill(
+                added = _check_skill(
                     skill, folder, source, clones[repository], owners[repository]
                 )
             except FallbackError as error:
                 # Anything that cannot be checked counts as flagged.
                 skill["flags"].append(f"check failed: {error}")
             if skill["state"] == "changed":
-                # Only a change proven to be plain prose is recommended.
+                # Only plain prose added to existing Markdown is recommended, and
+                # every added line goes on the card for the owner to read.
                 skill["verdict"] = (
                     "look at it yourself" if skill["flags"] else "recommended"
                 )
                 if not skill["flags"]:
+                    skill["added"] = {
+                        path: lines for path, lines in added.items() if lines
+                    }
                     result["recommended"].append(name)
     return result
 
@@ -2202,6 +2228,45 @@ def _restore(backup, folder, name, lock):
         _restore_lock_entry(lock, name, backup, saved)
 
 
+def _holds_only_update(folder, files, expected):
+    """Whether the folder holds only its backup's files and the update's own changes.
+
+    expected maps each path the update writes to its blob id, and each it removes
+    to None.
+    """
+    if not folder.is_dir():
+        return False
+    present = set()
+    for path, info in _walk(folder):
+        if stat.S_ISDIR(info.st_mode) and not _is_link(info):
+            continue
+        relative = path.relative_to(folder).as_posix()
+        present.add(relative)
+        saved = files / relative
+        if _is_link(info):
+            if not (saved.is_symlink() and os.readlink(saved) == os.readlink(path)):
+                return False
+        elif not stat.S_ISREG(info.st_mode):
+            return False
+        else:
+            data = path.read_bytes()
+            is_saved = (
+                saved.is_file()
+                and not saved.is_symlink()
+                and saved.read_bytes() == data
+            )
+            if _blob_id(data) != expected.get(relative) and not is_saved:
+                return False
+    return all(
+        relative in present or relative in expected
+        for relative in (
+            path.relative_to(files).as_posix()
+            for path, info in _walk(files)
+            if not stat.S_ISDIR(info.st_mode) or _is_link(info)
+        )
+    )
+
+
 def _marker(folder):
     """The unfinished update record of one skill folder."""
     digest = hashlib.sha256(_key(folder).encode("utf-8")).hexdigest()[:16]
@@ -2214,27 +2279,34 @@ def _finish_pending(roots):
     Runs under the update lock, before anything else.
     """
     restored = []
-    root_keys = {_key(root) for root in roots}
+    given = {os.path.normcase(os.path.abspath(root)) for root in roots}
     backups = _key(_backup_folder())
     for marker in sorted(_backup_folder().glob("pending-*.json")):
         saved = _load(marker, "The unfinished update record")
         if not (
             isinstance(saved, dict)
             and all(
-                isinstance(saved.get(key), str) for key in ("folder", "backup", "name")
+                isinstance(saved.get(key), str)
+                for key in ("folder", "backup", "name", "root")
+            )
+            and (saved.get("lock") is None or isinstance(saved["lock"], str))
+            and isinstance(saved.get("files"), dict)
+            and all(
+                blob is None or isinstance(blob, str)
+                for blob in saved["files"].values()
             )
         ):
             raise FallbackError(f"Check {marker} by hand: it cannot be read")
-        folder, backup, name = (
+        folder, backup, name, root = (
             Path(saved["folder"]),
             Path(saved["backup"]),
             saved["name"],
+            Path(saved["root"]),
         )
         # A record may only restore a skill folder from a backup of Goblins' own.
         if not (
             _is_safe_name(name)
             and "/" not in name
-            and folder.name == name
             and marker == _marker(folder)
             and _key(backup.parent) == backups
             and f"-{name}-" in backup.name
@@ -2242,17 +2314,22 @@ def _finish_pending(roots):
             raise FallbackError(
                 f"Check {marker} by hand: it points outside its folders"
             )
-        if _key(folder.parent) not in root_keys:
+        if os.path.normcase(os.path.abspath(root)) not in given:
             # A skill of other roots waits for a run over its own root.
             continue
-        lock = folder.parent.parent / ".skill-lock.json"
-        try:
-            _restore(
-                backup,
-                folder,
-                name,
-                lock if (backup / "skill-lock.json").is_file() else None,
+        files = backup / "files"
+        if (files / "SKILL.md").is_file() and not (
+            _key(root / name) == _key(folder)
+            and _holds_only_update(folder, files, saved["files"])
+        ):
+            # Removed, moved or changed after the update stopped: never overwrite it.
+            raise FallbackError(
+                f"Check {marker} by hand: {folder} changed after an update stopped,"
+                f" so nothing was restored. Its old version is in {backup}"
             )
+        try:
+            # The lock file the update used, which may not be beside the real folder.
+            _restore(backup, folder, name, saved["lock"] and Path(saved["lock"]))
         except (OSError, FallbackError):
             raise FallbackError(
                 f"An unfinished update could not be undone. Copy it back from {backup}"
@@ -2315,8 +2392,21 @@ def _update_skill(root, name, commit, tree):
     # A killed process leaves this record, and the next run restores the backup.
     marker = _marker(folder)
     staged = marker.with_name(marker.name + ".new")
+    changes = {path.relative_to(folder).as_posix(): None for path in removals}
+    changes |= {
+        path.relative_to(folder).as_posix(): blob for path, (_, blob) in writes.items()
+    }
     staged.write_text(
-        json.dumps({"folder": str(folder), "backup": str(backup), "name": name}),
+        json.dumps(
+            {
+                "folder": str(folder),
+                "backup": str(backup),
+                "name": name,
+                "root": os.path.abspath(root),
+                "lock": lock and os.path.abspath(lock),
+                "files": changes,
+            }
+        ),
         encoding="utf-8",
     )
     os.replace(staged, marker)
