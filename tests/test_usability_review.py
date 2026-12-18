@@ -218,6 +218,9 @@ class DocumentedInstallRunTests(unittest.TestCase):
             TMPDIR=str(self.temp),
             TEMP=str(self.temp),
             TMP=str(self.temp),
+            # A first pwsh run takes a named mutex for its telemetry id, and .NET
+            # backs that mutex with a .dotnet folder in the temp folder.
+            POWERSHELL_TELEMETRY_OPTOUT="1",
             GIT_CONFIG_GLOBAL=str(config),
             GIT_CONFIG_NOSYSTEM="1",
             GIT_AUTHOR_NAME="Test",
@@ -294,7 +297,7 @@ class DocumentedInstallRunTests(unittest.TestCase):
         if powershell:
             yield "powershell", powershell
 
-    def run_code(self, kind, shell, code, environment=None):
+    def run_code(self, kind, shell, code):
         if kind == "bash":
             command = [shell, "-c", code]
         else:
@@ -309,7 +312,7 @@ class DocumentedInstallRunTests(unittest.TestCase):
         return subprocess.run(
             command,
             cwd=self.base,
-            env=environment or self.environment,
+            env=self.environment,
             capture_output=True,
             text=True,
             check=False,
@@ -322,19 +325,8 @@ class DocumentedInstallRunTests(unittest.TestCase):
         self.assertNotIn(f"tree/{PINNED}", code)
         return self.run_code(kind, shell, code.replace(PINNED, pin or self.pin))
 
-    def shell_leftovers(self, kind, shell):
-        # PowerShell 7's .NET runtime makes .dotnet in the temp folder it shares with
-        # the clone, so only names a run that does nothing also leaves are expected.
-        with tempfile.TemporaryDirectory() as empty:
-            environment = dict(self.environment, TMPDIR=empty, TEMP=empty, TMP=empty)
-            result = self.run_code(kind, shell, "", environment)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            return sorted(os.listdir(empty))
-
-    def assert_clean_temp(self, kind, shell):
-        self.assertEqual(
-            sorted(os.listdir(self.temp)), self.shell_leftovers(kind, shell)
-        )
+    def assert_clean_temp(self):
+        self.assertEqual(list(self.temp.iterdir()), [])
 
     def test_fresh_install_creates_the_folder_and_rerun_stops(self):
         shells = list(self.shells())
@@ -350,7 +342,7 @@ class DocumentedInstallRunTests(unittest.TestCase):
                 self.assertFalse(
                     any(b"\r" in data for data in tree(self.skills).values())
                 )
-                self.assert_clean_temp(kind, shell)
+                self.assert_clean_temp()
 
                 edited = self.skills / "turtleneck/references/levels.md"
                 edited.write_bytes(b"My own edit\n")
@@ -361,7 +353,7 @@ class DocumentedInstallRunTests(unittest.TestCase):
                 self.assertIn("nothing was installed or overwritten", output)
                 self.assertNotIn("Add its source line", output)
                 self.assertEqual(tree(self.skills), before)
-                self.assert_clean_temp(kind, shell)
+                self.assert_clean_temp()
 
                 # A folder installed earlier without the line gets the printed command.
                 skill = self.skills / "turtleneck-ui/SKILL.md"
@@ -417,7 +409,7 @@ class DocumentedInstallRunTests(unittest.TestCase):
                     result = self.install(kind, shell, pin=pin)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(self.skills.exists())
-                    self.assert_clean_temp(kind, shell)
+                    self.assert_clean_temp()
 
 
 if __name__ == "__main__":
