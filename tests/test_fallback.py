@@ -879,6 +879,16 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"end of each step.*\[Live threads\]|\[Live threads\].*end of each step",
         )
 
+    def test_side_tasks_go_to_helpers_so_handoffs_stay_for_work_leaving(self):
+        small = self.guide.split("## Keep sessions small\n")[1].split("\n## ")[0]
+        reason = (
+            r"side task goes to a helper under question 4, so handoffs stay for "
+            r"work leaving the account, machine or project"
+        )
+        for name, text in (("rule", self.rule), ("GUIDE", small)):
+            with self.subTest(text=name):
+                self.assertRegex(text, reason)
+
     def test_helpers_belong_to_the_subagent_question_alone(self):
         questions = dict(re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\* (.*)$", self.rule))
         self.assertEqual(
@@ -925,6 +935,8 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"last resort for sessions the five questions missed, not the defence",
             r"defence is ending steps below about 150,000 tokens",
             r"`\.claude/settings\.local\.json`.*each project.*own list",
+            r"If Git does not ignore it.*`\.git/info/exclude`.*owner's yes.*otherwise",
+            r"otherwise do not install the hook",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(net, rf"(?s){rule}")
@@ -942,6 +954,9 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"branch and pull request.*exist",
             r"Hand off\*\* to another account, machine or project",
             r"dictionary-of-ai-coding/blob/8a56b8a\w*/dictionary/Clearing\.md",
+            r"Use a helper\*\*.*briefed like a handoff.*reports back to the manager",
+            r"earlier.*only for a 1,000,000-token window.*last resort",
+            r"smaller window.*nothing",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(small, rf"(?s){rule}")

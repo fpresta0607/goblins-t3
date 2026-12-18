@@ -210,6 +210,7 @@ In the middle of a step, only continue or give the rest to helpers.
    The manager or Global CEO compares that with the list.
    If something is missing, the old conversation stays readable in T3 above the new session, so copy it from there into the list.
 3. **Hand off?** The work goes to another account, machine or project.
+   A side task goes to a helper under question 4, so handoffs stay for work leaving the account, machine or project.
    Use the `handoff` companion if installed, otherwise write the same parts by hand: goal, state, evidence, blockers and next action, written fresh and never a transcript.
    Record the reason behind each decision, so the next session does not reopen it.
    It goes into the list as a comment or into the project's private folder, never a temporary folder, so the manager and the next session can still find it.
