@@ -2389,6 +2389,18 @@ def _update_skill(root, name, commit, tree):
         raise FallbackError("The backup could not be verified, so nothing changed")
     written = {path: blobs[blob] for path, (_, blob) in writes.items()}
     lock = source["lock"]
+    skill_file = folder / "SKILL.md"
+    pinned = None
+    if "commit" in source and not conflicts:
+        # Without a lock entry the source line names the version, so it moves too,
+        # but only once every file of the checked commit is in place.
+        text = written.get(skill_file, skill_file.read_bytes()).decode("utf-8")
+        found = SKILL_SOURCE.search(text)
+        if not found:
+            raise FallbackError("SKILL.md lost its source line, so nothing changed")
+        pinned = (text[: found.start(2)] + commit + text[found.end(2) :]).encode(
+            "utf-8"
+        )
     # A killed process leaves this record, and the next run restores the backup.
     marker = _marker(folder)
     staged = marker.with_name(marker.name + ".new")
@@ -2396,6 +2408,8 @@ def _update_skill(root, name, commit, tree):
     changes |= {
         path.relative_to(folder).as_posix(): blob for path, (_, blob) in writes.items()
     }
+    if pinned is not None:
+        changes["SKILL.md"] = _blob_id(pinned)
     staged.write_text(
         json.dumps(
             {
@@ -2417,6 +2431,8 @@ def _update_skill(root, name, commit, tree):
         for path, (mode, blob) in writes.items():
             _write_skill_file(path, blobs[blob], mode)
         _check_updated(folder, name, written)
+        if pinned is not None:
+            skill_file.write_bytes(pinned)
         if lock:
             _save_lock(lock, name, lambda entry: _updated_entry(entry, new_tree))
     except BaseException as error:

@@ -290,6 +290,52 @@ class SkillUpdateTests(unittest.TestCase):
         self.assertEqual(skills["named"]["local_edits"], ["SKILL.md"])
         self.assertEqual(skills["named"]["source"], "example/skills")
 
+    def install_named(self):
+        """A copy of beta tracked only by a source line, as the manual install makes."""
+        named = self.skills / "named"
+        named.mkdir()
+        line = (
+            f"source: https://github.com/example/skills/tree/{self.first}/skills/beta"
+        )
+        text = SKILL.format(name="named", body="First.")
+        (named / "SKILL.md").write_text(f"{text}\n{line}\n", encoding="utf-8")
+        (named / "notes.md").write_text("Notes\n", encoding="utf-8")
+        return named
+
+    def update_named(self, commit):
+        tree = git(self.source, "rev-parse", f"{commit}:skills/beta")
+        return fallback.update_skill(self.record, self.skills, "named", commit, tree)
+
+    def test_an_update_moves_the_source_line_to_the_checked_commit(self):
+        named = self.install_named()
+        before = (named / "SKILL.md").read_bytes()
+        self.write_source("beta", "notes.md", "Notes\nNewer notes.\n")
+        checked = self.commit("newer notes")
+        self.assertEqual(self.by_name(self.check())["named"]["state"], "changed")
+
+        result = self.update_named(checked)
+
+        self.assertEqual(result["conflicts"], [])
+        self.assertEqual(
+            (named / "SKILL.md").read_bytes(),
+            before.replace(self.first.encode(), checked.encode()),
+        )
+        self.assertEqual(self.by_name(self.check())["named"]["state"], "unchanged")
+        self.assertEqual(self.lock.read_bytes(), self.original_lock)
+
+    def test_a_source_line_stays_on_its_commit_while_a_conflict_remains(self):
+        named = self.install_named()
+        before = (named / "SKILL.md").read_bytes()
+        (named / "notes.md").write_text("My own notes\n", encoding="utf-8")
+        self.write_source("beta", "notes.md", "Notes\nNewer notes.\n")
+        checked = self.commit("newer notes")
+
+        result = self.update_named(checked)
+
+        self.assertEqual(result["conflicts"], ["notes.md"])
+        self.assertEqual((named / "SKILL.md").read_bytes(), before)
+        self.assertEqual(self.by_name(self.check())["named"]["state"], "changed")
+
     def test_a_source_that_is_gone(self):
         entries = json.loads(self.lock.read_text("utf-8"))
         entries["skills"]["beta"]["sourceUrl"] = (
@@ -1384,6 +1430,9 @@ class SkillUpdatePolicyTests(unittest.TestCase):
         setup = self.read("setup.md")
         self.assertRegex(setup, r"(?s)skill-update.*exact commit.*never the latest")
         self.assertRegex(setup, r"keep a skill out of the recommended answer")
+        self.assertRegex(
+            setup, r"without a lock entry.*checked commit in its `source:`"
+        )
 
 
 if __name__ == "__main__":

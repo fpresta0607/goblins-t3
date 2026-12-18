@@ -211,6 +211,7 @@ Its word flags, for scripts, network calls, credentials, hidden or skipped steps
 Only one skill update or check runs at a time: if another update or check is running, it stops and says so.
 Update only after a yes, one skill at a time, with `python -B "<installed skill>/fallback.py" skill-update ~/.goblins-inbox.json <skills folder> <name> <checked_commit> <checked_tree>`, the exact commit and tree that were checked and never the latest.
 It backs up the skill and lock file in `~/.goblins-backup/skills`, keeps local edits and lists conflicts, restores the old version if the check afterwards fails, then updates the lock file.
+A skill without a lock entry gets the checked commit in its `source:` line instead, only when no conflict is left.
 A cut-off update leaves a record for that skill, and the next run over the same skills folder checks the backup first and puts back only that skill and the entry in that folder's own lock file.
 If the skill was removed, edited or added to since, it restores nothing and says to check by hand.
 Report the backup path, conflicts and any failure.

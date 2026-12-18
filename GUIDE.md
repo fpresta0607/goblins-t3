@@ -654,6 +654,7 @@ You can still choose any skill.
 Nothing is updated until you say yes.
 Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
 It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
+A skill tracked by its `source:` line gets the checked commit in that line instead, once no conflict is left, so the next check shows it unchanged.
 If the update is cut off, for example by a restart, the next check of that skills folder checks the backup and puts back only that skill and its own lock entry first.
 If you removed, edited or added to the skill since, it restores nothing and asks you to check by hand.
 Only one skill update or check runs at a time: if another update or check is running, it stops and says so.
