@@ -470,7 +470,7 @@ Before you see a screen, Goblins has a fresh helper that did not build it walk t
 It uses the optional `turtleneck` skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT) when you install them, and otherwise the same walk-through without them.
 `turtleneck-ui` and `turtleneck-deslop` run only when the first review recommends them.
 
-In two blind tests on real screens, it found the unanswered questions on a screen, with no untrue findings.
+In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.
 It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.
 So it replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
 
@@ -479,8 +479,8 @@ To add it, these commands copy the three skills at the reviewed commit `9030e165
 Use the folder where your agent reads skills: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code.
 The commands use `~/.agents/skills`, so change that one line for Claude Code; they create the folder if it is missing.
 Each `SKILL.md` gets a `source:` line, so updates come only through the skill check under [Keep your other skills up to date](#keep-your-other-skills-up-to-date).
-The commands stop with an error if the clone fails or is not at that exact commit, and then install nothing.
-They never overwrite: if a turtleneck folder already exists, they stop, change nothing and print the command that adds its `source:` line when it has none.
+The commands stop with an error if the clone fails, is not at that exact commit or lacks one of the three skills, and then install nothing.
+They never overwrite: if a turtleneck folder already exists, they stop, change nothing and print the command that adds its `source:` line when it has none, or say the folder is incomplete when it has no `SKILL.md`.
 
 ```sh
 (
@@ -493,19 +493,31 @@ for name in $names; do
   if [ -e "$skills/$name" ]; then
     stop=1
     echo "$skills/$name exists, so nothing was installed or overwritten."
-    grep -qs '^source:' "$skills/$name/SKILL.md" ||
+    if [ ! -f "$skills/$name/SKILL.md" ]; then
+      echo "$skills/$name has no SKILL.md, so it is incomplete."
+    elif ! grep -qs '^source:' "$skills/$name/SKILL.md"; then
       echo "Add its source line: printf '\\nsource: https://github.com/zooperfun/turtleneck/tree/$pin/skills/$name\\n' >> '$skills/$name/SKILL.md'"
+    fi
   fi
 done
 [ -z "$stop" ] || exit 1
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git "$work"
-git -C "$work" checkout --quiet "$pin"
+git -C "$work" checkout --quiet "$pin" || {
+  echo "Commit $pin was not found, so nothing was installed." >&2
+  exit 1
+}
 if [ "$(git -C "$work" rev-parse HEAD)" != "$pin" ]; then
   echo "The clone is not at $pin, so nothing was installed." >&2
   exit 1
 fi
+for name in $names; do
+  if [ ! -d "$work/skills/$name" ]; then
+    echo "Commit $pin has no skills/$name, so nothing was installed." >&2
+    exit 1
+  fi
+done
 mkdir -p "$skills"
 for name in $names; do
   cp -R "$work/skills/$name" "$skills/$name"
@@ -527,7 +539,9 @@ In PowerShell:
   foreach ($name in $existing) {
     $file = Join-Path $skills "$name/SKILL.md"
     Write-Host "$(Join-Path $skills $name) exists, so nothing was installed or overwritten."
-    if (-not ((Test-Path $file) -and (Select-String -Quiet -Pattern '^source:' -Path $file))) {
+    if (-not (Test-Path $file)) {
+      Write-Host "$(Join-Path $skills $name) has no SKILL.md, so it is incomplete."
+    } elseif (-not (Select-String -Quiet -Pattern '^source:' -Path $file)) {
       Write-Host "Add its source line: [IO.File]::AppendAllText('$file', ""``nsource: https://github.com/zooperfun/turtleneck/tree/$pin/skills/$name``n"")"
     }
   }
@@ -539,6 +553,9 @@ In PowerShell:
     git -C $work checkout --quiet $pin
     if ($LASTEXITCODE) { throw "Commit $pin was not found, so nothing was installed." }
     if ((git -C $work rev-parse HEAD) -ne $pin) { throw "The clone is not at $pin, so nothing was installed." }
+    foreach ($name in $names) {
+      if (-not (Test-Path -PathType Container (Join-Path $work "skills/$name"))) { throw "Commit $pin has no skills/$name, so nothing was installed." }
+    }
     New-Item -ItemType Directory -Force $skills | Out-Null
     foreach ($name in $names) {
       $skill = Join-Path $skills $name

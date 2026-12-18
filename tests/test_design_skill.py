@@ -32,6 +32,23 @@ class DesignSkillTests(unittest.TestCase):
             self.instructions, r"explicit consent.*network.*downloads.*tools.*sharing"
         )
 
+    def test_screen_review_helper_is_the_only_reviewer_without_consent(self):
+        lines = [
+            line
+            for line in self.instructions.splitlines()
+            if "explicit consent" in line
+        ]
+        self.assertEqual(
+            lines,
+            [
+                (
+                    "Get explicit consent for network access, downloads, tools, new"
+                    " reviewers or sharing; the fresh helper that reviews a screen"
+                    " before the owner sees it needs none."
+                )
+            ],
+        )
+
     def test_project_rules_and_permission_precede_design_work(self):
         first = self.instructions.split("\n# ", 1)[1].split("\n\n", 2)[1]
         self.assertRegex(first, r"First .*design rules.*DESIGN\.md")
