@@ -469,40 +469,96 @@ Before you see a screen, Goblins has a fresh helper that did not build it walk t
 It uses the optional `turtleneck` skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT) when you install them, and otherwise the same walk-through without them.
 `turtleneck-ui` and `turtleneck-deslop` run only when the first review recommends them.
 
-In two blind tests on real screens, it found the unanswered questions on a screen, a fair share of the owner's points on how the screen is used, with no untrue findings.
+In two blind tests on real screens, it found the unanswered questions on a screen, with no untrue findings.
 It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.
 So it replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
 
 The installer and its bundles never include turtleneck, because it carries references and scripts beyond one skill file.
-To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into `~/.agents/skills`.
+To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into your skills folder.
+Use the folder where your agent reads skills: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code.
+The commands use `~/.agents/skills`, so change that one line for Claude Code; they create the folder if it is missing.
 Each `SKILL.md` gets a `source:` line, so updates come only through the skill check under [Keep your other skills up to date](#keep-your-other-skills-up-to-date).
-If you already have the folders, add only that line.
+The commands stop with an error if the clone fails or is not at that exact commit, and then install nothing.
+They never overwrite: if a turtleneck folder already exists, they stop, change nothing and print the command that adds its `source:` line when it has none.
 
 ```sh
-work="$(mktemp -d)"
-git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git "$work"
-git -C "$work" checkout --quiet 9030e1656bb30f4c88662946ba84b3d213c6e0a2
-for name in turtleneck turtleneck-ui turtleneck-deslop; do
-  cp -R "$work/skills/$name" ~/.agents/skills/
-  cp "$work/LICENSE" "$work/NOTICE.md" ~/.agents/skills/"$name"/
-  printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/%s\n' "$name" >> ~/.agents/skills/"$name"/SKILL.md
+(
+set -eu
+pin=9030e1656bb30f4c88662946ba84b3d213c6e0a2
+skills=~/.agents/skills
+names='turtleneck turtleneck-ui turtleneck-deslop'
+stop=
+for name in $names; do
+  if [ -e "$skills/$name" ]; then
+    stop=1
+    echo "$skills/$name exists, so nothing was installed or overwritten."
+    grep -qs '^source:' "$skills/$name/SKILL.md" ||
+      echo "Add its source line: printf '\\nsource: https://github.com/zooperfun/turtleneck/tree/$pin/skills/$name\\n' >> '$skills/$name/SKILL.md'"
+  fi
 done
-rm -rf "$work"
+[ -z "$stop" ] || exit 1
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git "$work"
+git -C "$work" checkout --quiet "$pin"
+if [ "$(git -C "$work" rev-parse HEAD)" != "$pin" ]; then
+  echo "The clone is not at $pin, so nothing was installed." >&2
+  exit 1
+fi
+mkdir -p "$skills"
+for name in $names; do
+  cp -R "$work/skills/$name" "$skills/$name"
+  cp "$work/LICENSE" "$work/NOTICE.md" "$skills/$name/"
+  printf '\nsource: https://github.com/zooperfun/turtleneck/tree/%s/skills/%s\n' "$pin" "$name" >> "$skills/$name/SKILL.md"
+done
+)
 ```
 
 In PowerShell:
 
 ```powershell
-$work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
-git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git $work
-git -C $work checkout --quiet 9030e1656bb30f4c88662946ba84b3d213c6e0a2
-foreach ($name in 'turtleneck', 'turtleneck-ui', 'turtleneck-deslop') {
-  $skill = Join-Path $HOME ".agents/skills/$name"
-  Copy-Item -Recurse (Join-Path $work "skills/$name") $skill
-  Copy-Item (Join-Path $work 'LICENSE'), (Join-Path $work 'NOTICE.md') $skill
-  [IO.File]::AppendAllText((Join-Path $skill 'SKILL.md'), "`nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/$name`n")
+& {
+  $ErrorActionPreference = 'Stop'
+  $pin = '9030e1656bb30f4c88662946ba84b3d213c6e0a2'
+  $skills = Join-Path $HOME '.agents/skills'
+  $names = 'turtleneck', 'turtleneck-ui', 'turtleneck-deslop'
+  $existing = @($names | Where-Object { Test-Path (Join-Path $skills $_) })
+  foreach ($name in $existing) {
+    $file = Join-Path $skills "$name/SKILL.md"
+    Write-Host "$(Join-Path $skills $name) exists, so nothing was installed or overwritten."
+    if (-not ((Test-Path $file) -and (Select-String -Quiet -Pattern '^source:' -Path $file))) {
+      Write-Host "Add its source line: [IO.File]::AppendAllText('$file', ""``nsource: https://github.com/zooperfun/turtleneck/tree/$pin/skills/$name``n"")"
+    }
+  }
+  if ($existing) { throw 'A turtleneck folder already exists.' }
+  $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+  try {
+    git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git $work
+    if ($LASTEXITCODE) { throw 'The clone failed, so nothing was installed.' }
+    git -C $work checkout --quiet $pin
+    if ($LASTEXITCODE) { throw "Commit $pin was not found, so nothing was installed." }
+    if ((git -C $work rev-parse HEAD) -ne $pin) { throw "The clone is not at $pin, so nothing was installed." }
+    New-Item -ItemType Directory -Force $skills | Out-Null
+    foreach ($name in $names) {
+      $skill = Join-Path $skills $name
+      Copy-Item -Recurse (Join-Path $work "skills/$name") $skill
+      Copy-Item (Join-Path $work 'LICENSE'), (Join-Path $work 'NOTICE.md') $skill
+      [IO.File]::AppendAllText((Join-Path $skill 'SKILL.md'), "`nsource: https://github.com/zooperfun/turtleneck/tree/$pin/skills/$name`n")
+    }
+  } finally {
+    if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+  }
 }
-Remove-Item -Recurse -Force $work
+```
+
+If you already installed the folders from that commit without the line, add only the line to each `SKILL.md`, for example for `turtleneck`, and repeat with `turtleneck-ui` and `turtleneck-deslop`:
+
+```sh
+printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/turtleneck\n' >> ~/.agents/skills/turtleneck/SKILL.md
+```
+
+```powershell
+[IO.File]::AppendAllText("$HOME/.agents/skills/turtleneck/SKILL.md", "`nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/turtleneck`n")
 ```
 
 ### Preview and install

@@ -308,6 +308,7 @@ It writes a "keep" about phone layout only after measuring it for overflow and a
 Blockers and Majors are fixed first, Minors go on the list, and "What to keep" is kept: nothing the owner chose or liked goes away without asking.
 Use `turtleneck-ui` and `turtleneck-deslop` only when the first review recommends them, never by default.
 The review changes nothing by itself and never sends, books or pays on a live site.
+It is part of building the screen and needs no extra consent; installing `turtleneck` does.
 The owner's card shows the task line, what was fixed and what is left, next to the pictures.
 This review finds unanswered questions on a screen and replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
 
