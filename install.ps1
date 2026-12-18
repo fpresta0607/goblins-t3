@@ -63,15 +63,25 @@ import io
 import subprocess
 import sys
 import tempfile
-from http.client import HTTPException
 from pathlib import Path
-from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.5'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.5/' + release + '.zip'
+release = 'goblins-0.2.6'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = 'a4bcbae2a48504dd003cdd7d5a5c6cb2d1a6bfa17435a8dccc804922576263cb'
+layout = '6c5ad98b5844c2d33919b707f514af843079d78d0a4d83bfd8b0707ab06d64d5'
+
+offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
+insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'
+missing = 'This Goblins release was not found on GitHub - copy the current command from https://github.com/fpresta0607/goblins-t3 (Nothing installed).'
+failed = 'Goblins download failed - wait a few minutes and run the command again (Nothing installed).'
+oversized = 'Unexpected release size - get a fresh copy from GitHub (Nothing installed).'
+
+# Only this download step differs between install.sh and install.ps1.
+from http.client import HTTPException
+from ssl import SSLError
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 def download(address, limit):
     try:
@@ -80,16 +90,25 @@ def download(address, limit):
                 raise HTTPException('Partial content')
             data = response.read(limit + 1)
             if len(data) > limit:
-                sys.exit('Unexpected release size - get a fresh copy from GitHub.')
+                sys.exit(oversized)
             length = getattr(response, 'headers', {}).get('Content-Length')
             if length is not None and len(data) != int(length):
-                raise HTTPException('Incorrect download length')
-    except (HTTPException, OSError, ValueError):
-        sys.exit('Goblins download failed - check your connection and retry (Nothing installed).')
+                sys.exit(offline)
+    except HTTPError as error:
+        sys.exit(missing if error.code == 404 else failed)
+    except OSError as error:
+        is_insecure = isinstance(error, SSLError) or isinstance(getattr(error, 'reason', None), SSLError)
+        sys.exit(insecure if is_insecure else offline)
+    except (HTTPException, ValueError):
+        sys.exit(failed)
     return data
 
-checksum = download(url + '.sha256', 256)
-data = download(url, 64 * 1024 * 1024)
+# Every step below is identical in install.sh and install.ps1.
+try:
+    checksum = download(url + '.sha256', 256)
+    data = download(url, 64 * 1024 * 1024)
+except KeyboardInterrupt:
+    sys.exit('Goblins download stopped - run the command again when you are ready (Nothing installed).')
 if checksum != f'{hashlib.sha256(data).hexdigest()}  {release}.zip\n'.encode():
     sys.exit('Goblins SHA-256 verification failed - get a fresh copy from GitHub (Nothing installed).')
 with tempfile.TemporaryDirectory() as folder:

@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, place approved parallel
 
 # Goblins for T3 Code
 
-Release `0.2.5`.
+Release `0.2.6`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
