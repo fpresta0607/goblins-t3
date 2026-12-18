@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Goblin field guide: tips, skills and workflows</title>
+<style>
+@font-face { font-family: Pixelify; src: url("{{fonts}}/pixelify-sans-600.woff2") }
+@font-face { font-family: Geist; font-weight: 400; src: url("{{fonts}}/geist-400.woff2") }
+@font-face { font-family: Geist; font-weight: 650; src: url("{{fonts}}/geist-650.woff2") }
+@font-face { font-family: "Geist Mono"; font-weight: 500; src: url("{{fonts}}/geist-mono-500.woff2") }
+@font-face { font-family: "Geist Mono"; font-weight: 700; src: url("{{fonts}}/geist-mono-700.woff2") }
+@page { size: 8.5in 11in; margin: 0 }
+
+:root {
+  --ink: #0b2624;
+  --soft: #35524e;
+  --moss: #0c6450;
+  --light: #ffe7a6;
+  --lamp: #e08a12;
+  --night: #04191d;
+}
+* { margin: 0; padding: 0; box-sizing: border-box }
+body { font: 400 9.7pt/1.36 Geist; color: var(--ink); background: #fff; -webkit-print-color-adjust: exact }
+h1, h2 { font-family: Pixelify; font-weight: 400 }
+a { color: inherit; text-decoration: underline; text-underline-offset: 2pt; text-decoration-thickness: .7pt }
+b { font-weight: 650 }
+ul, ol { list-style: none }
+
+.side { position: relative; width: 8.5in; height: 11in; padding: .34in .5in .36in; overflow: hidden; display: flex; flex-direction: column }
+/* Positioned in page order, so copied text and screen readers follow the layout. */
+.columns, .trail, .meet, .start, footer { position: relative }
+.side + .side { break-before: page }
+
+.art { position: relative; margin: 0 -.14in; background: var(--night) center / cover no-repeat; color: #f3faf8; flex: none }
+.art > svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.front .art { height: 2.8in; background-image: url(courier.jpg) }
+.back .art { height: 1.58in; background-image: url(village.jpg); background-position: right }
+.art div { position: absolute; left: .36in; top: .32in; width: 4in }
+h1 { font-size: 43pt; line-height: .92; letter-spacing: -.01em }
+.back .art div { top: .24in; width: 5.2in }
+.back h1 { font-size: 34pt }
+.back .art p { width: 4.5in; margin-top: 6pt }
+.art p { margin-top: 9pt; font-size: 10.8pt; line-height: 1.4; width: 3.3in; color: #dcebe8 }
+
+/* The words to type always look lit by a lantern. */
+kbd, .art em {
+  font: 500 9.5pt/1.5 "Geist Mono"; letter-spacing: -.03em;
+  color: var(--ink); background: var(--light);
+  padding: 1.3pt 3.5pt; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+code { font: inherit; font-weight: 700; color: var(--moss); white-space: nowrap }
+
+h2 { font-size: 19pt; line-height: 1.05; color: var(--moss) }
+
+.columns { display: grid; grid-template-columns: 3.42in 3.72in; justify-content: space-between; margin-top: .2in; flex: 1 }
+.columns > section { display: flex; flex-direction: column }
+.columns ul { flex: 1; display: flex; flex-direction: column; justify-content: space-between; margin-top: 7pt }
+.lead { color: var(--soft); margin-top: 2pt; text-wrap: balance }
+.tips b { font-size: 11pt; display: block }
+.say { margin-top: 3pt; line-height: 1.62; text-wrap: balance }
+li, p { text-wrap: pretty }
+.place { font-weight: 650; color: var(--moss); display: flex; align-items: center; gap: 6pt }
+.place svg { flex: 1; height: 2.4pt }
+.kit b { font-size: 10.4pt }
+
+.start { margin: .19in 2pt 0; padding: .13in .18in .14in; display: grid; grid-template-columns: 1.38in 1.68in 1fr 1.54in; gap: .12in; align-items: start;
+  box-shadow: 0 -2pt var(--moss), 0 2pt var(--moss), -2pt 0 var(--moss), 2pt 0 var(--moss) }
+.start h2 { font-size: 17pt; margin-top: 2pt }
+.start p { padding-left: 19pt; line-height: 1.45 }
+.start i { float: left; margin-left: -19pt }
+.sentence { white-space: nowrap }
+.start kbd { white-space: nowrap }
+footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft); display: flex; justify-content: space-between }
+
+.trails { display: grid; grid-template-columns: repeat(3, 2.38in); justify-content: space-between; margin-top: .16in; flex: 1 }
+.step { padding-left: .31in }
+.trail { display: flex; flex-direction: column }
+.trail h2 { font-size: 16.4pt; white-space: nowrap }
+.trail ol { flex: 1; display: flex; flex-direction: column; justify-content: space-between; margin-top: 7pt }
+.step { position: relative }
+.step b { font-size: 11pt; line-height: 1.2; display: block; color: var(--moss) }
+.step > i, .start i, .gate i { font: 700 9.6pt/13pt "Geist Mono"; width: 13pt; text-align: center; color: #fff; background: var(--moss) }
+.step > i { float: left; margin-left: -.31in; box-shadow: 0 0 0 3pt #fff }
+.get { margin-top: 3pt }
+.end .get { text-wrap: balance }
+.paste { color: var(--soft) }
+.meet { margin-top: .5in }
+.end { display: grid; grid-template-columns: 2.12in 1fr 1.74in; gap: .45in; align-items: start }
+.end > .step { margin-top: .16in }
+.gate { position: relative; margin-right: .16in; background: var(--night); color: #f3faf8; padding: .1in .3in .15in; text-align: center }
+.gate h2 { color: #ffc65c; font-size: 27pt }
+.gate i { display: block; margin: 0 auto 4pt; color: var(--night); background: #ffc65c }
+.gate p { margin-top: 4pt }
+.gate > svg { position: absolute; top: -.2in; width: .44in; height: calc(100% + .2in); overflow: visible }
+.gate > svg:nth-of-type(1) { left: -.165in }
+.gate > svg:nth-of-type(2) { right: -.165in }
+.route { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1 }
+.back footer { margin-top: .19in }
+</style>
+</head>
+<body>
+
+<article class="side front">
+  <header class="art">
+    <svg class="edge" aria-hidden="true"></svg>
+    <div>
+      <h1>Goblin <br>field guide</h1>
+      <p>Goblins is an add-on for T3&nbsp;Code that turns your AI agents into a team. New here? Start at the bottom. Type what looks <em>lit up</em> and swap in your own details.</p>
+    </div>
+  </header>
+
+  <div class="columns">
+    <section class="tips">
+      <h2>Tips and tricks</h2>
+      <ul>
+        <li class="place">In a project chat <svg class="dots" aria-hidden="true"></svg></li>
+        <li><b>Built isn’t live</b>
+          It isn’t “done” until it’s merged or in a pull request.
+          <p class="say"><kbd>What’s built but not live here?</kbd></p></li>
+        <li><b>Screens are tried before you see them</b>
+          A helper who didn’t build it tries the task first.
+          <p class="say"><kbd>What did the review fix, and what’s left?</kbd></p></li>
+        <li><b>Keep chats small</b>
+          After each step the agent may start fresh or hand off.
+          <p class="say"><kbd>Step done. Should this chat start fresh?</kbd></p></li>
+        <li class="place">In Global CEO, your private inbox <svg class="dots" aria-hidden="true"></svg></li>
+        <li><b>Keep one list of decisions</b>
+          Each project’s manager sends its questions here.
+          <p class="say"><kbd>What needs my decision?</kbd></p></li>
+        <li><b>Two yeses at setup save work</b>
+          Helpers push branches to GitHub and managers clear finished copies. Merges still ask.
+          <p class="say"><kbd>Which branches wait for the next train?</kbd></p></li>
+        <li><b>See when your other skills change</b>
+          A weekly list shows what changed. It never recommends or updates anything.
+          <p class="say"><kbd>Which of my other skills changed?</kbd></p></li>
+        <li><b>Say when you leave</b>
+          Approved work goes on and new questions wait.
+          <p class="say"><kbd>AFK on</kbd> and, when you’re back, <kbd>AFK off</kbd></p></li>
+      </ul>
+    </section>
+
+    <section class="kit">
+      <h2>Skills to call by name</h2>
+      <p class="lead">Skills are instructions your agent follows. Put the name in your sentence, whether the agent is Codex or Claude. The normal install has all but the optional <code>goblins-design</code>.</p>
+      <ul>
+        <li><b>Get asked first</b> when choices are still open. It reads your project’s docs, then asks you.
+          <p class="say"><kbd>Use <code>grill-with-docs</code> to question me about guest checkout.</kbd></p></li>
+        <li><b>Write the plan</b> once you agree on what to build.
+          <p class="say"><kbd>Use <code>to-spec</code> to write up what we agreed.</kbd></p></li>
+        <li><b>Build the plan</b> after you approve it.
+          <p class="say"><kbd>Use <code>implement-spec</code> to build the plan I approved.</kbd></p></li>
+        <li><b>Find the cause</b> when something keeps going wrong.
+          <p class="say"><kbd><span class="sentence">Use <code>diagnosing-bugs</code> to find the cause.</span> <span class="sentence">Don’t fix it yet.</span></kbd></p></li>
+        <li><b>Check the work</b> before anyone else sees it. It only reports.
+          <p class="say"><kbd>Use <code>code-review</code> on this change.</kbd></p></li>
+        <li><b>Check a screen</b> for layout, data and accessibility mistakes. Add it with <code>--with goblins-design</code>.
+          <p class="say"><kbd>Use <code>goblins-design</code> to check this screen.</kbd></p></li>
+        <li><b>Send it for review.</b> It opens a pull request, then stops.
+          <p class="say"><kbd>Use <code>full-stop</code> to open a pull request.</kbd></p></li>
+        <li><b>Merge one pull request</b>, only the one you approve.
+          <p class="say"><kbd>Yes. Use <code>full-send</code> to merge pull request 42.</kbd></p></li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="start">
+    <h2>New here? <br>Start here</h2>
+    <p><i>1</i><b>Install Goblins</b> at<br><a href="https://goblins.siqstack.com">goblins.siqstack.com</a></p>
+    <p><i>2</i><b>Open a private, unshared chat</b> in T3&nbsp;Code (<a href="https://t3.codes">t3.codes</a>) and type <kbd>Set up Goblins</kbd></p>
+    <p><i>3</i><b>Read the preview.</b> Only what you approve is applied.</p>
+  </section>
+  <footer><span>For Goblins 0.3.0</span><span>An independent, unofficial project for T3 Code</span></footer>
+</article>
+
+<article class="side back">
+  <svg class="route" aria-hidden="true"></svg>
+  <header class="art">
+    <svg class="edge" aria-hidden="true"></svg>
+    <div>
+      <h1>Three goblin trails</h1>
+      <p>Goblins turns T3&nbsp;Code’s AI agents into a team. Type what looks <em>lit up</em>, with your own details. Names in bold are skills.</p>
+    </div>
+  </header>
+
+  <div class="trails">
+    <section class="trail">
+      <h2>Make something new</h2>
+      <ol>
+        <li class="step"><i>1</i><b>Idea and questions</b>
+          <p class="say"><kbd>Use <code>grill-with-docs</code> to question me about guest checkout.</kbd></p>
+          <p class="get">You get questions, each with a suggested answer.</p></li>
+        <li class="step"><i>2</i><b>Plan</b>
+          <p class="say"><kbd>Use <code>to-spec</code> to write up what we agreed.</kbd></p>
+          <p class="get">You get a plan, with a way to check each part.</p></li>
+        <li class="step"><i>3</i><b>Build</b>
+          <p class="say"><kbd><span class="sentence">Plan approved. Build it</span> with <code>implement-spec</code>.</kbd></p>
+          <p class="get">You get the change and its test results, not published.</p></li>
+        <li class="step"><i>4</i><b>Review</b>
+          <p class="say"><kbd>Use <code>code-review</code> on this change.</kbd></p>
+          <p class="get">You get the problems it found, most serious first.</p></li>
+      </ol>
+    </section>
+    <section class="trail">
+      <h2>Fix a bug</h2>
+      <ol>
+        <li class="step"><i>1</i><b>Screenshot and cause</b>
+          <span class="paste">Paste a screenshot, then</span>
+          <p class="say"><kbd>This should say $40. Use <code>diagnosing-bugs</code>, but don’t fix it yet.</kbd></p>
+          <p class="get">You get the cause and steps to repeat it.</p></li>
+        <li class="step"><i>2</i><b>Test</b>
+          <p class="say"><kbd>Write a test that fails because of this bug.</kbd></p>
+          <p class="get">You get a failing test. That’s good, it caught the bug.</p></li>
+        <li class="step"><i>3</i><b>Fix</b>
+          <p class="say"><kbd>Fix the cause, then run that test again.</kbd></p>
+          <p class="get">You get the same test, now passing. Nothing is published.</p></li>
+        <li class="step"><i>4</i><b>Proof</b>
+          <p class="say"><kbd>Show me that screen again and what you didn’t test.</kbd></p>
+          <p class="get">You get a new picture and a list of what’s untested.</p></li>
+      </ol>
+    </section>
+    <section class="trail">
+      <h2>Redesign a page</h2>
+      <ol>
+        <li class="step"><i>1</i><b>Reference</b>
+          <span class="paste">Paste a picture you like, then</span>
+          <p class="say"><kbd>Compare our page with this. What could suit ours?</kbd></p>
+          <p class="get">You get what works there and what could suit yours.</p></li>
+        <li class="step"><i>2</i><b>Pictures</b>
+          <p class="say"><kbd>Show me two new layouts beside today’s page.</kbd></p>
+          <p class="get">You get pictures to choose from. Nothing is built yet.</p></li>
+        <li class="step"><i>3</i><b>Your pick, then build</b>
+          <p class="say"><kbd><span class="sentence">Build the second one.</span> <span class="sentence">Keep it local.</span></kbd></p>
+          <p class="get">You get a page to try that nobody else sees.</p></li>
+        <li class="step"><i>4</i><b>Phone check</b>
+          <p class="say"><kbd>Check it at phone size with long names.</kbd></p>
+          <p class="get">You get pictures and anything that broke.</p></li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="meet">
+    <div class="end">
+      <div class="step"><i>5</i><b>Pull request</b>
+        <p class="say"><kbd>Use <code>full-stop</code> to open a pull request. Does merging put it live?</kbd></p>
+        <p class="get">You get a link your team can see, the checks and that answer. Then it waits for you.</p></div>
+      <div class="gate">
+        <svg class="post" aria-hidden="true"></svg><svg class="post" aria-hidden="true"></svg>
+        <i>6</i>
+        <h2>Your yes</h2>
+        <p>Nothing merges or goes live without it.</p>
+        <p class="say"><kbd>Yes. Use <code>full-send</code> to merge pull request 42.</kbd></p>
+        <p>You get one last check, then the merge. If anything changed or failed, it stops.</p>
+      </div>
+      <div class="step"><i>7</i><b>Live</b>
+        <span class="paste">If the merge didn’t do it</span>
+        <p class="say"><kbd>Put it live, then check it there.</kbd></p>
+        <p class="get">You get a live link and what was checked.</p></div>
+    </div>
+  </section>
+  <footer><span>For Goblins 0.3.0 from <a href="https://goblins.siqstack.com">goblins.siqstack.com</a></span><span>An independent, unofficial project for T3 Code</span></footer>
+</article>
+
+<script>
+window.addEventListener('load', async () => {
+await document.fonts.ready
+const NS = 'http://www.w3.org/2000/svg'
+const PT = 96 / 72
+const cell = 2.4 * PT
+const DITHER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+function square(svg, x, y, size, fill) {
+  const rect = document.createElementNS(NS, 'rect')
+  for (const [name, value] of Object.entries({ x, y, width: size, height: size, fill })) rect.setAttribute(name, value)
+  svg.append(rect)
+}
+
+// A dithered edge, so the forest fades like pixel art instead of ending like a web banner.
+for (const svg of document.querySelectorAll('.edge')) {
+  const { width, height } = svg.getBoundingClientRect()
+  for (let column = -1; column * cell < width; column++) {
+    for (let row = 0; row < 8; row++)
+      if (DITHER[row % 4][(column + 4) % 4] < 16 - row * 2) square(svg, column * cell, height - (row + 1) * cell, cell + .3, '#fff')
+  }
+}
+
+for (const svg of document.querySelectorAll('.dots')) {
+  const { width, height } = svg.getBoundingClientRect()
+  for (let x = width - height; x >= 0; x -= 8 * PT) square(svg, x, 0, height, '#0c6450')
+}
+
+// One letter per pixel of the lantern post: outline, light, flame, wood.
+const LANTERN = ['...oo...', '..o..o..', '.oooooo.', '.ollllo.', '.olfflo.', '.olfflo.', '.ollllo.', '.oooooo.', '..oooo..']
+const COLORS = { o: '#6b4a1f', l: '#ffc65c', f: '#fff3cf' }
+for (const svg of document.querySelectorAll('.post')) {
+  const { width, height } = svg.getBoundingClientRect()
+  const size = width / 8
+  LANTERN.forEach((row, y) => [...row].forEach((letter, x) => COLORS[letter] && square(svg, x * size, y * size, size + .3, COLORS[letter])))
+  for (let y = LANTERN.length; y * size < height; y++)
+    for (const x of [3, 4]) square(svg, x * size, y * size, size + .3, y % 5 ? '#6b4a1f' : '#8a6330')
+}
+
+// The trail runs through every numbered step and meets at the gate.
+const route = document.querySelector('.route')
+const origin = route.getBoundingClientRect()
+const middle = element => {
+  const box = element.getBoundingClientRect()
+  return [box.left + box.width / 2 - origin.left, box.top + box.height / 2 - origin.top]
+}
+function walk([x1, y1], [x2, y2], { sway = 3 * PT, start = 0, end = 0 } = {}) {
+  const length = Math.hypot(x2 - x1, y2 - y1)
+  for (let distance = start; distance <= length - end; distance += 7 * PT) {
+    const bend = sway * Math.sin((distance - start) / (length - start - end) * 2 * Math.PI * Math.max(1, Math.round(length / (80 * PT))))
+    const x = x1 + (x2 - x1) * distance / length + bend * (y2 - y1) / length
+    const y = y1 + (y2 - y1) * distance / length + bend * (x2 - x1) / length
+    square(route, x - 1.2 * PT, y - 1.2 * PT, 2.4 * PT, '#e08a12')
+  }
+}
+function arrow(x, y, right, down) {
+  const size = 2.4 * PT
+  for (const [along, across] of [[0, 0], [-1, -1], [-1, 0], [-1, 1], [-2, -2], [-2, -1], [-2, 0], [-2, 1], [-2, 2]])
+    square(route, x + (right ? along * right : across) * size - size / 2, y + (down ? along * down : across) * size - size / 2, size + .3, '#e08a12')
+}
+const [request, live] = [...document.querySelectorAll('.end .step > i')].map(middle)
+const crossing = document.querySelector('.meet').getBoundingClientRect().top - origin.top - 25 * PT
+for (const trail of document.querySelectorAll('.trail')) {
+  const stops = [...trail.querySelectorAll('.step > i')].map(middle)
+  stops.slice(1).forEach((stop, index) => walk(stops[index], stop, { start: 14 * PT, end: 12 * PT }))
+  walk(stops.at(-1), [stops[0][0], crossing], { start: 14 * PT, end: 4 * PT })
+}
+const gate = document.querySelector('.gate').getBoundingClientRect()
+walk([request[0] + 90 * PT, request[1]], [gate.left - origin.left - 24 * PT, request[1]], { sway: 0 })
+arrow(gate.left - origin.left - 16 * PT, request[1], 1, 0)
+walk([gate.right - origin.left + 10 * PT, live[1]], [live[0] - 22 * PT, live[1]], { sway: 0 })
+arrow(live[0] - 11 * PT, live[1], 1, 0)
+const last = middle(document.querySelector('.trail:last-child .step > i'))
+const along = part => [request[0] + (last[0] - request[0]) * part, crossing]
+const gap = { start: 9 * PT, end: 9 * PT }
+walk(along(1), along(.75), { end: gap.end })
+walk(along(.75), along(.25), gap)
+walk(along(.25), along(0), { start: gap.start })
+for (const part of [.25, .75]) arrow(along(part)[0] - 2 * PT, crossing, -1, 0)
+walk([request[0], crossing], [request[0], request[1] - 18 * PT], { start: 7 * PT })
+arrow(request[0], request[1] - 11 * PT, 0, 1)
+document.body.dataset.drawn = ''
+})
+</script>
+</body>
+</html>
