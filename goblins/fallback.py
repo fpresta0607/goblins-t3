@@ -888,7 +888,7 @@ def _check_copy(copy, head, tips, programs, live_state):
                 None,
             )
         if state != "live":
-            return "no branch here holds it and its work is not live", [], None
+            return f"no branch here holds it and its work is {state}", [], None
     unusual = []
     for entry in filter(None, ignored.stdout.split("\0")):
         name = entry.rstrip("/")
@@ -1036,10 +1036,14 @@ def leftovers(record, repo, named, busy, announce=None):
             except FallbackError:
                 found["default"] = None
             else:
-                found["pulls"] = _landing_pulls(_pull_requests(repo), found["default"])
+                pulls = _pull_requests(repo)
+                found["is_read"] = pulls is not None
+                found["pulls"] = _landing_pulls(pulls, found["default"])
         if found["default"] is None:
             return "unclear"
-        return _live_state(repo, head, found["default"], found["pulls"])[0]
+        state = _live_state(repo, head, found["default"], found["pulls"])[0]
+        # Without the GitHub CLI an open pull request could hold it.
+        return state if found["is_read"] or state == "live" else "unclear"
 
     result = {
         "cleanup": "on" if is_on else "off",

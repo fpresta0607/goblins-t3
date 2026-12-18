@@ -572,7 +572,12 @@ class UnshippedPolicyTests(unittest.TestCase):
             (
                 r"`on: push` trigger with no `branches`, `branches-ignore`, `tags` or"
                 r" `tags-ignore` filter.*"
-                r"`branches-ignore: \['work/\*\*', 'ceo/train-\*\*'\]`.*blocker"
+                r"`branches-ignore: \['work/\*\*', 'ceo/train-\*\*'\]` together with"
+                r" `tags: \['\*\*'\]`, so tag pushes keep running,.*blocker"
+            ),
+            (
+                r"`on: push` trigger whose branch filter still matches `work/\*\*` or"
+                r" `ceo/train-\*\*`.*`branches: \['\*\*'\]`.*blocker"
             ),
             r"head or base moved, rebuild the train and test again",
             r"only allowed use of a force option",
@@ -633,7 +638,12 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"(?s)pushes nothing until they are out.*already pushed.*rotate",
             (
                 r"`on: push` with no `branches`, `branches-ignore`, `tags` or"
-                r" `tags-ignore` filter.*`branches-ignore`.*blocker"
+                r" `tags-ignore` filter.*`branches-ignore`.*together with"
+                r" `tags: \['\*\*'\]`, so tag pushes keep running,.*blocker"
+            ),
+            (
+                r"branch filter still matches work or train branches.*"
+                r"`branches: \['\*\*'\]`.*blocker"
             ),
         ):
             with self.subTest(text=text):

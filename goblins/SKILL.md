@@ -210,7 +210,8 @@ With `push_work_branches` true in `~/.goblins-inbox.json`, a helper pushes its o
 Before every push, check every commit and message in `origin/<default>..HEAD` for keys, credentials and private notes, and for a public repository also for client names and private paths, and push nothing until they are out, rewriting only commits not yet pushed, since you never force-push a work branch.
 If a key or credential is already pushed, stop and tell the owner to rotate it.
 Open no pull request and start no CI for a work branch before its train.
-Before the first push, check the repository's workflows for an `on: push` trigger with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, and after the owner's yes add `branches-ignore: ['work/**', 'ceo/train-**']` to it or name it to the owner as a blocker.
+Before the first push, check the repository's workflows for an `on: push` trigger with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, and after the owner's yes add `branches-ignore: ['work/**', 'ceo/train-**']` together with `tags: ['**']`, so tag pushes keep running, or name it to the owner as a blocker.
+An `on: push` trigger whose branch filter still matches `work/**` or `ceo/train-**`, such as `branches: ['**']` or a `branches-ignore` without them, still runs on those pushes, so name it to the owner as a blocker.
 Work branch and train pushes can start deployment previews, such as Vercel's, so turn them off with `git.deploymentEnabled` patterns for `work/*` and `ceo/train-*` in `vercel.json` after the owner's yes or name it to the owner as a blocker, and never push to a branch that deploys.
 A pushed branch not on the default branch is still “built, not live”.
 

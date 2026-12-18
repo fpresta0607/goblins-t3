@@ -1086,7 +1086,8 @@ Each helper then pushes its own branch, named `work/<topic>`, whenever it stops,
 Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths, and pushes nothing until they are out.
 Work branches are never force-pushed, so a key or credential already pushed stops the work and you are asked to rotate it.
 A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys.
-Where a workflow runs `on: push` with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, so on every branch, it adds `branches-ignore` for work and train branches with your yes, or names it to you as a blocker.
+Where a workflow runs `on: push` with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, so on every branch, it adds `branches-ignore` for work and train branches together with `tags: ['**']`, so tag pushes keep running, with your yes, or names it to you as a blocker.
+A trigger whose branch filter still matches work or train branches, such as `branches: ['**']`, is named to you as a blocker.
 With your yes it turns off deploy previews for `work/*` and `ceo/train-*`, or names the preview to you as a blocker.
 Helpers share one GitHub issue per project listing open picks and branches, which the manager creates after your yes: each helper reads it before starting and leaves one comment when stopping, and only the manager edits it.
 
