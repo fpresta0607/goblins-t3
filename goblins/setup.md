@@ -375,7 +375,9 @@ Ask the owner to confirm once that a checker reply arrives.
 Offer each choice separately, and change no setting, hook or file before the owner's yes.
 Show the exact file and entry first, read the change back, keep it in the setup summary and reverse it on undo.
 
-- **Earlier automatic compaction.** Automatic compaction is only the safety net for sessions that missed a step's end, so offer to start it at about 40% of a 1,000,000-token Claude window instead of near its end.
+- **Earlier automatic compaction.** It is a last resort for sessions the five questions missed, not the defence, because the defence is ending steps below about 150,000 tokens.
+  Offer it only for a 1,000,000-token window, starting at about 40% instead of near its end.
+  For a smaller window, offer nothing, because 40% of 200,000 tokens would compact in the middle of a step.
   For Claude Code, that is `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in the `env` of the provider's settings file, or **Auto-compact after** in T3's Claude instance settings.
   Change only one of them and show the owner the current value of the other, because the percentage applies to the window.
   Claude Code's documentation says higher values stop at its default threshold and that the value also applies to subagents, but measure what a value does instead of trusting a number.
@@ -385,5 +387,6 @@ Show the exact file and entry first, read the change back, keep it in the setup 
 - **A reminder after compaction.** Claude Code runs `SessionStart` hooks with the matcher `compact` after automatic or manual compaction, and the hook's plain output reaches the new context.
   T3's idle and scheduled compaction and its **Compact** chip send exactly `/compact`, with no sentence about what must survive.
   So offer one hook that prints the list's address and asks the session to say in three lines what is open before acting.
+  Put it in `.claude/settings.local.json` of each project and check that Git ignores that file, so each project points at its own list and no private address is committed.
   Codex documents the same event with the source `compact`, so offer it there only after checking the installed version's hook documentation.
   Never install the hook silently, and remove it on undo.
