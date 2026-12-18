@@ -95,6 +95,10 @@ SHARING_VIOLATION = 32
 SKILL_SOURCE = re.compile(
     r"(?m)^source:\s*https://github\.com/([\w.-]+/[\w.-]+)/tree/([0-9a-f]{7,40})/(\S+?)/?\s*$"
 )
+# The source line the install appends to SKILL.md, which is no local edit.
+INSTALLED_SOURCE = re.compile(
+    rb"\nsource: https://github\.com/[\w.-]+/[\w.-]+/tree/([0-9a-f]{7,40})/\S+\n\Z"
+)
 GITHUB_URL = re.compile(r"https://github\.com/([\w-]+/[\w.-]+?)(?:\.git)?/?")
 FULL_ID = re.compile(r"[0-9a-f]{40}")
 WINDOWS_DEVICES = {
@@ -216,7 +220,10 @@ LINK_LIKE = re.compile(
     r"(?i)[\[\]@]|://|\bwww\.|(?:[^\W_]|-)[.\u3002\uff0e\uff61][^\W\d_]{2,}"
     r"|\d\.\d+\.\d|\bdot\b|[^\W\d_]:\d"
 )
-FENCE = re.compile(r"[ \t>]*(`{3,}|~{3,})")
+# A fence opens and closes at any indent, also after list and quote markers.
+CONTAINERS = r"(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*"
+FENCE = re.compile(CONTAINERS + r"(`{3,}|~{3,})")
+FENCE_END = re.compile(CONTAINERS + r"(`{3,}|~{3,})[ \t]*$")
 # Indented code, also inside block quotes.
 INDENTED = re.compile(r"\s*(>\s*)*( {4}|\t)")
 # Raw HTML blocks that run past a blank line, and what ends each.
@@ -1550,10 +1557,18 @@ def _blob_id(data):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def _is_same_blob(path, blob):
+def _is_same_blob(path, blob, is_pinned):
     data = path.read_bytes()
     # Installers may write Windows line endings, which are no local edit.
-    return blob in (_blob_id(data), _blob_id(data.replace(b"\r\n", b"\n")))
+    forms = [data, data.replace(b"\r\n", b"\n")]
+    if is_pinned:
+        forms += [INSTALLED_SOURCE.sub(b"", form) for form in forms]
+    return blob in map(_blob_id, forms)
+
+
+def _is_pinned(source, path):
+    """Whether path is the SKILL.md whose last line the install wrote."""
+    return "commit" in source and path == "SKILL.md"
 
 
 def _is_safe_name(path):
@@ -1624,7 +1639,7 @@ def _blobs(clone, ids):
     return blobs
 
 
-def _local_edits(folder, installed):
+def _local_edits(folder, installed, source):
     edits = []
     for path, (_, blob) in installed.items():
         local = _inside_skill(folder, path)
@@ -1632,7 +1647,7 @@ def _local_edits(folder, installed):
             # The skills installer never copies archives, so a missing one is no edit.
             if not path.endswith(".zip"):
                 edits.append(path)
-        elif not _is_same_blob(local, blob):
+        elif not _is_same_blob(local, blob, _is_pinned(source, path)):
             edits.append(path)
     for path, info in _walk(folder):
         relative = path.relative_to(folder).as_posix()
@@ -1738,7 +1753,8 @@ def _code_lines(lines):
         opened = FENCE.match(line)
         if fence:
             inside.add(index)
-            if opened and opened[1][0] == fence[0] and len(opened[1]) >= len(fence):
+            closed = FENCE_END.match(line)
+            if closed and closed[1][0] == fence[0] and len(closed[1]) >= len(fence):
                 fence = None
         elif opened:
             inside.add(index)
@@ -1758,15 +1774,6 @@ def _code_lines(lines):
             inside.add(index)
         else:
             is_raw = False
-    # A fence inside a list item or quote is not parsed: its whole block counts as code.
-    block = []
-    for index, line in enumerate([*lines, ""]):
-        if line.strip():
-            block.append(index)
-            continue
-        if any(re.search(r"`{3}|~{3}", lines[other]) for other in block):
-            inside.update(block)
-        block = []
     return inside
 
 
@@ -2035,7 +2042,7 @@ def _check_skill(skill, folder, source, clone, owner):
     if installed is None or _git(clone, "cat-file", "-e", installed).returncode:
         skill["state"] = "installed version not found at the source"
         return {}
-    skill["local_edits"] = _local_edits(folder, _tree(clone, installed))
+    skill["local_edits"] = _local_edits(folder, _tree(clone, installed), source)
     skill["checked_commit"] = head.stdout.strip()
     skill["checked_tree"] = current.stdout.strip()
     if owner is None:
@@ -2144,10 +2151,17 @@ def _plan_update(clone, folder, source, new_tree):
         before = old.get(path)
         if path in new and before and new[path][1] == before[1]:
             continue
+        is_pinned = _is_pinned(source, path)
         is_kept = (
-            before is not None and local.is_file() and _is_same_blob(local, before[1])
+            before is not None
+            and local.is_file()
+            and _is_same_blob(local, before[1], is_pinned)
         )
-        is_new = path in new and local.is_file() and _is_same_blob(local, new[path][1])
+        is_new = (
+            path in new
+            and local.is_file()
+            and _is_same_blob(local, new[path][1], is_pinned)
+        )
         if local.exists() and not is_kept and not is_new:
             conflicts.append(path)
         elif path in new:
@@ -2398,13 +2412,27 @@ def _update_skill(root, name, commit, tree):
     if "commit" in source and not conflicts:
         # Without a lock entry the source line names the version, so it moves too,
         # but only once every file of the checked commit is in place.
-        text = written.get(skill_file, skill_file.read_bytes()).decode("utf-8")
-        found = SKILL_SOURCE.search(text)
-        if not found:
-            raise FallbackError("SKILL.md lost its source line, so nothing changed")
-        pinned = (text[: found.start(2)] + commit + text[found.end(2) :]).encode(
-            "utf-8"
-        )
+        current = skill_file.read_bytes()
+        if skill_file in written:
+            # The source's new text, with the install's line moved to this commit.
+            found = INSTALLED_SOURCE.search(current.replace(b"\r\n", b"\n"))
+            if not found:
+                raise FallbackError("SKILL.md lost its source line, so nothing changed")
+            line, start = found[0], found.start()
+            pinned = (
+                written[skill_file]
+                + line[: found.start(1) - start]
+                + commit.encode("ascii")
+                + line[found.end(1) - start :]
+            )
+        else:
+            text = current.decode("utf-8")
+            found = SKILL_SOURCE.search(text)
+            if not found:
+                raise FallbackError("SKILL.md lost its source line, so nothing changed")
+            pinned = (text[: found.start(2)] + commit + text[found.end(2) :]).encode(
+                "utf-8"
+            )
     # A killed process leaves this record, and the next run restores the backup.
     marker = _marker(folder)
     staged = marker.with_name(marker.name + ".new")

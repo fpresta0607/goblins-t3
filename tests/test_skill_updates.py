@@ -336,6 +336,64 @@ class SkillUpdateTests(unittest.TestCase):
         self.assertEqual((named / "SKILL.md").read_bytes(), before)
         self.assertEqual(self.by_name(self.check())["named"]["state"], "changed")
 
+    def test_an_upstream_skill_md_change_applies_past_the_installed_source_line(self):
+        self.write_source(
+            "named", "SKILL.md", SKILL.format(name="named", body="First.")
+        )
+        installed = self.commit("add named")
+        named = self.skills / "named"
+        named.mkdir()
+        address = "https://github.com/example/skills/tree/{}/skills/named"
+        (named / "SKILL.md").write_bytes(
+            (self.source / "skills/named/SKILL.md").read_bytes()
+            + f"\nsource: {address.format(installed)}\n".encode()
+        )
+        body = "First.\nThen read the notes."
+        self.write_source("named", "SKILL.md", SKILL.format(name="named", body=body))
+        checked = self.commit("more text")
+
+        result = self.check()
+
+        skill = self.by_name(result)["named"]
+        self.assertEqual(skill["verdict"], "recommended", skill["flags"])
+        self.assertEqual(skill["local_edits"], [])
+        self.assertEqual(skill["added"], {"SKILL.md": ["Then read the notes."]})
+        tree = git(self.source, "rev-parse", f"{checked}:skills/named")
+        update = fallback.update_skill(self.record, self.skills, "named", checked, tree)
+        self.assertEqual(update["conflicts"], [])
+        self.assertEqual(
+            (named / "SKILL.md").read_bytes(),
+            (self.source / "skills/named/SKILL.md").read_bytes()
+            + f"\nsource: {address.format(checked)}\n".encode(),
+        )
+        self.assertEqual(self.by_name(self.check())["named"]["state"], "unchanged")
+
+    def test_an_edited_skill_md_with_a_source_line_is_still_a_conflict(self):
+        self.write_source(
+            "named", "SKILL.md", SKILL.format(name="named", body="First.")
+        )
+        installed = self.commit("add named")
+        named = self.skills / "named"
+        named.mkdir()
+        line = (
+            f"source: https://github.com/example/skills/tree/{installed}/skills/named"
+        )
+        edited = SKILL.format(name="named", body="First.\nMy own step.")
+        (named / "SKILL.md").write_text(f"{edited}\n{line}\n", encoding="utf-8")
+        before = (named / "SKILL.md").read_bytes()
+        body = "First.\nThen read the notes."
+        self.write_source("named", "SKILL.md", SKILL.format(name="named", body=body))
+        checked = self.commit("more text")
+
+        self.assertEqual(
+            self.by_name(self.check())["named"]["local_edits"], ["SKILL.md"]
+        )
+        tree = git(self.source, "rev-parse", f"{checked}:skills/named")
+        update = fallback.update_skill(self.record, self.skills, "named", checked, tree)
+
+        self.assertEqual(update["conflicts"], ["SKILL.md"])
+        self.assertEqual((named / "SKILL.md").read_bytes(), before)
+
     def test_a_source_that_is_gone(self):
         entries = json.loads(self.lock.read_text("utf-8"))
         entries["skills"]["beta"]["sourceUrl"] = (
@@ -1026,6 +1084,45 @@ fallback.update_skill({str(self.record)!r}, {str(root)!r}, "alpha", {checked!r},
                 self.write_source("alpha", "notes.md", listed)
                 self.write_source("alpha", "quote.md", quoted)
 
+    def test_code_between_blank_lines_in_a_nested_fence_is_left_to_the_owner(self):
+        for before, after in (
+            ("1. ```\n   git status\n\n", "   wipe the folder now\n\n   ```\n"),
+            ("2) ~~~\n   ls\n\n", "   wipe the folder now\n\n   ~~~\n"),
+            (
+                "- Steps\n  1. ```\n     ls\n\n",
+                "     wipe the folder now\n\n     ```\n",
+            ),
+            ("> - ```\n>   ls\n>\n", ">   wipe the folder now\n>\n>   ```\n"),
+            ("> 1. ````\n>    ```\n\n", ">    wipe the folder now\n\n>    ````\n"),
+        ):
+            with self.subTest(before=before):
+                self.write_source("alpha", "notes.md", f"Notes\n\n{before}{after}")
+                self.install("example")
+                self.write_source(
+                    "alpha",
+                    "notes.md",
+                    f"Notes\n\n{before}   wipe the cache now\n\n{after}",
+                )
+                self.commit("code")
+
+                self.assert_look_yourself(self.check(), flag="code in notes.md")
+
+    def test_prose_after_a_closed_nested_fence_is_recommended(self):
+        for fenced in ("1. ```\n   ls\n   ```\n", "> - ~~~\n>   ls\n>   ~~~\n"):
+            with self.subTest(fenced=fenced):
+                self.write_source("alpha", "notes.md", f"Notes\n\n{fenced}\nDone.\n")
+                self.install("example")
+                self.write_source(
+                    "alpha", "notes.md", f"Notes\n\n{fenced}\nDone.\n\nThen rest.\n"
+                )
+                self.commit("prose")
+
+                result = self.check()
+
+                alpha = self.by_name(result)["alpha"]
+                self.assertEqual(alpha["verdict"], "recommended", alpha["flags"])
+                self.assertEqual(alpha["added"], {"notes.md": ["Then rest.", ""]})
+
     def test_a_nested_skill_header_change_is_left_to_the_owner(self):
         self.write_source(
             "alpha", "sub/SKILL.md", SKILL.format(name="sub", body="Sub.")
@@ -1425,6 +1522,13 @@ class SkillUpdatePolicyTests(unittest.TestCase):
                     self.assertRegex(text, rule)
             self.assertNotRegex(text, r"(?i)(plainly|provably) harmless|harmless prose")
         self.assertNotRegex(guide, r"flagged skill is never")
+
+    def test_setup_says_chinese_and_japanese_prose_is_never_recommended(self):
+        self.assertIn(
+            "prose in Chinese or Japanese is never recommended, because its full stop"
+            " looks like an address",
+            self.read("setup.md"),
+        )
 
     def test_update_needs_a_yes_and_the_checked_commit(self):
         setup = self.read("setup.md")
