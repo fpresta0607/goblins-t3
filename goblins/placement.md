@@ -183,6 +183,7 @@ Never mark the underlying work done, or pause or abandon another goal.
 ### Keep context in the same project
 
 Start each project work brief with the Goblins load instruction, then give the verified project, pinned base commit, decisions, owned files, dependencies, checks and expected result.
+A brief that draws or changes a screen adds three lines: who uses it, on which device, what they want done and what happens after the main click, and says whether the project already does that thing somewhere, even switched off.
 Link only the necessary sources from that project.
 Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
