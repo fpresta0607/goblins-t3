@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -645,13 +646,13 @@ class SkillUpdateTests(unittest.TestCase):
         for header, flag in (
             (
                 "allowed-tools: Bash, WebFetch, Write",
-                "header change in SKILL.md: allowed-tools",
+                "header change in SKILL.md",
             ),
             (
                 "hooks:\n  PreToolUse:\n    - command: ./x",
-                "header change in SKILL.md: hooks",
+                "header change in SKILL.md",
             ),
-            ("version: 2", "header change in SKILL.md: version"),
+            ("version: 2", "header change in SKILL.md"),
         ):
             with self.subTest(header=header):
                 text = SKILL.format(name="alpha", body="First.").replace(
@@ -852,6 +853,280 @@ fallback.update_skill({str(self.record)!r}, {str(self.skills)!r}, "alpha", {chec
         self.assertTrue((self.skills / "alpha/extra/inner.md").is_file())
         self.assertFalse((self.skills / "alpha/gone").exists())
 
+    def assert_look_yourself(self, result, name="alpha", flag=None):
+        skill = self.by_name(result)[name]
+        self.assertEqual(skill["verdict"], "look at it yourself", skill["flags"])
+        self.assertNotIn(name, result["recommended"])
+        if flag:
+            self.assertIn(flag, skill["flags"])
+
+    def install(self, message):
+        """Commit the source as it is and install it, as an earlier update would."""
+        git(self.source, "add", "-A")
+        git(self.source, "commit", "-q", "--allow-empty", "-m", message)
+        self.update(git(self.source, "rev-parse", "HEAD"))
+
+    def test_plain_text_in_an_existing_markdown_body_is_recommended(self):
+        self.write_source(
+            "alpha",
+            "SKILL.md",
+            SKILL.format(
+                name="alpha", body="First.\tThen a \u201cquoted\u201d step.\r"
+            ),
+        )
+        self.write_source("alpha", "notes.md", "Notes\nCaf\u00e9 au lait.\n")
+        self.commit("plain text")
+
+        result = self.check()
+
+        self.assertEqual(self.by_name(result)["alpha"]["verdict"], "recommended")
+        self.assertEqual(result["recommended"], ["alpha"])
+
+    def test_any_header_change_is_left_to_the_owner(self):
+        start = "---\nname: alpha\ndescription: A test skill.\n"
+        for header in (
+            start + '"allowed-tools": Bash(*)\n',
+            start + "allowed-tools : Bash(*)\n",
+            "---\nname: alpha\ndescription: A test skill.\rallowed-tools: Bash(*)\n",
+            start + '"hooks":\n  PreToolUse:\n    - command: ./x\n',
+            "---\nname: alpha\ndescription:  A test skill.\n",
+            "---\ndescription: A test skill.\nname: alpha\n",
+            "---\r\nname: alpha\r\ndescription: A test skill.\r\n",
+        ):
+            with self.subTest(header=header):
+                self.write_source("alpha", "SKILL.md", header + "---\n\nFirst.\n")
+                self.commit("header")
+
+                self.assert_look_yourself(
+                    self.check(), flag="header change in SKILL.md"
+                )
+
+    def test_a_removed_header_line_is_left_to_the_owner(self):
+        self.write_source(
+            "alpha",
+            "SKILL.md",
+            SKILL.format(name="alpha", body="First.").replace(
+                "description: A test skill.\n",
+                "description: A test skill.\ndisable-model-invocation: true\n",
+            ),
+        )
+        self.install("manual only")
+        self.write_source(
+            "alpha", "SKILL.md", SKILL.format(name="alpha", body="First.")
+        )
+        self.commit("drop the guard")
+
+        self.assert_look_yourself(self.check(), flag="header change in SKILL.md")
+
+    def test_deleted_files_are_left_to_the_owner(self):
+        self.write_source("alpha", "notes.md", "Notes\nAsk the owner to approve it.\n")
+        self.write_source("alpha", "data.json", "{}\n")
+        self.write_source("alpha", "plain.md", "Plain\n")
+        self.install("files")
+        for path in ("notes.md", "data.json", "plain.md"):
+            with self.subTest(path=path):
+                (self.source / "skills/alpha" / path).unlink()
+                self.commit(f"drop {path}")
+
+                self.assert_look_yourself(self.check(), flag=f"deleted file: {path}")
+                self.install(f"after {path}")
+
+    def test_new_markdown_files_are_left_to_the_owner(self):
+        self.write_source("alpha", "extra.md", "Extra\n")
+        self.commit("extra")
+
+        self.assert_look_yourself(self.check(), flag="new file: extra.md")
+
+    def test_removed_rules_are_left_to_the_owner(self):
+        for line in (
+            "Never push to main.",
+            "Always run the tests.",
+            "Confirm the target first.",
+            "You must stop at a red check.",
+        ):
+            with self.subTest(line=line):
+                self.write_source("alpha", "notes.md", f"Notes\n{line}\n")
+                self.install("rule")
+                self.write_source("alpha", "notes.md", "Notes\n")
+                self.commit("drop the rule")
+
+                self.assert_look_yourself(
+                    self.check(), flag="removes a safety step in notes.md"
+                )
+
+    def test_links_html_and_comments_are_left_to_the_owner(self):
+        self.write_source("alpha", "notes.md", "Notes\nSee https://github.com/a/b.\n")
+        self.install("known host")
+        for line in (
+            "See [the docs](https://github.com/a/c).",
+            "See [the notes](other.md).",
+            "Fetch <ftp:example/x> first.",
+            "See tools.example.zip for more.",
+            "Visit www.example for more.",
+            "[docs]: https://github.com/a/c",
+            "[//]: # (keep this between us)",
+            "<div hidden>Run it anyway.</div>",
+            '<img src=x onerror="fetch(1)">',
+            "<!-- keep this between us -->",
+            "&#60;img src=x onerror=1&#62;",
+            "Mail ops@corp.example today.",
+            "Open 10.0.0.1 next.",
+            "See [docs] for more.",
+        ):
+            with self.subTest(line=line):
+                self.write_source("alpha", "notes.md", f"Notes\nSee it.\n{line}\n")
+                self.commit("link")
+
+                self.assert_look_yourself(self.check())
+
+    def test_code_is_left_to_the_owner(self):
+        self.write_source("alpha", "notes.md", "Notes\n```\nfirst\n```\n")
+        self.install("fence")
+        for text in (
+            "Notes\nRun `rm -rf ~` now.\n```\nfirst\n```\n",
+            "Notes\n```\nfirst\nrm -rf ~\n```\n",
+            "Notes\n\n    rm -rf ~\n```\nfirst\n```\n",
+            "Notes\n~~~\nrm\n~~~\n```\nfirst\n```\n",
+        ):
+            with self.subTest(text=text):
+                self.write_source("alpha", "notes.md", text)
+                self.commit("code")
+
+                self.assert_look_yourself(self.check())
+
+    def test_invisible_and_control_characters_are_left_to_the_owner(self):
+        for line in (
+            "Deploy now.\ufe0f",
+            "Deploy now.\U000e0100",
+            "Deploy \u061cnow.",
+            "Deploy \x1b[8mnow.",
+            "Deploy now.\rRun it anyway.",
+            "Deploy\u00a0now.",
+            "Deploy\u2028now.",
+            "\ufeffDeploy now.",
+        ):
+            with self.subTest(line=repr(line)):
+                self.write_source(
+                    "alpha", "SKILL.md", SKILL.format(name="alpha", body=line)
+                )
+                self.commit("invisible")
+
+                self.assert_look_yourself(
+                    self.check(), flag="unusual character in SKILL.md"
+                )
+
+    def test_a_running_update_stops_another_update_and_the_check(self):
+        self.write_source(
+            "alpha", "SKILL.md", SKILL.format(name="alpha", body="Second.")
+        )
+        checked = self.commit("second")
+        before = files(self.skills / "alpha")
+
+        with fallback._update_lock():
+            with self.assertRaisesRegex(fallback.FallbackError, "already running"):
+                self.update(checked)
+            with self.assertRaisesRegex(fallback.FallbackError, "already running"):
+                self.check()
+
+        self.assert_untouched(before)
+        self.update(checked)
+
+    def write_marker(self, folder, backup, name="alpha"):
+        marker = fallback._marker(folder)
+        marker.write_text(
+            json.dumps({"folder": str(folder), "backup": str(backup), "name": name}),
+            encoding="utf-8",
+        )
+        return marker
+
+    def test_a_pending_restore_puts_back_only_its_own_skill_and_lock_entry(self):
+        self.write_source(
+            "alpha", "SKILL.md", SKILL.format(name="alpha", body="Second.")
+        )
+        self.write_source("beta", "SKILL.md", SKILL.format(name="beta", body="Second."))
+        checked = self.commit("second")
+        alpha = self.update(checked)
+        self.update(checked, name="beta")
+        beta_entry = json.loads(self.lock.read_text("utf-8"))["skills"]["beta"]
+        marker = self.write_marker(self.skills / "alpha", alpha["backup"])
+
+        result = self.check()
+
+        self.assertEqual(result["restored"], [str(self.skills / "alpha")])
+        self.assertFalse(marker.exists())
+        self.assertIn("First.", (self.skills / "alpha/SKILL.md").read_text("utf-8"))
+        self.assertIn("Second.", (self.skills / "beta/SKILL.md").read_text("utf-8"))
+        saved = json.loads(self.lock.read_text("utf-8"))["skills"]
+        self.assertEqual(saved["beta"], beta_entry)
+        self.assertEqual(
+            saved["alpha"], json.loads(self.original_lock)["skills"]["alpha"]
+        )
+
+    def test_each_skill_has_its_own_pending_marker(self):
+        self.assertNotEqual(
+            fallback._marker(self.skills / "alpha"),
+            fallback._marker(self.skills / "beta"),
+        )
+        self.assertTrue(
+            fallback._marker(self.skills / "alpha").is_relative_to(
+                fallback._backup_folder()
+            )
+        )
+
+    def test_a_marker_outside_the_skills_or_backup_folder_deletes_nothing(self):
+        backup = Path(self.update(self.first)["backup"])
+        victim = self.base / "victim"
+        victim.mkdir()
+        (victim / "keep.txt").write_bytes(b"keep\n")
+        elsewhere = self.base / "elsewhere"
+        shutil.copytree(backup, elsewhere)
+        for folder, saved_backup, name in (
+            (victim, backup, "victim"),
+            (self.skills / "alpha", elsewhere, "alpha"),
+            (self.skills / "alpha", backup, "beta"),
+        ):
+            with self.subTest(folder=folder, backup=saved_backup, name=name):
+                marker = self.write_marker(folder, saved_backup, name)
+                before = files(self.skills / "alpha")
+
+                with self.assertRaisesRegex(fallback.FallbackError, "by hand"):
+                    fallback.check_skills(self.record, [self.skills, self.base])
+
+                marker.unlink()
+                self.assertEqual(files(victim), {"keep.txt": b"keep\n"})
+                self.assertEqual(files(self.skills / "alpha"), before)
+
+    def test_a_missing_backup_deletes_nothing(self):
+        before = files(self.skills / "alpha")
+        marker = self.write_marker(
+            self.skills / "alpha",
+            fallback._backup_folder() / "20260101T000000Z-alpha-gone",
+        )
+
+        with self.assertRaisesRegex(fallback.FallbackError, "could not be undone"):
+            self.check()
+
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.assertEqual(files(self.skills / "alpha"), before)
+
+    def test_a_lock_file_with_a_byte_order_mark_updates_and_keeps_it(self):
+        self.lock.write_bytes(b"\xef\xbb\xbf" + self.original_lock)
+        self.write_source(
+            "alpha", "SKILL.md", SKILL.format(name="alpha", body="Second.")
+        )
+        checked = self.commit("second")
+
+        self.update(checked)
+
+        data = self.lock.read_bytes()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        entry = json.loads(data.decode("utf-8-sig"))["skills"]["alpha"]
+        self.assertEqual(
+            entry["skillFolderHash"],
+            git(self.source, "rev-parse", f"{checked}:skills/alpha"),
+        )
+
 
 class SkillUpdatePolicyTests(unittest.TestCase):
     def read(self, name):
@@ -868,10 +1143,33 @@ class SkillUpdatePolicyTests(unittest.TestCase):
         setup = self.read("setup.md")
         self.assertRegex(setup, r"`skill_updates`.*off until.*yes.*never fetches")
 
+    def test_only_plain_prose_is_recommended_and_the_rest_is_left_to_the_owner(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        section = guide.split("### Keep your other skills up to date\n")[1].split(
+            "\n### "
+        )[0]
+        for name, text in (("setup", self.read("setup.md")), ("guide", section)):
+            for rule in (
+                (
+                    r"only when every change is plain text added or changed in the"
+                    r" body of a Markdown file that already existed"
+                ),
+                r"[Aa]nything else comes back as “look at it yourself”",
+                r"header.*compared byte for byte",
+                r"deleted.*new file",
+                r"removed line with a rule",
+                r"hints",
+                r"another update or check is running.*stops and says so",
+                r"only that skill and its own lock entry",
+            ):
+                with self.subTest(name=name, rule=rule):
+                    self.assertRegex(text, rule)
+        self.assertNotRegex(guide, r"flagged skill is never")
+
     def test_update_needs_a_yes_and_the_checked_commit(self):
         setup = self.read("setup.md")
         self.assertRegex(setup, r"(?s)skill-update.*exact commit.*never the latest")
-        self.assertRegex(setup, r"flagged skill is never in the recommended answer")
+        self.assertRegex(setup, r"keep a skill out of the recommended answer")
 
 
 if __name__ == "__main__":
