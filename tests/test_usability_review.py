@@ -158,6 +158,18 @@ class UsabilityReviewTests(unittest.TestCase):
             self.guide,
         )
 
+    def test_install_checks_every_skill_folder_before_creating_anything(self):
+        self.assertRegex(
+            self.setup,
+            r"stop before creating anything if any of the three `skills/` folders"
+            r" is missing",
+        )
+        self.assertRegex(
+            self.setup, r"folder without `SKILL\.md`, say it is incomplete"
+        )
+        self.assertRegex(self.guide, r"lacks one of the three skills")
+        self.assertRegex(self.guide, r"incomplete when it has no `SKILL\.md`")
+
     def test_review_runs_on_every_screen_and_needs_no_extra_consent(self):
         self.assertNotIn("asks for that review", self.setup)
         self.assertRegex(
@@ -170,6 +182,7 @@ class UsabilityReviewTests(unittest.TestCase):
 
     def test_guide_claims_only_unanswered_questions(self):
         self.assertNotIn("fair share", self.guide)
+        self.assertIn("it found unanswered questions on a screen", self.guide)
 
     def test_documented_install_copies_all_three_skills(self):
         for text in (self.guide, self.setup):
@@ -410,6 +423,51 @@ class DocumentedInstallRunTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(self.skills.exists())
                     self.assert_clean_temp()
+                    if label == "unknown":
+                        self.assertIn(
+                            f"Commit {pin} was not found, so nothing was installed.",
+                            result.stdout + result.stderr,
+                        )
+
+    def test_commit_missing_a_skill_folder_installs_nothing(self):
+        shells = list(self.shells())
+        if not shells:
+            self.skipTest("no bash or PowerShell")
+        upstream = self.base / "upstream"
+        self.git(upstream, "rm", "--quiet", "-r", "skills/turtleneck-deslop")
+        self.git(upstream, "commit", "--quiet", "-m", "no deslop")
+        pin = self.git(upstream, "rev-parse", "HEAD")
+        for kind, shell in shells:
+            with self.subTest(shell=kind):
+                result = self.install(kind, shell, pin=pin)
+                output = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertIn(
+                    f"Commit {pin} has no skills/turtleneck-deslop, so nothing was"
+                    " installed.",
+                    output,
+                )
+                self.assertFalse(self.skills.exists())
+                self.assert_clean_temp()
+
+    def test_existing_folder_without_skill_file_is_reported_incomplete(self):
+        shells = list(self.shells())
+        if not shells:
+            self.skipTest("no bash or PowerShell")
+        folder = self.skills / "turtleneck-ui"
+        folder.mkdir(parents=True)
+        for kind, shell in shells:
+            with self.subTest(shell=kind):
+                result = self.install(kind, shell)
+                output = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertIn(
+                    "turtleneck-ui has no SKILL.md, so it is incomplete.", output
+                )
+                self.assertNotIn("Add its source line", output)
+                self.assertEqual(list(self.skills.iterdir()), [folder])
+                self.assertEqual(list(folder.iterdir()), [])
+                self.assert_clean_temp()
 
 
 if __name__ == "__main__":
