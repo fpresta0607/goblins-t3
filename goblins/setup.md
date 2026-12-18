@@ -88,11 +88,14 @@ Verify the entry, five linked references, routing template, icon, status templat
 
 ### Optional usability review
 
-`turtleneck`, `turtleneck-ui` and `turtleneck-deslop` from zooperfun/turtleneck (MIT) serve the [usability review](SKILL.md#review-a-screen-before-the-owner-sees-it), and are optional and installed only when the owner asks for that review.
-The installer and its bundles never include them, because they carry references and scripts beyond one `SKILL.md`, otherwise the review falls back to a fresh helper's plain walk-through.
-Never install it without the owner's yes, and show the steps first.
-Clone `https://github.com/zooperfun/turtleneck.git` with `core.autocrlf=false` into a new temporary folder, check out exactly `9030e1656bb30f4c88662946ba84b3d213c6e0a2` and read the three `skills/` folders.
-Copy each into the skills folder in use, add the repository's `LICENSE` and `NOTICE.md` to each, and end each `SKILL.md` with `source: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/<name>`, then remove the temporary folder.
+`turtleneck`, `turtleneck-ui` and `turtleneck-deslop` from zooperfun/turtleneck (MIT) serve the [usability review](SKILL.md#review-a-screen-before-the-owner-sees-it), and are optional and installed only when the owner asks for them.
+Without them the review uses the plain walk-through by a fresh helper.
+The installer and its bundles never include them, because they carry references and scripts beyond one `SKILL.md`.
+Never install them without the owner's yes, and show the steps first.
+Use the skills folder the owner's agent reads: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code, and create it if it is missing.
+If any of the three folders already exists, stop and change nothing: the install never overwrites, and for a folder whose `SKILL.md` has no `source:` line, give the owner the one-line command from the guide that adds it.
+Clone `https://github.com/zooperfun/turtleneck.git` with `core.autocrlf=false` into a new temporary folder, check out exactly `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, stop if the clone or checkout fails or `git rev-parse HEAD` is not that commit, and read the three `skills/` folders.
+Copy each into the skills folder, add the repository's `LICENSE` and `NOTICE.md` to each, and end each `SKILL.md` with `source: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/<name>`, then remove the temporary folder.
 That line lets the skill check find the source, so update it only through the skill check under [Update other skills](#update-other-skills), never by cloning again.
 The check lists the source line and the two license files as local edits, so a later upstream change to a `SKILL.md` comes back as a conflict for the owner.
 

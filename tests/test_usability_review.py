@@ -1,7 +1,11 @@
 """Offline checks for the usability review before the owner sees a screen."""
 
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -129,13 +133,280 @@ class UsabilityReviewTests(unittest.TestCase):
                 )
                 self.assertRegex(text, r"only through the skill check")
                 self.assertRegex(text, r"(?i)only when the owner asks|optional")
-        self.assertRegex(self.setup, r"Never install it without the owner's yes")
+        self.assertRegex(self.setup, r"Never install them without the owner's yes")
+
+    def test_install_text_names_both_skill_folders_and_how_to_choose(self):
+        for text in (self.guide, self.setup):
+            with self.subTest(text=text[:40]):
+                self.assertRegex(
+                    text, r"`~/\.agents/skills`.*`~/\.claude/skills` for Claude Code"
+                )
+
+    def test_install_never_overwrites_and_gives_the_source_line_command(self):
+        for text in (self.guide, self.setup):
+            with self.subTest(text=text[:40]):
+                self.assertRegex(text, r"(?i)never overwrites?")
+        self.assertIn(
+            f"printf '\\nsource: https://github.com/zooperfun/turtleneck/tree/{PINNED}"
+            "/skills/turtleneck\\n' >> ~/.agents/skills/turtleneck/SKILL.md",
+            self.guide,
+        )
+        self.assertIn(
+            '[IO.File]::AppendAllText("$HOME/.agents/skills/turtleneck/SKILL.md", '
+            f'"`nsource: https://github.com/zooperfun/turtleneck/tree/{PINNED}'
+            '/skills/turtleneck`n")',
+            self.guide,
+        )
+
+    def test_review_runs_on_every_screen_and_needs_no_extra_consent(self):
+        self.assertNotIn("asks for that review", self.setup)
+        self.assertRegex(
+            self.setup,
+            r"installed only when the owner asks for them\. Without them the review"
+            r" uses the plain walk-through",
+        )
+        self.assertNotRegex(self.setup, r", otherwise the review")
+        self.assertRegex(self.rule, r"needs no extra consent")
+
+    def test_guide_claims_only_unanswered_questions(self):
+        self.assertNotIn("fair share", self.guide)
 
     def test_documented_install_copies_all_three_skills(self):
         for text in (self.guide, self.setup):
             for name in ("turtleneck", "turtleneck-ui", "turtleneck-deslop"):
                 with self.subTest(name=name):
                     self.assertRegex(text, rf"\b{re.escape(name)}\b")
+
+
+def block(text, language, marker):
+    blocks = re.findall(rf"```{language}\n(.*?)```", text, re.DOTALL)
+    found = [code for code in blocks if marker in code]
+    assert len(found) == 1, f"one {language} block with {marker!r}"
+    return found[0]
+
+
+def tree(folder):
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+class DocumentedInstallRunTests(unittest.TestCase):
+    """Run the GUIDE's install commands against a local fake upstream."""
+
+    NAMES = ("turtleneck", "turtleneck-ui", "turtleneck-deslop")
+    URL = "https://github.com/zooperfun/turtleneck.git"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(os.path.realpath(temporary.name))
+        self.home = self.base / "home"
+        self.home.mkdir()
+        self.temp = self.base / "temp"
+        self.temp.mkdir()
+        config = self.base / "gitconfig"
+        config.write_text("", encoding="utf-8")
+        upstream = self.base / "upstream"
+        self.environment = dict(
+            os.environ,
+            HOME=str(self.home),
+            USERPROFILE=str(self.home),
+            INSTALL_TEST_HOME=str(self.home),
+            TMPDIR=str(self.temp),
+            TEMP=str(self.temp),
+            TMP=str(self.temp),
+            GIT_CONFIG_GLOBAL=str(config),
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_NAME="Test",
+            GIT_AUTHOR_EMAIL="test@example.com",
+            GIT_COMMITTER_NAME="Test",
+            GIT_COMMITTER_EMAIL="test@example.com",
+            # Send the clone to the fake upstream and refuse any other https fetch.
+            GIT_CONFIG_COUNT="2",
+            GIT_CONFIG_KEY_0=f"url.{upstream.as_posix()}.insteadOf",
+            GIT_CONFIG_VALUE_0=self.URL,
+            GIT_CONFIG_KEY_1="protocol.https.allow",
+            GIT_CONFIG_VALUE_1="never",
+        )
+        self.expected = self.make_upstream(upstream)
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        self.guide = section(guide, "### Optional usability review")
+        self.skills = self.home / ".agents/skills"
+
+    def git(self, folder, *arguments):
+        return subprocess.run(
+            ["git", "-C", str(folder), *arguments],
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout.strip()
+
+    def make_upstream(self, upstream):
+        files = {
+            "LICENSE": b"MIT License\n",
+            "NOTICE.md": b"# Notice\n",
+            "README.md": b"# Fake upstream\n",
+            "skills/turtleneck/references/levels.md": b"Levels\n",
+            "skills/turtleneck/scripts/measure.js": b"// never run\n",
+        }
+        for name in self.NAMES:
+            files[f"skills/{name}/SKILL.md"] = (
+                f"---\nname: {name}\ndescription: Fake.\n---\n\nReview.\n".encode()
+            )
+        for name, content in files.items():
+            path = upstream / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        self.git(upstream.parent, "init", "--quiet", "-b", "main", str(upstream))
+        self.git(upstream, "add", ".")
+        self.git(upstream, "commit", "--quiet", "-m", "pinned")
+        self.pin = self.git(upstream, "rev-parse", "HEAD")
+        # The branch moves on, so only an exact checkout gives the pinned files.
+        (upstream / "skills/turtleneck/SKILL.md").write_bytes(b"later\n")
+        self.git(upstream, "commit", "--quiet", "-am", "later")
+        expected = {}
+        for name in self.NAMES:
+            prefix = f"skills/{name}/"
+            for path, content in files.items():
+                if path.startswith(prefix):
+                    expected[f"{name}/{path[len(prefix) :]}"] = content
+            expected[f"{name}/LICENSE"] = files["LICENSE"]
+            expected[f"{name}/NOTICE.md"] = files["NOTICE.md"]
+            expected[f"{name}/SKILL.md"] += self.source_line(name)
+        return expected
+
+    def source_line(self, name):
+        return (
+            "\nsource: https://github.com/zooperfun/turtleneck/tree/"
+            f"{self.pin}/skills/{name}\n"
+        ).encode()
+
+    def shells(self):
+        bash = shutil.which("bash")
+        if bash:
+            yield "bash", bash
+        powershell = shutil.which(os.environ.get("TEST_POWERSHELL", "pwsh"))
+        if powershell:
+            yield "powershell", powershell
+
+    def run_code(self, kind, shell, code):
+        if kind == "bash":
+            command = [shell, "-c", code]
+        else:
+            # PowerShell reads $HOME from the profile, so point it at the throwaway home.
+            command = [
+                shell,
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Set-Variable -Name HOME -Value $env:INSTALL_TEST_HOME -Force\n" + code,
+            ]
+        return subprocess.run(
+            command,
+            cwd=self.base,
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+
+    def install(self, kind, shell, pin=None):
+        code = block(self.guide, "sh" if kind == "bash" else "powershell", "git clone")
+        self.assertEqual(code.count(PINNED), 1, "the pin is written once")
+        self.assertNotIn(f"tree/{PINNED}", code)
+        return self.run_code(kind, shell, code.replace(PINNED, pin or self.pin))
+
+    def assert_clean_temp(self):
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_fresh_install_creates_the_folder_and_rerun_stops(self):
+        shells = list(self.shells())
+        if not shells:
+            self.skipTest("no bash or PowerShell")
+        for kind, shell in shells:
+            with self.subTest(shell=kind):
+                shutil.rmtree(self.home / ".agents", ignore_errors=True)
+
+                first = self.install(kind, shell)
+                self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+                self.assertEqual(tree(self.skills), self.expected)
+                self.assertFalse(
+                    any(b"\r" in data for data in tree(self.skills).values())
+                )
+                self.assert_clean_temp()
+
+                edited = self.skills / "turtleneck/references/levels.md"
+                edited.write_bytes(b"My own edit\n")
+                before = tree(self.skills)
+                again = self.install(kind, shell)
+                output = again.stdout + again.stderr
+                self.assertNotEqual(again.returncode, 0, output)
+                self.assertIn("nothing was installed or overwritten", output)
+                self.assertNotIn("Add its source line", output)
+                self.assertEqual(tree(self.skills), before)
+                self.assert_clean_temp()
+
+                # A folder installed earlier without the line gets the printed command.
+                skill = self.skills / "turtleneck-ui/SKILL.md"
+                original = self.expected["turtleneck-ui/SKILL.md"]
+                skill.write_bytes(original[: -len(self.source_line("turtleneck-ui"))])
+                stopped = self.install(kind, shell)
+                self.assertNotEqual(stopped.returncode, 0)
+                lines = [
+                    line.split("Add its source line: ", 1)[1]
+                    for line in (stopped.stdout + stopped.stderr).splitlines()
+                    if "Add its source line: " in line
+                ]
+                self.assertEqual(len(lines), 1, stopped.stdout + stopped.stderr)
+                added = self.run_code(kind, shell, lines[0])
+                self.assertEqual(added.returncode, 0, added.stdout + added.stderr)
+                self.assertEqual(skill.read_bytes(), original)
+
+    def test_guide_one_line_command_adds_the_source_line(self):
+        shells = list(self.shells())
+        if not shells:
+            self.skipTest("no bash or PowerShell")
+        for kind, shell in shells:
+            with self.subTest(shell=kind):
+                skill = self.skills / "turtleneck/SKILL.md"
+                skill.parent.mkdir(parents=True, exist_ok=True)
+                skill.write_bytes(b"---\nname: turtleneck\n---\n")
+                code = block(
+                    self.guide,
+                    "sh" if kind == "bash" else "powershell",
+                    "turtleneck/SKILL.md",
+                )
+                result = self.run_code(kind, shell, code)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(
+                    skill.read_bytes(),
+                    b"---\nname: turtleneck\n---\n\nsource: "
+                    b"https://github.com/zooperfun/turtleneck/tree/"
+                    + PINNED.encode()
+                    + b"/skills/turtleneck\n",
+                )
+
+    def test_wrong_commit_is_refused_and_installs_nothing(self):
+        shells = list(self.shells())
+        if not shells:
+            self.skipTest("no bash or PowerShell")
+        for kind, shell in shells:
+            for label, pin in (
+                ("unknown", "0" * 40),
+                ("abbreviated", self.pin[:12]),
+            ):
+                with self.subTest(shell=kind, pin=label):
+                    shutil.rmtree(self.skills, ignore_errors=True)
+                    result = self.install(kind, shell, pin=pin)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(self.skills.exists())
+                    self.assert_clean_temp()
 
 
 if __name__ == "__main__":
