@@ -1231,12 +1231,14 @@ First the branch is pushed and the list updated, then the first yes of [five que
    The new session first says in three lines what is open and checks that the named branch and pull request exist, and the manager compares that with the list.
    The old conversation stays readable in T3 above the new session.
 3. **Hand off** to another account, machine or project with a written handoff, never a transcript.
-4. **Use a helper** for a scoped task such as a review, a test run or a search.
+   A side task goes to a helper under question 4, so handoffs stay for work leaving the account, machine or project.
+4. **Use a helper** for a scoped task such as a review, a test run or a search, briefed like a handoff, and it reports back to the manager.
 5. **Compact** only when nothing else fits, with a sentence about what must survive.
 
 A new task gets a new helper rather than the same one all day, so no helper's session grows round after round.
 A read-only size check lists sessions above 150,000 tokens from their token numbers alone and never reads their text.
-Setup offers, each separately and only with your yes, to start automatic compaction earlier and to add a reminder that points a compacted chat back at its list.
+Setup offers, each separately and only with your yes, a reminder that points a compacted chat back at its list, and to start automatic compaction earlier only for a 1,000,000-token window, as a last resort for sessions the five questions missed.
+For a smaller window it offers nothing, because 40% of 200,000 tokens would compact in the middle of a step.
 Measure what an earlier compaction setting does with the size check instead of trusting a number.
 
 The order follows Matt Pocock's [phase boundaries](https://github.com/mattpocock/skills/blob/665a2d04a818b88e57e5f535f958794134857c25/skills/engineering/ask-matt/PHASE-BOUNDARIES.md) ([MIT](https://github.com/mattpocock/skills/blob/665a2d04a818b88e57e5f535f958794134857c25/LICENSE)), the same version the companions adapt.

@@ -53,6 +53,7 @@ CODEX_USAGE = re.compile(
 SIZE_BLOCK = 1 << 20
 SIZE_OVERLAP = 4096
 CLAUDE_REQUEST = b'"type":"assistant"'
+TOOL_RESULT = b'"toolUseResult":'
 SESSION_LIMIT = 150_000
 SESSION_HIGH = 400_000
 PROFILES = {
@@ -1445,20 +1446,30 @@ def compare(source, destination):
 
 def _is_claude_request(handle, block, start, match):
     """Whether numbers belong to the request on their own line, not a tool result."""
-    line_start = block.rfind(b"\n", 0, match.start()) + 1
-    if CLAUDE_REQUEST in block[line_start : match.start()]:
-        return True
+    marks = (CLAUDE_REQUEST, TOOL_RESULT)
+    keep = max(map(len, marks)) - 1
+    found = set()
+    # A line can be longer than a block, so read back to its start in pieces.
+    text, position = block[: match.start()], start
+    while True:
+        line_start = text.rfind(b"\n") + 1
+        found.update(mark for mark in marks if mark in text[line_start:])
+        if line_start or position == 0:
+            break
+        piece_start = max(0, position - SIZE_BLOCK)
+        handle.seek(piece_start)
+        text = handle.read(position - piece_start) + text[:keep]
+        position = piece_start
     # Claude Code writes the type after the message, so read on to the line's end.
     handle.seek(start + match.end())
     carried = b""
     while chunk := handle.read(SIZE_BLOCK):
-        part = (carried + chunk).split(b"\n", 1)
-        if CLAUDE_REQUEST in part[0]:
-            return True
-        if len(part) > 1:
-            return False
-        carried = part[0][-len(CLAUDE_REQUEST) :]
-    return False
+        line, *rest = (carried + chunk).split(b"\n", 1)
+        found.update(mark for mark in marks if mark in line)
+        if rest:
+            break
+        carried = line[-keep:]
+    return CLAUDE_REQUEST in found and TOOL_RESULT not in found
 
 
 def _newest_size(path):

@@ -748,6 +748,48 @@ class SessionSizeTests(unittest.TestCase):
                     [row["tokens"] for row in result["sessions"]], [190_002]
                 )
 
+    def test_a_type_first_line_longer_than_a_block_is_still_read(self):
+        cases = [(4096, 5_000 + extra) for extra in range(0, 4096, 509)]
+        cases.append((fallback.SIZE_BLOCK, fallback.SIZE_BLOCK + 3_000))
+        for block, length in cases:
+            with self.subTest(block=block, length=length):
+                self.write(
+                    "projects/p/long-type-first.jsonl",
+                    claude_turn(1, 1, 100_000),
+                    claude_turn(1, 1, 170_000, text="x" * length),
+                )
+                with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                    result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [170_002]
+                )
+                self.assertEqual(result["without_numbers"], 0)
+
+    def test_numbers_inside_a_tool_result_never_count_even_beside_a_type(self):
+        usage = json.loads(claude_turn(1, 1, 900_000))["message"]["usage"]
+        inner = {"type": "assistant", "message": {"usage": usage}}
+        cases = {
+            "result before the numbers": {"type": "user", "toolUseResult": inner},
+            "result after the numbers": {
+                "message": {"usage": usage},
+                "type": "assistant",
+                "toolUseResult": {"stdout": "done"},
+            },
+        }
+        for name, record in cases.items():
+            for block in (4096, fallback.SIZE_BLOCK):
+                with self.subTest(case=name, block=block):
+                    self.write(
+                        "projects/p/tool-result.jsonl",
+                        claude_turn(1, 1, 160_000),
+                        compact_line(record),
+                    )
+                    with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                        result = self.sizes()
+                    self.assertEqual(
+                        [row["tokens"] for row in result["sessions"]], [160_002]
+                    )
+
     def test_command_line_prints_numbers_only_and_explains_bad_input(self):
         self.write(
             "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")
@@ -837,6 +879,16 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"end of each step.*\[Live threads\]|\[Live threads\].*end of each step",
         )
 
+    def test_side_tasks_go_to_helpers_so_handoffs_stay_for_work_leaving(self):
+        small = self.guide.split("## Keep sessions small\n")[1].split("\n## ")[0]
+        reason = (
+            r"side task goes to a helper under question 4, so handoffs stay for "
+            r"work leaving the account, machine or project"
+        )
+        for name, text in (("rule", self.rule), ("GUIDE", small)):
+            with self.subTest(text=name):
+                self.assertRegex(text, reason)
+
     def test_helpers_belong_to_the_subagent_question_alone(self):
         questions = dict(re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\* (.*)$", self.rule))
         self.assertEqual(
@@ -883,6 +935,8 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"last resort for sessions the five questions missed, not the defence",
             r"defence is ending steps below about 150,000 tokens",
             r"`\.claude/settings\.local\.json`.*each project.*own list",
+            r"If Git does not ignore it.*`\.git/info/exclude`.*owner's yes.*otherwise",
+            r"otherwise do not install the hook",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(net, rf"(?s){rule}")
@@ -900,6 +954,9 @@ class SmallSessionRuleTests(unittest.TestCase):
             r"branch and pull request.*exist",
             r"Hand off\*\* to another account, machine or project",
             r"dictionary-of-ai-coding/blob/8a56b8a\w*/dictionary/Clearing\.md",
+            r"Use a helper\*\*.*briefed like a handoff.*reports back to the manager",
+            r"earlier.*only for a 1,000,000-token window.*last resort",
+            r"smaller window.*nothing",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(small, rf"(?s){rule}")

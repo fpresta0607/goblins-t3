@@ -395,5 +395,6 @@ Show the exact file and entry first, read the change back, keep it in the setup 
   T3's idle and scheduled compaction and its **Compact** chip send exactly `/compact`, with no sentence about what must survive.
   So offer one hook that prints the list's address and asks the session to say in three lines what is open before acting.
   Put it in `.claude/settings.local.json` of each project and check that Git ignores that file, so each project points at its own list and no private address is committed.
+  If Git does not ignore it, add it to `.git/info/exclude` with the owner's yes, otherwise do not install the hook.
   Codex documents the same event with the source `compact`, so offer it there only after checking the installed version's hook documentation.
   Never install the hook silently, and remove it on undo.
