@@ -748,6 +748,48 @@ class SessionSizeTests(unittest.TestCase):
                     [row["tokens"] for row in result["sessions"]], [190_002]
                 )
 
+    def test_a_type_first_line_longer_than_a_block_is_still_read(self):
+        cases = [(4096, 5_000 + extra) for extra in range(0, 4096, 509)]
+        cases.append((fallback.SIZE_BLOCK, fallback.SIZE_BLOCK + 3_000))
+        for block, length in cases:
+            with self.subTest(block=block, length=length):
+                self.write(
+                    "projects/p/long-type-first.jsonl",
+                    claude_turn(1, 1, 100_000),
+                    claude_turn(1, 1, 170_000, text="x" * length),
+                )
+                with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                    result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [170_002]
+                )
+                self.assertEqual(result["without_numbers"], 0)
+
+    def test_numbers_inside_a_tool_result_never_count_even_beside_a_type(self):
+        usage = json.loads(claude_turn(1, 1, 900_000))["message"]["usage"]
+        inner = {"type": "assistant", "message": {"usage": usage}}
+        cases = {
+            "result before the numbers": {"type": "user", "toolUseResult": inner},
+            "result after the numbers": {
+                "message": {"usage": usage},
+                "type": "assistant",
+                "toolUseResult": {"stdout": "done"},
+            },
+        }
+        for name, record in cases.items():
+            for block in (4096, fallback.SIZE_BLOCK):
+                with self.subTest(case=name, block=block):
+                    self.write(
+                        "projects/p/tool-result.jsonl",
+                        claude_turn(1, 1, 160_000),
+                        compact_line(record),
+                    )
+                    with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                        result = self.sizes()
+                    self.assertEqual(
+                        [row["tokens"] for row in result["sessions"]], [160_002]
+                    )
+
     def test_command_line_prints_numbers_only_and_explains_bad_input(self):
         self.write(
             "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")
