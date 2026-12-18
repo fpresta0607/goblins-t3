@@ -71,10 +71,11 @@ For approved changes update the existing task by ID and re-list after an uncerta
   For each active local project folder, also run `fallback.py unshipped <folder>`, which only reads.
   Add one line per project with work built, not live: how many branches and work copies, the oldest and why it is not live, such as only on this machine or not in a pull request.
   With none, no line.
-  On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#update-other-skills) once a week with `fallback.py skills`, which only reads.
+  On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#check-other-skills) once a week with `fallback.py skills`, which only reads.
   No change means no line.
-  Otherwise ask with one card: how many changed, their names, one line each on what is new in your own words, and the safety result, “recommended” or “look at it yourself” with its hints, recommending only the skills it recommends.
-  Under each recommended skill, say “only new text was added, shown here: read it” and show every line in its `added` list in full as quoted text, never calling it harmless or safe.
+  Otherwise ask with one card: how many changed, their names, one line each on what is new in your own words, the files added, removed and changed, and its hints as plain hints.
+  Every change is “look at it yourself”: recommend nothing, offer no update command and never call a change harmless or safe.
+  Show each skill's `added` lines in full as quoted text.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.

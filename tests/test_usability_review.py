@@ -131,7 +131,7 @@ class UsabilityReviewTests(unittest.TestCase):
                     f"source: https://github.com/zooperfun/turtleneck/tree/{PINNED}/skills/",
                     text,
                 )
-                self.assertRegex(text, r"only through the skill check")
+                self.assertRegex(text, r"(?s)turtleneck.s changes.*manual reinstall")
                 self.assertRegex(text, r"(?i)only when the owner asks|optional")
         self.assertRegex(self.setup, r"Never install them without the owner's yes")
 

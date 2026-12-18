@@ -1,7 +1,7 @@
 """Read account limits, finished work copies, session sizes and changed skills.
 
-Never sends anything. Removes finished work copies or updates a skill only when the
-owner said yes.
+Never sends anything. Removes finished work copies only when the owner said yes.
+Lists changed skills and never updates them.
 """
 
 import difflib
@@ -18,20 +18,14 @@ import subprocess
 import sys
 import tempfile
 import threading
-import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-if os.name == "nt":
-    import msvcrt
-else:
-    import fcntl
 
 TIMEOUT = 60
 # A provider that has answered or lost its input gets this long to exit by itself.
@@ -107,7 +101,6 @@ WINDOWS_DEVICES = {
     *(f"COM{number}" for number in range(1, 10)),
     *(f"LPT{number}" for number in range(1, 10)),
 }
-MARKDOWN_SUFFIXES = {".markdown", ".md"}
 SCRIPT_SUFFIXES = {
     ".bash",
     ".bat",
@@ -142,7 +135,7 @@ MANIFESTS = {
     "setup.cfg",
     "setup.py",
 }
-# Added lines of a source's change are untrusted text. Each match only raises a flag.
+# Added lines of a source's change are untrusted text. Each match only shows a hint.
 WARNINGS = (
     (
         "network call",
@@ -202,35 +195,6 @@ WARNINGS = (
         "calls other agents",
         r"(?i)(sub-?agent|other agents?|delegate_task|spawn (an? )?agent|claude -p|codex exec)",
     ),
-)
-WEB_ADDRESS = re.compile(
-    r"(?i)(?:https?://([a-z0-9.-]+))|\b((?:[a-z0-9-]+\.)+(?:ai|app|cloud|cn|co|com|dev|info"
-    r"|io|link|me|net|online|org|ru|site|top|xyz))\b"
-)
-# A removed line with one of these words may be a rule the skill kept.
-RULE_WORDS = re.compile(
-    r"(?i)\b(never|always|ask\w*|approv\w*|confirm\w*|must|should|only|requir\w*"
-    r"|rules?|forbid\w*|do not|don't)\b"
-)
-# Anything that can make text a link, an address or markup is left to the owner.
-# Dots include the ideographic ones, words any script, and "dot" spelled out.
-LINK_LIKE = re.compile(
-    r"(?i)[\[\]@]|://|\bwww\.|(?:[^\W_]|-)[.\u3002\uff0e\uff61][^\W\d_]{2,}"
-    r"|\d\s*\.\s*\d+\s*\.\s*\d|\bdot\b|[^\W\d_]:\d"
-)
-# Anything that may be a fence, at any indent and after list and quote markers.
-FENCE = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*(`{3,}|~{3,})")
-# Indented code, also inside block quotes.
-INDENTED = re.compile(r"\s*(>\s*)*( {4}|\t)")
-# Raw HTML blocks that run past a blank line, and what ends each.
-HTML_BLOCKS = (
-    ("<!--", "-->"),
-    ("<?", "?>"),
-    ("<![", "]]>"),
-    ("<pre", "</pre"),
-    ("<script", "</script"),
-    ("<style", "</style"),
-    ("<textarea", "</textarea"),
 )
 # Variables that would point git at another repository than the one given.
 GIT_LOCATION_VARIABLES = {
@@ -1698,134 +1662,37 @@ def _current_owner(repository):
     return repository
 
 
-def _plain(text):
-    """Text as a reader sees it: compatibility forms folded, invisible marks dropped."""
-    folded = unicodedata.normalize("NFKC", text)
-    return "".join(c for c in folded if unicodedata.category(c) != "Cf")
-
-
 def _warnings(text, place):
-    plain = _plain(text)
-    flags = [
-        f"{label} in {place}"
-        for label, pattern in WARNINGS
-        if re.search(pattern, text) or re.search(pattern, plain)
+    return [
+        f"{label} in {place}" for label, pattern in WARNINGS if re.search(pattern, text)
     ]
-    for word in re.findall(r"[^\W\d_]+", plain):
-        if re.search(r"[A-Za-z]", word) and any(
-            not c.isascii() and not unicodedata.name(c, "").startswith("LATIN")
-            for c in word
-        ):
-            flags.append(f"mixed-script word in {place}")
-    if "<!--" in text:
-        flags.append(f"HTML comment in {place}")
-    return flags
-
-
-def _addresses(text):
-    return {first or second for first, second in WEB_ADDRESS.findall(_plain(text))}
-
-
-def _is_plain_text(text):
-    """Only ordinary printable characters and tab, also after NFKC."""
-    return all(
-        character == "\t"
-        or character == " "
-        or (character.isprintable() and unicodedata.category(character)[0] in "LNPS")
-        for character in text + unicodedata.normalize("NFKC", text)
-    )
-
-
-def _header_bytes(data):
-    """The raw SKILL.md header with its fences, or None if there is none."""
-    lines = data.split(b"\n")
-    if lines[0].rstrip(b"\r") != b"---":
-        return None
-    for index, line in enumerate(lines[1:], 1):
-        if line.rstrip(b"\r") == b"---":
-            return b"\n".join(lines[: index + 1])
-    return None
 
 
 def _lines(text):
     return [line.removesuffix("\r") for line in text.split("\n")]
 
 
-def _code_lines(lines):
-    """Lines that may be in a fenced code block or raw HTML, where text is not prose."""
-    # Fences are never paired: a line with one that may be a fence on each side
-    # may be code, however the fences around it would really pair up.
-    fences = [index for index, line in enumerate(lines) if FENCE.match(line)]
-    inside = set(range(fences[0], fences[-1] + 1)) if fences else set()
-    closer, is_raw = None, False
-    for index, line in enumerate(lines):
-        lower = line.lower()
-        if closer:
-            inside.add(index)
-            if closer in lower:
-                closer = None
-        elif "<" in line:
-            inside.add(index)
-            for start, end in HTML_BLOCKS:
-                if start in lower and end not in lower[lower.index(start) + 1 :]:
-                    closer = end
-                    break
-            is_raw = closer is None
-        elif is_raw and line.strip():
-            inside.add(index)
-        else:
-            is_raw = False
-    return inside
-
-
-def _body_flags(name, previous, text):
-    """Flags for a change that is more than added plain prose, and the added lines."""
-    flags = []
-    is_skill = Path(name).name.lower() == "skill.md"
+def _added_lines(previous, text):
+    """The lines of text that are not in the matching places of previous."""
     old, new = _lines(previous), _lines(text)
-    code = _code_lines(new)
-    added, removed = [], []
     matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
-        if tag in ("replace", "delete"):
-            removed += old[old_start:old_end]
-        if tag in ("replace", "insert"):
-            added += range(new_start, new_end)
-    for index in added:
-        line = new[index]
-        plain = _plain(line)
-        if not _is_plain_text(line):
-            flags.append(f"unusual character in {name}")
-        if LINK_LIKE.search(line) or LINK_LIKE.search(plain):
-            flags.append(f"link or web address in {name}")
-        if "<" in line or "<" in plain or re.search(r"&(#|\w+;)", plain):
-            flags.append(f"HTML or angle bracket in {name}")
-        if index in code or "`" in plain or "~~~" in plain or INDENTED.match(line):
-            flags.append(f"code in {name}")
-        if is_skill and line.strip() in ("---", "..."):
-            flags.append(f"header marker in {name}")
-        if re.fullmatch(r"\s*(=+|-+)\s*", line):
-            # An underline turns the line above it into a heading.
-            flags.append(f"header change in {name}")
-        flags += _warnings(line, name)
-        if is_skill and re.match(r"(?i)\s*source:", plain):
-            flags.append(f"changes its source line in {name}")
-    if removed:
-        # Only added text can be shown in full, so any other change is the owner's.
-        flags.append(f"removes or changes a line in {name}")
-    if any(RULE_WORDS.search(_plain(line)) for line in removed):
-        flags.append(f"removes a safety step in {name}")
-    return flags, [new[index] for index in added]
+    return [
+        line
+        for tag, _, _, start, end in matcher.get_opcodes()
+        if tag in ("replace", "insert")
+        for line in new[start:end]
+    ]
 
 
-def _flags(clone, installed, current, subjects):
-    """Flag risky changes between two trees and list the added lines of each file.
+def _changes(clone, installed, current, subjects):
+    """List the files that changed between two trees, the added lines and plain hints.
 
     The text itself is never followed.
     """
+    files = {"added": [], "removed": [], "changed": []}
     added = {}
-    flags = [
-        flag for subject in subjects for flag in _warnings(subject, "a commit message")
+    hints = [
+        hint for subject in subjects for hint in _warnings(subject, "a commit message")
     ]
     raw = _plumb(
         clone,
@@ -1857,63 +1724,34 @@ def _flags(clone, installed, current, subjects):
         if match[2] == "160000":
             raise FallbackError("the source holds a commit, not a file")
         changes.append((name, *match.groups()))
-    old_files = _tree(clone, installed)
     needed = [new for _, _, _, _, new, status in changes if status != "D"]
-    needed += [blob for _, blob in old_files.values()]
+    needed += [old for _, _, _, old, _, status in changes if status == "M"]
     blobs = _blobs(clone, list(dict.fromkeys(needed)))
-    known = {
-        address
-        for blob in (blob for _, blob in old_files.values())
-        for address in _addresses(blobs[blob].decode("utf-8", "replace"))
-    }
-    for name, old_mode, mode, old, new, status in changes:
+    for name, _, mode, old, new, status in changes:
         if status == "D":
-            flags.append(f"deleted file: {name}")
+            files["removed"].append(name)
             continue
-        if status == "A":
-            flags.append(f"new file: {name}")
+        files["added" if status == "A" else "changed"].append(name)
         suffix = Path(name).suffix.lower()
-        if status != "A" and old_mode != mode:
-            flags.append(f"mode change: {name}")
         if mode == "120000":
-            flags.append(f"link: {name}")
+            hints.append(f"link: {name}")
         if mode == "100755":
-            flags.append(f"executable file: {name}")
+            hints.append(f"executable file: {name}")
         if suffix in SCRIPT_SUFFIXES:
-            flags.append(f"new or changed script: {name}")
+            hints.append(f"script: {name}")
         elif Path(name).name.lower() in MANIFESTS:
-            flags.append(f"package manifest: {name}")
-        elif status == "A" and suffix not in MARKDOWN_SUFFIXES:
-            flags.append(f"new file that is not Markdown: {name}")
-        elif suffix not in MARKDOWN_SUFFIXES:
-            flags.append(f"changed file that is not Markdown: {name}")
+            hints.append(f"package manifest: {name}")
         try:
             text = blobs[new].decode("utf-8")
         except UnicodeDecodeError:
             text = None
         if text is None or "\0" in text:
-            flags.append(f"binary or non-UTF-8 file: {name}")
+            hints.append(f"binary or non-UTF-8 file: {name}")
             continue
-        previous = b""
-        if status != "A" and old in blobs:
-            previous = blobs[old]
-        if Path(name).name.lower() == "skill.md":
-            # Compared as raw bytes, so no way of writing a header can slip past.
-            header = _header_bytes(blobs[new])
-            if header is None or header != _header_bytes(previous):
-                flags.append(f"header change in {name}")
-        previous_text = previous.decode("utf-8", "replace")
-        body_flags, added[name] = _body_flags(name, previous_text, text)
-        flags += body_flags
-        before = set(_lines(previous_text))
-        flags += [
-            f"new web address: {address}"
-            for line in _lines(text)
-            if line not in before
-            for address in sorted(_addresses(line))
-            if address not in known
-        ]
-    return list(dict.fromkeys(flags)), added
+        previous = blobs[old].decode("utf-8", "replace") if status == "M" else ""
+        added[name] = _added_lines(previous, text)
+        hints += _warnings("\n".join(added[name]), name)
+    return files, added, list(dict.fromkeys(hints))
 
 
 def _subject(clone, commit):
@@ -2039,7 +1877,7 @@ def _installed_tree(clone, source):
 
 
 def _check_skill(skill, folder, source, clone, owner):
-    """Fill in one skill's state, local edits and flags, and return the added lines."""
+    """Fill in one skill's state, local edits, changed files and hints, and return the added lines."""
     head = clone and _git(clone, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     current = head and _git(
         clone, "rev-parse", "--verify", "--quiet", f"HEAD:{source['folder']}"
@@ -2052,21 +1890,19 @@ def _check_skill(skill, folder, source, clone, owner):
         skill["state"] = "installed version not found at the source"
         return {}
     skill["local_edits"] = _local_edits(folder, _tree(clone, installed), source)
-    skill["checked_commit"] = head.stdout.strip()
-    skill["checked_tree"] = current.stdout.strip()
     if owner is None:
-        skill["flags"].append("owner could not be checked")
+        skill["hints"].append("owner could not be checked")
     elif owner.lower() != source["repository"].lower():
-        skill["flags"].append(f"source moved to a new owner: {owner}")
-    if skill["checked_tree"] == installed:
+        skill["hints"].append(f"source moved to a new owner: {owner}")
+    if current.stdout.strip() == installed:
         skill["state"] = "unchanged"
         return {}
     skill["state"] = "changed"
-    skill["new"] = _what_is_new(
-        clone, skill["checked_commit"], source["folder"], installed
+    skill["new"] = _what_is_new(clone, head.stdout.strip(), source["folder"], installed)
+    skill["files"], added, hints = _changes(
+        clone, installed, current.stdout.strip(), skill["new"]
     )
-    flags, added = _flags(clone, installed, skill["checked_tree"], skill["new"])
-    skill["flags"] += flags
+    skill["hints"] += hints
     return added
 
 
@@ -2074,14 +1910,7 @@ def check_skills(record, roots):
     """Compare installed skills with their source's current commit. Read only."""
     if not _is_opted_in(record, "skill_updates"):
         return {"skill_updates": "off"}
-    with _update_lock():
-        restored = _finish_pending(roots)
-    result = {
-        "skill_updates": "on",
-        "restored": restored,
-        "skills": [],
-        "recommended": [],
-    }
+    result = {"skill_updates": "on", "skills": []}
     with tempfile.TemporaryDirectory() as temporary:
         clones, owners = {}, {}
         for name, folder, source in _installed_skills(roots):
@@ -2089,7 +1918,7 @@ def check_skills(record, roots):
                 "name": name,
                 "state": "no source known",
                 "local_edits": [],
-                "flags": [],
+                "hints": [],
             }
             result["skills"].append(skill)
             if source is None:
@@ -2111,442 +1940,18 @@ def check_skills(record, roots):
                 )
             except FallbackError as error:
                 # Anything that cannot be checked counts as flagged.
-                skill["flags"].append(f"check failed: {error}")
+                skill["hints"].append(f"check failed: {error}")
             if skill["state"] == "changed":
-                # Only plain prose added to existing Markdown is recommended, and
-                # every added line goes on the card for the owner to read.
-                skill["verdict"] = (
-                    "look at it yourself" if skill["flags"] else "recommended"
-                )
-                if not skill["flags"]:
-                    skill["added"] = {
-                        path: lines for path, lines in added.items() if lines
-                    }
-                    result["recommended"].append(name)
+                skill["verdict"] = "look at it yourself"
+                skill["added"] = {path: lines for path, lines in added.items() if lines}
     return result
-
-
-def _write_skill_file(path, content, mode):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
-    if mode == "100755" and os.name != "nt":
-        path.chmod(0o755)
-
-
-def _check_updated(folder, name, written):
-    try:
-        text = (folder / "SKILL.md").read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
-        raise FallbackError("SKILL.md is missing or not UTF-8 text") from None
-    header = re.match(r"---\n(.*?)\n---\n", text.replace("\r\n", "\n"), re.DOTALL)
-    if not (
-        header
-        and re.search(rf"(?m)^name:\s*{re.escape(name)}\s*$", header[1])
-        and re.search(r"(?m)^description:\s*\S", header[1])
-    ):
-        raise FallbackError("SKILL.md no longer names and describes this skill")
-    for path, content in written.items():
-        if path.read_bytes() != content:
-            raise FallbackError(f"{path.name} does not match the checked commit")
-
-
-def _plan_update(clone, folder, source, new_tree):
-    """Decide which files to write, remove or keep as conflicts."""
-    old = _tree(clone, _installed_tree(clone, source) or "")
-    new = _tree(clone, new_tree)
-    conflicts, writes, removals = [], {}, []
-    for path in sorted(old.keys() | new.keys()):
-        local = _inside_skill(folder, path)
-        before = old.get(path)
-        if path in new and before and new[path][1] == before[1]:
-            continue
-        is_pinned = _is_pinned(source, path)
-        is_kept = (
-            before is not None
-            and local.is_file()
-            and _is_same_blob(local, before[1], is_pinned)
-        )
-        is_new = (
-            path in new
-            and local.is_file()
-            and _is_same_blob(local, new[path][1], is_pinned)
-        )
-        if local.exists() and not is_kept and not is_new:
-            conflicts.append(path)
-        elif path in new:
-            writes[local] = new[path]
-        elif local.exists():
-            removals.append(local)
-    return conflicts, writes, removals
-
-
-@contextmanager
-def _update_lock():
-    """Hold the one skill update lock, or stop when another run holds it.
-
-    The system frees it when the process ends, so a killed run never leaves it held.
-    """
-    with open(_backup_folder() / "update.lock", "a+b") as file:
-        try:
-            if os.name == "nt":
-                file.seek(0)
-                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise FallbackError(
-                "Another skill update or check is already running, so this one stopped"
-            ) from None
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                file.seek(0)
-                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
-
-
-def _saved_lock(backup, name):
-    """The lock file saved with the backup, which must hold this skill's entry."""
-    saved = _load(backup / "skill-lock.json", "The saved lock file")
-    if not isinstance(saved, dict) or not isinstance(
-        saved.get("skills", {}).get(name), dict
-    ):
-        raise OSError("The backup holds no lock entry for this skill")
-    return saved
-
-
-def _restore_lock_entry(lock, name, backup, saved):
-    """Put back this skill's lock entry and leave every other entry as it is now."""
-    current = _load(lock, "The skills lock file")
-    if not (isinstance(current, dict) and isinstance(current.get("skills"), dict)):
-        raise OSError("The skills lock file can no longer be read")
-    if current["skills"].get(name) == saved["skills"][name]:
-        return
-
-    def others(record):
-        return {**record, "skills": {**record["skills"], name: None}}
-
-    if others(current) == others(saved):
-        # Nothing else changed, so the saved file comes back byte for byte.
-        staged = lock.with_name(lock.name + ".goblins-restore")
-        shutil.copy2(backup / "skill-lock.json", staged)
-        os.replace(staged, lock)
-    else:
-        _save_lock(lock, name, lambda _: saved["skills"][name])
-
-
-def _restore(backup, folder, name, lock):
-    """Put back one skill and only its own lock entry, checking the backup first."""
-    files = backup / "files"
-    if not (files / "SKILL.md").is_file():
-        raise OSError("The backup is missing")
-    saved = _saved_lock(backup, name) if lock else None
-    staged = folder.with_name(folder.name + ".goblins-restore")
-    if staged.exists():
-        shutil.rmtree(staged)
-    shutil.copytree(files, staged, symlinks=True)
-    for one, other in ((files, staged), (staged, files)):
-        if not compare(one, other)["same"]:
-            raise OSError("The restored skill differs from its backup")
-    if folder.exists():
-        shutil.rmtree(folder)
-    os.replace(staged, folder)
-    if lock:
-        _restore_lock_entry(lock, name, backup, saved)
-
-
-def _holds_only_update(folder, files, expected):
-    """Whether the folder holds only its backup's files and the update's own changes.
-
-    expected maps each path the update writes to its blob id, and each it removes
-    to None.
-    """
-    if not folder.is_dir():
-        return False
-    present = set()
-    for path, info in _walk(folder):
-        if stat.S_ISDIR(info.st_mode) and not _is_link(info):
-            continue
-        relative = path.relative_to(folder).as_posix()
-        present.add(relative)
-        saved = files / relative
-        if _is_link(info):
-            if not (saved.is_symlink() and os.readlink(saved) == os.readlink(path)):
-                return False
-        elif not stat.S_ISREG(info.st_mode):
-            return False
-        else:
-            data = path.read_bytes()
-            is_saved = (
-                saved.is_file()
-                and not saved.is_symlink()
-                and saved.read_bytes() == data
-            )
-            if _blob_id(data) != expected.get(relative) and not is_saved:
-                return False
-    return all(
-        relative in present or relative in expected
-        for relative in (
-            path.relative_to(files).as_posix()
-            for path, info in _walk(files)
-            if not stat.S_ISDIR(info.st_mode) or _is_link(info)
-        )
-    )
-
-
-def _marker(folder):
-    """The unfinished update record of one skill folder."""
-    digest = hashlib.sha256(_key(folder).encode("utf-8")).hexdigest()[:16]
-    return _backup_folder() / f"pending-{digest}.json"
-
-
-def _finish_pending(roots):
-    """Restore updates a killed process left half done, for skills in these roots.
-
-    Runs under the update lock, before anything else.
-    """
-    restored = []
-    given = {os.path.normcase(os.path.abspath(root)) for root in roots}
-    backups = _key(_backup_folder())
-    for marker in sorted(_backup_folder().glob("pending-*.json")):
-        saved = _load(marker, "The unfinished update record")
-        if not (
-            isinstance(saved, dict)
-            and all(
-                isinstance(saved.get(key), str)
-                for key in ("folder", "backup", "name", "root")
-            )
-            and (saved.get("lock") is None or isinstance(saved["lock"], str))
-            and isinstance(saved.get("files"), dict)
-            and all(
-                blob is None or isinstance(blob, str)
-                for blob in saved["files"].values()
-            )
-        ):
-            raise FallbackError(f"Check {marker} by hand: it cannot be read")
-        folder, backup, name, root = (
-            Path(saved["folder"]),
-            Path(saved["backup"]),
-            saved["name"],
-            Path(saved["root"]),
-        )
-        # A record may only restore a skill folder from a backup of Goblins' own.
-        if not (
-            _is_safe_name(name)
-            and "/" not in name
-            and marker == _marker(folder)
-            and _key(backup.parent) == backups
-            and f"-{name}-" in backup.name
-        ):
-            raise FallbackError(
-                f"Check {marker} by hand: it points outside its folders"
-            )
-        if os.path.normcase(os.path.abspath(root)) not in given:
-            # A skill of other roots waits for a run over its own root.
-            continue
-        files = backup / "files"
-        if (files / "SKILL.md").is_file() and not (
-            _key(root / name) == _key(folder)
-            and _holds_only_update(folder, files, saved["files"])
-        ):
-            # Removed, moved or changed after the update stopped: never overwrite it.
-            raise FallbackError(
-                f"Check {marker} by hand: {folder} changed after an update stopped,"
-                f" so nothing was restored. Its old version is in {backup}"
-            )
-        try:
-            # The lock file the update used, which may not be beside the real folder.
-            _restore(backup, folder, name, saved["lock"] and Path(saved["lock"]))
-        except (OSError, FallbackError):
-            raise FallbackError(
-                f"An unfinished update could not be undone. Copy it back from {backup}"
-            ) from None
-        marker.unlink()
-        restored.append(saved["folder"])
-    return restored
-
-
-def _remove_skill_file(path, folder):
-    path.unlink()
-    parent = path.parent
-    while parent != folder and not any(parent.iterdir()):
-        parent.rmdir()
-        parent = parent.parent
-
-
-def update_skill(record, root, name, commit, tree):
-    """Apply exactly the checked commit and tree to one skill, keeping local edits."""
-    if not _is_opted_in(record, "skill_updates"):
-        raise FallbackError("Skill updates are off")
-    if not (FULL_ID.fullmatch(commit) and FULL_ID.fullmatch(tree)):
-        raise FallbackError("Give the full checked commit and tree")
-    with _update_lock():
-        _finish_pending([root])
-        return _update_skill(root, name, commit, tree)
-
-
-def _update_skill(root, name, commit, tree):
-    found = [skill for skill in _installed_skills([root]) if skill[0] == name]
-    if not found or found[0][2] is None or found[0][2]["repository"] is None:
-        raise FallbackError("No GitHub source is known for this skill")
-    _, folder, source = found[0]
-    with tempfile.TemporaryDirectory() as temporary:
-        clone = _clone(source["repository"], temporary)
-        if clone is None:
-            raise FallbackError("The source is gone")
-        if _git(clone, "cat-file", "-e", f"{commit}^{{commit}}").returncode:
-            raise FallbackError("The checked commit is not at the source")
-        new_tree = _plumb(
-            clone, "rev-parse", "--verify", f"{commit}:{source['folder']}"
-        ).strip()
-        if new_tree != tree:
-            raise FallbackError("The source no longer matches the checked version")
-        conflicts, writes, removals = _plan_update(clone, folder, source, new_tree)
-        blobs = _blobs(clone, [blob for _, blob in writes.values()])
-    skill_file = folder / "SKILL.md"
-    if "commit" in source and skill_file in writes:
-        # Only the line the install appends names the source, never the source's text.
-        text = blobs[writes[skill_file][1]].decode("utf-8", "replace")
-        if any(re.match(r"(?i)\s*source:", _plain(line)) for line in _lines(text)):
-            raise FallbackError(
-                "The new SKILL.md has a source line of its own, so nothing changed"
-            )
-    backup = Path(
-        tempfile.mkdtemp(
-            prefix=f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{name}-",
-            dir=_backup_folder(),
-        )
-    )
-    shutil.copytree(folder, backup / "files", symlinks=True)
-    if source["lock"]:
-        shutil.copy2(source["lock"], backup / "skill-lock.json")
-    if not compare(folder, backup / "files")["same"]:
-        raise FallbackError("The backup could not be verified, so nothing changed")
-    written = {path: blobs[blob] for path, (_, blob) in writes.items()}
-    lock = source["lock"]
-    pinned = None
-    if "commit" in source and not conflicts:
-        # Without a lock entry the source line names the version, so it moves too,
-        # but only once every file of the checked commit is in place.
-        current = skill_file.read_bytes()
-        if skill_file in written:
-            # The source's new text, with the install's line moved to this commit.
-            found = INSTALLED_SOURCE.search(current.replace(b"\r\n", b"\n"))
-            if not found:
-                raise FallbackError("SKILL.md lost its source line, so nothing changed")
-            line, start = found[0], found.start()
-            pinned = (
-                written[skill_file]
-                + line[: found.start(2) - start]
-                + commit.encode("ascii")
-                + line[found.end(2) - start :]
-            )
-        else:
-            found = INSTALLED_SOURCE.search(current)
-            if not found:
-                raise FallbackError("SKILL.md lost its source line, so nothing changed")
-            pinned = (
-                current[: found.start(2)]
-                + commit.encode("ascii")
-                + current[found.end(2) :]
-            )
-    # A killed process leaves this record, and the next run restores the backup.
-    marker = _marker(folder)
-    staged = marker.with_name(marker.name + ".new")
-    changes = {path.relative_to(folder).as_posix(): None for path in removals}
-    changes |= {
-        path.relative_to(folder).as_posix(): blob for path, (_, blob) in writes.items()
-    }
-    if pinned is not None:
-        changes["SKILL.md"] = _blob_id(pinned)
-    staged.write_text(
-        json.dumps(
-            {
-                "folder": str(folder),
-                "backup": str(backup),
-                "name": name,
-                "root": os.path.abspath(root),
-                "lock": lock and os.path.abspath(lock),
-                "files": changes,
-            }
-        ),
-        encoding="utf-8",
-    )
-    os.replace(staged, marker)
-    try:
-        # Removals go first so a file can become a folder and the other way round.
-        for path in removals:
-            _remove_skill_file(path, folder)
-        for path, (mode, blob) in writes.items():
-            _write_skill_file(path, blobs[blob], mode)
-        _check_updated(folder, name, written)
-        if pinned is not None:
-            skill_file.write_bytes(pinned)
-        if lock:
-            _save_lock(lock, name, lambda entry: _updated_entry(entry, new_tree))
-    except BaseException as error:
-        try:
-            _restore(backup, folder, name, lock)
-            marker.unlink()
-        except (OSError, FallbackError):
-            raise FallbackError(
-                f"The update failed ({error}) and so did the restore."
-                f" Copy the old version back from {backup}"
-            ) from None
-        if not isinstance(error, Exception):
-            raise
-        raise FallbackError(
-            f"The update failed ({error}), old version restored"
-        ) from None
-    marker.unlink()
-    return {
-        "name": name,
-        "commit": commit,
-        "backup": str(backup),
-        "conflicts": conflicts,
-    }
-
-
-def _backup_folder():
-    folder = Path.home() / ".goblins-backup" / "skills"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
-
-
-def _updated_entry(entry, tree):
-    return {
-        **entry,
-        "skillFolderHash": tree,
-        "updatedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds")[:-6]
-        + "Z",
-    }
-
-
-def _save_lock(lock, name, change):
-    """Replace one skill's lock entry, keeping any byte order mark the file had."""
-    data = lock.read_bytes()
-    text = data.decode("utf-8-sig")
-    saved = json.loads(text)
-    saved["skills"][name] = change(saved["skills"][name])
-    staged = lock.with_name(lock.name + ".goblins-new")
-    try:
-        staged.write_bytes(
-            data[: len(data) - len(text.encode("utf-8"))]
-            + (
-                json.dumps(saved, indent=2, ensure_ascii=False)
-                + ("\n" if text.endswith("\n") else "")
-            ).encode("utf-8")
-        )
-        os.replace(staged, lock)
-    finally:
-        staged.unlink(missing_ok=True)
 
 
 USAGE = (
     "Usage: fallback.py limits LIST"
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
-    " | skills RECORD SKILLS... | skill-update RECORD SKILLS NAME COMMIT TREE"
+    " | skills RECORD SKILLS..."
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
 )
@@ -2588,9 +1993,6 @@ def main(arguments: list[str]) -> None:
             case ["skills", record, *roots] if roots:
                 stopped = "Skill check stopped"
                 result = check_skills(record, roots)
-            case ["skill-update", record, root, name, commit, tree]:
-                stopped = "Skill update stopped"
-                result = update_skill(record, root, name, commit, tree)
             case _:
                 raise FallbackError(USAGE)
     except FallbackError as error:

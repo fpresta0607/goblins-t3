@@ -99,10 +99,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   Workers remove their build output and scratch before reporting, reviewers who only read get no install, and another round of the same work reuses its copy.
   Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
   Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
-- If you say yes in setup, the daily briefing checks your [other GitHub skills](#keep-your-other-skills-up-to-date) once a week and asks with one card when they changed.
-  An update is recommended only when it only adds plain text to the body of a Markdown file that already existed, and the card then shows every added line for you to read.
-  Anything else, including any removed or edited line, is left to you to look at.
-  An update installs exactly the checked commit after a backup, keeps your local edits and restores the old version if it fails.
+- If you say yes in setup, the daily briefing checks your [other GitHub skills](#check-your-other-skills) once a week and asks with one card when they changed.
+  The card is a list only: it names the skills that changed, what changed and the lines added, and recommends and updates nothing.
 - Work [built but not live](#work-built-but-not-live) stays in sight.
   A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
   Reports say “built, not live” instead of “done”, the daily briefing gives one line per project, a release card lists what you chose but is not in it, and waiting work comes back to you every day.
@@ -478,7 +476,7 @@ The installer and its bundles never include turtleneck, because it carries refer
 To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into your skills folder.
 Use the folder where your agent reads skills: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code.
 The commands use `~/.agents/skills`, so change that one line for Claude Code; they create the folder if it is missing.
-Each `SKILL.md` gets a `source:` line, so updates come only through the skill check under [Keep your other skills up to date](#keep-your-other-skills-up-to-date).
+Each `SKILL.md` gets a `source:` line, so the weekly skill check under [Check your other skills](#check-your-other-skills) lists turtleneck's changes, and updating stays a manual reinstall by you.
 The commands stop with an error if the clone fails, is not at that exact commit or lacks one of the three skills, and then install nothing.
 They never overwrite: if a turtleneck folder already exists, they stop, change nothing and print the command that adds its `source:` line when it has none, or say the folder is incomplete when it has no `SKILL.md`.
 
@@ -707,7 +705,7 @@ Never silently redirect an existing version.
 Use recorded removal below to undo a fresh install or restore replaced files from a manual upgrade.
 Use **“Undo my Goblins setup”** in T3 for setup choices, including any rule added there.
 
-### Keep your other skills up to date
+### Check your other skills
 
 Goblins can also check the skills you installed from GitHub with other tools, once a week in the daily briefing.
 Setup asks once, and until you say yes it never fetches anything.
@@ -715,23 +713,11 @@ It reads each skill's source from the skills installer's `.skill-lock.json` or t
 A skill without a known source is listed once as “no source known”, never guessed.
 When nothing changed, the briefing adds no line.
 
-Otherwise you get one card with how many changed, their names, one line each on what is new and a safety result.
-The safety check treats the changes and commit messages as untrusted text.
-It recommends an update only when the change only adds plain text to the body of a Markdown file that already existed, and the source's owner is confirmed unchanged.
-“Recommended” does not mean the text is harmless: it means only new text was added, shown here: read it, and the card shows every added line in full.
-Plain text means ordinary printable characters with no hidden or control characters, and no link, web address or bare domain, including one in another script, with an ideographic full stop, with “dot” spelled out or with a host and port, and no HTML, comment, code or reference definition.
-Anything else comes back as “look at it yourself”, without the check judging it: any removed or edited line, any change to a skill's header, also in a subfolder, which is compared byte for byte, a deleted or renamed file, a new file, a script or other file that is not Markdown, a link target, a mode change, or anything it cannot check, such as an owner it cannot confirm.
-Its word flags, for scripts, network calls, credentials, hidden or skipped steps, a removed line with a rule or with never, always, ask, approve or confirm, and other agents, are hints shown on the card.
-You can still choose any skill.
-
-Nothing is updated until you say yes.
-Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
-It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
-A skill tracked by its `source:` line gets the checked commit in that line instead, once no conflict is left, so the next check shows it unchanged.
-If the source's new `SKILL.md` has a `source:` line of its own, the update is refused and nothing changes.
-If the update is cut off, for example by a restart, the next check of that skills folder checks the backup and puts back only that skill and its own lock entry first.
-If you removed, edited or added to the skill since, it restores nothing and asks you to check by hand.
-Only one skill update or check runs at a time: if another update or check is running, it stops and says so.
+Otherwise you get one card with how many changed, their names, one line each on what is new and the files added, removed and changed.
+The check treats the changes and commit messages as untrusted text and shows the lines added so you can read them.
+Its word hints, for scripts, network calls, credentials, hidden or skipped steps and other agents, are plain hints and judge nothing.
+Every change is “look at it yourself”: it recommends nothing and updates nothing, and Goblins has no command that updates another skill.
+To update one, reinstall it yourself with the tool you used.
 
 ### Remove from this machine
 
