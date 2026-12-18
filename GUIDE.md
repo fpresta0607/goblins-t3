@@ -694,7 +694,7 @@ Use **“Undo my Goblins setup”** in T3 for setup choices, including any rule 
 
 Goblins can also check the skills you installed from GitHub with other tools, once a week in the daily briefing.
 Setup asks once, and until you say yes it never fetches anything.
-It reads each skill's source from the skills installer's `.skill-lock.json` or a `source:` line in the skill and compares the content with the source's current commit, without changing anything.
+It reads each skill's source from the skills installer's `.skill-lock.json` or the `source:` line at the end of its `SKILL.md` and compares the content with the source's current commit, without changing anything.
 A skill without a known source is listed once as “no source known”, never guessed.
 When nothing changed, the briefing adds no line.
 
@@ -711,6 +711,7 @@ Nothing is updated until you say yes.
 Goblins then installs exactly the commit and content it checked, never a newer one, after backing up the skill and its lock entry in `~/.goblins-backup/skills`.
 It keeps your local edits and lists conflicts, puts the old version back if the check afterwards fails, and only then updates the lock file.
 A skill tracked by its `source:` line gets the checked commit in that line instead, once no conflict is left, so the next check shows it unchanged.
+If the source's new `SKILL.md` has a `source:` line of its own, the update is refused and nothing changes.
 If the update is cut off, for example by a restart, the next check of that skills folder checks the backup and puts back only that skill and its own lock entry first.
 If you removed, edited or added to the skill since, it restores nothing and asks you to check by hand.
 Only one skill update or check runs at a time: if another update or check is running, it stops and says so.
