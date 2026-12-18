@@ -114,22 +114,26 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
       <h2>Tips and tricks</h2>
       <ul>
         <li class="place">In a project chat <svg class="dots" aria-hidden="true"></svg></li>
-        <li><b>Ask for the result, not the steps</b>
-          Say what you want and what has to stay the same.
-          <p class="say"><kbd><span class="sentence">Fix the broken links on the help page.</span> <span class="sentence">Don’t change the design.</span></kbd></p></li>
-        <li><b>Find out what’s stuck</b>
-          See what is waiting, and if it’s waiting for you.
-          <p class="say"><kbd><span class="sentence">What’s blocking this project?</span> <span class="sentence">Show me the checks.</span></kbd></p></li>
-        <li><b>Don’t trust “done”</b>
-          A finished chat isn’t a tested result, so ask.
-          <p class="say"><kbd>How was that tested, and what wasn’t?</kbd></p></li>
+        <li><b>Built isn’t live</b>
+          It isn’t “done” until it’s merged or in a pull request.
+          <p class="say"><kbd>What’s built but not live here?</kbd></p></li>
+        <li><b>Screens are tried before you see them</b>
+          A helper who didn’t build it tries the task first.
+          <p class="say"><kbd>What did the review fix, and what’s left?</kbd></p></li>
+        <li><b>Keep chats small</b>
+          After each step the agent may start fresh or hand off.
+          <p class="say"><kbd>Step done. Should this chat start fresh?</kbd></p></li>
         <li class="place">In Global CEO, your private inbox <svg class="dots" aria-hidden="true"></svg></li>
         <li><b>Keep one list of decisions</b>
-          Setup can add this pinned chat. Each project has one manager, an agent that sends its questions here.
+          Each project’s manager sends its questions here.
           <p class="say"><kbd>What needs my decision?</kbd></p></li>
-        <li><b>Answer several at once, by name</b>
-          Names keep each answer with the right project.
-          <p class="say"><kbd>Yes to the store layout, no to the new logo.</kbd></p></li>
+        <li><b>Two yeses at setup save work</b>
+          Helpers push branches to GitHub and managers clear finished copies. Merges still ask.
+          <p class="say"><kbd>Which branches wait for the next train?</kbd></p></li>
+        <!-- skill check, pending owner -->
+        <li><b>Keep other skills current</b>
+          A weekly check shows what changed. Nothing updates without your yes.
+          <p class="say"><kbd>Which of my other skills changed?</kbd></p></li>
         <li><b>Say when you leave</b>
           Approved work goes on and new questions wait.
           <p class="say"><kbd>AFK on</kbd> and, when you’re back, <kbd>AFK off</kbd></p></li>
@@ -138,7 +142,7 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
 
     <section class="kit">
       <h2>Skills to call by name</h2>
-      <p class="lead">Skills are instructions your agent follows. Put the name in your sentence, whether the agent is Codex or Claude. The normal install has all eight.</p>
+      <p class="lead">Skills are instructions your agent follows. Put the name in your sentence, whether the agent is Codex or Claude. The normal install has all but the optional <code>goblins-design</code>.</p>
       <ul>
         <li><b>Get asked first</b> when choices are still open. It reads your project’s docs, then asks you.
           <p class="say"><kbd>Use <code>grill-with-docs</code> to question me about guest checkout.</kbd></p></li>
@@ -148,10 +152,10 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
           <p class="say"><kbd>Use <code>implement-spec</code> to build the plan I approved.</kbd></p></li>
         <li><b>Find the cause</b> when something keeps going wrong.
           <p class="say"><kbd><span class="sentence">Use <code>diagnosing-bugs</code> to find the cause.</span> <span class="sentence">Don’t fix it yet.</span></kbd></p></li>
-        <li><b>Study a design</b> when you have a picture of one you like.
-          <p class="say"><kbd>Use <code>rea-design</code> to compare this screenshot with our page.</kbd></p></li>
         <li><b>Check the work</b> before anyone else sees it. It only reports.
           <p class="say"><kbd>Use <code>code-review</code> on this change.</kbd></p></li>
+        <li><b>Check a screen</b> for layout, data and accessibility mistakes. Add it with <code>--with goblins-design</code>.
+          <p class="say"><kbd>Use <code>goblins-design</code> to check this screen.</kbd></p></li>
         <li><b>Send it for review.</b> It opens a pull request, then stops.
           <p class="say"><kbd>Use <code>full-stop</code> to open a pull request.</kbd></p></li>
         <li><b>Merge one pull request</b>, only the one you approve.
@@ -166,7 +170,7 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
     <p><i>2</i><b>Open a private, unshared chat</b> in T3&nbsp;Code (<a href="https://t3.codes">t3.codes</a>) and type <kbd>Set up Goblins</kbd></p>
     <p><i>3</i><b>Read the preview.</b> Only what you approve is applied.</p>
   </section>
-  <footer><span>For Goblins 0.2.6</span><span>An independent, unofficial project for T3 Code</span></footer>
+  <footer><span>For Goblins 0.3.0</span><span>An independent, unofficial project for T3 Code</span></footer>
 </article>
 
 <article class="side back">
@@ -220,7 +224,7 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
       <ol>
         <li class="step"><i>1</i><b>Reference</b>
           <span class="paste">Paste a picture you like, then</span>
-          <p class="say"><kbd>Use <code>rea-design</code> to compare our page with this.</kbd></p>
+          <p class="say"><kbd>Compare our page with this. What could suit ours?</kbd></p>
           <p class="get">You get what works there and what could suit yours.</p></li>
         <li class="step"><i>2</i><b>Pictures</b>
           <p class="say"><kbd>Show me two new layouts beside today’s page.</kbd></p>
@@ -254,7 +258,7 @@ footer { margin-top: .12in; font-size: 8pt; line-height: 1.3; color: var(--soft)
         <p class="get">You get a live link and what was checked.</p></div>
     </div>
   </section>
-  <footer><span>For Goblins 0.2.6 from <a href="https://goblins.siqstack.com">goblins.siqstack.com</a></span><span>An independent, unofficial project for T3 Code</span></footer>
+  <footer><span>For Goblins 0.3.0 from <a href="https://goblins.siqstack.com">goblins.siqstack.com</a></span><span>An independent, unofficial project for T3 Code</span></footer>
 </article>
 
 <script>
