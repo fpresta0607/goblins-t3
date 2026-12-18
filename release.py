@@ -7,22 +7,23 @@ from zipfile import ZipFile, ZipInfo
 from install import CORE_FILES, companions, read_package
 
 ROOT = Path(__file__).resolve().parent
-NAME = "goblins-0.2.6"
+NAME = "goblins-0.3.0"
 FILES = (
     "LICENSE",
     "README.md",
     "GUIDE.md",
     "assets/flow.svg",
     "assets/lantern.webp",
-    "assets/question.png",
-    "assets/result.png",
     "install.py",
     *(f"goblins/{name}" for name in CORE_FILES),
     "companions/pocock/LICENSE",
     "companions/pocock/CATALOG.md",
     "companions/tstack/LICENSE",
     "companions/tstack/CATALOG.md",
-    *(path.relative_to(ROOT).as_posix() for path in companions("all").values()),
+    *(
+        path.relative_to(ROOT).as_posix()
+        for path in companions("all", has_design=True).values()
+    ),
 )
 
 

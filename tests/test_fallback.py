@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -218,10 +219,21 @@ class LimitTests(unittest.TestCase):
     def test_unclear_sign_in_is_unknown_without_a_read(self):
         unstated = {key: value for key, value in ALPHA.items() if key != "home"}
         twin = {**ALPHA, "instance": "twin"}
+        resolve = Path.expanduser
+
+        def expand(path):
+            if str(path).startswith("~nobody"):
+                raise RuntimeError("private path")
+            return resolve(path)
+
+        patch = mock.patch.object(fallback.Path, "expanduser", expand)
+        patch.start()
+        self.addCleanup(patch.stop)
         for name, entries in (
             ("not recorded", [unstated]),
             ("missing folder", [{**ALPHA, "home": str(self.home / "absent")}]),
             ("relative folder", [{**ALPHA, "home": "profile"}]),
+            ("unresolvable folder", [{**ALPHA, "home": "~nobody/profile"}]),
             ("same folder", [ALPHA, twin]),
             ("other provider", [{**ALPHA, "driver": "antigravity"}]),
         ):
@@ -298,28 +310,123 @@ class LimitTests(unittest.TestCase):
         ):
             fallback.main(["limits", str(approved)])
         self.assertEqual(json.loads(output.getvalue()), {"alpha": {}})
-        (self.home / "broken.json").write_text("{", encoding="utf-8")
-        (self.home / "array.json").write_text("[]", encoding="utf-8")
-        for arguments in (
-            [],
-            ["limits"],
-            ["plan", str(approved)],
-            *(
-                ["limits", str(self.home / n)]
-                for n in ("no", "broken.json", "array.json")
-            ),
-        ):
-            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+        for arguments in ([], ["limits"], ["plan", str(approved)]):
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaisesRegex(SystemExit, "Usage"),
+            ):
                 fallback.main(arguments)
+
+    def test_unreadable_lists_say_what_is_wrong_without_their_contents(self):
+        path = self.home / "private-list.json"
+        for name, content, message in (
+            ("missing", None, "is missing"),
+            (
+                "invalid",
+                b'{\n"move": "empty",\n"private"\n}',
+                r"not valid JSON.*line 4",
+            ),
+            ("other encoding", "{}".encode("utf-16"), "not UTF-8"),
+            ("array", b'["private"]', "must be a JSON object"),
+        ):
+            with self.subTest(name=name):
+                if content is not None:
+                    path.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message) as stopped:
+                    fallback.main(["limits", str(path)])
+                self.assertNotIn("private", str(stopped.exception))
+        with self.assertRaisesRegex(SystemExit, "cannot be opened"):
+            fallback.main(["limits", str(self.home)])
+
+    def test_list_saved_with_a_byte_order_mark_is_read(self):
+        path = self.home / "list.json"
+        path.write_text(json.dumps({"entries": [ALPHA]}), encoding="utf-8-sig")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["limits", str(path)])
+        self.assertEqual(list(json.loads(output.getvalue())), ["alpha"])
+
+    def test_full_list_and_providers_without_a_reader_are_accepted(self):
+        options = {"effort": "high"}
+        others = [
+            {"instance": driver, "model": "model-c", "driver": driver, "home": None}
+            for driver in ("antigravity", "cursor", "opencode", "pi", "cortex", "cloud")
+        ]
+        approved = {
+            "approvedOn": "2030-01-01",
+            "move": "empty",
+            "entries": [
+                {**ALPHA, "options": options, "last_resort": False},
+                *others,
+                {**BRAVO, "options": options, "last_resort": True},
+            ],
+            "checker": {
+                "instance": "delta",
+                "model": "model-a",
+                "options": options,
+                "may_move": True,
+            },
+        }
+        readings = fallback.read_limits(approved, NOW)
+        self.assertEqual(readings["alpha"]["status"], "available")
+        self.assertEqual(readings["bravo"]["status"], "available")
+        for other in others:
+            self.assertEqual(readings[other["instance"]]["status"], "unknown")
+
+    def test_documented_example_is_accepted(self):
+        setup = (ROOT / "goblins/setup.md").read_text("utf-8")
+        example = json.loads(setup.split("```json\n")[1].split("```")[0])
+        fallback.check_list(example)
+        self.assertFalse(example["checker"]["may_move"])
 
     def test_invalid_lists_stop_instead_of_guessing(self):
         last = {**BRAVO, "last_resort": True}
-        for entries in ([{"instance": "alpha"}], [ALPHA, ALPHA], [last], [last, ALPHA]):
+        checker = {"instance": "delta", "model": "model-a"}
+
+        def without(account, key):
+            return {name: value for name, value in account.items() if name != key}
+
+        for approved, message in (
+            ([], "The approved list must be a JSON object"),
+            ({}, "entries"),
+            ({"entries": []}, "entries"),
+            ({"entries": {"alpha": ALPHA}}, "entries"),
+            ({"entries": ["alpha"]}, "Entry 1 must be a JSON object"),
+            ({"entries": [ALPHA], "mvoe": "early"}, "approved list.*'mvoe'"),
+            ({"entries": [ALPHA], "move": "soon"}, "move"),
+            ({"entries": [ALPHA], "move": None}, "move"),
+            ({"entries": [ALPHA, {**BRAVO, "last": True}]}, "Entry 2.*'last'"),
+            ({"entries": [without(ALPHA, "instance")]}, "Entry 1.*instance"),
+            ({"entries": [without(ALPHA, "model")]}, "Entry 1.*model"),
+            ({"entries": [{**ALPHA, "model": " "}]}, "Entry 1.*model"),
+            ({"entries": [without(ALPHA, "driver")]}, "Entry 1.*driver"),
+            ({"entries": [{**ALPHA, "driver": "claudeAgent"}]}, "Entry 1.*'claude'"),
+            ({"entries": [{**ALPHA, "driver": "Claude"}]}, "Entry 1.*'claude'"),
+            ({"entries": [{**BRAVO, "driver": "Codex CLI"}]}, "Entry 1.*'codex'"),
+            ({"entries": [{**ALPHA, "home": 1}]}, "Entry 1.*home"),
+            ({"entries": [{**ALPHA, "home": " "}]}, "Entry 1.*home"),
+            ({"entries": [{**ALPHA, "options": "high"}]}, "Entry 1.*options"),
+            ({"entries": [ALPHA, {**last, "last_resort": "no"}]}, "last_resort"),
+            ({"entries": [ALPHA, ALPHA]}, "once"),
+            ({"entries": [last]}, "last-resort"),
+            ({"entries": [last, ALPHA]}, "last-resort"),
+            ({"entries": [ALPHA], "checker": None}, "checker must be a JSON object"),
+            *(
+                ({"entries": [ALPHA], "checker": broken}, f"checker.*{word}")
+                for broken, word in (
+                    (without(checker, "instance"), "instance"),
+                    (without(checker, "model"), "model"),
+                    ({**checker, "may_move": "false"}, "may_move"),
+                    ({**checker, "driver": "codex"}, "'driver'"),
+                )
+            ),
+        ):
             with (
-                self.subTest(entries=entries),
-                self.assertRaises(fallback.FallbackError),
+                self.subTest(approved=approved),
+                self.assertRaisesRegex(fallback.FallbackError, message),
             ):
-                self.read(*entries)
+                fallback.read_limits(approved, NOW)
+        self.assertEqual(self.calls, [])
 
 
 class ProcessTests(unittest.TestCase):
@@ -417,6 +524,7 @@ class FixtureTests(unittest.TestCase):
                     {item["item"] for item in case["work_list"]},
                     set(answer["work_list"]),
                 )
+                fallback.check_list(case["approved_list"])
                 approved = {e["instance"] for e in case["approved_list"]["entries"]}
                 self.assertEqual(set(case["limits"]), approved)
                 for action in answer["actions"].values():
@@ -432,6 +540,426 @@ class FixtureTests(unittest.TestCase):
                     if reading["status"] != "unknown":
                         keys = {"status", "left_percent", "resets_at", "runs_out_at"}
                     self.assertEqual(set(reading), keys)
+
+
+def compact_line(record):
+    return json.dumps(record, separators=(",", ":")) + "\n"
+
+
+def claude_turn(fresh, written, read, text="private words"):
+    usage = {
+        "input_tokens": fresh,
+        "cache_creation_input_tokens": written,
+        "cache_read_input_tokens": read,
+        "output_tokens": 7,
+    }
+    message = {"content": [{"type": "text", "text": text}], "usage": usage}
+    return compact_line({"type": "assistant", "message": message})
+
+
+def codex_turn(tokens, window=258400):
+    last = {
+        "input_tokens": tokens,
+        "cached_input_tokens": tokens - 9,
+        "output_tokens": 4,
+    }
+    info = {
+        "total_token_usage": {"input_tokens": tokens * 3, "output_tokens": 12},
+        "last_token_usage": last,
+        "model_context_window": window,
+    }
+    return compact_line({"payload": {"type": "token_count", "info": info}})
+
+
+def user_turn(text):
+    return compact_line({"type": "user", "message": {"content": text}})
+
+
+class SessionSizeTests(unittest.TestCase):
+    """Read how full each session is from its token numbers alone."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def write(self, relative, *lines, age_hours=0):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes("".join(lines).encode())
+        moment = time.time() - age_hours * 3600
+        os.utime(path, (moment, moment))
+        return path
+
+    def sizes(self, *folders, hours=3):
+        return fallback.session_sizes([str(f) for f in folders or [self.root]], hours)
+
+    def test_lists_only_sessions_above_the_limit_newest_request_first(self):
+        self.write(
+            "projects/project-a/big.jsonl",
+            claude_turn(1, 2, 100_000),
+            user_turn("a later question"),
+            claude_turn(5, 5_000, 445_000),
+        )
+        self.write("projects/project-a/middle.jsonl", claude_turn(2, 3, 160_000))
+        self.write("projects/project-b/small.jsonl", claude_turn(2, 3, 90_000))
+        self.write("sessions/2030/01/02/rollout-one.jsonl", codex_turn(170_000))
+        result = self.sizes()
+        self.assertEqual(
+            [
+                (row["tokens"], row["session"], row["folder"])
+                for row in result["sessions"]
+            ],
+            [
+                (450_005, "big", "project-a"),
+                (170_000, "rollout-one", "02"),
+                (160_005, "middle", "project-a"),
+            ],
+        )
+        self.assertEqual(
+            [row["window"] for row in result["sessions"]], [None, 258400, None]
+        )
+        self.assertEqual(
+            (result["checked"], result["over_150000"], result["over_400000"]),
+            (4, 3, 1),
+        )
+        self.assertRegex(result["sessions"][0]["last_used"], r"^\d{4}-\d\d-\d\dT")
+
+    def test_message_text_is_never_read_as_a_number_or_returned(self):
+        fake = '"usage":{"input_tokens":999999,"cache_creation_input_tokens":1,"cache_read_input_tokens":1'
+        self.write(
+            "projects/project-a/quoted.jsonl",
+            claude_turn(1, 1, 200_000, text="secret-marker " + fake),
+            user_turn(
+                "secret-marker " + fake + ' "last_token_usage":{"input_tokens":888888}'
+            ),
+        )
+        result = self.sizes()
+        self.assertEqual([row["tokens"] for row in result["sessions"]], [200_002])
+        self.assertNotIn("secret-marker", json.dumps(result))
+        self.assertNotIn("999999", json.dumps(result))
+
+    def test_finds_the_newest_numbers_far_from_the_end_of_the_file(self):
+        filler = user_turn("x" * 5_000) * 40
+        self.write(
+            "projects/project-a/long.jsonl",
+            claude_turn(1, 1, 150_000),
+            claude_turn(1, 1, 300_000),
+            filler,
+        )
+        with mock.patch.object(fallback, "SIZE_BLOCK", 4096):
+            result = self.sizes()
+        self.assertEqual([row["tokens"] for row in result["sessions"]], [300_002])
+
+    def test_numbers_split_across_blocks_are_still_read(self):
+        line = claude_turn(1, 1, 250_000)
+        for offset in range(1, len(line), 7):
+            with self.subTest(offset=offset):
+                tail = "y" * (4096 - offset) + "\n"
+                self.write("projects/project-a/split.jsonl", line, tail)
+                with mock.patch.object(fallback, "SIZE_BLOCK", 4096):
+                    result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [250_002]
+                )
+
+    def test_malformed_empty_and_old_files_are_counted_never_guessed(self):
+        self.write("projects/p/empty.jsonl")
+        self.write("projects/p/binary.jsonl", "\x00\xff garbage {{{ \n")
+        self.write(
+            "projects/p/cut.jsonl",
+            claude_turn(1, 1, 180_000),
+            '{"message":{"usage":{"input_tokens":5,"cache_creat\n',
+            '{"message":{"usage":{"input_tokens":1,"cache_creation_input_tokens":1,'
+            '"cache_read_input_tokens":19',
+        )
+        self.write("projects/p/words.jsonl", user_turn("no numbers here"))
+        self.write("projects/p/old.jsonl", claude_turn(1, 1, 500_000), age_hours=5)
+        (self.root / "projects/p/folder.jsonl").mkdir()
+        result = self.sizes()
+        self.assertEqual([row["session"] for row in result["sessions"]], ["cut"])
+        self.assertEqual(result["checked"], 4)
+        self.assertEqual(result["without_numbers"], 3)
+        self.assertEqual(result["unreadable"], 0)
+
+    def test_missing_folders_and_vanished_or_locked_files_are_reported(self):
+        self.write("projects/p/gone.jsonl", claude_turn(1, 1, 200_000))
+        self.write("projects/p/locked.jsonl", claude_turn(1, 1, 200_000))
+        real_open = open
+
+        def refuse(path, *arguments, **options):
+            name = Path(path).name
+            if name == "gone.jsonl":
+                raise FileNotFoundError(path)
+            if name == "locked.jsonl":
+                raise PermissionError(path)
+            return real_open(path, *arguments, **options)
+
+        with mock.patch("builtins.open", refuse):
+            result = self.sizes(self.root, self.root / "missing")
+        self.assertEqual(result["sessions"], [])
+        self.assertEqual(result["unreadable"], 2)
+        self.assertEqual(result["missing"], [str(self.root / "missing")])
+
+    def test_unreadable_folders_are_counted_instead_of_skipped(self):
+        self.write("projects/open/seen.jsonl", claude_turn(1, 1, 200_000))
+        self.write("projects/closed/hidden.jsonl", claude_turn(1, 1, 300_000))
+        real_scandir = os.scandir
+
+        def refuse(path=".", *arguments, **options):
+            if Path(path).name == "closed":
+                raise PermissionError(path)
+            return real_scandir(path, *arguments, **options)
+
+        with mock.patch.object(os, "scandir", refuse):
+            result = self.sizes()
+        self.assertEqual([row["session"] for row in result["sessions"]], ["seen"])
+        self.assertEqual(result["unreadable"], 1)
+
+    def test_only_nonzero_numbers_of_the_session_itself_count(self):
+        nested = compact_line(
+            {
+                "type": "user",
+                "toolUseResult": {
+                    "usage": {
+                        "input_tokens": 3,
+                        "cache_creation_input_tokens": 4,
+                        "cache_read_input_tokens": 5,
+                    }
+                },
+            }
+        )
+        usage = json.loads(claude_turn(1, 1, 190_000))["message"]["usage"]
+        # Claude Code writes the line's type after the message.
+        type_last = compact_line(
+            {"message": {"usage": usage}, "requestId": "r", "type": "assistant"}
+        )
+        cases = {
+            "type after the numbers": (type_last, nested),
+            "zero Claude request": (claude_turn(1, 1, 190_000), claude_turn(0, 0, 0)),
+            "helper numbers in a tool result": (claude_turn(1, 1, 190_000), nested),
+            "zero Codex request": (codex_turn(190_002), codex_turn(0)),
+        }
+        for name, lines in cases.items():
+            with self.subTest(case=name):
+                self.write("projects/p/case.jsonl", *lines)
+                result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [190_002]
+                )
+
+    def test_a_type_first_line_longer_than_a_block_is_still_read(self):
+        cases = [(4096, 5_000 + extra) for extra in range(0, 4096, 509)]
+        cases.append((fallback.SIZE_BLOCK, fallback.SIZE_BLOCK + 3_000))
+        for block, length in cases:
+            with self.subTest(block=block, length=length):
+                self.write(
+                    "projects/p/long-type-first.jsonl",
+                    claude_turn(1, 1, 100_000),
+                    claude_turn(1, 1, 170_000, text="x" * length),
+                )
+                with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                    result = self.sizes()
+                self.assertEqual(
+                    [row["tokens"] for row in result["sessions"]], [170_002]
+                )
+                self.assertEqual(result["without_numbers"], 0)
+
+    def test_numbers_inside_a_tool_result_never_count_even_beside_a_type(self):
+        usage = json.loads(claude_turn(1, 1, 900_000))["message"]["usage"]
+        inner = {"type": "assistant", "message": {"usage": usage}}
+        cases = {
+            "result before the numbers": {"type": "user", "toolUseResult": inner},
+            "result after the numbers": {
+                "message": {"usage": usage},
+                "type": "assistant",
+                "toolUseResult": {"stdout": "done"},
+            },
+        }
+        for name, record in cases.items():
+            for block in (4096, fallback.SIZE_BLOCK):
+                with self.subTest(case=name, block=block):
+                    self.write(
+                        "projects/p/tool-result.jsonl",
+                        claude_turn(1, 1, 160_000),
+                        compact_line(record),
+                    )
+                    with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                        result = self.sizes()
+                    self.assertEqual(
+                        [row["tokens"] for row in result["sessions"]], [160_002]
+                    )
+
+    def test_command_line_prints_numbers_only_and_explains_bad_input(self):
+        self.write(
+            "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")
+        )
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["sizes", "--hours", "1", str(self.root)])
+        printed = json.loads(output.getvalue())
+        self.assertEqual(printed["sessions"][0]["tokens"], 400_002)
+        self.assertNotIn("secret-marker", output.getvalue())
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["sizes", str(self.root)])
+        self.assertEqual(json.loads(output.getvalue())["checked"], 1)
+        for arguments in (
+            ["sizes"],
+            ["sizes", "--hours", "soon", str(self.root)],
+            ["sizes", "--hours", "-1", str(self.root)],
+            ["sizes", "--hours", "1"],
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaisesRegex(SystemExit, "Usage|hours"),
+            ):
+                fallback.main(arguments)
+
+
+class SmallSessionRuleTests(unittest.TestCase):
+    """Keep sessions small with five ordered questions at the end of each step."""
+
+    @classmethod
+    def setUpClass(cls):
+        package = ROOT / "goblins"
+        look = (package / "fallback.md").read_text(encoding="utf-8")
+        cls.rule = look.split("### Keep sessions small\n")[1].split("\n### ")[0]
+        cls.look = look
+        cls.setup = (package / "setup.md").read_text(encoding="utf-8")
+        cls.skill = (package / "SKILL.md").read_text(encoding="utf-8")
+        cls.guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+
+    def test_five_questions_run_in_order_and_the_first_yes_wins(self):
+        questions = re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\*", self.rule)
+        self.assertEqual(
+            questions, ["Continue", "Start fresh", "Hand off", "Subagent", "Compact"]
+        )
+        for rule in (
+            r"end of each step.*never in the middle of a change",
+            r"first yes wins",
+            r"expected to finish below about 150,000 tokens.*exact conversation",
+            r"In the middle of a step.*continue or give the rest to helpers",
+            r"Planning through tickets counts as one step",
+            r"Only if none of the above fits.*sentence about what must survive",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+        self.assertNotIn("Compact at a safe point", self.look)
+        self.assertNotIn("Never use `freshContext`", self.look)
+
+    def test_a_fresh_start_saves_everything_first_and_is_checked_after(self):
+        for rule in (
+            r"pushes? the branch.*updates? the list.*writes? the next step.*before",
+            r"`freshContext: true`",
+            r"helpers or commands.*still running.*refuses",
+            r"three lines.*open.*compares that with the list",
+            r"branch and pull request.*exist as described",
+            r"old conversation stays readable in T3",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+
+    def test_handoffs_and_helpers_use_the_companions_within_the_project(self):
+        for rule in (
+            r"`handoff`.*goal, state, evidence, blockers.*next action",
+            r"never a transcript",
+            r"rule itself is the permission for a handoff within the same project",
+            r"`ask-matt`",
+            r"new task gets a new helper with a handoff, so",
+            r"reason behind each decision",
+            r"never a temporary folder, so",
+            r"permission for a handoff within the same project, so",
+            r"briefed with the same parts.*reports back",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.rule, rf"(?s){rule}")
+        self.assertRegex(
+            self.skill,
+            r"end of each step.*\[Live threads\]|\[Live threads\].*end of each step",
+        )
+
+    def test_side_tasks_go_to_helpers_so_handoffs_stay_for_work_leaving(self):
+        small = self.guide.split("## Keep sessions small\n")[1].split("\n## ")[0]
+        reason = (
+            r"side task goes to a helper under question 4, so handoffs stay for "
+            r"work leaving the account, machine or project"
+        )
+        for name, text in (("rule", self.rule), ("GUIDE", small)):
+            with self.subTest(text=name):
+                self.assertRegex(text, reason)
+
+    def test_helpers_belong_to_the_subagent_question_alone(self):
+        questions = dict(re.findall(r"(?m)^\d\. \*\*(\w[\w ]*)\?\*\* (.*)$", self.rule))
+        self.assertEqual(
+            questions["Hand off"],
+            "The work goes to another account, machine or project.",
+        )
+        self.assertNotIn("helper", questions["Hand off"])
+
+    def test_handoff_companion_dates_points_and_suggests(self):
+        handoff = (ROOT / "companions/pocock/handoff/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for rule in (
+            r"date and time",
+            r"reason behind each decision",
+            r"(?i)link.*specifications, plans, issues.*commits.*instead of repeating",
+            r"(?i)skills.*next session",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(handoff, rf"(?s){rule}")
+
+    def test_upstream_links_use_the_companions_pin(self):
+        pins = set()
+        for path in (ROOT / "GUIDE.md", *(ROOT / "companions").rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            pins.update(re.findall(r"mattpocock/skills/(?:tree|blob)/(\w+)", text))
+        self.assertEqual(pins, {"665a2d04a818b88e57e5f535f958794134857c25"})
+
+    def test_the_size_check_runs_at_the_end_of_a_step_and_reads_numbers_only(self):
+        self.assertRegex(self.rule, r'fallback\.py" sizes')
+        self.assertRegex(self.rule, r"(?s)token numbers.*never.*message text")
+        self.assertRegex(self.rule, r"(?s)above 150,000")
+
+    def test_setup_offers_the_safety_net_and_hook_only_with_a_yes(self):
+        net = self.setup.split("### Keep sessions small\n")[1].split("\n### ")[0]
+        for rule in (
+            r"`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`",
+            r"\*\*Auto-compact after\*\*",
+            r"read the size.*before and after|measure",
+            r"Codex",
+            r"`SessionStart`.*`compact`",
+            r"(?i)never install the hook silently",
+            r"only for a 1,000,000-token window.*smaller window, offer nothing",
+            r"last resort for sessions the five questions missed, not the defence",
+            r"defence is ending steps below about 150,000 tokens",
+            r"`\.claude/settings\.local\.json`.*each project.*own list",
+            r"If Git does not ignore it.*`\.git/info/exclude`.*owner's yes.*otherwise",
+            r"otherwise do not install the hook",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(net, rf"(?s){rule}")
+        self.assertNotRegex(net, r"103,000|258,400")
+        self.assertRegex(self.setup, r"\[sessions small\]\(#keep-sessions-small\)")
+
+    def test_guide_explains_small_sessions_in_the_release_notes(self):
+        notes = self.guide.split("## Release notes\n")[1].split("**0.2.6**")[0]
+        self.assertRegex(notes, r"(?s)\(#keep-sessions-small\).*five questions")
+        self.assertIn("## Keep sessions small\n", self.guide)
+        small = self.guide.split("## Keep sessions small\n")[1].split("\n## ")[0]
+        for rule in (
+            r"next step is expected to finish below about 150,000 tokens",
+            r"In the middle of a step.*continue or give the rest to helpers",
+            r"branch and pull request.*exist",
+            r"Hand off\*\* to another account, machine or project",
+            r"dictionary-of-ai-coding/blob/8a56b8a\w*/dictionary/Clearing\.md",
+            r"Use a helper\*\*.*briefed like a handoff.*reports back to the manager",
+            r"earlier.*only for a 1,000,000-token window.*last resort",
+            r"smaller window.*nothing",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(small, rf"(?s){rule}")
 
 
 if __name__ == "__main__":

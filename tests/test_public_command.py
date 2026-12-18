@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 import release
 from offline_github import OFFLINE_CURL
 
-VERSION = "0.2.6"
+VERSION = "0.3.0"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
@@ -50,7 +50,7 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (46 skills, 114 files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
 HELPERS = {
     "goblins/fill_status.py",
     "goblins/github_pulls.py",
@@ -58,6 +58,8 @@ HELPERS = {
     "goblins/fallback.py",
 }
 AFK = "afk/SKILL.md"
+DESIGN = "goblins-design/SKILL.md"
+OLD_DESIGN = "rea-design/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel " + PROMPT_END
 INSTRUCTIONS = (
@@ -172,6 +174,8 @@ class PublicCommandTests(unittest.TestCase):
                     "/SKILL.md"
                 ):
                     cls.skills["/".join(name.split("/")[-2:])] = archive.read(name)
+        # The release ships the design checklist, but only --with installs it.
+        del cls.skills[DESIGN]
 
         script = "install.ps1" if os.name == "nt" else "install.sh"
         source = (ROOT / script).read_text(encoding="utf-8")
@@ -393,10 +397,12 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             {
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
-                for name in self.skills
+                for name in (*self.skills, *((DESIGN,) if previous else ()))
                 if not previous or name != AFK
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
-                for parent in (folder / name).parents
+                for parent in (
+                    folder / (OLD_DESIGN if previous and name == DESIGN else name)
+                ).parents
                 if self.home in parent.parents and not parent.exists()
             }
         )
@@ -431,9 +437,12 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.custom[existing] = existing.read_bytes()
         folders = self.missing_folders(linked_skills, previous=True)
         for folder in (self.shared, self.claude):
-            for name, content in (self.skills | PREVIOUS).items():
+            for name, content in (self.skills | PREVIOUS | {DESIGN: b""}).items():
                 if name in HELPERS or name == AFK:
                     continue
+                if name == DESIGN:
+                    name = OLD_DESIGN
+                    content = b"Personal edits to the old design skill.\n"
                 path = folder / name
                 is_linked = path.parent.name in linked_skills
                 if path in self.custom or (is_linked and folder == self.claude):
@@ -446,6 +455,12 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                     "digest": sha256(content).hexdigest(),
                     "prior": None,
                 }
+                if name == OLD_DESIGN:
+                    # Keep the published digest in the receipt, never ship the retired skill.
+                    records[key]["digest"] = (
+                        "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
+                    )
+                    self.custom[path] = content
         state = {"files": records, "folders": folders}
         self.receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
         if has_custom:
@@ -458,11 +473,14 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         for folder in (self.shared, self.claude):
             if should_skip_claude and folder == self.claude:
                 continue
+            expected = dict(self.skills)
+            if folder / OLD_DESIGN in self.custom:
+                expected[OLD_DESIGN] = self.custom[folder / OLD_DESIGN]
             self.assertEqual(
                 {path for path in folder.rglob("*") if path.is_file()},
-                {folder / name for name in self.skills},
+                {folder / name for name in expected},
             )
-            for name, content in self.skills.items():
+            for name, content in expected.items():
                 path = folder / name
                 self.assertEqual(
                     path.read_bytes(), self.custom.get(path, content), path
@@ -559,9 +577,10 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
 
         for folder in (self.shared, self.claude):
             if not (should_skip_claude and folder == self.claude):
-                state["folders"].append(
-                    (folder / "afk").relative_to(self.home).as_posix()
-                )
+                for name in (AFK,):
+                    state["folders"].append(
+                        (folder / name).parent.relative_to(self.home).as_posix()
+                    )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
@@ -587,7 +606,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.assertEqual(self.snapshot(self.profile), installed)
 
     def check_linked_upgrade(self):
-        personal = set(release.companions("essentials")) - {"rea-design", "afk"}
+        personal = set(release.companions("essentials")) - {"goblins-design", "afk"}
         self.assertEqual(len(personal), 16)
         linked_skills = personal | {"goblins", "local-notes", "local-tools"}
         self.shared.mkdir(parents=True)
@@ -616,19 +635,20 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             "(10 skill files and a private receipt).\n"
         )
         self.run_pipeline(
-            kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP, answer="yes\n"
+            kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
+            answer="yes\n",
         )
 
         installed = self.snapshot(self.profile)
         added = {self.shared / name for name in HELPERS}
-        for root in (self.shared, self.claude):
-            path = root / AFK
+        for root, name in product((self.shared, self.claude), (AFK,)):
+            path = root / name
             added.update((path.parent, path))
-            self.assertEqual(installed[path][-1], self.skills[AFK])
+            self.assertEqual(installed[path][-1], self.skills[name])
             key = path.relative_to(self.home).as_posix()
             state["files"][key] = {
                 "aliases": [key],
-                "digest": sha256(self.skills[AFK]).hexdigest(),
+                "digest": sha256(self.skills[name]).hexdigest(),
                 "prior": None,
             }
             state["folders"].append(path.parent.relative_to(self.home).as_posix())
@@ -657,7 +677,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             if path in (self.shared, self.claude, self.shared / "goblins"):
                 # Directory link counts may include newly added entries.
                 device, inode, links, mode = before[path][:-2]
-                additions = len(HELPERS) if path == self.shared / "goblins" else 1
+                additions = sum(item.parent == path for item in added)
                 self.assertIn(
                     installed[path][:-2],
                     {before[path][:-2], (device, inode, links + additions, mode)},
@@ -745,7 +765,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 57)
+        self.assertEqual(len(self.skills), 56)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")

@@ -1,31 +1,32 @@
 ## Delegate from the owning project thread
 
-Each task lead is responsible for its own children.
 Direct task owners and project managers automatically choose the best eligible machine for approved independent work, including work routed through Global CEO.
-Reuse standing scope and host restrictions without asking for a machine each time.
 Keep each child bounded by a deliverable, file scope, checks and stopping point.
 Use ordinary independent review unless a specialized reviewer was requested.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
 Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
-Check the queue, resource pressure, CI, conflicting edits, dependencies and human gates against actual run state.
-Preserve blocked tickets and completed effects, identify the unblock condition and escalate missing required evidence promptly even while unrelated work continues.
+Preserve blocked tickets and completed effects, and escalate missing required evidence promptly.
 
 ### Choose a machine
 
 Before each batch, discover machines with `t3_environment_links`.
 For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
+
+- **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
+  If only CPU is high, read it again about a minute later in the same run first.
+- **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
+- **Unknown** means off, unreachable or missing one of these figures, and is never idle.
+
+Never start or rent a machine without the owner's yes, because it can cost money.
 Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Use metadata for load and read only relevant project evidence.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
-Treat unknown capacity conservatively and account for other users of a shared VPS.
-Configured workflow limits govern those workflows and do not guarantee a machine-wide cap.
+Account for other users of a shared VPS.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
-Under pressure, reduce or pause new starts and finish work that unblocks other tickets first.
-Report what is queued, why, what will allow it to start and any action the owner needs to take.
+On a busy machine, start a job that must stay there only if it is urgent or unblocks others, otherwise wait for room.
 
-For ordinary work, check every authorized candidate against the same ticket, including the approved provider, current sign-in, shared limits and worker proof below.
 Page through `t3_project_list` and use `t3_project_read` with the destination `environmentId` to match an existing trusted project ID, repository identity and workspace.
 Require current checkout evidence of a clean destination at the exact approved commit with all dependencies and required checks available.
 A matching title, branch or project record alone cannot prove the revision.
@@ -57,7 +58,6 @@ If none qualifies, continue eligible work locally within the same approvals or r
 Use the target environment's `orchestrator_capabilities` evidence within T3's lookup limits.
 Require `canRunChildTask: true` and respect provider constraints and runtime permissions.
 For an explicitly authorized cross-provider request also require `canRunCrossProviderChildTask: true`.
-Check current authentication, quota and availability separately under Provider recovery.
 Never infer readiness from a link, Full access, an installed binary, a version or an accepted dispatch.
 Reuse current native evidence for the same verified environment and provider instance only.
 Use the owning thread's verified outcome or native run metadata without consuming another parent's child result or importing project details.
@@ -73,18 +73,15 @@ Check the latest relevant attempt and any later invalidation in this order.
 | No matching run | Missing | Keep normal remote assignments off this pair. |
 
 Only Proven qualifies for ordinary linked work.
-After a relevant change require fresh execution evidence, even if an earlier run succeeded.
 Project access, clean revision, scope and checks must still pass independently for each assignment.
 Read-only setup never runs a probe.
-Reuse a valid result across eligible projects without repeating the check on every request.
 
 ### Prepare for linked work
 
-Evaluate project preparation and proof of execution independently, applying the first matching row separately to each setup action.
+Apply the first matching row separately to each setup action.
 One explicitly authorized minimal worker test can run without prior proof or project readiness.
-Use an existing, explicitly approved non-sensitive project on that machine, which may be different from the intended work project.
+Use an existing, explicitly approved non-sensitive project on that machine.
 Verify the test workspace identity, access and permission to run there, with all machine, provider, privacy and dispatch gates intact.
-The test needs no work ticket, clean target revision, project dependencies or project checks.
 
 | Condition | Action | Next step |
 | --- | --- | --- |
@@ -99,7 +96,6 @@ The test needs no work ticket, clean target revision, project dependencies or pr
 
 Use only the Goblins load instruction and public test task in the brief.
 Verify the actual child as above and record only machine and provider proof.
-For real work return to the full placement checks, including the intended project's clean exact revision, dependencies and checks.
 
 ### Optional goblin names
 
@@ -114,12 +110,19 @@ Pass the choice to the relevant manager and apply the first matching row for eac
 | Active sibling already uses name | Reselect | Choose a different name before launch. |
 | New child | Name | Append a short invented name and role after the deliverable. |
 
-Keep names unique among active siblings, including children in the same batch.
+Keep names unique among active siblings.
 Compare short first names without regard to case across running, paused and queued siblings and choose a job title from the actual assignment.
-Use a short title with the deliverable first, for example `Goblins page | Nib, builder`.
+For example, `Goblins page | Nib, builder`.
 The manager uses the name in steering and updates but targets the verified child ID.
-Verify the title and direct link before sharing, following the launch checks below.
+Verify the title and direct link before sharing.
 Never replace the verified link, provider or model with a nickname.
+
+### Choose reasoning effort
+
+Keep the existing effort unless the owner opted in for this scope through [setup](setup.md#optional-models-and-reasoning), and honor an explicit choice first.
+With that opt-in, use extra high effort for final review and for installer work that could overwrite or remove someone's files, high for building and medium for tests, packaging or small fixes.
+Use only the approved model's supported `target.options`.
+If an option is unsupported, hold the assignment and report it without substituting a setting, model or provider.
 
 ### Launch and reconcile
 
@@ -128,16 +131,15 @@ Keep a stable `clientRequestId` for the same dispatch and retain the returned ta
 After a disconnect or ambiguous response, reconcile native evidence and pending retries before retrying anywhere, including locally.
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
-2. Check for overlapping work and avoid duplicate threads or orchestration services.
-   Start only approved, ready tickets with disjoint ownership as capacity permits.
-   Start dependent tickets as soon as their prerequisites are verified and their files are free.
+2. Start only approved, ready tickets with disjoint ownership as capacity permits.
 3. Follow T3's once-per-thread `orchestrator_capabilities` rule before the first `delegate_task`, using `environmentId` for a linked target.
    For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`.
-   Inherit by default or use supported `target.model` and `target.options` for an authorized child selection.
-   If a requested model or option is unavailable, pause that assignment and report the gap without substituting a provider or model.
+   Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
-   Apply the optional goblin name to that title when enabled.
+   If you start it on a busy machine, the brief says why in a few words, such as “needs files only on this PC” or “project isn't set up there”.
    Use `isolation: "worktree"` for each independent writer and let T3 allocate the worktrees.
+   A reviewer who only reads gets no install and no work copy of its own and reads the exact commit with `git show` and `git diff`.
+   A further round of the same work, such as a fix after review, reuses its copy at the exact commit instead of a new one.
    Before launch, verify the parent commit contains all dependencies because worktrees exclude uncommitted edits.
    Have each writer confirm its starting commit before editing.
 4. At launch, use `t3_thread_read` on the returned child's environment to verify its machine, actual provider, title, project, interactive status and direct `link`.
@@ -150,18 +152,38 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread, grouped by deliverable and dependency.
 5. Follow each delegation's `next` instructions and completion notifications without polling.
    As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
-   For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff.
+   For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
    Preserve all required checks and approvals and never merge automatically.
 
 Use a durable workflow only when explicitly requested.
-T3 hides workflow agent threads from the sidebar and they may be absent from **Agents**.
 Verify each agent step with `t3_thread_read` and post its direct link in the owning thread when available.
-If a link cannot be verified, report the gap and use the native run view.
 Give the owner the path **Ctrl+K > Open workflows > All runs**, then the run and step.
+
+### Bounded T3 goals
+
+Use T3's [`/goal`](https://t3.codes/docs/composer#goals) only when the original owner, never an agent relay, explicitly authorized both the goal and the work.
+Its objective is to report the first verified result, gate, replacement or limit, and it states the scope and a finite limit.
+First confirm that the receiver can stop it there with a permitted native control, because a written wait cannot.
+Check the project, thread, revision, latest owner instructions, queue and finished effects before sending, on receipt and on every continuation, then apply the first matching row.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Newer hold, changed permission or replaced revision | Stop | Never reuse earlier clearance. |
+| Unverified permission, unresolved gate or uncertain delivery | Hold | Check it at source and follow the manager checklist. |
+| Verified result or goal limit reached | Stop | Report the result and any unfinished work without renewing the limit. An account's usage limit follows `fallback.md` instead. |
+| Conflicting goal or active work | Keep | Leave other goals, threads and runs untouched. |
+| Matching goal or queued send | Reuse | Never send it twice. The receiver continues only unfinished work within the original limit, once per verified release, and never reopens a finished goal. |
+| No enforceable stop or limit | Skip | Use ordinary event-driven work without a CLI or provider workaround. |
+| Authorized bounded work | Set | Send `/goal <objective>` once via `t3_thread_send` with `mode: "queue"`, without attachments or `outputSchema`, then verify that the native goal matches. |
+
+At the first gate or stop, report once, finish only this reporting goal with the native control and verify that it stopped.
+Report a failed stop without retrying.
+Never mark the underlying work done, or pause or abandon another goal.
 
 ### Keep context in the same project
 
 Start each project work brief with the Goblins load instruction, then give the verified project, pinned base commit, decisions, owned files, dependencies, checks and expected result.
+A brief that draws or changes a screen adds three lines: who uses it, on which device, what they want done and what happens after the main click, and says whether the project already does that thing somewhere, even switched off.
 Link only the necessary sources from that project.
 Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
@@ -173,7 +195,7 @@ After handoff, restart or compaction, recheck the project, checkout, revision, l
 
 Check the actual thread and workflow step, pending delivery, completed effects and revision before dispatch or recovery.
 A partial result never proves the whole task completed.
-For a thread a usage limit stopped use only `fallback.md`, otherwise the first matching row.
+For a thread a usage limit or service failure stopped use only `fallback.md`, otherwise the first matching row.
 
 | Situation | What to do |
 | --- | --- |
@@ -185,4 +207,3 @@ For a thread a usage limit stopped use only `fallback.md`, otherwise the first m
 Never replace a reviewer because they found defects or repeat a completed send, review or build on a delivery failure.
 Never substitute for a requested provider against T3’s rules, silently switch models, spend credits, use paid credentials, rerun builds or bypass approvals.
 Goblins cannot act while idle and installs no timer, polling loop or schedule without a request.
-Continue independent authorized work during a hold and report only changed status.

@@ -10,8 +10,9 @@ if [[ ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
     fi
 fi
 if [[ $# == 0 ]]; then set -- install; fi
-if [[ $# != 1 || ($1 != install && $1 != update && $1 != preview) ]]; then
-    echo 'Usage: bash install.sh install|update|preview' >&2
+if [[ ($1 != install && $1 != update && $1 != preview)
+    || ($# != 1 && ($# != 3 || $2 != --with || $3 != goblins-design)) ]]; then
+    echo 'Usage: bash install.sh install|update|preview [--with goblins-design]' >&2
     exit 2
 fi
 for python in python3 python; do
@@ -34,10 +35,10 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.2.6'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.2.6/' + release + '.zip'
+release = 'goblins-0.3.0'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '6c5ad98b5844c2d33919b707f514af843079d78d0a4d83bfd8b0707ab06d64d5'
+layout = 'd31d8218b40738d638a706fab6246de10fb2e5a263c631e9b4e9fa454572096a'
 
 offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
 insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'
@@ -99,11 +100,11 @@ with tempfile.TemporaryDirectory() as folder:
         sys.exit('Cannot extract Goblins - check disk space and retry (Nothing installed).')
     args = ['install', '--preview'] if sys.argv[1] == 'preview' else [sys.argv[1]]
     result = subprocess.run(
-        [sys.executable, '-I', '-B', 'install.py', *args],
+        [sys.executable, '-I', '-B', 'install.py', *args, *sys.argv[2:]],
         cwd=Path(folder) / release, check=False,
     )
     sys.exit(result.returncode)
 PY
 )
-exec "$python" -I -B -c "$program" "$1"
+exec "$python" -I -B -c "$program" "$@"
 }

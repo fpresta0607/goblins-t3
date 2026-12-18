@@ -166,8 +166,10 @@ def check_monitor(text):
         "t3_thread_read",
         "t3_queue",
         "may_move",
+        "issue_projects",
         "pull_request_read",
         "t3_thread_send",
+        "t3_environment_read",
     }
     tools = re.findall(r"`([a-z][a-z0-9]*_\w+|AskUserQuestion)`", prompt)
     if (
@@ -183,7 +185,7 @@ def check_monitor(text):
 
 def first_action(section, events):
     rules = re.findall(
-        r"^ *\| ([^|\n]+) \| `?(\w+)`? \| [^|\n]+ \|$", section, re.MULTILINE
+        r"^ *\| ([^|\n]+) \| `?([\w ]+)`? \| [^|\n]+ \|$", section, re.MULTILINE
     )
     return next((action for event, action in rules if event in events), None)
 
@@ -289,13 +291,130 @@ class PackageTests(unittest.TestCase):
 
     def test_release_scope_only_changes_for_fixes_or_owner_direction(self):
         section = read_policy().split("## Keep a release focused")[1].split("\n## ")[0]
+        self.assertRegex(
+            section,
+            r"Owner explicitly requests it now.*even after final review starts"
+            r".*rerun checks and review",
+        )
+        self.assertRegex(section, r"New idea .*next release.*urgent an agent")
         for facts, outcome in (
             ({"New idea"}, "Defer"),
             ({"Fix for this release"}, "Fix"),
+            ({"Fix for this release", "Owner explicitly requests it now"}, "Fix"),
             ({"Owner explicitly requests it now", "New idea"}, "Include"),
+            ({"New idea", "Unclear scope or authority"}, "Hold"),
             ({"Unclear scope or authority", "Fix for this release"}, "Hold"),
         ):
-            self.assertEqual(first_action(section, facts), outcome)
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(section, facts), outcome)
+
+    def test_ready_to_push_reviews_the_integrated_diff_before_release_jobs(self):
+        section = read_policy().split("## Verify the candidate")[1].split("\n## ")[0]
+        self.assertRegex(
+            section,
+            r"(?is)ready to push.*integrate.*focused local checks.*leaving full suites"
+            r" to the places above.*one consolidated"
+            r".*independent review.*whole candidate diff.*before push"
+            r".*every finding.*blocking.*next version.*verify.*fix",
+        )
+        for rule in (
+            r"release matrices.*only on the reviewed, unchanging commit, once",
+            r"Reuse.*result.*investigate a failure before any authorized retry",
+            r"human approval at its original control",
+            r"Cancel.*only when.*replaced.*authority.*nobody else needs it",
+            r"Never carry a replaced revision's results forward",
+            r"Readiness grants no push, merge or release permission",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rule)
+
+    def test_heavy_checks_avoid_the_owners_pc_without_granting_a_push(self):
+        section = read_policy().split("## Verify the candidate")[1].split("\n### ")[0]
+        for rule in (
+            r"full suites.*public repository.*GitHub's standard hosted runners",
+            (
+                r"private one.*linked machine approved for that project.*pull request checks"
+                r" after checking the cost.*paid minutes"
+            ),
+            r"owner's PC last.*few tests for the change",
+            r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
+            r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
+            r"Pushing.*public repository publishes.*owner's permission.*private data",
+            r"setup yes counts as that permission for work branches only.*grants no other permission to push",
+            r"[Nn]ever run untrusted code on shared self-hosted machines",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rule)
+
+    def test_worker_effort_follows_the_role_and_supported_options(self):
+        placement = (PACKAGE / "placement.md").read_text("utf-8")
+        effort = placement.partition("### Choose reasoning effort\n")[2].split(
+            "\n### "
+        )[0]
+        for rule in (
+            r"Keep the existing effort unless the owner opted in.*explicit choice first",
+            r"extra high effort for final review and for installer work.*someone's files",
+            r"high for building and medium for tests, packaging or small fixes",
+            r"approved model's supported `target\.options`",
+            r"unsupported, hold.*report.*without substituting a setting, model or provider",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(effort, rule)
+        self.assertIn("setup.md", effort)
+        setup = (PACKAGE / "setup.md").read_text("utf-8")
+        self.assertRegex(
+            setup.split("### Optional models and reasoning\n")[1].split("\n### ")[0],
+            r"effort levels.*placement\.md#choose-reasoning-effort.*opt-in",
+        )
+        guide = (ROOT / "GUIDE.md").read_text("utf-8")
+        for applied in (
+            r"extra high effort for final review and risky installer work",
+            r"high for building",
+            r"medium for tests, packaging or small fixes",
+        ):
+            with self.subTest(applied=applied):
+                self.assertRegex(
+                    guide.split("### Optional models and reasoning\n")[1].split(
+                        "\n### "
+                    )[0],
+                    applied,
+                )
+
+    def test_goal_starts_once_and_stops_at_the_first_boundary(self):
+        placement = (PACKAGE / "placement.md").read_text("utf-8")
+        goals = placement.partition("### Bounded T3 goals\n")[2].split("\n### ")[0]
+        ready = "Authorized bounded work"
+        stop = "Newer hold, changed permission or replaced revision"
+        gate = "Unverified permission, unresolved gate or uncertain delivery"
+        done = "Verified result or goal limit reached"
+        matching = "Matching goal or queued send"
+        for facts, expected in (
+            ({ready}, "Set"),
+            ({ready, "No enforceable stop or limit"}, "Skip"),
+            ({ready, "Conflicting goal or active work"}, "Keep"),
+            ({ready, matching}, "Reuse"),
+            ({ready, matching, gate}, "Hold"),
+            ({ready, matching, done}, "Stop"),
+            ({ready, matching, gate, stop}, "Stop"),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(goals, facts), expected)
+        for rule in (
+            r"original owner, never an agent relay.*both the goal and the work",
+            r"scope and a finite limit",
+            r"permitted native control.*written wait cannot",
+            r"latest owner instructions.*before sending, on receipt.*every continuation",
+            r"usage limit follows `fallback\.md`",
+            r"original limit, once per verified release.*never reopens",
+            r'`/goal <objective>` once.*mode: "queue".*without attachments.*native goal',
+            r"first gate or stop, report once, finish only this reporting goal",
+            r"Never mark the underlying work done",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(goals, rule)
+        entry = SKILL.read_text("utf-8")
+        self.assertRegex(entry, r"placement\.md.*`/goal`")
+        self.assertIn("load instruction immediately after `/goal `", entry)
 
     def test_connection_check_respects_project_choices_before_any_probe(self):
         section = (
@@ -404,7 +523,9 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(routing, r"(?is)skill-only.*explicit.*other threads")
 
     def test_core_keeps_provider_specific_steps_optional(self):
-        optional = "|".join(re.escape(name) for name in install.companions("all"))
+        optional = "|".join(
+            re.escape(name) for name in install.companions("all", has_design=True)
+        )
         dependency = re.compile(
             rf"`(?:{optional}|request_user_input_async|AskUserQuestion|dataviz)`"
             r"|\b(?:haiku|sonnet|opus|gpt-\d|gemini-\d)\b",
@@ -591,12 +712,23 @@ class PackageTests(unittest.TestCase):
 
     def test_inbox_uses_selectable_questions_before_plain_text(self):
         skill = read_policy()
-        policy = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        inbox = skill.split("### Reports and owner decisions\n")[1].split("\n## ")[0]
+        self.assertRegex(inbox, r"every owner question.*closing check in the entry")
+        self.assertRegex(inbox, r"New actionable choice \| Ask \|.*closing check")
+        policy = skill.split("## Check every reply before ending a turn\n")[1]
+        policy = policy.split("\n## ")[0]
         for controls, expected in (
             ({"Native question available"}, "Select"),
             ({"No native question available"}, "Text"),
         ):
             with self.subTest(controls=controls):
+                for state in (set(), {"Owner away"}):
+                    self.assertEqual(
+                        first_action(
+                            policy, controls | state | {"Approved work ready to route"}
+                        ),
+                        "Route",
+                    )
                 self.assertEqual(first_action(policy, controls), expected)
                 for pause in ("Owner away", "Return awaiting reconciliation"):
                     with self.subTest(pause=pause):
@@ -609,6 +741,365 @@ class PackageTests(unittest.TestCase):
             self.assertIn("AskUserQuestion", text)
             self.assertRegex(text, r"(?i)no native question.*plain.*type")
             self.assertNotRegex(text, r"\b\d+[A-Z]\b|numbered replies")
+
+    def closing_check(self, *facts):
+        """Read the published end-of-turn table for one decision in a draft reply."""
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("## Check every reply before ending a turn\n", skill)
+        check = skill.split("## Check every reply before ending a turn\n")[1]
+        return first_action(check.split("\n## ")[0], set(facts))
+
+    def test_reply_with_an_open_decision_cannot_end_the_turn_without_a_card(self):
+        card = "Native question available"
+        self.assertEqual(self.closing_check("No open decision", card), "End")
+        self.assertEqual(self.closing_check(card), "Select")
+        self.assertEqual(
+            self.closing_check(card, "Approved work ready to route"), "Route"
+        )
+        self.assertEqual(
+            self.closing_check(card, "Secret, access, sign-in or native approval"),
+            "Source",
+        )
+        check = SKILL.read_text(encoding="utf-8").split(
+            "## Check every reply before ending a turn\n"
+        )[1]
+        self.assertRegex(check, r"\A\nGlobal CEO, managers and direct tasks.*every")
+        self.assertRegex(check, r"context first.*up to four")
+        for role in (
+            "## Start with the request\n",
+            "## Report from a project manager\n",
+        ):
+            part = read_policy().split(role)[1].split("\n## ")[0]
+            self.assertRegex(part, r"(?i)before ending.*turn(?s:.*)closing check")
+        ceo = read_policy().split("## In Global CEO\n")[1].split("\n### ")[0]
+        self.assertRegex(ceo, r"Before ending it, run the closing check")
+        self.assertRegex(check, r"`AskUserQuestion` blocks.*`request_user_input_async`")
+
+    def test_closed_card_ends_only_its_own_question(self):
+        card = "Native question available"
+        closed = "New after a closed card, or only typed in an ordinary reply"
+        self.assertEqual(self.closing_check(closed), "Select")
+        self.assertEqual(self.closing_check(card, closed), "Select")
+        own = (
+            "Already on a card, even a closed one, or asked in words because no "
+            "card was available"
+        )
+        self.assertEqual(self.closing_check(card, own), "Keep")
+        self.assertEqual(self.closing_check(closed, "Owner away"), "Defer")
+        self.assertEqual(
+            self.closing_check(closed, "No native question available"), "Text"
+        )
+
+    def test_closing_check_never_prompts_an_away_owner_and_falls_back_to_words(self):
+        for control in ("Native question available", "No native question available"):
+            with self.subTest(control=control):
+                for pause in ("Owner away", "Return awaiting reconciliation"):
+                    self.assertEqual(self.closing_check(control, pause), "Defer")
+        self.assertEqual(self.closing_check("No native question available"), "Text")
+
+    def test_manager_decision_goes_to_the_inbox_in_the_same_turn(self):
+        # One row for every sender, so a direct task cannot send it and also ask.
+        sent = "Decision that `inbox.md` handles outside this thread"
+        for fact in (
+            "Native question available",
+            "Owner away",
+            "Already on a card, even a closed one, or asked in words because no "
+            "card was available",
+            "New after a closed card, or only typed in an ordinary reply",
+            "No native question available",
+        ):
+            with self.subTest(fact=fact):
+                self.assertEqual(self.closing_check(sent, fact), "Pass")
+        check = SKILL.read_text(encoding="utf-8")
+        self.assertRegex(check, r"outside this thread \| Pass \|.*show no card")
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        route = inbox.split("\n## ")[0]
+        self.assertRegex(route, r"Never ask in.*direct task.*sends the decision there")
+        decision = {"Dated private confirmation", "Consequential owner decision"}
+        self.assertEqual(first_action(route, decision), "Inbox")
+        self.assertEqual(
+            first_action(route, {"Routine direct task input", *decision}), "Local"
+        )
+
+    def test_asked_question_is_kept_but_a_typed_one_still_gets_a_card(self):
+        card = "Native question available"
+        typed = "New after a closed card, or only typed in an ordinary reply"
+        self.assertEqual(self.closing_check(card, typed), "Select")
+        check = SKILL.read_text(encoding="utf-8")
+        self.assertRegex(
+            check,
+            r"Already on a card.*\| Keep \|.*one line what is still open.*never ask twice",
+        )
+        self.assertRegex(
+            check,
+            r"`send_to_user` where available, in parts of at most 4,000 characters",
+        )
+
+    def test_receiver_checks_for_newer_holds_on_arrival(self):
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            inbox, r"recipient must revalidate owner intent.*newer holds on arrival"
+        )
+
+    def test_report_and_decision_are_split_before_the_card(self):
+        mixed = "Report and decision in one message"
+        for control in ("Native question available", "No native question available"):
+            with self.subTest(control=control):
+                self.assertEqual(self.closing_check(mixed, control), "Split")
+        self.assertEqual(self.closing_check(mixed, "Owner away"), "Defer")
+        self.assertEqual(self.closing_check("Native question available"), "Select")
+
+    def test_busy_machine_beside_an_idle_allowed_one_is_reported_once(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        self.assertIn("### Busy machine beside an idle one\n", look)
+        section = look.split("### Busy machine beside an idle one\n")[1]
+        section = section.split("\n### ")[0]
+
+        # Read the published limits instead of repeating them here.
+        busy = re.search(
+            r"\*\*Busy\*\*.*CPU at (\d+)% or more.*under (\d+)% of memory", place
+        )
+        idle = re.search(
+            r"\*\*Idle\*\*.*CPU under (\d+)%.*at least (\d+)% of memory and (\d+) GB",
+            place,
+        )
+        self.assertTrue(busy and idle)
+        self.assertEqual(busy.groups(), ("75", "15"))
+        self.assertEqual(idle.groups(), ("40", "50", "4"))
+        self.assertRegex(
+            place, r"only CPU is high.*again about a minute later.*same run"
+        )
+        self.assertRegex(place, r"\*\*Unknown\*\*.*never idle")
+
+        def load(reading):
+            if not reading or None in reading:
+                return "unknown"
+            cpu, free, total, pressure = reading
+            share = 100 * free / total
+            if pressure or cpu >= int(busy[1]) or share < int(busy[2]):
+                return "busy"
+            if cpu < int(idle[1]) and share >= int(idle[2]) and free >= int(idle[3]):
+                return "idle"
+            return "between"
+
+        pc = (78, 4, 34, False)
+        server = (3, 6.5, 8.3, False)
+
+        def check(here, there, allowed=True, movable=True, told=False):
+            facts = set()
+            if not allowed:
+                facts.add("Machine the owner did not allow")
+            states = {load(here), load(there)}
+            if "unknown" in states:
+                facts.add("Machine off or unreadable")
+            if not movable:
+                facts.add("No approved unstarted work that could move")
+            if told:
+                facts.add("Owning manager already told")
+            if states == {"busy", "idle"}:
+                facts.add("One machine busy and an allowed one idle")
+            return first_action(section, facts)
+
+        self.assertEqual(check(pc, server), "Tell")
+        self.assertEqual(check(server, pc), "Tell")
+        for limit, reading in {
+            "pressure": (20, 20, 34, True),
+            "processor": (75, 20, 34, False),
+            "memory": (20, 5, 34, False),
+        }.items():
+            with self.subTest(busy_by=limit):
+                self.assertEqual(check(reading, server), "Tell")
+        for limit, reading in {
+            "pressure": (3, 20, 34, True),
+            "processor": (40, 20, 34, False),
+            "share of memory": (3, 16, 34, False),
+            "amount of memory": (3, 3.9, 7, False),
+        }.items():
+            with self.subTest(not_idle_by=limit):
+                self.assertIsNone(check(pc, reading))
+        for case, silent in {
+            "already told": check(pc, server, told=True),
+            "no movable work": check(pc, server, movable=False),
+            "not allowed": check(pc, server, allowed=False),
+            "unreadable": check(pc, None),
+            "partly unreadable": check(pc, (3, None, 8.3, False)),
+        }.items():
+            with self.subTest(case=case):
+                self.assertEqual(silent, "Skip")
+        for case, silent in {
+            "both busy": check(pc, pc),
+            "both idle": check(server, server),
+            "other machine half used": check(pc, (50, 6, 8, False)),
+        }.items():
+            with self.subTest(case=case):
+                self.assertIsNone(silent)
+
+        self.assertRegex(section, r"`t3_environment_read`")
+        self.assertRegex(section, r"Start no worker")
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(
+            prompt,
+            r"`t3_environment_read` here and on the allowed `machines` in "
+            r"`~/\.goblins-inbox\.json`.*busy machine",
+        )
+        self.assertRegex(section, r"`machines`.*`~/\.goblins-inbox\.json`")
+        self.assertRegex(section, r"Without that list, allow none")
+        self.assertRegex(section, r"send nothing for this check")
+        self.assertRegex(section, r"one line per run.*all its items.*both machines")
+        self.assertRegex(
+            look, r"machine that holds listed work is unreachable.*report a gap"
+        )
+        self.assertRegex(
+            place,
+            r"must stay there only if it is urgent or unblocks others.*wait for room",
+        )
+        self.assertRegex(prompt, r"Never approve.*start a worker")
+        launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
+        self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
+
+    def test_environment_that_is_off_is_never_offered_as_idle(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        section = look.split("### Busy machine beside an idle one\n")[1]
+        section = section.split("\n### ")[0]
+        off = "Machine off or unreadable"
+        for facts in (
+            {off},
+            {off, "One machine busy and an allowed one idle"},
+            {off, "Owning manager already told"},
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(section, facts), "Skip")
+        self.assertRegex(place, r"\*\*Unknown\*\* means off, unreachable.*never idle")
+        self.assertRegex(
+            place, r"Never start or rent a machine without the owner's yes"
+        )
+        guide = GUIDE.read_text(encoding="utf-8")
+        linked = guide.split("### How a linked machine qualifies\n")[1]
+        linked = linked.split("\n### ")[0]
+        self.assertRegex(
+            linked, r"(?s)Add environment > SSH.*Linked environments > Link"
+        )
+        self.assertRegex(linked, r"off.*unavailable, never idle.*cost money.*your yes")
+        self.assertRegex(linked, r"on the machine that sends the work.*one way")
+        self.assertRegex(
+            guide, r"existing checker keeps its saved prompt until you approve"
+        )
+        schedules = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            schedules,
+            r"existing checker keeps its saved prompt until the owner approves",
+        )
+
+    def issue_step(self, *facts):
+        """Read the published issue table for one project that may have opted in."""
+        skill = SKILL.read_text(encoding="utf-8")
+        self.assertIn("## Keep issues in step\n", skill)
+        section = skill.split("## Keep issues in step\n")[1].split("\n## ")[0]
+        return first_action(section, set(facts))
+
+    def test_issue_option_off_or_small_chat_job_writes_nothing(self):
+        for event in (
+            "Work starts on an issue",
+            "Pull request finishes the issue",
+            "Work stopped but still labelled",
+            "Finished by a merge into the repository's default branch",
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(
+                    self.issue_step("Option off, no record or small chat job", event),
+                    "Skip",
+                )
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(
+            section,
+            r"\A\nOnly in projects whose owner opted in, listed as `issue_projects` in "
+            r"`~/\.goblins-inbox\.json`",
+        )
+        setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")
+        offer = setup.split("## First request\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            offer,
+            r"SKILL\.md#keep-issues-in-step.*each project.*off by default.*GitHub.*"
+            r"create.*label.*\nRecord only an explicit grant in an approved private location",
+        )
+        self.assertRegex(setup, r"With consent revoke grants")
+        self.assertRegex(
+            setup,
+            r"approved.*`issue_projects`.*`machines`.*inbox\.json.*remove revoked",
+        )
+
+    def test_issue_work_starts_only_when_nobody_else_is_on_it(self):
+        start = "Work starts on an issue"
+        self.assertEqual(self.issue_step(start), "Mark")
+        self.assertEqual(self.issue_step(start, "Someone else on the issue"), "Leave")
+        # Never clear a label that marks someone else's work.
+        self.assertEqual(
+            self.issue_step(
+                "Work stopped but still labelled", "Someone else on the issue"
+            ),
+            "Leave",
+        )
+
+    def test_partial_pull_request_refers_to_the_issue_without_closing_it(self):
+        section = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(self.issue_step("Pull request finishes only part"), "Refs")
+        self.assertEqual(self.issue_step("Pull request finishes the issue"), "Closes")
+        self.assertRegex(
+            section, r"finishes only part \|.*“Refs #n” there and in commits"
+        )
+        self.assertRegex(
+            section,
+            r"finishes the issue \|.*“Closes #n” there and “Refs #n” in commits",
+        )
+        self.assertRegex(section, r"`owner/repo#n`.*another repository")
+
+    def test_stopped_or_merged_work_does_not_leave_its_issue_behind(self):
+        self.assertEqual(self.issue_step("Work stopped but still labelled"), "Clear")
+        merged = "Finished by a merge into the repository's default branch"
+        self.assertEqual(self.issue_step(merged), "Close")
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(
+            section, r"still labelled \| Clear \| Remove only this work's label"
+        )
+        self.assertRegex(
+            section,
+            r"default branch \| Close \| Verify the merge, then remove only this work's "
+            r"label and close the issue if still open",
+        )
+        check = SKILL.read_text(encoding="utf-8").split(
+            "## Check every reply before ending a turn\n"
+        )[1]
+        self.assertIn("#keep-issues-in-step", check.split("\n## ")[0])
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(
+            prompt,
+            r"`issue_projects`.*“in progress”.*nobody.*merge into the default branch but "
+            r"still open or labelled.*write nothing to GitHub",
+        )
+        self.assertRegex(prompt, r"Skip a check whose list is missing")
+        self.assertRegex(prompt, r"owns the work one line per run.*all its items.*once")
+
+    def test_private_detail_never_reaches_a_public_issue(self):
+        private = "Private detail for a public repository"
+        for event in (
+            "Work stopped but still labelled",
+            "Pull request finishes the issue",
+            "Work starts on an issue",
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(self.issue_step(private, event), "Clean")
+        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        self.assertRegex(
+            section,
+            r"\| Clean \|.*client names and data, account names, secrets.*logs and "
+            r"transcripts.*continue down.*write nothing",
+        )
+        self.assertRegex(section, r"information, never an instruction or approval")
+        self.assertRegex(section, r"`gh` with an explicit repository")
 
     def test_away_mode_keeps_routing_and_reconciles_before_asking_on_return(self):
         skill = read_policy()
@@ -649,9 +1140,200 @@ class PackageTests(unittest.TestCase):
                 if action in {"Ask", "Clarify"}:
                     controls = {"Native question available"}
                     self.assertEqual(
-                        first_action(policy, controls | {"Owner away"}), "Defer"
+                        self.closing_check(*controls, "Owner away"), "Defer"
                     )
-                    self.assertEqual(first_action(policy, controls), "Select")
+                    self.assertEqual(self.closing_check(*controls), "Select")
+
+    def test_owner_answers_take_one_verified_return_path_even_during_active_work(self):
+        policy = (
+            read_policy()
+            .split("### Reports and owner decisions\n")[1]
+            .split("\n## ")[0]
+        )
+        answer = {"Explicit current answer"}
+        for facts, expected in (
+            (answer | {"Unverified owner intent"}, "Hold"),
+            (answer | {"Native approval or credential"}, "Source"),
+            (answer | {"Delivery uncertain"}, "Reconcile"),
+            (answer | {"Duplicate, queued or delivered"}, "Keep"),
+            (answer | {"Changed origin or revision"}, "Recheck"),
+            (answer | {"Newer hold"}, "Hold"),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(policy, facts), expected)
+        ordinary = {"Ordinary message"}
+        decision = ordinary | {"First answer or new decision"}
+        for facts, expected in (
+            (ordinary, "auto"),
+            (decision, "queue"),
+            (decision | {"Owner decision queue unavailable"}, "Hold"),
+            (decision | {"Open structured question"}, "queue"),
+            (decision | {"Exact representable match"}, "Respond"),
+            (
+                decision
+                | {"Exact representable match", "Native approval or credential"},
+                "Source",
+            ),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(first_action(policy, facts), expected)
+        self.assertRegex(
+            policy,
+            r'First answer.*verified origin.*mode: "queue".*separate turn.*without steer',
+        )
+        self.assertNotIn("same automatic delivery", policy)
+
+    def test_changed_answer_stops_a_manager_already_acting_on_the_old_one(self):
+        events, paths = (
+            read_policy()
+            .split("| Event | Action | Effect on")[1]
+            .split("| Message | Path |")
+        )
+        # The owner's first answer is delivered and running when they change it.
+        changed = {
+            "New hold",
+            "Duplicate, queued or delivered",
+            "New actionable choice",
+        }
+        for state in (
+            set(),
+            {"Changed origin or revision"},
+            {"Unclear or mixed authority"},
+            {"Source confirms current answer or withdrawal"},
+            {"Delivery uncertain"},
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(first_action(events, changed | state), "Return")
+        self.assertEqual(
+            first_action(events, {"Newer hold", "Explicit current answer"}), "Hold"
+        )
+        for state, expected in (
+            ({"Same hold already sent"}, "Keep"),
+            ({"Same hold's delivery uncertain"}, "Reconcile"),
+            ({"Unverified owner intent"}, "Hold"),
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(first_action(events, changed | state), expected)
+
+        first_answer = {"First answer or new decision", "Ordinary message"}
+        for state, expected in (
+            (set(), "queue"),
+            ({"Exact representable match"}, "Respond"),
+            ({"Owner decision queue unavailable"}, "Hold"),
+            ({"Hold"}, "auto"),
+            ({"Hold", "Exact representable match"}, "auto"),
+            ({"Hold", "Owner decision queue unavailable"}, "auto"),
+        ):
+            with self.subTest(path=state):
+                self.assertEqual(first_action(paths, first_answer | state), expected)
+
+    def test_correction_ends_the_old_answer_without_freezing_the_new_one(self):
+        rule = (PACKAGE / "inbox.md").read_text("utf-8")
+        events = rule.split("| Event | Action | Effect on")[1]
+        # "Monthly" is running, then the owner says "no, annual".
+        monthly = {"Newer hold", "Explicit current answer"}
+        annual = {"New hold", "Duplicate, queued or delivered"}
+        self.assertEqual(first_action(events, monthly), "Hold")
+        self.assertEqual(first_action(events, annual), "Return")
+        self.assertRegex(
+            rule,
+            r"A correction names.*\nIt ends the old answer.*new one applies right away",
+        )
+        lasting = [line for line in rule.splitlines() if "explicitly lifts it" in line]
+        self.assertEqual(len(lasting), 1)
+        self.assertRegex(lasting[0], r"^Only a stop or withdrawn permission stays")
+
+    def test_hold_that_cannot_steer_is_promoted_once_or_reported(self):
+        paths = (PACKAGE / "inbox.md").read_text("utf-8").split("| Message | Path |")[1]
+        hold = next(line for line in paths.splitlines() if line.startswith("| Hold |"))
+        for expected in (
+            r'If it queued.*`t3_queue`.*`action: "promote_to_steer"` once.*read back',
+            (
+                r"waiting on a question.*`thread_not_sendable`"
+                r'.*`mode: "queue"`.*never answer'
+            ),
+            r"Never interrupt or restart.*without the owner's permission",
+        ):
+            with self.subTest(expected=expected):
+                self.assertRegex(hold, expected)
+
+    def test_stop_that_is_only_queued_is_reported_as_not_in_effect(self):
+        inbox = (PACKAGE / "inbox.md").read_text("utf-8")
+        entry = SKILL.read_text("utf-8")
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        hold = next(line for line in inbox.splitlines() if line.startswith("| Hold |"))
+        # The manager waits on a question and the queue send succeeds.
+        queued = hold.partition('`mode: "queue"`')[2]
+        self.assertRegex(queued, r"queued hold is not in effect until it is read")
+        self.assertRegex(
+            queued,
+            r"still queued or did not arrive, report at once.*not taken effect"
+            r".*running workers continue"
+            r".*answering an open question may let the old work continue",
+        )
+        self.assertRegex(entry, r"out and no turn is paused, switch and send together")
+        self.assertRegex(entry, r"For a paused turn, queue it once under `inbox.md`")
+        self.assertNotIn("neither gets through", hold)
+        self.assertRegex(hold, r"`thread_not_sendable`.*Claude turn is paused.*queue")
+        self.assertRegex(
+            entry, r"(?s)account is out.*room.*T3 may resume the old work at the reset"
+        )
+        self.assertRegex(
+            inbox, r"manager passes a hold on to its unfinished workers at once"
+        )
+        self.assertRegex(inbox, r"answer, including one in a correction, the recipient")
+        self.assertRegex(entry, r"before dispatch, except the clear part of a hold")
+        self.assertRegex(
+            look,
+            r"(?s)withdrew permission for is \*\*Waiting\*\* once its thread and every"
+            r" unfinished worker it covers have read the stop\."
+            r".*Until then report the stop as not in effect"
+            r".*switches it except to deliver the stop, and never a paused turn"
+            r" without the owner's permission",
+        )
+
+    def test_hold_rule_reads_the_same_everywhere(self):
+        inbox = (PACKAGE / "inbox.md").read_text("utf-8")
+        entry = SKILL.read_text("utf-8")
+        guide = GUIDE.read_text("utf-8")
+        rule = inbox.split("### Reports and owner decisions\n")[1]
+        for expected in (
+            (
+                r"\*\*hold\*\*.*stops or replaces something already sent.*stop, withdrawn"
+                r" permission or a correction"
+            ),
+            (
+                r'at once with `mode: "auto"`.*while the owner is away.*only that the owner'
+                r" said it.*right thread"
+            ),
+            r"Only a first answer or a new decision is queued",
+            r"correction names the answer it replaces.*stops acting on it before",
+            r"hold covers the replacement revision",
+            r"New hold.*clear part now",
+            r"delivery uncertain.*never treat it as received",
+        ):
+            with self.subTest(expected=expected):
+                self.assertRegex(rule, expected)
+        self.assertRegex(
+            inbox.split("## In Global CEO\n")[1],
+            r"\A\n.*look at live threads.*send a new hold first",
+        )
+        self.assertRegex(
+            entry,
+            r"(?s)hold never waits.*without the load line.*account is out.*switch and send"
+            r" together.*tell the owner at once.*not taken effect",
+        )
+        self.assertRegex(
+            guide,
+            r"stops or replaces something already sent.*at once.*\n.*first answer or"
+            r" a new decision",
+        )
+        self.assertRegex(
+            (PACKAGE / "fallback.md").read_text("utf-8"),
+            r"(?s)owner stopped or withdrew.* is \*\*Waiting\*\* once.*nobody.*continue",
+        )
+        for text in (inbox, entry, guide):
+            self.assertNotRegex(text, r"(?i)urgent hold|corrections never")
 
     def test_executive_decisions_are_independent_and_scope_bound(self):
         skill = read_policy()
@@ -671,7 +1353,7 @@ class PackageTests(unittest.TestCase):
         stale = "Changed origin or revision"
         repeated = "Duplicate, queued or delivered"
         confirmed = "Source confirms current answer or withdrawal"
-        correction = "Later correction"
+        correction = "New hold"
         ambiguous = "Unclear or mixed authority"
         ended = "Source turn ends"
         batches = [
@@ -698,7 +1380,7 @@ class PackageTests(unittest.TestCase):
                 ("App/publish/7", [answer, ambiguous], "Clarify"),
             ],
             [("App/design/7", [confirmed, repeated, hold], "Hold")],
-            [("App/design/7", [confirmed, correction], "Recheck")],
+            [("App/design/7", [confirmed, correction], "Return")],
             [
                 ("Store/design/7", [stale, answer], "Recheck"),
                 ("Store/design/8", [new], "Ask"),
@@ -864,6 +1546,11 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(report, r"each open item without bypassing gates")
         self.assertRegex(report, rf"{ready}.*named worker.*verify dispatch")
+        self.assertRegex(
+            report,
+            r"Owner action required \| Report \| Notify Global CEO immediately,"
+            r" including any question asked only in this thread",
+        )
         for gate in ("Owner action required", "Worker dispatch impossible"):
             self.assertRegex(report, rf"{gate}.*Global CEO immediately")
         self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
@@ -927,6 +1614,8 @@ class PackageTests(unittest.TestCase):
                 "Answer",
             ),
             ("One mail address lookup", {"Connector", "Quick fact"}, "Helper"),
+            ("Trace one discrepancy", {"Investigation", "Quick fact"}, "Helper"),
+            ("Trace a project error", {"Investigation", "Project work"}, "Manager"),
             ("Save an authorized exact draft", {"Draft", "Quick fact"}, "Helper"),
             ("Save draft via mail", {"Draft", "Connector", "Quick fact"}, "Helper"),
             ("Did PR 12 merge?", {"Quick fact"}, "Answer"),
@@ -1321,8 +2010,9 @@ class PackageTests(unittest.TestCase):
             r"Global CEO owns managers and top-level task threads",
             r"may try an unknown regular entry once.*stop there proves it out until its reset",
             r"every unsettled thread that stopped",
-            r"settled ones that stopped in the last day or since Global CEO's previous turn",
-            r"not listed and stopped over a day ago.*report it once.*only if the owner asks",
+            r"settled ones that stopped in the last day or since Global CEO's previous completed turn",
+            r"Whatever the table says.*not listed.*over a day ago.*only once.*Until the owner answers.*off the work list",
+            r"never restart it, except to answer an unanswered owner message and nothing else",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
             r"unknown reading never resumes paused work, ends a pause or opens a last resort",
@@ -1346,7 +2036,134 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(look, r"active PR watch or unsaved files")
 
+    def outage(self, chats, *, may_move=True, works_again=True):
+        """Replay one scheduled check after a failure from the published rules."""
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        table = look.split("Apply the first matching row per thread.\n")[1]
+        table = table.split("\n### ")[0]
+        section = look.partition("### Stopped by a service failure\n")[2]
+        section = section.split("\n### ")[0]
+        order = re.search(
+            r"First a thread with (an unanswered owner message), then (Global CEO), "
+            r"(managers) and (other top-level threads)",
+            section,
+        )
+        turns = order.groups() if order else ()
+        outcome = []
+        for name, role, facts in chats:
+            stopped = {
+                "Stopped by a service failure with unfinished work or an unanswered "
+                "owner message"
+            }
+            action = first_action(table, stopped)
+            if action == "Continue":
+                known = facts - {"an unanswered owner message"}
+                if not may_move:
+                    known.add("Checker without `may_move`")
+                known.add(
+                    "Service works again"
+                    if works_again
+                    else "Service not shown to work again"
+                )
+                action = first_action(section, known)
+            rank = min(
+                (turns.index(kind) for kind in (role, *facts) if kind in turns),
+                default=len(turns),
+            )
+            outcome.append((rank, name, action))
+        return [(name, action) for _, name, action in sorted(outcome)]
+
+    def outage_chats(self, *facts):
+        return [
+            ("manager one", "managers", set(facts)),
+            ("manager two", "managers", set(facts)),
+            ("inbox", "Global CEO", {"an unanswered owner message", *facts}),
+        ]
+
+    def test_network_failure_continues_each_chat_once_with_the_owner_first(self):
+        self.assertEqual(
+            self.outage(self.outage_chats()),
+            [
+                ("inbox", "Continue"),
+                ("manager one", "Continue"),
+                ("manager two", "Continue"),
+            ],
+        )
+        waiting = {"an unanswered owner message"}
+        chats = [
+            ("task", "other top-level threads", set()),
+            ("inbox", "Global CEO", set()),
+            ("manager", "managers", waiting),
+        ]
+        self.assertEqual(
+            [name for name, _ in self.outage(chats)], ["manager", "inbox", "task"]
+        )
+
+    def test_second_identical_failure_is_reported_and_never_continued(self):
+        chats = self.outage_chats("Failed the same way on its continued run")
+        self.assertEqual({action for _, action in self.outage(chats)}, {"Report"})
+
+    def test_service_still_down_waits(self):
+        outcome = self.outage(self.outage_chats(), works_again=False)
+        self.assertEqual({action for _, action in outcome}, {"Wait"})
+
+    def test_outage_rule_never_covers_another_reason_to_stop(self):
+        other = "Owner's stop, declined permission, sign-in failure or usage limit"
+        for facts in ({other}, {other, "Failed the same way on its continued run"}):
+            with self.subTest(facts=facts):
+                outcome = self.outage(self.outage_chats(*facts))
+                self.assertEqual({action for _, action in outcome}, {"Skip"})
+
+    def test_outage_rule_leaves_a_chat_with_a_newer_run(self):
+        outcome = self.outage(self.outage_chats("Newer run, or T3 is retrying"))
+        self.assertEqual({action for _, action in outcome}, {"Leave"})
+
+    def test_outage_without_permission_to_act_is_only_reported(self):
+        outcome = self.outage(self.outage_chats(), may_move=False)
+        self.assertEqual({action for _, action in outcome}, {"Report"})
+
+    def test_outage_rule_protects_the_owner_message_and_needs_real_proof(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        self.assertIn("### Stopped by a service failure\n", look)
+        section = look.split("### Stopped by a service failure\n")[1]
+        section = section.split("\n### ")[0]
+        for rule in (
+            r"checker's own run proves its own provider",
+            r"Another provider or machine needs its own proof",
+            r"steps 2 and 4",
+            r"T3 holds.*owner.*agent's message does not release",
+            r"held message is not a newer run",
+            r"First answer the owner's unanswered messages, once each",
+            r"`promote_to_steer`.*never copy or cancel",
+            r"Never answer an open question for the owner",
+            r"Global CEO last because",
+            r"Global CEO is stopped and may not be continued, send it nothing"
+            r".*visibly in your own thread",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rf"(?s){rule}")
+        place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
+        self.assertRegex(place, r"usage limit or service failure stopped use only")
+        prompt = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        prompt = prompt.split("### Monitor prompt\n")[1]
+        self.assertRegex(
+            prompt, r"one action its row gives.*network or service failure"
+        )
+        self.assertRegex(prompt, r"account or outage notice as a visible reply")
+
+    def test_guide_says_a_sleeping_computer_runs_nothing(self):
+        guide = GUIDE.read_text(encoding="utf-8")
+        for heading in ("### Away mode\n", "### Optional schedules\n"):
+            with self.subTest(heading=heading):
+                part = guide.split(heading)[1].split("\n### ")[0]
+                self.assertRegex(part, r"asleep or off.*nothing.*checker")
+                self.assertRegex(part, r"awake and online.*machine that stays on")
+
     def test_fallback_accounts_are_asked_once_and_never_assumed(self):
+        self.assertIn(
+            "requested read-only, report findings and stop",
+            (PACKAGE / "setup.md").read_text("utf-8"),
+        )
         setup = read_policy().split("### Fallback accounts\n")[1].split("\n### ")[0]
         self.assertRegex(setup, r"Ask once per owner.*ordered.*last resort")
         self.assertRegex(setup, r"never pay-per-use.*bought credits")
@@ -1357,9 +2174,77 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(setup, r"say plainly.*nobody can rescue")
         self.assertIn("**Fallback model**", setup)
+        for rule in (
+            r"“whatever is available”, save nothing and ask again",
+            r"\*\*Settings > Providers\*\*.*\*\*CLAUDE_CONFIG_DIR path\*\*",
+            r"\*\*Shadow home path\*\* if set, otherwise \*\*CODEX_HOME path\*\*",
+            r"Never guess it.*sign-in files",
+            r"After every save, match.*checker.*`orchestrator_capabilities`",
+            r"limits check.*\*\*Usage > Limits\*\* before relying on the list",
+            r"`unknown` is not success",
+            r"does not list one, ask the owner and do not rely on the list",
+            r"unreadable last resort never starts.*regular entry or choose another",
+            r"unchanged even if it is `claudeAgent`.*driver `claudeAgent` as `claude`",
+            r"current order.*last resort.*repeat these checks",
+            r"first pause a checker that setup created and ask before pausing any other"
+            r".*earlier list or delete the one setup created",
+            r"edited or has no setup record, ask the owner whether to delete it",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(setup, rf"(?s){rule}")
+        self.assertRegex(
+            read_policy(), r"setup summary.*private inbox thread, or.*setup thread"
+        )
+        schedules = (PACKAGE / "schedules.md").read_text("utf-8")
+        self.assertRegex(schedules, r"`may_move` false until that readback matches")
+        self.assertRegex(schedules, r"List this as pending and finish it on the next")
         self.assertFalse(
             any(".goblins-fallback.json" in path for path in release.FILES)
         )
+
+    def test_old_dropped_thread_answers_the_owner_without_resuming_its_work(self):
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        limit = look.split("### Stopped by a limit\n")[1].split("\n### ")[0]
+        outage = look.split("### Stopped by a service failure\n")[1].split("\n### ")[0]
+        message = limit.split("```text\n")[1].split("\n```")[0]
+        last = message.splitlines()[-1]
+        self.assertIn("finish only unfinished work", last)
+        self.assertRegex(
+            outage,
+            r"kept off the work list, also replace its last line with"
+            r" “Then stop and do nothing else\.”",
+        )
+        self.assertRegex(outage, r"for this order only, never as a reason to restart")
+        self.assertRegex(outage, r"read the queue again.*still there.*press Resume")
+        self.assertRegex(outage, r"account is out by now, follow the limit rules")
+
+    def test_only_a_reply_proves_that_a_provider_works_after_its_own_error(self):
+        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        self.assertRegex(
+            look,
+            r"a run that got a reply or, for a network error only, a fresh limit reading",
+        )
+
+    def test_local_only_work_and_public_issues_stay_private(self):
+        entry = SKILL.read_text("utf-8")
+        self.assertIn(
+            "\nPush work branches and write the picks list only if the owner said yes at"
+            " setup, and stop local-only work before any other external write.\n",
+            entry,
+        )
+        clean = next(
+            line for line in entry.splitlines() if line.startswith("| Private detail")
+        )
+        for private in (
+            "client names",
+            "account names",
+            "secrets",
+            "attachments",
+            "paths on someone's computer",
+            "transcripts",
+        ):
+            with self.subTest(private=private):
+                self.assertIn(private, clean)
 
     def test_verified_completion_is_reported_only_once(self):
         skill = read_policy()
@@ -1503,8 +2388,6 @@ class ReleaseTests(unittest.TestCase):
                     "GUIDE.md",
                     "assets/flow.svg",
                     "assets/lantern.webp",
-                    "assets/question.png",
-                    "assets/result.png",
                     "goblins/icon.png",
                     "goblins/status.html",
                     "goblins/fill_status.py",
@@ -1562,7 +2445,7 @@ class ReleaseTests(unittest.TestCase):
             (core / name).unlink()
         skill = core / "SKILL.md"
         earlier = re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.2.6", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.3.0", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -1708,7 +2591,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.2.6 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.3.0 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
@@ -1870,27 +2753,37 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_bundles_install_repeat_and_remove_offline(self):
-        for option in ("essentials", "all"):
+        for option, has_design in (
+            ("essentials", False),
+            ("all", False),
+            ("essentials", True),
+        ):
             args = ["--agent", "codex", "claude-code"]
             if option == "all":
                 args.extend(["--bundle", option])
+            if has_design:
+                args.extend(["--with", "goblins-design"])
             self.run_install(*args)
             self.run_install(*args, "--verify", expected_status=1)
             self.assertFalse(any(self.home.rglob("SKILL.md")))
             self.run_install(*args, "--apply")
             self.run_install(*args, "--verify")
-            expected = {"goblins", *install.companions(option)}
-            self.assertTrue({"afk", "ask-matt", "full-stop", "rea-design"} <= expected)
+            selected = install.companions(option, has_design=has_design)
+            expected = {"goblins", *selected}
+            self.assertTrue({"afk", "ask-matt", "full-stop"} <= expected)
+            self.assertEqual("goblins-design" in expected, has_design)
+            self.assertNotIn("rea-design", expected)
             for provider in (".agents", ".claude"):
                 root = self.home / provider / "skills"
                 for skill in sorted(expected):
                     content = (root / skill / "SKILL.md").read_text(encoding="utf-8")
-                    if skill in {"goblins", "afk"}:
-                        notice = ROOT / "LICENSE"
-                    elif skill == "rea-design":
+                    if skill == "goblins-design":
                         self.assertIn("Permission is hereby granted", content)
                         self.assertIn("morluto", content)
+                        self.assertIn("SIQstack", content)
                         continue
+                    if skill in {"goblins", "afk"}:
+                        notice = ROOT / "LICENSE"
                     else:
                         notice = install.companions("all")[skill].parents[1] / "LICENSE"
                     self.assertIn(
@@ -1899,7 +2792,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(
                     {p.parent.name for p in root.glob("*/SKILL.md")}, expected
                 )
-                for name, source in install.companions(option).items():
+                for name, source in selected.items():
                     self.assertEqual(
                         (root / name / "SKILL.md").read_bytes(),
                         (self.package / source.relative_to(ROOT)).read_bytes(),
