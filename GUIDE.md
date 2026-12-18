@@ -90,6 +90,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   If one cannot take effect yet, Goblins says so, and stopped work shows as waiting only after the stop is read.
 - If you opt in, [thinking levels](#optional-models-and-reasoning) match the task, with more for final review and risky installer work and less for tests and small fixes.
 - Goals let long work continue toward one agreed outcome without skipping an approval.
+- Before you see a screen, a fresh helper walks its task on the rendered page at phone and desktop width, with the optional [usability review](#optional-usability-review).
+  The brief names who uses the screen, on which device and what happens after the main click, and the review replaces none of the other checks.
 - Goblins design replaces the old `rea-design` companion and is now an optional [checklist](#optional-design-checklist) that installs only with `--with goblins-design`.
   It catches layout, data and accessibility mistakes, and it does not make designs look better.
   Updates leave an existing `rea-design` alone unless you add the checklist, and copies you edited or deleted stay that way.
@@ -461,6 +463,48 @@ With the one-line commands, use `& ([scriptblock]::Create((irm https://github.co
 On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
+
+### Optional usability review
+
+Before you see a screen, Goblins has a fresh helper that did not build it walk the task on the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
+It uses the optional `turtleneck` skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT) when you install them, and otherwise the same walk-through without them.
+`turtleneck-ui` and `turtleneck-deslop` run only when the first review recommends them.
+
+In two blind tests on real screens, it found the unanswered questions on a screen, a fair share of the owner's points on how the screen is used, with no untrue findings.
+It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.
+So it replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+
+The installer and its bundles never include turtleneck, because it carries references and scripts beyond one skill file.
+To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into `~/.agents/skills`.
+Each `SKILL.md` gets a `source:` line, so updates come only through the skill check under [Keep your other skills up to date](#keep-your-other-skills-up-to-date).
+If you already have the folders, add only that line.
+
+```sh
+work="$(mktemp -d)"
+git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git "$work"
+git -C "$work" checkout --quiet 9030e1656bb30f4c88662946ba84b3d213c6e0a2
+for name in turtleneck turtleneck-ui turtleneck-deslop; do
+  cp -R "$work/skills/$name" ~/.agents/skills/
+  cp "$work/LICENSE" "$work/NOTICE.md" ~/.agents/skills/"$name"/
+  printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/%s\n' "$name" >> ~/.agents/skills/"$name"/SKILL.md
+done
+rm -rf "$work"
+```
+
+In PowerShell:
+
+```powershell
+$work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+git clone --quiet --no-checkout -c core.autocrlf=false https://github.com/zooperfun/turtleneck.git $work
+git -C $work checkout --quiet 9030e1656bb30f4c88662946ba84b3d213c6e0a2
+foreach ($name in 'turtleneck', 'turtleneck-ui', 'turtleneck-deslop') {
+  $skill = Join-Path $HOME ".agents/skills/$name"
+  Copy-Item -Recurse (Join-Path $work "skills/$name") $skill
+  Copy-Item (Join-Path $work 'LICENSE'), (Join-Path $work 'NOTICE.md') $skill
+  [IO.File]::AppendAllText((Join-Path $skill 'SKILL.md'), "`nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/$name`n")
+}
+Remove-Item -Recurse -Force $work
+```
 
 ### Preview and install
 

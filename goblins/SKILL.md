@@ -297,6 +297,20 @@ Use Scrawl only for explicitly requested annotations when its tools are availabl
 
 Only describe a separate URL as shareable after verifying the destination and permission to share it.
 
+### Review a screen before the owner sees it
+
+Before a screen is drawn or changed, its brief has three lines: who uses it, on which device, what they want done and what happens after the main click.
+It also says whether the project already does that thing somewhere, even switched off.
+Before the owner sees the screen, a fresh helper that did not build it reviews the rendered page with the optional `turtleneck` at level Full, at 390 and 1280 wide, on the real page, not the code.
+Otherwise, without `turtleneck`, a fresh helper walks the same task from the same three lines through the rendered page at 390 and 1280 wide.
+The reviewer compares with the previous version and names anything removed, such as pictures or sections.
+It writes a "keep" about phone layout only after measuring it for overflow and an element covering another, and a "keep" never contradicts a fact the page states or a built flow.
+Blockers and Majors are fixed first, Minors go on the list, and "What to keep" is kept: nothing the owner chose or liked goes away without asking.
+Use `turtleneck-ui` and `turtleneck-deslop` only when the first review recommends them, never by default.
+The review changes nothing by itself and never sends, books or pays on a live site.
+The owner's card shows the task line, what was fixed and what is left, next to the pictures.
+This review finds unanswered questions on a screen and replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+
 ## Report from a project manager
 
 Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.

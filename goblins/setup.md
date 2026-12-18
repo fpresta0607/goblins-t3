@@ -86,6 +86,16 @@ Never install dependencies or change providers implicitly.
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
 Verify the entry, five linked references, routing template, icon, status template and three helpers in the same installation.
 
+### Optional usability review
+
+`turtleneck`, `turtleneck-ui` and `turtleneck-deslop` from zooperfun/turtleneck (MIT) serve the [usability review](SKILL.md#review-a-screen-before-the-owner-sees-it), and are optional and installed only when the owner asks for that review.
+The installer and its bundles never include them, because they carry references and scripts beyond one `SKILL.md`, otherwise the review falls back to a fresh helper's plain walk-through.
+Never install it without the owner's yes, and show the steps first.
+Clone `https://github.com/zooperfun/turtleneck.git` with `core.autocrlf=false` into a new temporary folder, check out exactly `9030e1656bb30f4c88662946ba84b3d213c6e0a2` and read the three `skills/` folders.
+Copy each into the skills folder in use, add the repository's `LICENSE` and `NOTICE.md` to each, and end each `SKILL.md` with `source: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c88662946ba84b3d213c6e0a2/skills/<name>`, then remove the temporary folder.
+That line lets the skill check find the source, so update it only through the skill check under [Update other skills](#update-other-skills), never by cloning again.
+The check lists the source line and the two license files as local edits, so a later upstream change to a `SKILL.md` comes back as a conflict for the owner.
+
 ### Check newly installed skills
 
 For each newly installed skill, type `$` followed by the skill name in the intended chat where supported.
