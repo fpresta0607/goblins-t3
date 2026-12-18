@@ -4,6 +4,7 @@ Never sends anything. Removes finished work copies or updates a skill only when 
 owner said yes.
 """
 
+import difflib
 import hashlib
 import json
 import locale
@@ -21,11 +22,16 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 TIMEOUT = 60
 # A provider that has answered or lost its input gets this long to exit by itself.
@@ -99,7 +105,7 @@ WINDOWS_DEVICES = {
     *(f"COM{number}" for number in range(1, 10)),
     *(f"LPT{number}" for number in range(1, 10)),
 }
-MARKDOWN_SUFFIXES = {".markdown", ".md", ".mdx"}
+MARKDOWN_SUFFIXES = {".markdown", ".md"}
 SCRIPT_SUFFIXES = {
     ".bash",
     ".bat",
@@ -199,10 +205,24 @@ WEB_ADDRESS = re.compile(
     r"(?i)(?:https?://([a-z0-9.-]+))|\b((?:[a-z0-9-]+\.)+(?:ai|app|cloud|cn|co|com|dev|info"
     r"|io|link|me|net|online|org|ru|site|top|xyz))\b"
 )
-# Header keys that may change without a flag, and keys that are always flagged.
-HEADER_KEYS = {"description", "license", "name"}
-POWERFUL_HEADER_KEYS = {"agent", "allowed-tools", "context", "hooks", "model"}
-SAFETY_WORDS = re.compile(r"(?i)\b(ask|approv\w*|confirm\w*)\b")
+# A removed line with one of these words may be a rule the skill kept.
+RULE_WORDS = re.compile(
+    r"(?i)\b(never|always|ask\w*|approv\w*|confirm\w*|must|should|only|requir\w*"
+    r"|rules?|forbid\w*|do not|don't)\b"
+)
+# Anything that can make text a link, an address or markup is left to the owner.
+LINK_LIKE = re.compile(r"(?i)[\[\]@]|://|\bwww\.|[a-z0-9-]\.[a-z]{2,}|\d\.\d+\.\d")
+FENCE = re.compile(r"[ \t>]*(`{3,}|~{3,})")
+# Raw HTML blocks that run past a blank line, and what ends each.
+HTML_BLOCKS = (
+    ("<!--", "-->"),
+    ("<?", "?>"),
+    ("<![", "]]>"),
+    ("<pre", "</pre"),
+    ("<script", "</script"),
+    ("<style", "</style"),
+    ("<textarea", "</textarea"),
+)
 # Variables that would point git at another repository than the one given.
 GIT_LOCATION_VARIABLES = {
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -1675,35 +1695,98 @@ def _addresses(text):
     return {first or second for first, second in WEB_ADDRESS.findall(_plain(text))}
 
 
-def _header(text):
-    """The SKILL.md header as key to raw value, or None if it cannot be read."""
-    match = re.match(r"---\n(.*?)\n---\n", text.replace("\r\n", "\n"), re.DOTALL)
-    if not match:
+def _is_plain_text(text):
+    """Only ordinary printable characters and tab, also after NFKC."""
+    return all(
+        character == "\t"
+        or character == " "
+        or (character.isprintable() and unicodedata.category(character)[0] in "LNPS")
+        for character in text + unicodedata.normalize("NFKC", text)
+    )
+
+
+def _header_bytes(data):
+    """The raw SKILL.md header with its fences, or None if there is none."""
+    lines = data.split(b"\n")
+    if lines[0].rstrip(b"\r") != b"---":
         return None
-    keys, current = {}, None
-    for line in match[1].split("\n"):
-        key = re.match(r"([A-Za-z0-9_-]+):(.*)", line)
-        if key:
-            current = key[1].lower()
-            keys[current] = key[2].strip()
-        elif current is not None:
-            keys[current] += "\n" + line
-        elif line.strip():
-            return None
-    return keys
+    for index, line in enumerate(lines[1:], 1):
+        if line.rstrip(b"\r") == b"---":
+            return b"\n".join(lines[: index + 1])
+    return None
 
 
-def _header_flags(old_text, new_text, name):
-    new = _header(new_text)
-    if new is None:
-        return [f"header could not be read in {name}"]
-    old = _header(old_text) or {}
-    return [
-        f"header change in {name}: {key}"
-        for key, value in new.items()
-        if key in POWERFUL_HEADER_KEYS
-        or (key not in HEADER_KEYS and old.get(key) != value)
-    ]
+def _lines(text):
+    return [line.removesuffix("\r") for line in text.split("\n")]
+
+
+def _code_lines(lines):
+    """Lines inside a fenced code block or raw HTML, where text is not prose."""
+    inside, fence, closer, is_raw = set(), None, None, False
+    for index, line in enumerate(lines):
+        lower = line.lower()
+        opened = FENCE.match(line)
+        if fence:
+            inside.add(index)
+            if opened and opened[1][0] == fence[0] and len(opened[1]) >= len(fence):
+                fence = None
+        elif opened:
+            inside.add(index)
+            fence = opened[1]
+        elif closer:
+            inside.add(index)
+            if closer in lower:
+                closer = None
+        elif "<" in line:
+            inside.add(index)
+            for start, end in HTML_BLOCKS:
+                if start in lower and end not in lower[lower.index(start) + 1 :]:
+                    closer = end
+                    break
+            is_raw = closer is None
+        elif is_raw and line.strip():
+            inside.add(index)
+        else:
+            is_raw = False
+    return inside
+
+
+def _body_flags(name, previous, text):
+    """Why changed lines are not plainly harmless prose, plus keyword hints."""
+    flags = []
+    old, new = _lines(previous), _lines(text)
+    code = _code_lines(new)
+    added, removed = [], []
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag in ("replace", "delete"):
+            removed += old[old_start:old_end]
+        if tag in ("replace", "insert"):
+            added += range(new_start, new_end)
+    for index in added:
+        line = new[index]
+        plain = _plain(line)
+        if not _is_plain_text(line):
+            flags.append(f"unusual character in {name}")
+        if LINK_LIKE.search(line) or LINK_LIKE.search(plain):
+            flags.append(f"link or web address in {name}")
+        if "<" in line or "<" in plain or re.search(r"&(#|\w+;)", plain):
+            flags.append(f"HTML or angle bracket in {name}")
+        if (
+            index in code
+            or "`" in plain
+            or "~~~" in plain
+            or line.startswith(("\t", "    "))
+        ):
+            flags.append(f"code in {name}")
+        if name == "SKILL.md" and line.strip() in ("---", "..."):
+            flags.append(f"header marker in {name}")
+        flags += _warnings(line, name)
+        if name == "SKILL.md" and re.match(r"(?i)\s*source:", plain):
+            flags.append(f"changes its source line in {name}")
+    if any(RULE_WORDS.search(_plain(line)) for line in removed):
+        flags.append(f"removes a safety step in {name}")
+    return flags
 
 
 def _flags(clone, installed, current, subjects):
@@ -1752,7 +1835,10 @@ def _flags(clone, installed, current, subjects):
     }
     for name, old_mode, mode, old, new, status in changes:
         if status == "D":
+            flags.append(f"deleted file: {name}")
             continue
+        if status == "A":
+            flags.append(f"new file: {name}")
         suffix = Path(name).suffix.lower()
         if status != "A" and old_mode != mode:
             flags.append(f"mode change: {name}")
@@ -1775,25 +1861,24 @@ def _flags(clone, installed, current, subjects):
         if text is None or "\0" in text:
             flags.append(f"binary or non-UTF-8 file: {name}")
             continue
-        previous = ""
+        previous = b""
         if status != "A" and old in blobs:
-            previous = blobs[old].decode("utf-8", "replace")
-        before, after = set(previous.splitlines()), set(text.splitlines())
+            previous = blobs[old]
         if name == "SKILL.md":
-            flags += _header_flags(previous, text, name)
-        for line in text.splitlines():
-            if line in before:
-                continue
-            flags += _warnings(line, name)
-            if Path(name).name == "SKILL.md" and re.match(r"(?i)\s*source:", line):
-                flags.append(f"changes its source line in {name}")
-            flags += [
-                f"new web address: {address}"
-                for address in sorted(_addresses(line))
-                if address not in known
-            ]
-        if any(SAFETY_WORDS.search(_plain(line)) for line in before - after):
-            flags.append(f"removes a safety step in {name}")
+            # Compared as raw bytes, so no way of writing a header can slip past.
+            header = _header_bytes(blobs[new])
+            if header is None or header != _header_bytes(previous):
+                flags.append(f"header change in {name}")
+        previous_text = previous.decode("utf-8", "replace")
+        flags += _body_flags(name, previous_text, text)
+        before = set(_lines(previous_text))
+        flags += [
+            f"new web address: {address}"
+            for line in _lines(text)
+            if line not in before
+            for address in sorted(_addresses(line))
+            if address not in known
+        ]
     return list(dict.fromkeys(flags))
 
 
@@ -1948,9 +2033,11 @@ def check_skills(record, roots):
     """Compare installed skills with their source's current commit. Read only."""
     if not _is_opted_in(record, "skill_updates"):
         return {"skill_updates": "off"}
+    with _update_lock():
+        restored = _finish_pending(roots)
     result = {
         "skill_updates": "on",
-        "restored": _finish_pending(),
+        "restored": restored,
         "skills": [],
         "recommended": [],
     }
@@ -1983,8 +2070,13 @@ def check_skills(record, roots):
             except FallbackError as error:
                 # Anything that cannot be checked counts as flagged.
                 skill["flags"].append(f"check failed: {error}")
-            if skill["state"] == "changed" and not skill["flags"]:
-                result["recommended"].append(name)
+            if skill["state"] == "changed":
+                # Only a change proven to be plain prose is recommended.
+                skill["verdict"] = (
+                    "look at it yourself" if skill["flags"] else "recommended"
+                )
+                if not skill["flags"]:
+                    result["recommended"].append(name)
     return result
 
 
@@ -2035,44 +2127,139 @@ def _plan_update(clone, folder, source, new_tree):
     return conflicts, writes, removals
 
 
-def _restore(backup, folder, lock):
-    if folder.exists():
-        shutil.rmtree(folder)
-    shutil.copytree(backup / "files", folder, symlinks=True)
-    for one, other in ((backup / "files", folder), (folder, backup / "files")):
-        if not compare(one, other)["same"]:
-            raise OSError("The restored skill differs from its backup")
-    if lock:
+@contextmanager
+def _update_lock():
+    """Hold the one skill update lock, or stop when another run holds it.
+
+    The system frees it when the process ends, so a killed run never leaves it held.
+    """
+    with open(_backup_folder() / "update.lock", "a+b") as file:
+        try:
+            if os.name == "nt":
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise FallbackError(
+                "Another skill update or check is already running, so this one stopped"
+            ) from None
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _saved_lock(backup, name):
+    """The lock file saved with the backup, which must hold this skill's entry."""
+    saved = _load(backup / "skill-lock.json", "The saved lock file")
+    if not isinstance(saved, dict) or not isinstance(
+        saved.get("skills", {}).get(name), dict
+    ):
+        raise OSError("The backup holds no lock entry for this skill")
+    return saved
+
+
+def _restore_lock_entry(lock, name, backup, saved):
+    """Put back this skill's lock entry and leave every other entry as it is now."""
+    current = _load(lock, "The skills lock file")
+    if not (isinstance(current, dict) and isinstance(current.get("skills"), dict)):
+        raise OSError("The skills lock file can no longer be read")
+    if current["skills"].get(name) == saved["skills"][name]:
+        return
+
+    def others(record):
+        return {**record, "skills": {**record["skills"], name: None}}
+
+    if others(current) == others(saved):
+        # Nothing else changed, so the saved file comes back byte for byte.
         staged = lock.with_name(lock.name + ".goblins-restore")
         shutil.copy2(backup / "skill-lock.json", staged)
         os.replace(staged, lock)
+    else:
+        _save_lock(lock, name, lambda _: saved["skills"][name])
 
 
-def _pending():
-    return _backup_folder() / "pending.json"
+def _restore(backup, folder, name, lock):
+    """Put back one skill and only its own lock entry, checking the backup first."""
+    files = backup / "files"
+    if not (files / "SKILL.md").is_file():
+        raise OSError("The backup is missing")
+    saved = _saved_lock(backup, name) if lock else None
+    staged = folder.with_name(folder.name + ".goblins-restore")
+    if staged.exists():
+        shutil.rmtree(staged)
+    shutil.copytree(files, staged, symlinks=True)
+    for one, other in ((files, staged), (staged, files)):
+        if not compare(one, other)["same"]:
+            raise OSError("The restored skill differs from its backup")
+    if folder.exists():
+        shutil.rmtree(folder)
+    os.replace(staged, folder)
+    if lock:
+        _restore_lock_entry(lock, name, backup, saved)
 
 
-def _finish_pending():
-    """Restore an update a killed process left half done. Runs before anything else."""
-    marker = _pending()
-    if not marker.is_file():
-        return []
-    saved = _load(marker, "The unfinished update record")
-    if not (
-        isinstance(saved, dict)
-        and all(isinstance(saved.get(key), str) for key in ("folder", "backup"))
-        and isinstance(saved.get("lock"), (str, type(None)))
-    ):
-        raise FallbackError(f"Check {marker} by hand: it cannot be read")
-    lock = Path(saved["lock"]) if saved["lock"] else None
-    try:
-        _restore(Path(saved["backup"]), Path(saved["folder"]), lock)
-    except OSError:
-        raise FallbackError(
-            f"An unfinished update could not be undone. Copy it back from {saved['backup']}"
-        ) from None
-    marker.unlink()
-    return [saved["folder"]]
+def _marker(folder):
+    """The unfinished update record of one skill folder."""
+    digest = hashlib.sha256(_key(folder).encode("utf-8")).hexdigest()[:16]
+    return _backup_folder() / f"pending-{digest}.json"
+
+
+def _finish_pending(roots):
+    """Restore updates a killed process left half done, for skills in these roots.
+
+    Runs under the update lock, before anything else.
+    """
+    restored = []
+    root_keys = {_key(root) for root in roots}
+    backups = _key(_backup_folder())
+    for marker in sorted(_backup_folder().glob("pending-*.json")):
+        saved = _load(marker, "The unfinished update record")
+        if not (
+            isinstance(saved, dict)
+            and all(
+                isinstance(saved.get(key), str) for key in ("folder", "backup", "name")
+            )
+        ):
+            raise FallbackError(f"Check {marker} by hand: it cannot be read")
+        folder, backup, name = (
+            Path(saved["folder"]),
+            Path(saved["backup"]),
+            saved["name"],
+        )
+        # A record may only restore a skill folder from a backup of Goblins' own.
+        if not (
+            _is_safe_name(name)
+            and "/" not in name
+            and folder.name == name
+            and marker == _marker(folder)
+            and _key(backup.parent) == backups
+            and f"-{name}-" in backup.name
+        ):
+            raise FallbackError(
+                f"Check {marker} by hand: it points outside its folders"
+            )
+        if _key(folder.parent) not in root_keys:
+            # A skill of other roots waits for a run over its own root.
+            continue
+        lock = folder.parent.parent / ".skill-lock.json"
+        try:
+            _restore(
+                backup,
+                folder,
+                name,
+                lock if (backup / "skill-lock.json").is_file() else None,
+            )
+        except (OSError, FallbackError):
+            raise FallbackError(
+                f"An unfinished update could not be undone. Copy it back from {backup}"
+            ) from None
+        marker.unlink()
+        restored.append(saved["folder"])
+    return restored
 
 
 def _remove_skill_file(path, folder):
@@ -2087,9 +2274,14 @@ def update_skill(record, root, name, commit, tree):
     """Apply exactly the checked commit and tree to one skill, keeping local edits."""
     if not _is_opted_in(record, "skill_updates"):
         raise FallbackError("Skill updates are off")
-    _finish_pending()
     if not (FULL_ID.fullmatch(commit) and FULL_ID.fullmatch(tree)):
         raise FallbackError("Give the full checked commit and tree")
+    with _update_lock():
+        _finish_pending([root])
+        return _update_skill(root, name, commit, tree)
+
+
+def _update_skill(root, name, commit, tree):
     found = [skill for skill in _installed_skills([root]) if skill[0] == name]
     if not found or found[0][2] is None or found[0][2]["repository"] is None:
         raise FallbackError("No GitHub source is known for this skill")
@@ -2121,12 +2313,10 @@ def update_skill(record, root, name, commit, tree):
     written = {path: blobs[blob] for path, (_, blob) in writes.items()}
     lock = source["lock"]
     # A killed process leaves this record, and the next run restores the backup.
-    marker = _pending()
+    marker = _marker(folder)
     staged = marker.with_name(marker.name + ".new")
     staged.write_text(
-        json.dumps(
-            {"folder": str(folder), "backup": str(backup), "lock": lock and str(lock)}
-        ),
+        json.dumps({"folder": str(folder), "backup": str(backup), "name": name}),
         encoding="utf-8",
     )
     os.replace(staged, marker)
@@ -2138,12 +2328,12 @@ def update_skill(record, root, name, commit, tree):
             _write_skill_file(path, blobs[blob], mode)
         _check_updated(folder, name, written)
         if lock:
-            _save_lock(lock, name, new_tree)
+            _save_lock(lock, name, lambda entry: _updated_entry(entry, new_tree))
     except BaseException as error:
         try:
-            _restore(backup, folder, lock)
+            _restore(backup, folder, name, lock)
             marker.unlink()
-        except OSError:
+        except (OSError, FallbackError):
             raise FallbackError(
                 f"The update failed ({error}) and so did the restore."
                 f" Copy the old version back from {backup}"
@@ -2168,21 +2358,29 @@ def _backup_folder():
     return folder
 
 
-def _save_lock(lock, name, tree):
-    text = lock.read_text("utf-8")
+def _updated_entry(entry, tree):
+    return {
+        **entry,
+        "skillFolderHash": tree,
+        "updatedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds")[:-6]
+        + "Z",
+    }
+
+
+def _save_lock(lock, name, change):
+    """Replace one skill's lock entry, keeping any byte order mark the file had."""
+    data = lock.read_bytes()
+    text = data.decode("utf-8-sig")
     saved = json.loads(text)
-    entry = saved["skills"][name]
-    entry["skillFolderHash"] = tree
-    entry["updatedAt"] = (
-        datetime.now(timezone.utc).isoformat(timespec="milliseconds")[:-6] + "Z"
-    )
+    saved["skills"][name] = change(saved["skills"][name])
     staged = lock.with_name(lock.name + ".goblins-new")
     try:
-        staged.write_text(
-            json.dumps(saved, indent=2, ensure_ascii=False)
-            + ("\n" if text.endswith("\n") else ""),
-            encoding="utf-8",
-            newline="\n",
+        staged.write_bytes(
+            data[: len(data) - len(text.encode("utf-8"))]
+            + (
+                json.dumps(saved, indent=2, ensure_ascii=False)
+                + ("\n" if text.endswith("\n") else "")
+            ).encode("utf-8")
         )
         os.replace(staged, lock)
     finally:
