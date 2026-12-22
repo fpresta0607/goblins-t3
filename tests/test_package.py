@@ -835,6 +835,26 @@ class PackageTests(unittest.TestCase):
             r"`send_to_user` where available, in parts of at most 4,000 characters",
         )
 
+    def test_every_global_ceo_turn_ends_with_one_status_line(self):
+        ceo = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        ceo = ceo.split("## In Global CEO\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            ceo,
+            r"End every turn with one status line.*still running and what comes next",
+        )
+        self.assertRegex(ceo, r"“Still running: .+ Next from me: .+”")
+        self.assertRegex(ceo, r"from this turn's look")
+        self.assertRegex(
+            ceo, r"stop hook.*goes before that line and never ends a turn alone"
+        )
+        self.assertRegex(ceo, r"nothing runs.*paused.*“Nothing is running\. Paused: ")
+        self.assertRegex(ceo, r"fixed Away mode reply")
+        check = SKILL.read_text(encoding="utf-8")
+        check = check.split("## Check every reply before ending a turn\n")[1]
+        self.assertRegex(
+            check.split("\n## ")[0], r"Global CEO.*status line in `inbox\.md`"
+        )
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(

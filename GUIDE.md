@@ -268,6 +268,8 @@ Other new chats, changes to existing threads, pins and schedules require separat
 | “Give me a daily briefing here at [time and time zone].” | A read-only summary in this inbox. |
 | “Create a separate private checker thread that runs every 15 minutes on the account I choose.” | One reusable thread that reports missed changes here and, with your permission, gets stopped threads working again. |
 
+Every Global CEO turn ends with one line on what is still running and what comes next, so a wait for reports never looks like a stop.
+
 ### Away mode
 
 With Goblins loaded in your private inbox, type **AFK on** or **AFK off** directly.

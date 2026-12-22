@@ -380,6 +380,7 @@ Apply the first matching row to each such decision, and check again after Route 
 
 Text before a card can stay hidden, so send it with T3's `send_to_user` where available, in parts of at most 4,000 characters.
 Then check this work's [issues](#keep-issues-in-step).
+In Global CEO, end with the status line in `inbox.md`, also after answering a stop hook.
 
 ## Report a Goblins issue
 

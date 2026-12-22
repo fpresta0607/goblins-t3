@@ -50,6 +50,10 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 On every turn, look at live threads across authorized projects under `fallback.md` before answering or writing any status, but send a new hold first.
 Before ending it, run the closing check in the entry skill.
+End every turn with one status line that says what is still running and what comes next, taken from this turn's look, for example “Still running: page review, pull request checks. Next from me: their reports.”
+If nothing runs, say so and name what is paused and what resumes it, for example “Nothing is running. Paused: checkout tests, until you say resume.”
+An answer to a stop hook, such as “nothing qualified”, goes before that line and never ends a turn alone.
+A fixed Away mode reply keeps its wording, and “AFK is still on” comes after the status line.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask without waiting for a write-up.
 Keep approvals at source and never treat green checks as authority to merge.
