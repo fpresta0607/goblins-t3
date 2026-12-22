@@ -23,6 +23,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1960,9 +1961,11 @@ def _blobs(clone, ids):
     """Read many blobs in one call."""
     if not ids:
         return {}
-    data = _plumb(
-        clone, "cat-file", "--batch", stdin="\n".join(ids).encode() + b"\n", binary=True
-    )
+    wanted = "\n".join(ids).encode() + b"\n"
+    # One request for all of them, because git otherwise asks for each on its own.
+    fetch = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head")
+    _git(clone, *fetch, "--stdin", "origin", stdin=wanted, binary=True)
+    data = _plumb(clone, "cat-file", "--batch", stdin=wanted, binary=True)
     blobs = {}
     for blob in ids:
         header, _, data = data.partition(b"\n")
@@ -2567,13 +2570,15 @@ def check_updates(record: str, roots: list[str]) -> dict:
     if not _is_opted_in(record, "update_watch"):
         return {"update_watch": "off"}
     result = {"update_watch": "on", "problems": []}
-    for part, look in (
-        ("tools", _tools),
-        ("plugins", _plugins),
-        ("skills", lambda: _skills(roots)),
-    ):
+    with ThreadPoolExecutor() as pool:
+        looks = {
+            "tools": pool.submit(_tools),
+            "plugins": pool.submit(_plugins),
+            "skills": pool.submit(_skills, roots),
+        }
+    for part, look in looks.items():
         try:
-            result[part] = look()
+            result[part] = look.result()
         except FallbackError as error:
             result[part] = []
             result["problems"].append(f"{part} could not be read: {error}")

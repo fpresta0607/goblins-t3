@@ -362,6 +362,18 @@ class SkillListTests(unittest.TestCase):
                     self.assertEqual(self.check(), {"update_watch": "off"})
         self.assertEqual(self.lock.read_bytes(), self.original_lock)
 
+    def test_changed_files_are_asked_for_in_one_request_git_accepts(self):
+        for number in range(3):
+            self.write_source("alpha", f"extra-{number}.md", f"Extra {number}\n")
+        self.commit("add three files")
+
+        with mock.patch.object(fallback, "_git", wraps=fallback._git) as asked:
+            self.check()
+
+        (fetch,) = [call for call in asked.call_args_list if call.args[1] == "fetch"]
+        # Text input would gain Windows line endings, which git refuses.
+        self.assertRegex(fetch.kwargs["stdin"], rb"\A([0-9a-f]{40}\n){3}\Z")
+
     def test_a_missing_git_flags_the_skill_instead_of_crashing(self):
         with mock.patch.object(
             fallback.subprocess, "run", side_effect=FileNotFoundError
