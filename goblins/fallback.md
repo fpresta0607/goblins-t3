@@ -44,27 +44,28 @@ For **Switch**, **Continue** and **Return** follow [Recovery](recovery.md), and 
 
 ### Accounts
 
-Use these words before messaging, moving or holding any thread.
+Use these words before messaging, moving or holding a thread.
 
-- **Room** means a reading shows more than 10% left.
+- **Room** is a reading of more than 10% left.
 - **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
-  A second stop before that reset outweighs the reading, and it is out on every machine that shares it.
+  A second stop before that reset outweighs the reading, and it is out on every machine sharing it.
 - **No forecasts.** Nothing is held, paused or moved because of a predicted run-out time or a low reading.
   Only a reading of out or a stop counts.
   But below 5% left, by a real reading, start no database change or release, though a merge may start.
 - **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
-- **Order.** Stay on its own account if that has room again, otherwise use the first other entry that is not out, or hold.
+- **Order.** Stay on its own account if it has room, otherwise use the first other entry not out, or hold.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
-- **Which work may move.** Read `moves` in the `ready` or `limits` output before any switch or new worker.
-  With `move` set to `urgent`, only work the owner marked urgent, a client launch or a broken live site uses another account, and the rest, new work too, is held for its own account.
-  Any other value moves work once its account is out.
+- **What may move.** Read `moves` in the `ready` or `limits` output before any switch or new worker.
+  If `move` is `urgent`, only work the owner marked urgent, a client launch or a broken live site uses another account, and the rest, new work too, is held for its own account.
+  Otherwise work moves once its account is out.
+  The shipping flow ignores `move`: only runs started as urgent move, others wait for the reset.
   A project listed under `never_move_to` for a provider never starts on or moves to an entry with that `driver`, not even for urgent work, a hold or as a last resort.
   Otherwise a switch may always deliver [a hold](SKILL.md#every-dispatch).
-- **Idle threads.** Never switch one ahead of time.
-  Before messaging or returning work to a thread, check its account and, if it is out, switch and send together when the work may move, otherwise hold it.
-  Leave the last resort the same way once a regular entry has room.
-- **Limits of permission.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
+- **Idle threads.** Never switch one early.
+  Before messaging or returning work to a thread, check its account and, if out, switch and send together if the work may move, otherwise hold it.
+  Leave the last resort likewise once a regular entry has room.
+- **Off limits.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
 
 ### Waiting only for usage
 
