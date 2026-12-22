@@ -334,7 +334,7 @@ Ask once per owner for the ordered accounts that can stand in for each other, on
 On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
 Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
 Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where only work marked urgent, a client launch or a broken live site uses another account and the rest, new work too, waits for its own account's reset.
-Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches and holds.
+Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches, holds and the shipping flow.
 Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage or once a failed sign-in works again for Global CEO and managers, or only report.
@@ -378,7 +378,7 @@ To change a list, show the current order, confirm the new one and its last resor
 To undo, first pause a checker that setup created and ask before pausing any other, then restore the earlier list or delete the one setup created.
 If it was edited or has no setup record, ask the owner whether to delete it, because threads may move while it exists.
 
-Ask the owner to check that **Fallback model** for new threads is an approved entry and automatic resume after limits is on.
+Ask the owner to check that **Fallback model** for new threads is an approved entry that no project is kept off, and that automatic resume after limits is on.
 Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
 Ask the owner to confirm once that a checker reply arrives.
 

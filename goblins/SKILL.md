@@ -105,7 +105,7 @@ If the path is unverified, hold that dispatch and report the gap locally.
 Check the receiver's account first under `fallback.md`.
 A hold never waits for either check.
 Without a verified path send it without the load line.
-If the account is out and no turn is paused, switch and send together, but never to a provider [the project may not use](fallback.md#accounts).
+For a hold, if the account is out and no turn is paused, switch and send together, but never to a provider [the project may not use](fallback.md#accounts).
 If no switch is possible, deliver it once there is room.
 For a paused turn, queue it once under `inbox.md`.
 Either way tell the owner at once that it has not taken effect and T3 may resume the old work at the reset.
