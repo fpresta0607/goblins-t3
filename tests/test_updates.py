@@ -104,6 +104,7 @@ class UpdateTests(unittest.TestCase):
             ("0.2.5", "v0.2.6", True),
             ("0.2.6", "v0.3.0", True),
             ("0.3.0", "v0.3.1", True),
+            ("0.3.1", "v0.4.0", True),
             ("0.2.5", "v0.2.4", False),
             ("0.2.9", "v0.2.10", True),
             ("0.10.0", "v0.9.9", False),
