@@ -62,9 +62,11 @@ Add `--json` for output you read yourself.
 | Cancel | `t3 workflow cancel <run> --reason "<why>"` |
 
 Broken settings refuse the start with the reason, and the manager gets it as a message when the file still names one.
-The title, the builder's summary and tests and the reviewer's notes become public with the pull request.
-A text with an absolute path or a security word, such as "password", is left out whole, and such a title becomes "Update".
+Only the title and the builder's first summary become public with the pull request.
+One with a private path is left out whole, and such a title becomes "Update".
 The flow cannot recognize a client's name, so keep names out of the title and the brief.
+An open security point belongs in the brief, never in the title.
+The reviewer's notes and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
@@ -77,9 +79,11 @@ Take a merge question to the owner as a card and pass on the answer for that com
 **Change** sends a new ask back to the builder.
 **Hold** ends the run and keeps its branch.
 Decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
+Never accept a point about removing something the owner chose on your own: ask the owner first.
+What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
-Notes that are not fit for the public come to you too and stop nothing.
+The reviewer's other notes come to you too and stop nothing.
 To change the ask earlier, cancel the run and start one with the amended brief and the same `branch`.
 At the end the flow settles its own chats and keeps the run's files reserved until that is done.
 Save the unsaved work the message names, and check any chat it could not read.

@@ -49,6 +49,13 @@ class RuleTextTests(unittest.TestCase):
             r"Away mode adds no permission to merge.*takes none away",
         )
 
+    def test_removing_what_the_owner_chose_is_never_accepted_without_asking(self):
+        self.assertRegex(
+            read("shipping.md"),
+            r"Never accept a point about removing something the owner chose on your"
+            r" own: ask the owner first\.",
+        )
+
     def test_nothing_is_held_or_moved_because_of_a_forecast(self):
         accounts = read("fallback.md").split("### Accounts\n")[1].split("\n### ")[0]
         self.assertRegex(

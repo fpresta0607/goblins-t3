@@ -22,8 +22,8 @@ const SETTING_NAMES = ["folder", "repository", "manager", "base", "builder", "re
 const LIST_NAMES = ["approvedOn", "move", "never_move_to", "entries", "checker"];
 const OUT_OF_USAGE = /(usage|rate|weekly|session|daily|monthly|hourly|opus|sonnet)[ _-]?limit|hit your .{0,40}limit|current quota|out of (extra )?usage/i;
 const UNPAID = /past due|billing|payment/i;
-const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|~[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|%\w+%|\$(env:|\{?home)/i;
-const SECURITY = /secur|vulnerab|exploit|attack|inject|hijack|bypass|unauthori|permission|password|token|secret|credential|leak|expos|private|personal|xss|csrf|anyone|(any|other) (customer|user|visitor|person|account)/i;
+// Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
+const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\S)-[\w-]*\/\w|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
 const NOT_MERGED = "it is not merged yet";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
@@ -47,8 +47,6 @@ type Blocker = typeof Blocker.Type;
 type Note = typeof Note.Type;
 
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
-/** Every text the flow publishes goes through here. A text with anything doubtful in it is left out whole. */
-const toPublic = (text: string) => (PRIVATE_PATH.test(text) || SECURITY.test(text) ? "" : text);
 const short = (commit: string) => commit.slice(0, 7);
 
 const execute = (program: string, args: string[], env = process.env) =>
@@ -117,28 +115,26 @@ const readKeptOff = async (folder: string) => {
     if (error.code === "ENOENT") return undefined;
     throw wrong(`cannot be read: ${error.message}`);
   });
-  if (list === undefined) return { drivers: new Map<string, string | undefined>(), keptOff: [] };
+  if (list === undefined) return { drivers: new Map<string, string>(), keptOff: [] };
   if (typeof list !== "object" || list === null) throw wrong("must be a JSON object");
   const unknown = Object.keys(list).filter((key) => !LIST_NAMES.includes(key));
   if (unknown.length > 0) throw wrong(`has an unknown setting: ${unknown.join(", ")}`);
-  const { entries, never_move_to: rules = {} } = list;
+  const { entries, never_move_to: rules } = list;
   if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
-  const drivers = new Map<string, string | undefined>();
-  for (const entry of entries) {
-    if (!isText(entry?.instance)) throw wrong("needs instance as text in every entry");
-    const { instance, driver } = entry;
-    if (driver !== undefined && (!isText(driver) || /^(claude|codex)./i.test(driver))) throw wrong(`needs the driver of ${instance} written as claude, codex or another provider's name`);
-    drivers.set(instance, driver);
-  }
+  if (!entries.every((entry) => isText(entry?.instance))) throw wrong("needs instance as text in every entry");
+  const drivers = new Map<string, string>(entries.map(({ instance, driver }) => [instance, driver]));
+  if (rules === undefined) return { drivers, keptOff: [] };
   if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
-  const known = [...drivers.values()];
+  const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
+  if (drivers.size !== entries.length || ![...drivers.values()].every((driver) => isText(driver) && isExact(driver))) {
+    throw wrong("must list every account once, with its driver written exactly, such as claude or codex");
+  }
   for (const [driver, projects] of Object.entries(rules)) {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
-    if (!known.includes(driver) && !known.includes(undefined)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
+    if (![...drivers.values()].includes(driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
   }
-  if (Object.keys(rules).length === 0) return { drivers, keptOff: [] };
-  const id = /^(\/|[a-z]:)/i.test(folder) ? (await t3("thread", "list", "--project", folder))[0]?.projectId : folder;
-  if (!id) throw new Error(`The T3 project of ${folder} was not found, so ~/.goblins-fallback.json cannot be applied. Write its ID as folder in ~/.goblins-ship.json`);
+  const id = (await t3("thread", "list", "--project", folder))[0]?.projectId;
+  if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
   return { drivers, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
 };
 /** Every account this project may use now. Nothing else picks one. */
@@ -193,14 +189,8 @@ const readPull = async (url: string): Promise<Pull> => {
   return { ...JSON.parse(await gh("pr", "view", url, "--json", fields)), checks };
 };
 
-const readMerge = async (url: string) => {
-  const { mergeCommit } = await readPull(url);
-  if (!mergeCommit) throw new Error(NOT_MERGED);
-  return mergeCommit.oid;
-};
-
 /** The one gate. It reads everything again and merges exactly the reviewed commit, or says why not. Safe to repeat. */
-const passGate = async (project: string, url: string, branch: string, { commit, reviewed, open, approved }: { commit: string; reviewed: string; open: string[]; approved: string }) => {
+const passGate = async (project: string, url: string, branch: string, { commit, reviewed, open, approved }: { commit: string; reviewed: string; open: Blocker[]; approved: string }) => {
   const { repository, base, mayMerge } = await readSettings(project);
   const before = await readPull(url);
   const isOwn = new URL(before.url).pathname.toLowerCase().startsWith(`/${repository}/pull/`);
@@ -269,7 +259,7 @@ const claimFiles = (run: string, repository: string, files: readonly string[]) =
 
 const readRun = (run: string) => t3("workflow", "show", run);
 const readThread = async (thread: string) => (await t3("thread", "show", thread, "--messages", "0")).thread;
-/** A question that is not listed yet has not been asked yet, so only an ended one counts as closed. */
+/** A question that is not listed yet, or is only the name of a wait, closes when the run ends. */
 const isQuestionClosed = async (run: string, question: string) => {
   const { run: shown, steps } = await readRun(run);
   const asked = steps.find(({ name }: { name: string }) => name === question);
@@ -333,6 +323,8 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
     ["Pictures:", shown.result?.pictures ?? []],
+    ["The reviewer raised this earlier without a failing case and no longer lists it, or the merge came first:", shown.result?.doubts ?? []],
+    ["Tests the builder ran:", shown.result?.tests ?? []],
     ["Keep this work, it exists nowhere else:", (await Promise.all(copies.map(readWorkCopy))).filter(Boolean)],
     ["These chats could not be read. Check them for unsaved work and settle them:", [...unread, ...gone]],
     [`These chats are not settled yet and could start again when an account resets (${problem}):`, open],
@@ -382,10 +374,10 @@ const tell: ReturnType<typeof workflow> = workflow(
       yield* report("give-up", `Some chats of ${note.title} could not be settled for over two weeks. Its files are free again. See t3 workflow show ${note.run}`);
       return;
     }
-    const isQueue = note.question.startsWith("@pool:");
-    if (isQueue) yield* sleep("queue", "2 minutes");
+    if (note.question.startsWith("@pool:")) yield* sleep("queue", "2 minutes");
+    const isAsked = /^(yes|ruling)-/.test(note.question);
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
-    let text = `[${SHIP} run ${note.run}, project ${note.project}]\n${note.text}${note.question !== "" && !isQueue ? how : ""}`;
+    let text = `[${SHIP} run ${note.run}, project ${note.project}]\n${note.text}${isAsked ? how : ""}`;
     for (let turn = 1; ; turn++) {
       if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
       const sent = yield* code(`send-${turn}`, () => deliver(note, text), ONCE);
@@ -407,7 +399,7 @@ const tell: ReturnType<typeof workflow> = workflow(
 const WORK_RULES = `Rules:
 - Work only in your own work copy. Read the repository's own instructions first. They win where they are stricter.
 - Never print, read or commit a key, password or customer detail. A missing setting is a reason you return, not something to work around.
-- Everything you push or return can become public: no private names, paths or accounts.
+- Everything you push can become public: no private names, paths or accounts.
 - Commit subjects are "type(scope): subject" with no AI author or attribution. Never force-push, open a pull request, merge or deploy.
 - Run long checks in the foreground in parts of 10 minutes or less. Return your result only when nothing you started still runs.`;
 
@@ -427,7 +419,8 @@ Write the failing test first and never weaken a test. ${pushRule(branch)}
 
 ${WORK_RULES}
 
-Return summary (two plain sentences on what changed), tests (the commands you ran and their results) and blocked (empty, or why the task cannot be finished, for example that you could not reproduce it).`;
+The title above and your summary become public with the pull request, so they hold no names, paths or open security points.
+Return summary (two plain sentences on what changed), tests (the commands you ran and their results, for the project's manager only) and blocked (empty, or why the task cannot be finished, for example that you could not reproduce it).`;
 
 const point = (problem: string): Blocker => ({ file: "", problem, failingCase: "" });
 const isProven = ({ failingCase }: Blocker) => failingCase.trim() !== "";
@@ -453,8 +446,8 @@ ${job.files.length === 0 ? "- any" : lines(job.files)}
 
 ${REVIEW_RULES}`;
 
-const REVIEW_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. Only the builder and the project's manager read blocking. Anything else, matters of taste included, goes into later as one line each. Those lines are posted publicly on the pull request, so a security matter never goes there: put it into blocking, with an empty failingCase if you have none. The manager then decides on it before the merge.
-If the change adds or alters a screen, also open the rendered page ${PHONE_WIDTH} and ${DESKTOP_WIDTH} pixels wide and review it with the skill \`turtleneck\` for the task, then \`turtleneck-ui\` for spacing. If one is missing, say so in later and do the same walk by hand. A Blocker or Major goes into blocking, with what a person does and sees as its failingCase, and a Minor into later. A change that removes something the screen showed before, which was not asked for, also goes into blocking.
+const REVIEW_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. A security doubt goes into blocking too, with an empty failingCase if you have none, and the project's manager decides on it before the merge. Anything else, matters of taste included, goes into later as one line each.
+If the change adds or alters a screen, also open the rendered page ${PHONE_WIDTH} and ${DESKTOP_WIDTH} pixels wide, the whole page, with real data lengths and in its empty and failure states, and review it with the skill \`turtleneck\` for the task, then \`turtleneck-ui\` for spacing. If one is missing, say so in later and do the same walk by hand. A Blocker or Major goes into blocking, with what a person does and sees as its failingCase, and a Minor into later. A change that removes something the screen showed before, which was not asked for, also goes into blocking.
 Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.
 Return commit (the full commit you checked, from \`git rev-parse HEAD\`), blocking (file, empty when a part is missing, problem and failingCase) and later.`;
 
@@ -464,7 +457,7 @@ Look only at two things: whether your earlier points are solved, and whether the
 
 Your earlier points:
 ${known.length === 0 ? "- none" : lines(known.map(describe))}
-${rejected.length === 0 ? "" : `\nThe builder rejected some of them. Drop a point when the builder is right:\n${lines(rejected)}\n`}${accepted.length === 0 ? "" : `\nThe manager accepted these, so leave them out:\n${lines(accepted)}\n`}
+${rejected.length === 0 ? "" : `\nThe builder rejected some of them. Drop a point when the builder is right:\n${lines(rejected)}\n`}${accepted.length === 0 ? "" : `\nThe manager accepted these for the earlier commit. List each one again, in the same words, if it still applies now:\n${lines(accepted)}\n`}
 What was asked, as it stands now:
 ${job.brief}
 
@@ -524,6 +517,7 @@ workflow(
     const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project)) }), ONCE);
     yield* subject({ threadId: settings.manager });
     const { repository, base, live } = settings;
+    const toPublic = (text: string) => (PRIVATE_PATH.test(text) ? "" : text);
     const publicTitle = toPublic(job.title) || "Update";
     const words = publicTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
     const branch = job.branch ?? `work/${words}-${run.id.slice(0, 6)}`;
@@ -578,7 +572,7 @@ workflow(
         }
         if (++waits > MAX_USAGE_WAITS) return reply;
         if (waits === 1 || (stuck !== "" && stuck !== told) || (yield* code(`${now}-worked`, () => hasWorked(run.id, now), ONCE)).value === true) {
-          yield* inform(`${now}-usage`, `Waiting for usage: ${job.title}. The account ${chat.account.instanceId} has none left.${stuck} This run goes on by itself after the reset, so start nothing in its place.`);
+          yield* inform(`${now}-usage`, `Waiting for usage: ${job.title}. The account ${chat.account.instanceId} has none left.${stuck} This run goes on by itself after the reset, so start nothing in its place.`, "usage");
         }
         told = stuck;
         yield* sleep(`${name}-usage-${turn}`, waits <= 6 ? "1 hour" : "3 hours");
@@ -617,23 +611,27 @@ workflow(
     }
     if (built.blocked !== "") return yield* stop(`The builder could not finish: ${built.blocked}${hasWork ? ` Its work is on ${branch}.` : ""}`);
     if (!hasWork) return yield* stop(`The builder pushed nothing and gave no reason. It said: ${built.summary}`);
-    const url: string = yield* must("pull-request", () => openPullRequest(settings, branch, publicTitle, [built.summary, `Tests: ${built.tests}`].map(toPublic).filter(Boolean).join("\n\n")));
+    const url: string = yield* must("pull-request", () => openPullRequest(settings, branch, publicTitle, toPublic(built.summary)));
 
     let reviewer: Chat | undefined;
     let known: Blocker[] = [];
     let rejected: readonly string[] = [];
-    const accepted: string[] = [];
+    // What the manager accepted holds for the reviewed commit only. Earlier rulings and doubts are kept to name them.
+    let [accepted, earlier, doubts]: string[][] = [[], [], []];
     let [unchanged, fixedFrom, reviewed, approved, merged] = ["", "", "", "", ""];
-    let [rounds, notes, lateChecks] = [0, 0, 0];
+    let [rounds, lateChecks] = [0, 0];
     let addressBefore: string | undefined;
     /** A merge publishes by itself, or a release does it later. */
     const isDeployed = ["automatic", "release"].includes(settings.deploy);
     let deployed = { isDone: true, version: "", problem: "" };
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
-      line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.${notes > 0 ? ` ${notes} note${notes === 1 ? "" : "s"} for a later version ${notes === 1 ? "is" : "are"} on it.` : ""}`,
+      line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
+      doubts: [...new Set(doubts)],
+      tests: [built.tests],
     });
-    const openPoints = () => known.map(describe).filter((said) => !accepted.includes(said));
+    const openPoints = () => known.filter((one) => !accepted.includes(describe(one)));
+    const isForManager = (one: Blocker) => !isProven(one) || earlier.includes(describe(one));
     turns: for (let turn = 1; merged === ""; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
       const pull: Pull = yield* must(`head-${turn}`, () => readPull(url));
@@ -655,8 +653,6 @@ workflow(
       const unclear =
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
-      let blockers = unclear === "" ? [] : [point(unclear)];
-      let ruling = "";
       if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
         reviewer ??= yield* open("review", settings.reviewer, branch);
         const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
@@ -665,24 +661,27 @@ workflow(
           found = yield* request(reviewer, `review-${turn}-commit`, `You checked ${found.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, Review);
         }
         if (!isSameCommit(found.commit, commit)) return yield* stop(`The reviewer did not check ${short(commit)}, the newest commit of ${url}.`);
+        if (reviewed !== commit) [earlier, accepted] = [[...earlier, ...accepted], []];
         known = found.blocking;
-        blockers = known.filter(isProven);
-        const [hidden, shown]: string[][] = [true, false].map((isHidden) => found.later.filter((note: string) => (toPublic(note) === "") === isHidden));
-        const posted = shown.length > 0 && (yield* code(`later-${turn}`, () => gh("pr", "comment", url, "--body", `For a later version:\n${lines(shown)}`), ONCE)).outcome === "done";
-        if (posted) notes += shown.length;
-        const untold = [...hidden, ...(posted ? [] : shown)];
-        if (untold.length > 0) yield* inform(`points-${turn}`, `The reviewer of ${job.title} also said this. It stops nothing and is not on ${url}:\n${lines(untold)}`);
+        doubts.push(...known.filter((one) => !isProven(one)).map(describe));
+        if (found.later.length > 0) yield* inform(`points-${turn}`, `The reviewer of ${job.title} also said this about ${url}. It stops nothing:\n${lines(found.later)}`);
         reviewed = commit;
       }
 
       // The builder fixes what has a failing case. What it rejects, and each point without one, the manager decides.
       const isRejected = commit === fixedFrom;
-      const unproven = unclear === "" ? known.filter((one) => !isProven(one) && !accepted.includes(describe(one))).map((one) => [one]) : [];
-      const contested = blockers.length === 0 ? unproven : isRejected ? [blockers, ...unproven] : [];
+      const undecided = unclear === "" ? openPoints() : [];
+      const decisions = undecided.filter(isForManager).map((one) => [one]);
+      let blockers = unclear === "" ? undecided.filter((one) => !isForManager(one)) : [point(unclear)];
+      let ruling = "";
+      const contested = blockers.length === 0 ? decisions : isRejected ? [blockers, ...decisions] : [];
       if (contested.length > 0) blockers = [];
       for (const [index, disputed] of contested.entries()) {
         const question = `ruling-${turn}${index === 0 ? "" : `-${index + 1}`}`;
-        const why = disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
+        const why =
+          earlier.includes(describe(disputed[0])) ? "The code changed since this point was accepted"
+          : disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
+        doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
         const points = `Open points:\n${lines(disputed.map(describe))}${isRejected ? `\n\nThe builder says:\n${lines(rejected)}` : ""}`;
         yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question);
         const answer = yield* ask(question, {
@@ -709,7 +708,7 @@ workflow(
           const question = `yes-${turn}-${short(commit)}`;
           const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
           const review = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
-          const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\n${review}\n${checks} Notes for a later version on the pull request: ${notes}.\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
+          const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\nTests: ${built.tests}\n${review}\n${checks}\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
           const answer = yield* ask(question, {
             title: `Merge ${job.title}? ${short(commit)}`,
@@ -735,7 +734,7 @@ workflow(
         const undone = "This run did no deploy and no live check.";
         if (state === "refused") return yield* stop(`This run did not merge ${url}: ${reason}`);
         if (state === "") return yield* stop(`The merge of ${url} is not confirmed: ${reason}. ${undone}`);
-        const read = state === "taken" ? yield* code(`merged-${turn}`, () => readMerge(url)) : { value: made ?? "" };
+        const read = state === "taken" ? yield* code(`merged-${turn}`, () => readPull(url).then(({ mergeCommit }) => mergeCommit?.oid ?? Promise.reject(new Error(NOT_MERGED)))) : { value: made ?? "" };
         if (read.reason === NOT_MERGED) return yield* stop(`This run did not merge ${url}: ${NOT_MERGED}`);
         if (read.reason) return finish("Merged, not proven live", `GitHub took the merge of ${short(commit)} and could not be read since: ${read.reason}. ${undone}`);
         merged = read.value;
