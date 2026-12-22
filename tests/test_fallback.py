@@ -375,7 +375,11 @@ class LimitTests(unittest.TestCase):
 
     def test_urgent_only_moves_and_projects_kept_off_a_provider_are_accepted(self):
         for move in ("empty", "early", "urgent"):
-            for more in ({}, {"never_move_to": {}}, {"never_move_to": {"codex": ["p"]}}):
+            for more in (
+                {},
+                {"never_move_to": {}},
+                {"never_move_to": {"codex": ["p"]}},
+            ):
                 with self.subTest(move=move, more=more):
                     approved = {"entries": [ALPHA, BRAVO], "move": move, **more}
                     fallback.check_list(approved)

@@ -1,0 +1,232 @@
+"""List workflow runs that need attention, using a stand-in for T3's own command."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from goblins import fallback
+
+LAUNCHER = "t3.cmd" if os.name == "nt" else "t3"
+STAND_IN = """import json, sys
+from pathlib import Path
+
+saved = json.loads(Path(__file__).with_name("runs.json").read_text("utf-8"))
+_, area, action, *rest = sys.argv
+assert area == "workflow" and rest[-1] == "--json", sys.argv
+if saved.get("broken"):
+    sys.exit("private server text")
+if action == "list":
+    status = rest[rest.index("--status") + 1]
+    print(json.dumps([run for run in saved["runs"] if run["status"] == status]))
+elif action == "show":
+    run = next(run for run in saved["runs"] if run["runId"] == rest[0])
+    print(json.dumps({"run": run, "steps": saved["steps"].get(rest[0], [])}))
+elif action == "questions":
+    print(json.dumps(saved["questions"]))
+else:
+    sys.exit("changed something")
+"""
+
+
+def run(key, status, **changes):
+    return {
+        "runId": key,
+        "workflow": "ship",
+        "title": "Private title",
+        "detail": "Private detail",
+        "status": status,
+        "resumesAt": None,
+        "parentRunId": None,
+        "parentStep": None,
+        "subject": {"address": {"threadId": f"thread-{key}"}},
+        "updatedAt": "2030-01-02T04:07:00.000Z",
+        **changes,
+    }
+
+
+def step(name, kind, status="running"):
+    return {"name": name, "kind": kind, "status": status, "detail": "Private step"}
+
+
+class WorkflowRunTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        # An empty PATH, as in a session that cannot find t3 by its bare name.
+        environment = mock.patch.dict(
+            os.environ,
+            {
+                "PATH": str(self.base),
+                "HOME": str(self.base / "home"),
+                "USERPROFILE": str(self.base / "home"),
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in ("T3CODE_HOME", "T3CODE_CLI_PATH"):
+            os.environ.pop(name, None)
+
+    def install(self, folder, **saved):
+        """Put a stand-in for T3's launcher in folder and return its path."""
+        folder.mkdir(parents=True)
+        saved = {"runs": [], "steps": {}, "questions": [], **saved}
+        (folder / "runs.json").write_text(json.dumps(saved), encoding="utf-8")
+        program = folder / "stand_in.py"
+        program.write_text(STAND_IN, encoding="utf-8")
+        launcher = folder / LAUNCHER
+        if os.name == "nt":
+            text = f'@"{sys.executable}" "{program}" %*\r\n'
+        else:
+            text = f'#!/bin/sh\nexec "{sys.executable}" "{program}" "$@"\n'
+        launcher.write_text(text, encoding="utf-8", newline="")
+        launcher.chmod(0o700)
+        return launcher
+
+    def attention(self, **saved):
+        self.install(self.base / "home/.t3/bin", **saved)
+        return fallback.workflow_runs()
+
+    def test_command_is_found_without_path_in_t3s_own_places(self):
+        with self.assertRaisesRegex(fallback.FallbackError, "t3 command was not found"):
+            fallback.workflow_runs()
+        places = {
+            "local": self.base / "home/.local/bin",
+            "default": self.base / "home/.t3/bin",
+            "session": self.base / "app/bin",
+            "custom": self.base / "custom home/bin",
+        }
+        launchers = {name: self.install(place) for name, place in places.items()}
+        found = [fallback.t3_command()]
+        os.environ["T3CODE_CLI_PATH"] = str(launchers["session"])
+        found.append(fallback.t3_command())
+        os.environ["T3CODE_HOME"] = str(self.base / "custom home")
+        found.append(fallback.t3_command())
+
+        expected = [launchers[name] for name in ("default", "session", "custom")]
+        self.assertEqual([Path(path) for path in found], expected)
+        # The found path also runs, although PATH does not lead to it.
+        self.assertEqual(fallback.workflow_runs(), {"open_runs": 0, "attention": []})
+
+    def test_command_on_path_is_the_last_resort(self):
+        self.install(self.base / "home/bin")
+        with mock.patch.dict(os.environ, {"PATH": str(self.base / "home/bin")}):
+            self.assertEqual(fallback.workflow_runs()["open_runs"], 0)
+
+    def test_a_paused_run_is_reported_with_its_failed_step_and_no_raw_output(self):
+        result = self.attention(
+            runs=[run("one", "paused", resumesAt="2030-01-02T05:00:00.000Z")],
+            steps={
+                "one": [
+                    step("build", "step", "completed"),
+                    step("test", "agent", "failed"),
+                ]
+            },
+        )
+
+        self.assertEqual(
+            result,
+            {
+                "open_runs": 1,
+                "attention": [
+                    {
+                        "run": "one",
+                        "workflow": "ship",
+                        "thread": "thread-one",
+                        "why": ["paused", "failed step"],
+                        "steps": ["test"],
+                        "updated_at": "2030-01-02T04:07:00.000Z",
+                        "resumes_at": "2030-01-02T05:00:00.000Z",
+                    }
+                ],
+            },
+        )
+        self.assertNotIn("Private", json.dumps(result))
+
+    def test_a_failed_step_is_reported_while_the_run_goes_on(self):
+        result = self.attention(
+            runs=[run("one", "running", subject=None)],
+            steps={"one": [step("test", "step", "failed"), step("next", "step")]},
+        )
+
+        self.assertEqual(result["attention"][0]["why"], ["failed step"])
+        self.assertIsNone(result["attention"][0]["thread"])
+
+    def test_waiting_counts_only_without_a_question_and_without_work_going_on(self):
+        for kind, question, is_reported in (
+            ("wait", False, True),
+            ("ask", False, True),
+            ("ask", True, False),
+            # T3 also calls a run waiting while an agent works or a timer runs.
+            ("agent", False, False),
+            ("sleep", False, False),
+            ("queue", False, False),
+        ):
+            with self.subTest(kind=kind, question=question):
+                saved = {
+                    "runs": [run("one", "waiting")],
+                    "steps": {"one": [step("approve", kind)]},
+                    "questions": [{"runId": "one", "name": "approve"}] * question,
+                }
+                folder = self.base / f"home-{kind}-{question}"
+                self.install(folder / "bin", **saved)
+                os.environ["T3CODE_HOME"] = str(folder)
+
+                found = fallback.workflow_runs()["attention"]
+
+                expected = ["waiting without a question"] if is_reported else []
+                self.assertEqual(
+                    [why for item in found for why in item["why"]], expected
+                )
+
+    def test_waiting_for_an_open_child_run_is_left_to_the_child(self):
+        parent = run("parent", "waiting")
+        child = run("child", "paused", parentRunId="parent", parentStep="review")
+        steps = {"parent": [step("review", "wait")]}
+
+        found = self.attention(runs=[parent, child], steps=steps)["attention"]
+
+        self.assertEqual([item["run"] for item in found], ["child"])
+
+    def test_a_failed_read_stops_with_one_line_and_never_reads_as_all_well(self):
+        self.install(self.base / "home/.t3/bin", broken=True)
+        shown = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "goblins/fallback.py"), "runs"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+        self.assertEqual((shown.returncode, shown.stdout), (1, ""))
+        self.assertRegex(
+            shown.stderr,
+            r"\AWorkflow check stopped: T3 could not read its workflow runs\n\Z",
+        )
+
+    def test_a_run_id_that_is_no_plain_word_is_never_passed_on(self):
+        with self.assertRaisesRegex(fallback.FallbackError, "unexpected answer"):
+            self.attention(runs=[run("one & calc", "paused")])
+
+    def test_the_rules_run_the_helper_and_report_a_skipped_check(self):
+        text = (ROOT / "goblins/schedules.md").read_text(encoding="utf-8")
+        briefing, prompt = text.split("### Monitor prompt\n")
+        self.assertNotIn("t3 workflow", text)
+        self.assertRegex(briefing.split("### ")[0], r"`fallback\.py runs`")
+        self.assertRegex(
+            prompt,
+            r"`fallback\.py runs`.*report every run under `attention`"
+            r".*no signal when a run pauses.*if it stops.*skipped",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

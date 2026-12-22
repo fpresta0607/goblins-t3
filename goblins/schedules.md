@@ -5,7 +5,7 @@ Apply [Inbox](inbox.md) privacy and away rules before preparing a briefing.
 When asked what needs attention, enumerate active local projects and all pages of thread metadata.
 Exclude deleted and archived projects, No project and the verified private inbox workspace from the work project count.
 Check waitingForInput, pending questions and unresolved decisions here.
-Where supported, check `t3 workflow list`, `show` and `questions` for paused or failed steps, missed completions and gates without exposing raw output.
+Run `fallback.py runs`, which only reads, and include every run under `attention`.
 Look at live threads under `fallback.md`, including failed turns and outstanding reviews without an inbox question.
 Use manager reports for child status and leave child final results to the owning manager.
 Lead with open decisions checked at their source under `inbox.md`, then changes and up to three priorities.
@@ -115,7 +115,8 @@ Report that check as pending until observed.
 > A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
-> Where available, check workflow gates with `t3 workflow list`, `show` and `questions`, and use `pull_request_read` for PR status at the current commit.
+> Run the bundled `fallback.py runs`, which finds T3's command itself, and report every run under `attention`, because T3 sends no signal when a run pauses, and if it stops, name the workflow check as skipped with its reason.
+> Use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.
 > While the owner is away, keep reporting missed decisions, never calling selectors or asking the owner questions.
 > For previously unreported manager decisions (routine or consequential), missed failures, blockers, requested outcomes, recoveries or account notices only, send one consolidated `t3_thread_send` with `mode: "auto"` to the verified inbox.

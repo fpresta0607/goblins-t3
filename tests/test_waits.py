@@ -231,9 +231,7 @@ class WaitTests(RecordCase):
         self.assertEqual([w["id"] for w in result["unlisted"]], [parked["id"]])
 
     def test_the_look_names_when_work_may_move_and_which_projects_never_do(self):
-        self.assertEqual(
-            self.ready()["moves"], {"move": "empty", "never_move_to": {}}
-        )
+        self.assertEqual(self.ready()["moves"], {"move": "empty", "never_move_to": {}})
         approved = CASE["approved_list"]
         driver = approved["entries"][0]["driver"]
         rules = {"move": "urgent", "never_move_to": {driver: ["project-1"]}}

@@ -283,13 +283,17 @@ def check_list(approved: dict) -> None:
     _check_object(kept_off, kept_off, "never_move_to")
     for driver, projects in kept_off.items():
         if driver not in drivers:
-            raise FallbackError(f"never_move_to names {driver!r}, which no account uses")
+            raise FallbackError(
+                f"never_move_to names {driver!r}, which no account uses"
+            )
         if (
             not isinstance(projects, list)
             or not projects
             or not all(isinstance(item, str) and item.strip() for item in projects)
         ):
-            raise FallbackError(f"never_move_to needs {driver} as a list of project IDs")
+            raise FallbackError(
+                f"never_move_to needs {driver} as a list of project IDs"
+            )
 
 
 def _profile(entry):
@@ -805,6 +809,107 @@ def resume(record: str) -> dict:
         is_paused = saved["pause"] is not None
         saved["pause"] = None
         return {"changed": is_paused, "pause": None}
+
+
+def _output(command):
+    """What a program prints, or None if it is missing, fails or hangs."""
+    try:
+        with subprocess.Popen(
+            command,
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        ) as process:
+            try:
+                output, _ = process.communicate(timeout=TIMEOUT)
+            except subprocess.TimeoutExpired:
+                _stop(process)
+                return None
+    except OSError:
+        return None
+    return output if process.returncode == 0 else None
+
+
+def t3_command() -> str:
+    """Find T3's own command, which a session may not find by its bare name.
+
+    On Windows T3 installs only t3.cmd, and Git Bash never tries that ending.
+    """
+    name = "t3.cmd" if os.name == "nt" else "t3"
+    home = os.environ.get("T3CODE_HOME")
+    places = [
+        home and Path(home).expanduser() / "bin" / name,
+        # T3 names its launcher here in the sessions it starts.
+        os.environ.get("T3CODE_CLI_PATH"),
+        Path.home() / ".t3/bin" / name,
+        Path.home() / ".local/bin" / name,
+        shutil.which("t3"),
+    ]
+    for place in filter(None, places):
+        if Path(place).is_file():
+            return str(place)
+    raise FallbackError(
+        "The t3 command was not found, so set it up in T3 under "
+        "Settings > About > t3 command"
+    )
+
+
+def _workflow(command, *arguments):
+    output = _output([command, "workflow", *arguments, "--json"])
+    if output is None:
+        raise FallbackError("T3 could not read its workflow runs")
+    return json.loads(output)
+
+
+def _run_attention(command, run, asked, children):
+    """Why an open run needs a look, without its title, details or results."""
+    if not re.fullmatch(r"[\w-]+", run["runId"]):
+        raise ValueError
+    steps = _workflow(command, "show", run["runId"])["steps"]
+    failed = [step["name"] for step in steps if step["status"] == "failed"]
+    # A run also counts as waiting while an agent, timer, queue or child run goes on.
+    goes_on = any(
+        step["status"] == "running"
+        and (
+            step["kind"] not in ("wait", "ask")
+            or (run["runId"], step["name"]) in children
+        )
+        for step in steps
+    )
+    is_stuck = run["status"] == "waiting" and run["runId"] not in asked and not goes_on
+    why = ["paused"] * (run["status"] == "paused")
+    why += ["failed step"] * bool(failed)
+    why += ["waiting without a question"] * is_stuck
+    subject = run.get("subject") or {}
+    return why and {
+        "run": run["runId"],
+        "workflow": run["workflow"],
+        "thread": (subject.get("address") or {}).get("threadId"),
+        "why": why,
+        "steps": failed,
+        "updated_at": run["updatedAt"],
+        "resumes_at": run["resumesAt"],
+    }
+
+
+def workflow_runs() -> dict:
+    """List open workflow runs that need a look. T3 says nothing when a run pauses."""
+    command = t3_command()
+    try:
+        runs = []
+        for status in ("paused", "waiting", "running"):
+            runs += _workflow(command, "list", "--status", status, "--limit", "500")
+        asked = {question["runId"] for question in _workflow(command, "questions")}
+        children = {(run["parentRunId"], run["parentStep"]) for run in runs}
+        looks = [_run_attention(command, run, asked, children) for run in runs]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        # Raw output can hold private titles, so never repeat it.
+        raise FallbackError("T3's workflow list gave an unexpected answer") from None
+    return {"open_runs": len(runs), "attention": [look for look in looks if look]}
 
 
 def _is_opted_in(record, choice):
@@ -2201,6 +2306,7 @@ USAGE = (
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
     " | pause RECORD [--schedule ID [--machine ID]]..."
     " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
+    " | runs"
 )
 
 
@@ -2260,6 +2366,9 @@ def main(arguments: list[str]) -> None:
             case ["sizes", *folders] if folders and folders[0] != "--hours":
                 stopped = "Size check stopped"
                 result = session_sizes(folders, 3)
+            case ["runs"]:
+                stopped = "Workflow check stopped"
+                result = workflow_runs()
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["skills", record, *roots] if roots:
