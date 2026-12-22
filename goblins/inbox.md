@@ -50,6 +50,12 @@ A fixed Away mode reply keeps its wording, and “AFK is still on” comes after
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask without waiting for a write-up.
 
+### One handoff page
+
+What the next session must know is one page: open decisions, running work with links, holds and the next step.
+Write the whole page new each time and never append, with no history and no copy of these rules.
+Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> <handoff page>`, which replaces the old page and refuses more than 10,000 characters.
+
 ### Away mode
 
 Check the latest verified owner direction before routing or prompting, including on setup, recovery and wakes.

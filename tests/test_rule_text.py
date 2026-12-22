@@ -56,6 +56,26 @@ class RuleTextTests(unittest.TestCase):
         )
         self.assertRegex(accounts, r"`never_move_to`.*never moves.*last resort")
 
+    def test_a_dated_check_gets_its_own_schedule(self):
+        report = read("SKILL.md").split("## Report from a project manager\n")[1]
+        self.assertRegex(
+            report,
+            r"tied to a date gets its own one-time T3 schedule in the same step, never"
+            r" only a line in a list",
+        )
+        self.assertRegex(report, r"\{type: \"once\", runAt\}.*read back its next run")
+
+    def test_the_handoff_is_one_page_that_is_never_appended(self):
+        page = read("inbox.md").split("### One handoff page\n")[1].split("\n### ")[0]
+        self.assertRegex(page, r"whole page new each time and never append")
+        self.assertRegex(page, r'fallback\.py" handoff .*more than 10,000 characters')
+
+    def test_an_update_offers_every_option_that_is_still_off(self):
+        self.assertRegex(
+            read("SKILL.md"),
+            r"After an update, list every option that is new, or approved but still off",
+        )
+
     def test_every_rule_file_is_named_with_its_trigger(self):
         entry = read("SKILL.md")
         for path in RULES.glob("*.md"):

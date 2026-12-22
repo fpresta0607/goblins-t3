@@ -33,6 +33,7 @@ On a linked machine that message must be newer than the last hold.
 Read only the relevant file next to this skill, when its trigger applies.
 
 - [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, watching for updates, connections, provider discovery, settings and undo.
+  After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision or reporting to the inbox.
@@ -244,6 +245,10 @@ Report each open item in the project thread with exactly one status.
 
 - **Working** names the verified active worker, their link and the next check.
 - **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
+
+A check or wait tied to a date gets its own one-time T3 schedule in the same step, never only a line in a list.
+Use `schedule_task` with `{type: "once", runAt}` bound to the thread that will act, read back its next run and put it in the setup summary.
+This rule is the permission for that one schedule.
 
 Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
 An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
