@@ -92,6 +92,20 @@ class RuleTextTests(unittest.TestCase):
             r" account",
         )
 
+    def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        switching = guide.split("## Switch accounts when usage runs out\n")[1]
+        for name, text in (
+            ("fallback.md", part("fallback.md", "### Accounts")),
+            ("GUIDE.md", switching.split("\n## ")[0]),
+        ):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    text,
+                    r"shipping flow[^.\n]*only runs started as urgent[^.\n]*others wait"
+                    r" for the reset",
+                )
+
     def test_a_project_never_lands_on_a_provider_it_may_not_use(self):
         self.assertRegex(
             part("fallback.md", "### Accounts"),
