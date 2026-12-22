@@ -331,8 +331,8 @@ Leave provider settings, workflow definitions and recovery controls unchanged.
 Ask once per owner for the ordered accounts that can stand in for each other, one model each, and which is only a last resort, saved last.
 On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
 Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
-Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where only work marked urgent, a client launch or a broken live site, moves and the rest waits for its own account's reset.
-Save projects that must never move to a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`.
+Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where only work marked urgent, a client launch or a broken live site uses another account and the rest, new work too, waits for its own account's reset.
+Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches and holds.
 Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage or once a failed sign-in works again for Global CEO and managers, or only report.

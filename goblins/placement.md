@@ -4,7 +4,7 @@ Direct task owners and project managers automatically choose the best eligible m
 Keep each child bounded by a deliverable, file scope, checks and stopping point.
 
 Reassess ready work on authorized intake, worker completion or failure, dependency release and each native wake.
-Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out.
+Apply the provider recovery rules below first, and use an approved fallback list for new work only when its usual account is out and the work [may use another](fallback.md#accounts).
 
 ### Choose a machine
 

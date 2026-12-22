@@ -28,7 +28,7 @@ Apply the first matching row per thread.
 | What the look shows | Action | Next step |
 | --- | --- | --- |
 | Work is paused until the owner says resume | Leave | Change nothing. |
-| Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
+| Stopped by a limit with unfinished work | Switch | If it [may move](#accounts), move it to the next approved account and continue once, in the same step, otherwise hold it. |
 | Stopped by a service or sign-in failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account. |
 | Waited only for an account's usage, and that account has room | Tell | Tell the owning manager once to continue, also when its thread reads `completed` or is settled, as below. |
 | Finished and reported | Settle | Settle the top-level thread and remove its finished work copies. |
@@ -55,10 +55,11 @@ Use these words before messaging, moving or holding any thread.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
 - **Order.** Stay on its own account if that has room again, otherwise use the first other entry that is not out, or hold.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
-- **Which work may move.** Read `moves` in the `ready` or `limits` output before any switch.
-  With `move` set to `urgent`, only work the owner marked urgent, a client launch or a broken live site switches accounts, and the rest is held for its own account.
+- **Which work may move.** Read `moves` in the `ready` or `limits` output before any switch or new worker.
+  With `move` set to `urgent`, only work the owner marked urgent, a client launch or a broken live site uses another account, and the rest, new work too, is held for its own account.
   Any other value moves work once its account is out.
-  A project listed under `never_move_to` for a provider never moves to an entry with that `driver`, not even for urgent work or as a last resort.
+  A project listed under `never_move_to` for a provider never starts on or moves to an entry with that `driver`, not even for urgent work, a hold or as a last resort.
+  Otherwise a switch may always deliver [a hold](SKILL.md#every-dispatch).
 - **Idle threads.** Never switch one ahead of time.
   Before messaging or returning work to a thread, check its account and, if it is out, switch and send together when the work may move, otherwise hold it.
   Leave the last resort the same way once a regular entry has room.

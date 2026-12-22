@@ -1260,7 +1260,9 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
 - **Before an account runs out.** Goblins tells you once when a readable account is low.
   At 10% left, running threads are asked to go on and save at every step.
   Nothing is held, paused or moved because of a predicted run-out time.
-  Threads move when the account is empty, or only for urgent work if you choose that in setup.
+  Below 5% left, by a real reading, no database change and no release starts, though a merge may.
+  Threads move when the account is empty, or only for urgent work if you choose that in setup, and then new work that isn't urgent waits too.
+  A project you keep off a provider never starts or moves there, not even to deliver a stop, and Goblins tells you at once if a stop has to wait.
   With no usable account left, work waits and continues once a reading shows more than 10% left again.
   If the limit can't be read after its reset, work stays paused and you get one notice.
 - **Work that waits only for usage.** When a manager parks work until an account resets, it records that wait on your computer in the same step.

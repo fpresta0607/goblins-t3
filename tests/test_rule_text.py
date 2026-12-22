@@ -6,19 +6,32 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
-# What Global CEO loads on every turn. It was 111,471 bytes before the shipping flow.
-EVERY_TURN = ("SKILL.md", "inbox.md", "fallback.md")
-BUDGET = 60_000
+# What each role loads on every turn. Global CEO's share was 111,471 bytes before the
+# shipping flow.
+BUDGETS = {
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 56_500),
+    "manager": (("SKILL.md", "fallback.md"), 37_500),
+}
 
 
 def read(name):
     return (RULES / name).read_text(encoding="utf-8")
 
 
+def part(name, heading):
+    level = heading.split(" ")[0]
+    text = f"\n{read(name)}".split(f"\n{heading}\n", 1)[1]
+    return re.split(rf"(?m)^#{{1,{len(level)}}} ", text)[0]
+
+
 class RuleTextTests(unittest.TestCase):
     def test_the_rules_read_on_every_turn_stay_within_their_budget(self):
-        size = sum(len(read(name).encode()) for name in EVERY_TURN)
-        self.assertLess(size, BUDGET, "Move rare rules to a file with a trigger")
+        for role, (names, budget) in BUDGETS.items():
+            with self.subTest(role=role):
+                size = sum(len(read(name).encode()) for name in names)
+                self.assertLess(
+                    size, budget, "Move rare rules to a file with a trigger"
+                )
 
     def test_merge_permission_is_answered_in_one_place(self):
         for name in ("github.md", "inbox.md", "away.md", "placement.md"):
@@ -49,12 +62,42 @@ class RuleTextTests(unittest.TestCase):
     def test_urgent_only_accounts_keep_other_work_on_its_own_account(self):
         accounts = read("fallback.md").split("### Accounts\n")[1].split("\n### ")[0]
         self.assertRegex(
-            accounts, r"Read `moves` in the `ready` or `limits` output before any switch"
+            accounts,
+            r"Read `moves` in the `ready` or `limits` output before any switch or new"
+            r" worker",
         )
         self.assertRegex(
-            accounts, r"`urgent`, only work.*and the rest is held for its own account"
+            accounts,
+            r"`urgent`, only work.*and the rest, new work too, is held for its own"
+            r" account",
         )
-        self.assertRegex(accounts, r"`never_move_to`.*never moves.*last resort")
+
+    def test_a_project_never_lands_on_a_provider_it_may_not_use(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"`never_move_to`.*never starts on or moves to.*urgent work, a hold or as a"
+            r" last resort",
+        )
+        # Every place that picks another account leads back to that one rule.
+        for name, heading, choice in (
+            ("SKILL.md", "### Every dispatch", "switch and send together"),
+            (
+                "placement.md",
+                "## Delegate from the owning project thread",
+                "fallback list for new work",
+            ),
+            ("fallback.md", "## Look at live threads", "| Switch |"),
+        ):
+            with self.subTest(name=name):
+                lines = [x for x in part(name, heading).splitlines() if choice in x]
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertIn("#accounts)", line)
+        self.assertRegex(
+            part("SKILL.md", "### Every dispatch"),
+            r"(?s)never to a provider.*If no switch is possible, deliver it once there is"
+            r" room.*tell the owner at once that it has not taken effect",
+        )
 
     def test_a_dated_check_gets_its_own_schedule(self):
         report = read("SKILL.md").split("## Report from a project manager\n")[1]
