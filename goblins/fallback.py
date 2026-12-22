@@ -58,6 +58,8 @@ SIZE_PATHS = {
 SIZE_BLOCK = 1 << 20
 SESSION_LIMIT = 150_000
 SESSION_HIGH = 400_000
+# One page the next session reads whole, about 2,500 tokens.
+HANDOFF_LIMIT = 10_000
 PROFILES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
     "codex": ("CODEX_HOME", ".codex"),
@@ -1733,6 +1735,43 @@ def unshipped(repo):
     }
 
 
+def _page_text(path, name):
+    try:
+        return Path(path).read_text("utf-8-sig")
+    except OSError:
+        raise FallbackError(f"{name} cannot be opened") from None
+    except UnicodeDecodeError:
+        raise FallbackError(f"{name} is not UTF-8 text") from None
+
+
+def save_handoff(draft, page):
+    """Replace the one handoff page, and refuse a page that grew."""
+    text = _page_text(draft, "The new page")
+    if not text.strip():
+        raise FallbackError("The new page is empty")
+    if len(text) > HANDOFF_LIMIT:
+        raise FallbackError(
+            f"The new page has {len(text):,} characters and the limit is"
+            f" {HANDOFF_LIMIT:,}, so shorten it"
+        )
+    page = Path(page)
+    # A longer old page was never written here and may be the only copy.
+    if page.exists() and len(_page_text(page, "The old page")) > HANDOFF_LIMIT:
+        raise FallbackError(
+            f"The old page is over {HANDOFF_LIMIT:,} characters, so move it aside first"
+        )
+    staged = page.with_name(page.name + ".new")
+    try:
+        with open(staged, "x", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(staged, page)
+    except OSError:
+        raise FallbackError(
+            f"The page cannot be saved, or {staged.name} is already there"
+        ) from None
+    return {"page": str(page), "characters": len(text), "limit": HANDOFF_LIMIT}
+
+
 def compare(source, destination):
     """Check that every file under source is in destination with the same bytes."""
     if not Path(source).is_dir():
@@ -2630,6 +2669,7 @@ USAGE = (
     " | updates RECORD SKILLS..."
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
+    " | handoff NEW_PAGE PAGE"
     " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
     " | waits RECORD --thread ID"
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
@@ -2697,6 +2737,9 @@ def main(arguments: list[str]) -> None:
             case ["sizes", *folders] if folders and folders[0] != "--hours":
                 stopped = "Size check stopped"
                 result = session_sizes(folders, 3)
+            case ["handoff", draft, page]:
+                stopped = "Handoff not saved"
+                result = save_handoff(draft, page)
             case ["runs"]:
                 stopped = "Workflow check stopped"
                 result = workflow_runs()

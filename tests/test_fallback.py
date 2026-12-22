@@ -893,6 +893,72 @@ class SessionSizeTests(unittest.TestCase):
                 fallback.main(arguments)
 
 
+class HandoffPageTests(unittest.TestCase):
+    """Save one page, replace it whole and never let it grow."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.draft = self.folder / "draft.md"
+        self.page = self.folder / "handoff.md"
+
+    def save(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["handoff", str(self.draft), str(self.page)])
+        return json.loads(output.getvalue())
+
+    def test_a_page_at_the_limit_replaces_the_old_one_whole(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("ü" * 10_000, encoding="utf-8")
+
+        result = self.save()
+
+        self.assertEqual(result["characters"], 10_000)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "ü" * 10_000)
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()}, {"draft.md", "handoff.md"}
+        )
+
+    def test_a_first_page_is_created(self):
+        self.draft.write_text("Open: the title.\n", encoding="utf-8")
+        self.save()
+        self.assertEqual(self.page.read_bytes(), b"Open: the title.\n")
+
+    def test_a_longer_empty_unreadable_or_missing_page_changes_nothing(self):
+        for name, content, message in (
+            ("longer", b"a" * 10_001, "10,001 characters.*shorten it"),
+            ("empty", b" \n", "is empty"),
+            ("not text", b"\xff\xfe\x00", "not UTF-8"),
+            ("missing", None, "cannot be opened"),
+        ):
+            with self.subTest(page=name):
+                self.page.write_text("old page\n", encoding="utf-8")
+                self.draft.unlink(missing_ok=True)
+                if content is not None:
+                    self.draft.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message):
+                    self.save()
+                self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+
+    def test_a_long_old_page_is_never_overwritten(self):
+        self.page.write_text("a" * 10_001, encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "move it aside first"):
+            self.save()
+        self.assertEqual(len(self.page.read_text(encoding="utf-8")), 10_001)
+
+    def test_a_file_already_waiting_beside_the_page_is_kept(self):
+        waiting = self.folder / "handoff.md.new"
+        waiting.write_text("someone else's\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "handoff.md.new is already there"):
+            self.save()
+        self.assertEqual(waiting.read_text(encoding="utf-8"), "someone else's\n")
+        self.assertFalse(self.page.exists())
+
+
 class SmallSessionRuleTests(unittest.TestCase):
     """Keep sessions small with five ordered questions at the end of each step."""
 
