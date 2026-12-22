@@ -335,6 +335,9 @@ Report each open item in the project thread with exactly one status.
 Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
 An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
 
+When the owner answers or approves something directly in this thread, tell Global CEO at once in one line under the inbox rules, with what was decided and the source link.
+Global CEO then checks it at the source, closes that item and never asks it again.
+
 End the turn after reporting, without waiting for workers, reviews or checks.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 

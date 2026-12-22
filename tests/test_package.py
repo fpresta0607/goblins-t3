@@ -891,6 +891,16 @@ class PackageTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertRegex(text, r"checked at (its|their) source")
 
+    def test_a_direct_owner_answer_in_a_manager_chat_reaches_global_ceo_at_once(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
+        self.assertRegex(
+            report,
+            r"owner answers or approves something directly in this thread, tell Global"
+            r" CEO at once in one line",
+        )
+        self.assertRegex(report, r"closes? that item.*never asks it again")
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(

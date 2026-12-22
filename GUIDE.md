@@ -308,6 +308,7 @@ For owner decisions, the manager sends the verified source link, options, recomm
 Open that thread to see the attachment.
 It has no separate shareable URL by default.
 Answer in T3's native controls and keep approvals in their original controls.
+If you answer in a manager's chat instead, the manager tells Global CEO at once, so you are not asked twice.
 
 Scrawl is optional for explicitly requested annotations when its presentation and feedback tools are available.
 Otherwise the manager uses T3's native review, with a text fallback if rendering fails.
