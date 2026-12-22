@@ -92,7 +92,7 @@ Report that check as pending until observed.
 
 ### Monitor prompt
 
-> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill as the only rules for status and recovery.
+> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill, and the `recovery.md` it names, as the only rules for status and recovery.
 > Do every step on every run, also while Global CEO is working, and name any step you skipped in a visible reply.
 > First run the bundled `fallback.py ready` under “Waiting only for usage” there, then after the checks of threads below tell each waiting manager before anything else.
 > If it shows a `pause`, change nothing, send nothing and end the run.

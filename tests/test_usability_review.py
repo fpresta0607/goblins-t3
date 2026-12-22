@@ -171,8 +171,8 @@ class UsabilityReviewTests(unittest.TestCase):
         self.assertNotIn("asks for that review", self.setup)
         self.assertRegex(
             self.setup,
-            r"installed only when the owner asks for them\. Without them the review"
-            r" uses the plain walk-through",
+            r"installed only when the owner asks for them\. Without them a fresh"
+            r" helper does the same walk by hand",
         )
         self.assertNotRegex(self.setup, r", otherwise the review")
         self.assertRegex(self.rule, r"needs no extra consent")

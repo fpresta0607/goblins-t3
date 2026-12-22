@@ -13,7 +13,7 @@ Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by def
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
-Ask once whether helpers may push their work branches to GitHub, and the manager may create the project's list of picks as one GitHub issue that helpers comment on, saved as `push_work_branches` there, which stays off until the owner says yes, while merging, releases and deployments always ask.
+Ask once whether helpers may push their work branches to GitHub, and the manager may create the project's list of picks as one GitHub issue that helpers comment on, saved as `push_work_branches` there, which stays off until the owner says yes and changes nothing about the [one merge answer](SKILL.md#one-merge-answer).
 Offer the two choices that keep [sessions small](#keep-sessions-small).
 Ask once whether Goblins may [watch for updates](#watch-for-updates) each week, saved as `update_watch` there, which stays off until the owner says yes, also after an earlier yes to the skill check, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
@@ -84,12 +84,12 @@ If `CLAUDE_CONFIG_DIR` points to a separate custom profile, skip only Claude Cod
 Never install dependencies or change providers implicitly.
 
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
-Verify the entry, five linked references, routing template, icon, status template and three helpers in the same installation.
+Verify the entry, linked references, shipping workflow, routing template, icon, status template and three helpers in the same installation.
 
 ### Optional usability review
 
 `turtleneck`, `turtleneck-ui` and `turtleneck-deslop` from zooperfun/turtleneck (MIT) serve the [usability review](SKILL.md#review-a-screen-before-the-owner-sees-it), and are optional and installed only when the owner asks for them.
-Without them the review uses the plain walk-through by a fresh helper.
+Without them a fresh helper does the same walk by hand.
 The installer and its bundles never include them, because they carry references and scripts beyond one `SKILL.md`.
 Never install them without the owner's yes, and show the steps first.
 Use the skills folder the owner's agent reads: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code, and create it if it is missing.
@@ -331,7 +331,7 @@ Leave provider settings, workflow definitions and recovery controls unchanged.
 Ask once per owner for the ordered accounts that can stand in for each other, one model each, and which is only a last resort, saved last.
 On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
 Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
-Ask when threads move, saved as `move`: when an account is `empty`, the default, `early` at a safe point, or `urgent`, where only work marked urgent, a client launch or a broken live site, moves and the rest waits for its own account's reset.
+Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where only work marked urgent, a client launch or a broken live site, moves and the rest waits for its own account's reset.
 Save projects that must never move to a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`.
 Without a list, a stopped thread stays on hold.
 
