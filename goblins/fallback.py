@@ -7,6 +7,7 @@ Lists changed skills and never updates them.
 
 import difflib
 import hashlib
+import http.client
 import json
 import locale
 import os
@@ -101,6 +102,21 @@ INSTALLED_SOURCE = re.compile(
 )
 GITHUB_URL = re.compile(r"https://github\.com/([\w-]+/[\w.-]+?)(?:\.git)?/?")
 FULL_ID = re.compile(r"[0-9a-f]{40}")
+# The tools the update watch looks at: name, command, npm package and repository.
+WATCHED_TOOLS = (
+    ("T3 Code", "t3", "t3", "pingdotgg/t3code"),
+    ("Claude Code", "claude", "@anthropic-ai/claude-code", "anthropics/claude-code"),
+    ("Codex", "codex", "@openai/codex", "openai/codex"),
+    ("gh-axi", "gh-axi", "gh-axi", "kunchenguid/gh-axi"),
+    (
+        "chrome-devtools-axi",
+        "chrome-devtools-axi",
+        "chrome-devtools-axi",
+        "kunchenguid/chrome-devtools-axi",
+    ),
+)
+VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)([-+][\w.+-]+)?", re.ASCII)
+WEB_TIMEOUT = 15
 WINDOWS_DEVICES = {
     "AUX",
     "CON",
@@ -1991,24 +2007,30 @@ def _remote(repository):
     return f"https://github.com/{repository}.git"
 
 
-def _current_owner(repository):
-    """The owner/repository GitHub now serves for repository, or None if unknown."""
+def _redirect(url):
+    """Where a GitHub address leads, itself if it stays, or None if unknown."""
 
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *arguments):
             return None
 
-    request = urllib.request.Request(f"https://github.com/{repository}", method="HEAD")
+    request = urllib.request.Request(url, method="HEAD")
     try:
         urllib.request.build_opener(Stay).open(request, timeout=TIMEOUT).close()
     except urllib.error.HTTPError as error:
-        moved = re.match(
-            r"https://github\.com/([\w.-]+/[\w.-]+)", error.headers.get("Location", "")
-        )
-        return moved[1] if error.code in (301, 302, 307, 308) and moved else None
-    except (OSError, ValueError):
+        if error.code in (301, 302, 307, 308):
+            return error.headers.get("Location")
         return None
-    return repository
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return url
+
+
+def _current_owner(repository):
+    """The owner/repository GitHub now serves for repository, or None if unknown."""
+    now = _redirect(f"https://github.com/{repository}")
+    found = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)", now or "")
+    return found and found[1]
 
 
 def _warnings(text, place):
@@ -2205,7 +2227,7 @@ def _clone(repository, into):
             check=False,
             env=_git_environment(),
         )
-    except subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     return clone if cloned.returncode == 0 else None
 
@@ -2230,7 +2252,7 @@ def _check_skill(skill, folder, source, clone, owner):
         clone, "rev-parse", "--verify", "--quiet", f"HEAD:{source['folder']}"
     )
     if not clone or head.returncode or current.returncode:
-        skill["state"] = "source gone"
+        skill["state"] = "source gone or unreachable"
         return {}
     installed = _installed_tree(clone, source)
     if installed is None or _git(clone, "cat-file", "-e", installed).returncode:
@@ -2253,11 +2275,9 @@ def _check_skill(skill, folder, source, clone, owner):
     return added
 
 
-def check_skills(record, roots):
+def _skills(roots):
     """Compare installed skills with their source's current commit. Read only."""
-    if not _is_opted_in(record, "skill_updates"):
-        return {"skill_updates": "off"}
-    result = {"skill_updates": "on", "skills": []}
+    skills = []
     with tempfile.TemporaryDirectory() as temporary:
         clones, owners = {}, {}
         for name, folder, source in _installed_skills(roots):
@@ -2267,7 +2287,7 @@ def check_skills(record, roots):
                 "local_edits": [],
                 "hints": [],
             }
-            result["skills"].append(skill)
+            skills.append(skill)
             if source is None:
                 continue
             repository = source["repository"]
@@ -2291,6 +2311,275 @@ def check_skills(record, roots):
             if skill["state"] == "changed":
                 skill["verdict"] = "look at it yourself"
                 skill["added"] = {path: lines for path, lines in added.items() if lines}
+    return skills
+
+
+def _get(url):
+    with urllib.request.urlopen(url, timeout=WEB_TIMEOUT) as answer:
+        return answer.read()
+
+
+def _read_web(url, down):
+    """Read public JSON, None if it does not exist. A host in down is not asked again."""
+    host = url.split("/")[2]
+    if host in down:
+        raise FallbackError(down[host])
+    try:
+        return json.loads(_get(url))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        reason = f"{host} refused the read (HTTP {error.code})"
+        if error.code in (403, 429):
+            down[host] = reason
+    except (OSError, http.client.HTTPException):
+        reason = down[host] = f"{host} could not be reached"
+    except ValueError:
+        reason = f"{host} gave an unexpected answer"
+    raise FallbackError(reason)
+
+
+def _version(value):
+    """The value if it is a plain version number, so no other text gets further."""
+    return value if isinstance(value, str) and VERSION.fullmatch(value) else None
+
+
+def _is_newer(version, than):
+    def order(text):
+        major, minor, patch, extra = VERSION.fullmatch(text).groups()
+        # A preview such as 1.2.0-beta comes before 1.2.0.
+        return int(major), int(minor), int(patch), not (extra or "").startswith("-")
+
+    return order(version) > order(than)
+
+
+def _npm_folder(launcher, package):
+    """The npm package folder a launcher starts, or None if it is no npm launcher."""
+    if os.name != "nt":
+        for folder in Path(os.path.realpath(launcher)).parents:
+            if folder.as_posix().endswith(f"/node_modules/{package}"):
+                return folder
+        return None
+    folder = launcher.parent / "node_modules" / package
+    inside = "\\node_modules\\" + package.replace("/", "\\") + "\\"
+    if (
+        launcher.suffix.lower() == ".cmd"
+        and inside in launcher.read_text("utf-8", "replace")
+        and not _is_link(os.lstat(folder))
+    ):
+        return folder
+    return None
+
+
+def _installed_tool(command, package, npm_root):
+    """How a tool is installed, its version and the command that installs a version."""
+    launcher = t3_command() if command == "t3" else shutil.which(command)
+    if not launcher:
+        raise FallbackError(f"no {command} command was found")
+    folder = command != "t3" and _npm_folder(Path(launcher), package)
+    if folder and npm_root and _key(folder.parents[package.count("/")]) == npm_root:
+        saved = _load(folder / "package.json", f"The {command} package file")
+        return (
+            "npm global",
+            _version(saved.get("version")),
+            f"npm install -g {package}@",
+        )
+    printed = VERSION.search(_output([launcher, "--version"]) or "")
+    version = printed and printed[0]
+    if command == "t3":
+        return "T3's own command", version, None
+    own = Path.home() / ".local"
+    if (
+        command == "claude"
+        and _key(Path(launcher).parent) == _key(own / "bin")
+        and version
+        and (own / "share/claude/versions" / version).exists()
+    ):
+        return "its own installer", version, "claude install "
+    return "could not tell", version, None
+
+
+def _check_tool(row, command, package, npm_root, down):
+    """Fill in one tool. Only fixed text and plain version numbers form a command."""
+    row["how"], installed, install = _installed_tool(command, package, npm_root)
+    row["installed"] = installed
+    if not installed:
+        raise FallbackError("its installed version could not be read")
+    address = "https://registry.npmjs.org/" + package.replace("/", "%2f")
+    newest = _version((_read_web(f"{address}/latest", down) or {}).get("version"))
+    row["newest"] = newest
+    if not newest:
+        raise FallbackError("npm gave no version number")
+    if installed == newest:
+        if row["how"] == "could not tell":
+            raise FallbackError("same version number, but from an unknown install")
+        row["state"] = "current"
+        return
+    if row["how"] == "npm global" and not _read_web(f"{address}/{installed}", down):
+        row.update(
+            state="own build",
+            note="npm does not have this version, so an update would replace it for good",
+        )
+        return
+    if not _is_newer(newest, installed):
+        row["state"] = "ahead of the newest release"
+        return
+    row["state"] = "newer"
+    if install:
+        row.update(update=install + newest, restore=install + installed)
+    if command == "t3":
+        row["note"] = "report only, installing it stops every project's work"
+    elif row["how"] == "its own installer":
+        row["note"] = "it also updates itself"
+
+
+def _tools():
+    """Compare the watched tools with their newest release."""
+    npm = shutil.which("npm")
+    printed = npm and _output([npm, "root", "-g"])
+    npm_root = _key(printed.strip()) if printed and printed.strip() else None
+    rows, down = [], {}
+    for name, command, package, repository in WATCHED_TOOLS:
+        row = {"name": name, "state": "could not tell"}
+        row["notes"] = f"https://github.com/{repository}/releases"
+        rows.append(row)
+        try:
+            _check_tool(row, command, package, npm_root, down)
+        except FallbackError as error:
+            row["note"] = str(error)
+        except (AttributeError, OSError):
+            row["note"] = "its files or newest version could not be read"
+    return rows
+
+
+def _plugin_source(source, market):
+    """The (repository, commit or branch, folder) a marketplace takes a plugin from."""
+    if isinstance(source, str):
+        repository, ref = market
+        folder = source.removeprefix("./").strip("/")
+    else:
+        repository = _github_source(source)
+        ref = source.get("sha") or source.get("ref") or "HEAD"
+        folder = source.get("path", "").removeprefix("./").strip("/")
+    if (
+        not repository
+        or not _is_safe_name(ref)
+        or not (folder == "" or _is_safe_name(folder))
+    ):
+        raise FallbackError("its source is not a plain GitHub repository")
+    return repository, ref, folder
+
+
+def _github_source(source):
+    """The owner/repository of a marketplace's or plugin's recorded source, or None."""
+    if source.get("source") == "github":
+        return _github_repository(f"https://github.com/{source.get('repo')}")
+    if source.get("source") in ("git", "url", "git-subdir"):
+        return _github_repository(source["url"])
+    return None
+
+
+def _check_plugin(row, name, saved_market, down):
+    """Fill in one plugin from what its marketplace offers now."""
+    raw = "https://raw.githubusercontent.com"
+    market = _plugin_source(saved_market["source"], None)[:2]
+    listed = _read_web(
+        f"{raw}/{'/'.join(market)}/.claude-plugin/marketplace.json", down
+    )
+    offer = next(
+        (offer for offer in (listed or {})["plugins"] if offer["name"] == name), None
+    )
+    if not offer:
+        raise FallbackError("its marketplace no longer offers it")
+    source = offer["source"]
+    repository, ref, folder = _plugin_source(source, market)
+    is_external = not isinstance(source, str)
+    page = f"https://github.com/{repository}"
+    row["notes"] = (
+        f"{page}/releases" if is_external else f"{page}/commits/{ref}/{folder}"
+    )
+    if market[1] != "HEAD":
+        row["note"] = "its marketplace is pinned here, which hides newer versions"
+    parts = [
+        raw,
+        repository,
+        ref,
+        *filter(None, [folder]),
+        ".claude-plugin/plugin.json",
+    ]
+    manifest = _read_web("/".join(parts), down) or {}
+    newest = _version(manifest.get("version") or offer.get("version"))
+    row["newest"] = newest
+    if not newest or not row["installed"]:
+        if row["commit"] != ref:
+            raise FallbackError("it has no version number to compare")
+        row["state"] = "current"
+        return
+    if _is_newer(newest, row["installed"]):
+        row["state"] = "newer"
+        row["note"] = "no command restores an older plugin version"
+        return
+    if is_external and not folder:
+        # The maker may have released more than the marketplace offers so far.
+        latest = _redirect(f"{page}/releases/latest")
+        if not latest:
+            raise FallbackError("its releases could not be read")
+        released = VERSION.search(latest.partition("/releases/tag/")[2])
+        if released and _is_newer(released[0], newest):
+            row["released"] = released[0]
+            row["state"] = "released, but not offered here yet"
+            return
+    row["state"] = "current"
+
+
+def _plugins():
+    """Compare Claude Code's installed plugins with what their marketplaces offer."""
+    folder = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    folder = Path(folder).expanduser() / "plugins"
+    if not (folder / "installed_plugins.json").is_file():
+        return []
+    installed = _load(folder / "installed_plugins.json", "The plugins file")
+    markets = _load(folder / "known_marketplaces.json", "The plugin marketplaces file")
+    rows, down = [], {}
+    for key, entries in installed["plugins"].items():
+        name, _, market = key.rpartition("@")
+        for version, commit in dict.fromkeys(
+            (entry.get("version"), entry.get("gitCommitSha")) for entry in entries
+        ):
+            row = {
+                "name": key,
+                "state": "could not tell",
+                "installed": _version(version),
+                "commit": commit,
+            }
+            rows.append(row)
+            try:
+                _check_plugin(row, name, markets[market], down)
+            except FallbackError as error:
+                row["note"] = str(error)
+            except (AttributeError, KeyError, TypeError):
+                row["note"] = "its source could not be read"
+    return rows
+
+
+def check_updates(record: str, roots: list[str]) -> dict:
+    """Look for newer tools, plugins and skills. Reads only and judges nothing."""
+    if not _is_opted_in(record, "update_watch"):
+        return {"update_watch": "off"}
+    result = {"update_watch": "on", "problems": []}
+    for part, look in (
+        ("tools", _tools),
+        ("plugins", _plugins),
+        ("skills", lambda: _skills(roots)),
+    ):
+        try:
+            result[part] = look()
+        except FallbackError as error:
+            result[part] = []
+            result["problems"].append(f"{part} could not be read: {error}")
+        except (AttributeError, KeyError, OSError, TypeError):
+            result[part] = []
+            result["problems"].append(f"{part} could not be read")
     return result
 
 
@@ -2298,7 +2587,7 @@ USAGE = (
     "Usage: fallback.py limits LIST"
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
-    " | skills RECORD SKILLS..."
+    " | updates RECORD SKILLS..."
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
     " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
@@ -2371,9 +2660,9 @@ def main(arguments: list[str]) -> None:
                 result = workflow_runs()
             case ["compare", source, destination]:
                 result = compare(source, destination)
-            case ["skills", record, *roots] if roots:
-                stopped = "Skill check stopped"
-                result = check_skills(record, roots)
+            case ["updates", record, *roots] if roots:
+                stopped = "Update watch stopped"
+                result = check_updates(record, roots)
             case _:
                 raise FallbackError(USAGE)
     except FallbackError as error:

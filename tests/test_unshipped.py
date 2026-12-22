@@ -538,7 +538,7 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"helpers may push their work branches.*`push_work_branches`.*off until the owner says yes",
         )
         self.assertRegex(
-            setup, r"`cleanup`, `skill_updates` and `push_work_branches` choices"
+            setup, r"`cleanup`, `update_watch` and `push_work_branches` choices"
         )
         self.assertRegex(
             setup,
