@@ -1156,7 +1156,7 @@ class PackageTests(unittest.TestCase):
             r"`issue_projects`.*“in progress”.*nobody.*merge into the default branch but "
             r"still open or labelled.*write nothing to GitHub",
         )
-        self.assertRegex(prompt, r"Skip a check whose list is missing")
+        self.assertRegex(prompt, r"A check whose list is missing counts as done")
         self.assertRegex(prompt, r"owns the work one line per run.*all its items.*once")
 
     def test_private_detail_never_reaches_a_public_issue(self):
@@ -2520,7 +2520,7 @@ class ReleaseTests(unittest.TestCase):
         for name in ("fallback.md", *(helper.name for helper in HELPERS)):
             (core / name).unlink()
         skill = core / "SKILL.md"
-        earlier = re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill.read_bytes())
+        earlier = re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill.read_bytes())
         skill.write_bytes(earlier.replace(b"0.3.1", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}

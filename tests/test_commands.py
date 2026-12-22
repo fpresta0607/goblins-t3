@@ -52,7 +52,7 @@ OLD_DESIGN_BYTES = (
 
 def earlier_skill(skill):
     """Drop what a release without the fallback files could not mention."""
-    return re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill)
+    return re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill)
 
 
 class CommandTests(unittest.TestCase):
