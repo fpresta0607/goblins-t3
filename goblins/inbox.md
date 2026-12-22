@@ -198,11 +198,11 @@ Apply the first matching row.
 | Unclear scope | Ask | For example a bare “pause” in a project's thread. Ask one short question: only this project, or everything? |
 | Request for one specific thing while paused | Do | Do only that and stay paused. |
 | Question while paused | Answer | Answer and start nothing. |
-| Resume that names held or interrupted work, or in that work's own thread, or while only holds are in force | Lift | End that hold and send the work back once. If several are held, ask which. |
+| While no full pause is recorded, resume that names held or interrupted work, or in that work's own thread, or while only holds from a pause are in force | Lift | End that hold and send the work back once. If several are held, ask which. |
 | Resume while not paused | Keep | Say that nothing was paused. |
 | Pause while paused | Repeat | Repeat the steps, which stop only what still runs, and say since when it is paused. |
 | “Pause”, “pause Goblins”, “pause everything” or “stop work” | Pause | Follow the steps below before anything else. |
-| “Resume” | Resume | Follow the steps below. |
+| “Resume” | Resume | Follow the steps below, also when said in a project's thread. |
 
 #### Pause
 
@@ -210,7 +210,7 @@ Apply the first matching row.
    Leave the owner's other schedules alone, and never list one that is already off.
    Leave out work that was already on hold, waiting for the owner or [for usage](fallback.md#waiting-only-for-usage).
 2. **Record.** Before changing anything run the command below with those schedules and the manager and direct task threads, whose workers belong to them.
-   Put any agent message still in a thread's queue into its `--work` too.
+   Put any agent message still in a thread's queue into its `--work` too, naming its sender.
    Describe work in one plain sentence without quotes or backticks, never pasted.
    On a repeat, first run `fallback.py paused ~/.goblins-waits.json`.
    Keep the text of work already there unless its thread runs again after its hold, because only new text gives that thread new IDs and a new hold.
@@ -239,11 +239,11 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 1. **Read.** Run `fallback.py paused ~/.goblins-waits.json` for the recorded schedules and threads.
 2. **Switch on.** Set `enabled: true` on exactly the recorded schedules and read back each `nextRunAt`.
    Leave a one-time schedule whose time has passed off and name it.
-3. **Continue.** Skip a thread that already has an untold wait for that work, which `fallback.py waits` shows.
+3. **Continue.** Leave out only the work that already has an untold wait, which `fallback.py waits` shows.
    If a recorded thread's account is out, record its work as a [wait](fallback.md#waiting-only-for-usage) and send nothing.
    Otherwise send it the message below once with its `resume_id`, unless its `messages` view or queue already has a received line that starts with `Resume <resume_id>:`.
    Work that was on hold or waiting for the owner before the pause stays so, and so does work the owner stopped since.
-4. **Clear.** Only once every recorded schedule is on, apart from passed one-time ones, and every thread was sent its message or has its wait, run `fallback.py resume ~/.goblins-waits.json`, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
+4. **Clear.** Only once every recorded schedule is on, apart from passed one-time ones, and every thread was sent its message, has its wait or stays stopped on purpose, run `fallback.py resume ~/.goblins-waits.json`, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
    If a schedule cannot be switched on or a machine does not answer, keep the record, name it and ask the owner whether to go on without it.
 5. **Confirm.** Say in one line what continues, what waits for usage and when the checker runs next.
 

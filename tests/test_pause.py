@@ -20,8 +20,8 @@ from hooks.manager_stop import REMINDER
 
 SCHEDULES = {"checker": True, "briefing": True, "server-check": True, "old": False}
 HELD = (
-    "Resume that names held or interrupted work, or in that work's own thread, "
-    "or while only holds are in force"
+    "While no full pause is recorded, resume that names held or interrupted work, "
+    "or in that work's own thread, or while only holds from a pause are in force"
 )
 WORK = {"lead-store": "Filters", "task-import": "Import fix"}
 
@@ -262,8 +262,9 @@ class PauseRuleTests(unittest.TestCase):
         for rule in (
             r"exactly the recorded schedules.*`nextRunAt`",
             r"one-time schedule whose time has passed",
-            r"[Ss]kip a thread that already has an untold wait for that work",
+            r"Leave out only the work that already has an untold wait",
             r"account is out.*\[wait\].*send nothing",
+            r"has its wait or stays stopped on purpose",
             r"\*\*Clear\.\*\* Only once every .*does not answer, keep the record",
             r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
             r"Ignore this if you already received Resume <resume_id>",
@@ -287,13 +288,15 @@ class PauseRuleTests(unittest.TestCase):
         self.assertRegex(entry, r"While work is paused, start, continue.*nothing")
         self.assertRegex(
             entry,
-            r"manager.*start of a turn.*before starting work.*`fallback\.py paused "
+            r"manager or direct task thread.*start of a turn.*before starting work.*`fallback\.py paused "
             r"~/\.goblins-waits\.json`.*\n.*linked machine.*relies on its hold",
         )
         # The record is cleared last, so a resumed manager still sees the pause.
         self.assertRegex(
             entry,
-            r"received `Resume <resume_id>:` message.*record still shows the pause",
+            r"record still shows the pause, only two things.*one specific thing the owner "
+            r"asked for.*`Resume <resume_id>:` message whose ID is this thread's "
+            r"`resume_id` in that record\.\n.*linked machine.*newer than the last hold",
         )
         self.assertRegex(
             read("fallback.md"),

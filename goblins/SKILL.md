@@ -25,9 +25,10 @@ Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off�
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
 Handle “pause”, “pause Goblins”, “pause everything”, “stop work” and “resume” under [Pause until resume](inbox.md#pause-until-resume).
 While work is paused, start, continue, return or switch nothing, whatever a rule below says.
-A manager checks this at the start of a turn, before starting work, with `fallback.py paused ~/.goblins-waits.json`.
+A manager or direct task thread checks this at the start of a turn, before starting work, with `fallback.py paused ~/.goblins-waits.json`.
 On a linked machine it cannot read that record, so it relies on its hold or asks Global CEO.
-A received `Resume <resume_id>:` message lets the work it names go on while the record still shows the pause.
+While the record still shows the pause, only two things go on: one specific thing the owner asked for during it, and the work named in a received `Resume <resume_id>:` message whose ID is this thread's `resume_id` in that record.
+On a linked machine that message must be newer than the last hold.
 Do not infer permission for new chats, provider changes outside the approved fallback list, publication, merge or schedules.
 
 Read only the relevant file next to this skill, when its trigger applies.
