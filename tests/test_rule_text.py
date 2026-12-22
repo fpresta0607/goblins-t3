@@ -70,6 +70,12 @@ class RuleTextTests(unittest.TestCase):
         self.assertRegex(page, r"whole page new each time and never append")
         self.assertRegex(page, r'fallback\.py" handoff .*more than 10,000 characters')
 
+    def test_a_handoff_to_another_account_still_needs_its_approval(self):
+        self.assertRegex(
+            read("fallback.md"),
+            r"another project, machine or account still needs its own approval",
+        )
+
     def test_an_update_offers_every_option_that_is_still_off(self):
         self.assertRegex(
             read("SKILL.md"),

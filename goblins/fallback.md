@@ -130,6 +130,7 @@ In the middle of a step, only continue or give the rest to helpers.
    Record the reason behind each decision.
    It goes into the list as a comment or into the project's private folder, never a temporary folder, so the next session can still find it.
    This rule itself is the permission for a handoff within the same project, so a step can end without waiting for the owner.
+   Moving work to another project, machine or account still needs its own approval.
 4. **Subagent?** The task is tightly scoped and needs no steering, such as a review, a test run or a search.
    It gets its own helper with its own small session, briefed with the same parts as a handoff, and the helper reports back to the manager that keeps the list.
 5. **Compact?** Only if none of the above fits, and with a sentence about what must survive.
