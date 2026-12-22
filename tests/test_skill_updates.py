@@ -1,11 +1,13 @@
 """List changed skills against local fake sources, with no recommendation and no update."""
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -63,7 +65,7 @@ class SkillListTests(unittest.TestCase):
         self.skills.mkdir(parents=True)
         self.lock = self.home / ".agents/.skill-lock.json"
         self.record = self.home / ".goblins-inbox.json"
-        self.record.write_text(json.dumps({"skill_updates": True}), encoding="utf-8")
+        self.record.write_text(json.dumps({"update_watch": True}), encoding="utf-8")
         # Every source is a GitHub address, served from a local folder in tests.
         remote = mock.patch.object(
             fallback, "_remote", lambda repository: str(self.base / repository)
@@ -123,7 +125,12 @@ class SkillListTests(unittest.TestCase):
         return git(self.source, "rev-parse", "HEAD")
 
     def check(self):
-        return fallback.check_skills(self.record, [self.skills])
+        with mock.patch.multiple(
+            fallback,
+            _tools=mock.Mock(return_value=[]),
+            _plugins=mock.Mock(return_value=[]),
+        ):
+            return fallback.check_updates(self.record, [self.skills])
 
     def make_tree(self, lines):
         return (
@@ -284,7 +291,7 @@ class SkillListTests(unittest.TestCase):
 
         skills = self.by_name(self.check())
 
-        self.assertEqual(skills["beta"]["state"], "source gone")
+        self.assertEqual(skills["beta"]["state"], "source gone or unreachable")
         self.assertEqual(skills["alpha"]["state"], "unchanged")
 
     def test_a_script_with_a_network_call_shows_plain_hints(self):
@@ -348,12 +355,32 @@ class SkillListTests(unittest.TestCase):
         self.assertIn("owner could not be checked", hints)
 
     def test_off_never_fetches(self):
-        for record in ({}, {"skill_updates": False}):
+        for record in ({}, {"update_watch": False}):
             with self.subTest(record=record):
                 self.record.write_text(json.dumps(record), encoding="utf-8")
                 with mock.patch.object(fallback, "_git", side_effect=AssertionError):
-                    self.assertEqual(self.check(), {"skill_updates": "off"})
+                    self.assertEqual(self.check(), {"update_watch": "off"})
         self.assertEqual(self.lock.read_bytes(), self.original_lock)
+
+    def test_changed_files_are_asked_for_in_one_request_git_accepts(self):
+        for number in range(3):
+            self.write_source("alpha", f"extra-{number}.md", f"Extra {number}\n")
+        self.commit("add three files")
+
+        with mock.patch.object(fallback, "_git", wraps=fallback._git) as asked:
+            self.check()
+
+        (fetch,) = [call for call in asked.call_args_list if call.args[1] == "fetch"]
+        # Text input would gain Windows line endings, which git refuses.
+        self.assertRegex(fetch.kwargs["stdin"], rb"\A([0-9a-f]{40}\n){3}\Z")
+
+    def test_a_missing_git_flags_the_skill_instead_of_crashing(self):
+        with mock.patch.object(
+            fallback.subprocess, "run", side_effect=FileNotFoundError
+        ):
+            skills = self.by_name(self.check())
+
+        self.assertEqual(skills["alpha"]["state"], "source gone or unreachable")
 
     def test_command_prints_the_check_as_json(self):
         other = self.home / "other/skills"
@@ -362,17 +389,15 @@ class SkillListTests(unittest.TestCase):
             SKILL.format(name="mine", body="Mine."), encoding="utf-8"
         )
 
-        result = subprocess.run(
-            [sys.executable, "-B", str(HELPER), "skills", str(self.record), str(other)],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
-        )
+        output = io.StringIO()
+        with (
+            mock.patch.object(fallback, "_tools", return_value=[]),
+            redirect_stdout(output),
+        ):
+            fallback.main(["updates", str(self.record), str(other)])
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        printed = json.loads(result.stdout)
-        self.assertEqual(printed["skill_updates"], "on")
+        printed = json.loads(output.getvalue())
+        self.assertEqual(printed["update_watch"], "on")
         self.assertEqual(printed["skills"][0]["state"], "no source known")
 
     def test_file_names_that_leave_the_skill_folder_are_refused(self):
@@ -490,33 +515,34 @@ class SkillListPolicyTests(unittest.TestCase):
     def test_weekly_briefing_card_and_setup_opt_in(self):
         schedules = self.read("schedules.md")
         self.assertRegex(
-            schedules, r"(?s)once a week.*fallback\.py skills.*No change means no line"
+            schedules, r"once a week.*fallback\.py updates.*one card only if.*worth it"
         )
-        self.assertRegex(schedules, r"(?s)one card.*how many changed.*names.*hints")
-        self.assertRegex(schedules, r"“look at it yourself”: recommend nothing")
-        self.assertRegex(schedules, r"one card that asks nothing")
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         for name, text in (("schedules", schedules), ("guide", guide)):
             with self.subTest(name=name):
                 self.assertNotRegex(text, r"asks? with one card")
         setup = self.read("setup.md")
-        self.assertRegex(setup, r"`skill_updates`.*off until.*yes.*never fetches")
+        self.assertRegex(setup, r"`update_watch`.*off until.*yes.*never fetches")
+        self.assertRegex(
+            setup, r"changed skill is “look at it yourself”.*never recommend it"
+        )
+        # One watch, so the old name is gone everywhere.
+        for name in ("schedules.md", "setup.md", "fallback.py"):
+            self.assertNotRegex(self.read(name), r"skill_updates|fallback\.py skills")
 
     def test_added_lines_are_shown_as_code_so_hidden_text_is_seen(self):
-        for name in ("schedules.md", "setup.md"):
-            with self.subTest(name=name):
-                self.assertRegex(
-                    self.read(name),
-                    r"`added`.*code block.*HTML comment shows"
-                    r".*fence longer than any run of backticks",
-                )
+        self.assertRegex(
+            self.read("setup.md"),
+            r"`added`.*code block.*HTML comment shows"
+            r".*fence longer than any run of backticks",
+        )
 
     def test_the_docs_say_list_only_and_no_update_command(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         section = guide.split("### Check your other skills\n")[1].split("\n### ")[0]
         for name, text in (("setup", self.read("setup.md")), ("guide", section)):
             with self.subTest(name=name):
-                self.assertRegex(text, r"recommends nothing|never recommends")
+                self.assertRegex(text, r"recommends nothing|never recommend")
                 self.assertRegex(text, r"no command that updates another skill")
                 self.assertNotIn("skill-update", text)
         for name, text in (("setup", self.read("setup.md")), ("guide", guide)):
