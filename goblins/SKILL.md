@@ -188,44 +188,30 @@ On a linked machine, large files go to a work folder on disk, never `/tmp` or `/
 Remove only what it made for this finished task, never the only copy of results or the proof the report names.
 End the final report with one cleanup line: what was freed, what was skipped and why.
 
-## Choose the review format
+## Review a screen before the owner sees it
 
-Keep routine updates in text in the owning thread.
-Before visual work, every goblin reads the project's existing design rules, including `DESIGN.md` if present.
-Keep one source current with approved decisions and ask before creating a design file.
-Only when the owner asks for design work or a design review, use the optional `goblins-design` checklist when present or follow the comparison steps below.
-It catches layout, data and accessibility mistakes, so never present it as making designs look better.
-Compare the rendered interface with an authorized reference side by side at the same size and state.
-Compare a changed element with its neighbors at rest, on hover, on keyboard focus and at phone width.
-Give every difference a reason or remove it, and show reviewers the whole page or group, never only the changed element.
-Keep observation separate from permission to edit, install tools or share material.
+Every new or changed screen takes these steps, without being asked.
+Read the project's design rules first, including `DESIGN.md` if present, and ask before creating a design file.
 
-For a design change, compare two layouts with realistic copy at phone and desktop widths and choose the clearer one.
-Test it with keyboard, touch, long labels, failure and empty states and reduced motion.
+1. **Brief.** Write three lines: who uses it, on which device, what they want done and what happens after the main click.
+   Say whether the project already does that somewhere, even switched off.
+2. **Real examples.** Before drawing, look at real screens for the same job: Mobbin where it is connected, otherwise the project's own screens or approved public pages.
+   Note what you take from each.
+3. **Two reviews.** A fresh helper that did not build it reviews the rendered page, not the code, at 390 and 1280 wide with real data lengths, empty and failure states.
+   It runs `turtleneck` at level Full for the task, then `turtleneck-ui` for spacing.
+   If one is missing, say so and do the same walk by hand.
+   It sees the whole page or group, never only the changed element, and names anything removed since the previous version, such as pictures or sections.
+   It compares each changed element with its neighbors at rest, on hover, on keyboard focus and at phone width, and gives every difference a reason or asks to remove it.
+4. **Fix.** Blockers and Majors are fixed first, Minors go on the list.
+   "What to keep" is kept: nothing the owner chose or liked goes away without asking.
+   A "keep" never contradicts a fact the page states or a built flow, and one about phone layout needs a measurement for overflow and an element covering another.
+5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.
 
-For plans, design comparisons and trade-offs, prepare the evidence in the project without holding up authorized work.
-Only the thread where the owner is reading renders an owner-facing page, and only the verified Global CEO thread renders its own view.
-Send the reading thread the verified absolute file path and height if accessible there, with the decision and source link.
-In it use `html_preview`, check the evidence and call `html_render` once.
-If rendering fails, give a text summary and say the visual is missing.
-Use Scrawl only for explicitly requested annotations when its tools are available.
-
-Only describe a separate URL as shareable after verifying the destination and permission to share it.
-
-### Review a screen before the owner sees it
-
-Before a screen is drawn or changed, its brief has three lines: who uses it, on which device, what they want done and what happens after the main click.
-It also says whether the project already does that thing somewhere, even switched off.
-Before the owner sees the screen, a fresh helper that did not build it reviews the rendered page with the optional `turtleneck` at level Full, at 390 and 1280 wide, on the real page, not the code.
-Otherwise, without `turtleneck`, a fresh helper walks the same task from the same three lines through the rendered page at 390 and 1280 wide.
-The reviewer compares with the previous version and names anything removed, such as pictures or sections.
-It writes a "keep" about phone layout only after measuring it for overflow and an element covering another, and a "keep" never contradicts a fact the page states or a built flow.
-Blockers and Majors are fixed first, Minors go on the list, and "What to keep" is kept: nothing the owner chose or liked goes away without asking.
-Use `turtleneck-ui` and `turtleneck-deslop` only when the first review recommends them, never by default.
-The review changes nothing by itself and never sends, books or pays on a live site.
-It is part of building the screen and needs no extra consent; installing `turtleneck` does.
-The owner's card shows the task line, what was fixed and what is left, next to the pictures.
-This review finds unanswered questions on a screen and replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+The review needs no extra consent, but installing a missing skill does.
+It changes nothing by itself and never sends, books or pays on a live site.
+It replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+Only the thread the owner is reading renders a page, with `html_preview` and then `html_render` once, or a text summary that says the visual is missing.
+Call a separate URL shareable only after verifying its destination and permission to share it.
 
 ## Report from a project manager
 

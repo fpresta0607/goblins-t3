@@ -26,7 +26,7 @@ class UsabilityReviewTests(unittest.TestCase):
     def setUpClass(cls):
         core = (ROOT / "goblins/SKILL.md").read_text(encoding="utf-8")
         cls.rule = " ".join(
-            section(core, "### Review a screen before the owner").split()
+            section(core, "\n## Review a screen before the owner").split()
         )
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         cls.guide = " ".join(section(guide, "### Optional usability review").split())
@@ -36,27 +36,31 @@ class UsabilityReviewTests(unittest.TestCase):
     def test_brief_names_the_user_device_task_and_existing_flow(self):
         place = (ROOT / "goblins/placement.md").read_text(encoding="utf-8")
         brief = " ".join(section(place, "### Keep context in the same project").split())
-        for text in (self.rule, brief):
-            with self.subTest(text=text[:40]):
-                self.assertRegex(
-                    text,
-                    r"three lines: who uses it, on which device, what they want done"
-                    r" and what happens after the main click",
-                )
-                self.assertRegex(text, r"already does that .*even switched off")
+        self.assertRegex(
+            self.rule,
+            r"three lines: who uses it, on which device, what they want done"
+            r" and what happens after the main click",
+        )
+        self.assertRegex(self.rule, r"already does that .*even switched off")
+        # One wording, so the worker brief points at the rule.
+        self.assertRegex(
+            brief,
+            r"screen starts with the three lines under \[Review a screen\]"
+            r"\(SKILL\.md#review-a-screen-before-the-owner-sees-it\)",
+        )
 
     def test_a_fresh_helper_reviews_the_rendered_page_at_two_widths(self):
         self.assertRegex(
             self.rule,
-            r"fresh helper that did not build it .*`turtleneck` at level Full"
-            r".*390 and 1280 .*real page, not the code",
+            r"fresh helper that did not build it reviews the rendered page, not the"
+            r" code, at 390 and 1280 wide.*`turtleneck` at level Full for the task,"
+            r" then `turtleneck-ui` for spacing",
         )
 
     def test_without_turtleneck_a_fresh_helper_walks_the_same_task(self):
         self.assertRegex(
             self.rule,
-            r"Otherwise, without `turtleneck`, a fresh helper walks the same task"
-            r" from the same three lines .*390 and 1280",
+            r"If one is missing, say so and do the same walk by hand",
         )
 
     def test_blockers_and_majors_come_first_and_kept_things_stay(self):
@@ -71,13 +75,11 @@ class UsabilityReviewTests(unittest.TestCase):
     def test_fair_test_lessons_are_rules_for_the_reviewer(self):
         self.assertRegex(
             self.rule,
-            r"compares with the previous version and names anything removed"
-            r".*pictures.*sections",
+            r"names anything removed since the previous version.*pictures.*sections",
         )
         self.assertRegex(
             self.rule,
-            r"\"keep\" about phone layout only after measuring it.*overflow"
-            r".*covering another",
+            r"about phone layout needs a measurement for overflow.*covering another",
         )
         self.assertRegex(
             self.rule,
@@ -91,12 +93,7 @@ class UsabilityReviewTests(unittest.TestCase):
             r", next to the pictures",
         )
 
-    def test_review_is_read_only_and_companions_need_a_recommendation(self):
-        self.assertRegex(
-            self.rule,
-            r"`turtleneck-ui` and `turtleneck-deslop` only when the first review"
-            r" recommends them",
-        )
+    def test_review_is_read_only(self):
         self.assertRegex(
             self.rule, r"changes nothing by itself and never sends, books or pays"
         )

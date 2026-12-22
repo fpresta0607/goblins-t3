@@ -398,6 +398,9 @@ The feature changes no permissions, budgets or schedules.
 
 Ask **“Sketch two ways to present the evidence for a design decision. Compare phone and desktop layouts. Keep the result local.”**
 
+Goblins already does the short form for every new or changed screen, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
+Use this longer comparison when you want to choose between directions.
+
 1. Start with the project's design rules.
    If you installed the optional [design checklist](#optional-design-checklist), it uses the existing guide and keeps approved decisions there.
    If none exists, Goblins asks before creating a single `DESIGN.md`.
@@ -498,9 +501,10 @@ If you delete it, updates leave it out until you add the option again.
 
 ### Optional usability review
 
-Before you see a screen, Goblins has a fresh helper that did not build it walk the task on the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
-It uses the optional `turtleneck` skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT) when you install them, and otherwise the same walk-through without them.
-`turtleneck-ui` and `turtleneck-deslop` run only when the first review recommends them.
+For every new or changed screen, Goblins first looks at real examples of the same job, then has a fresh helper that did not build it review the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
+The helper runs `turtleneck` for the task and `turtleneck-ui` for spacing, both optional skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT).
+If one is not installed, Goblins says so and the helper does the same walk by hand.
+What you chose or liked stays unless you agree to drop it.
 
 In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.
 It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.

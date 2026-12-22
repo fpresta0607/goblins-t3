@@ -170,7 +170,7 @@ Never mark the underlying work done, or pause or abandon another goal.
 ### Keep context in the same project
 
 Start each project work brief with the Goblins load instruction, then give the verified project, pinned base commit, decisions, owned files, dependencies, checks and expected result.
-A brief that draws or changes a screen adds three lines: who uses it, on which device, what they want done and what happens after the main click, and says whether the project already does that thing somewhere, even switched off.
+A brief that draws or changes a screen starts with the three lines under [Review a screen](SKILL.md#review-a-screen-before-the-owner-sees-it).
 Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
 A fork requires permission for a new chat and a context transfer grants no Git merge approval.
