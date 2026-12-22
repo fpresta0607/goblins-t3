@@ -1,9 +1,10 @@
 ## Look at live threads
 
 Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
-With an approved list, first run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` for what is left and the likely run-out.
+With an approved list, Global CEO and the checker first run `python -B "<installed skill>/fallback.py" ready ~/.goblins-waits.json ~/.goblins-fallback.json` for what is left, the likely run-out and what [waited only for usage](#waiting-only-for-usage).
+A manager looking at its own workers runs `fallback.py limits ~/.goblins-fallback.json` instead.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
-With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
+With `view: "activity"`, read threads that hold listed work or that `ready` names, settled or not, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
 - A listed item covers its thread, settled or not, and its workers.
   It is **Working** while one of them runs, even after the manager's turn ends.
@@ -24,6 +25,7 @@ Apply the first matching row per thread.
 | --- | --- | --- |
 | Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
 | Stopped by a service failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account, as below. |
+| Waited only for an account's usage, and that account has room | Tell | Tell the owning manager once to continue, also when its thread reads `completed` or is settled, as below. |
 | Finished and reported | Settle | Settle the top-level thread and remove its finished work copies. |
 | Marked Working, unfinished, with nobody on it | Return | Send the approved work back to its manager once. |
 | Working, idle, or waiting on the owner or a date | Leave | Change nothing. |
@@ -32,6 +34,7 @@ Only a thread's owner acts on it.
 A manager owns its workers, and Global CEO owns managers and top-level task threads.
 If a worker's manager is not running, act on that manager instead, but send a low-account message straight to the running worker.
 While Global CEO is not working, the checker acts for it and moves a stopped Global CEO last.
+It tells waiting managers also while Global CEO works, because that moves nothing.
 Nobody moves the checker.
 
 ### Stopped by a limit
@@ -73,7 +76,7 @@ Look at your own stopped workers, then finish only unfinished work.
 - **Running low.** At 10% left, tell each running thread “N% is left on <account> until <reset>. Commit locally and leave a next-step note after every step. Below 5%, start nothing that cannot be cut off, such as a merge, database change or release.”
   With `move` set to `early` and room on a regular entry, also ask it to end its turn at the next safe point, then switch it.
 - **Last account low.** If every other entry is out, say instead “N% is left on <account> until <reset>. Stop at a safe step, commit locally, note what is done, next and where it lives, then end your turn.”
-  Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset.
+  Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset and record each [wait](#waiting-only-for-usage).
   Once it has room, return them in list order.
 - **Once per event.** Sent messages are the only record.
   Before sending, check that thread, its queue and the inbox for the same kind of message, account and reset.
@@ -84,6 +87,37 @@ Look at your own stopped workers, then finish only unfinished work.
   In the last-resort notice, say if the checker shares that account.
   The checker replies visibly in its own thread and also tells the inbox if Global CEO's account has room.
 - **Limits of permission.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
+
+### Waiting only for usage
+
+A list entry alone wakes nobody, so whoever parks work that waits only for an account's usage records it in the same step as writing it on the project's list:
+
+```text
+python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <manager or task thread that owns it> --entry <instance> --work "<what continues>"
+```
+
+- Work that also waits for the owner, a date or another project gets no record until only usage is left.
+- The record lives on Global CEO's machine and only `fallback.py` writes it.
+  For a thread on a linked machine add `--machine <environment ID>`, and a manager there asks Global CEO to record it.
+- The same wait is kept once and prints the same ID.
+- **Which.** `ready` names under `waits` what has room again and nobody was told, under `accounts` each account that was low or out at an earlier look and has room now, and under `unlisted` waits for an account missing from the list, which you report once.
+  Only **Room** as defined above releases, early or days late, never an unknown reading.
+- **Tell.** For each wait, look for its ID in the thread and its queue, and if it is not there, send the message below with `mode: "auto"` and that ID as `clientRequestId`.
+  Then run `fallback.py told ~/.goblins-waits.json <ID>`, also if it was already there.
+  Telling moves nothing, so it needs no `may_move`.
+  If the receiver's own account is out, switch and send together where you may, otherwise leave the wait untold for the next look.
+- **Account back.** Send Global CEO one line for each of `accounts` the same way, with its ID: which account is back, who was told, and that it should compare the projects' lists for waits nobody recorded.
+  Global CEO does that comparison itself on its own look, then marks the ID told.
+- **Picked up.** Whoever continues the work first clears its wait, also when the work is no longer wanted.
+  For a thread on a linked machine leave the message's last line out and use `clear` instead of `told`.
+- Report a damaged record once with the error, and never delete or reset it.
+
+```text
+Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
+Wait <ID>: <account> has room again, and this waited only for it: <work>.
+Continue only this work, if it is still approved and not on hold.
+First run `python -B "<installed skill>/fallback.py" clear ~/.goblins-waits.json <ID>`, also if it is no longer wanted.
+```
 
 ### Stopped by a service failure
 

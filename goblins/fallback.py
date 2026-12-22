@@ -679,7 +679,9 @@ def ready(record: str, approved: dict, now: datetime) -> dict:
         return {
             "waits": [wait for wait in untold if wait["entry"] in room],
             "accounts": [
-                {"id": key, "entry": name} for name, key in short.items() if name in room
+                {"id": key, "entry": name}
+                for name, key in short.items()
+                if name in room
             ],
             "unlisted": [wait for wait in untold if wait["entry"] not in limits],
             "limits": limits,

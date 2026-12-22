@@ -317,6 +317,7 @@ This review finds unanswered questions on a screen and replaces none of the othe
 
 Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.
 Verify the revision, workflow state, pending deliveries, approvals, PR checks and reviews.
+Record work that waits only for an account's usage as a [wait](fallback.md#waiting-only-for-usage), because a list entry alone wakes nobody.
 Apply the first matching row to each open item without bypassing gates.
 
 | Situation | Action | Next step |

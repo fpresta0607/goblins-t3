@@ -361,6 +361,9 @@ Then run the [limits check](fallback.md#look-at-live-threads) and have the owner
 `unknown` is not success: recheck a Claude or Codex entry, and say which limits stay unreadable.
 An unreadable last resort never starts, so offer to make it a regular entry or choose another.
 
+With a list, `fallback.py` also keeps `~/.goblins-waits.json`, the record of [work that waits only for usage](fallback.md#waiting-only-for-usage), so never edit it by hand.
+An existing checker keeps its saved prompt until the owner approves an update, so offer the current [monitor prompt](schedules.md#monitor-prompt), which tells waiting managers first.
+
 To change a list, show the current order, confirm the new one and its last resort, keep other fields, update `approvedOn`, save and repeat these checks.
 To undo, first pause a checker that setup created and ask before pausing any other, then restore the earlier list or delete the one setup created.
 If it was edited or has no setup record, ask the owner whether to delete it, because threads may move while it exists.

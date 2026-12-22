@@ -1211,6 +1211,10 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   They move when the account is empty, or earlier at a safe point if you choose that in setup.
   On the last usable account they pause at 10% and resume once a reading shows more than 10% left again.
   If the limit can't be read after its reset, work stays paused and you get one notice.
+- **Work that waits only for usage.** When a manager parks work until an account resets, it records that wait on your computer in the same step.
+  Once a reading shows room again, early or days late, the checker or Global CEO tells that manager once to continue, even if its thread looks finished or is settled.
+  An account that comes back is also reported to Global CEO once, so it can look for a wait nobody recorded.
+  This works without permission to move threads, and an existing checker does it only after you approve its updated prompt.
 - **Who does it.** A manager moves its workers, and Global CEO moves managers and top-level task threads.
   A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may switch, settle and return work for Global CEO and managers.
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.

@@ -248,5 +248,72 @@ class WaitTests(RecordCase):
         self.assertEqual(self.record.read_bytes(), before)
 
 
+class WaitRuleTests(unittest.TestCase):
+    """Keep the published rules on the path that lost a wait."""
+
+    def test_the_wait_row_comes_after_stops_and_before_settling(self):
+        stopped = "Stopped by a limit with unfinished work"
+        self.assertEqual(look_action(stopped, WAITED), "Switch")
+        self.assertEqual(look_action(WAITED, FINISHED), "Tell")
+        self.assertEqual(look_action(IDLE), "Leave")
+
+    def test_waits_are_told_once_without_may_move_and_while_ceo_works(self):
+        look = read("fallback.md")
+        section = look.split("### Waiting only for usage\n")[1].split("\n### ")[0]
+        for rule in (
+            r"records it in the same step as writing it on the project's list",
+            r"fallback\.py\" wait ~/\.goblins-waits\.json --thread .*--entry .*--work",
+            r"--machine <environment ID>",
+            r"never an unknown reading",
+            r"look for its ID in the thread and its queue.*that ID as `clientRequestId`",
+            r"`clientRequestId`.*Then run `fallback\.py told",
+            r"needs no `may_move`",
+            r"own account is out, switch and send together where you may, otherwise",
+            r"compare the projects' lists for waits nobody recorded",
+            r"never delete or reset",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rf"(?s){rule}")
+        self.assertRegex(look, r"tells waiting managers also while Global CEO works")
+        self.assertRegex(look, r"`ready` names, settled or not")
+        self.assertRegex(look, r"paused items as \*\*Waiting\*\*.*record each \[wait\]")
+        message = section.split("```text\n")[2].split("\n```")[0]
+        self.assertTrue(message.startswith("Load Goblins now by reading"))
+        self.assertIn(
+            "only this work, if it is still approved and not on hold", message
+        )
+        manager = read("SKILL.md").split("## Report from a project manager\n")[1]
+        self.assertRegex(
+            manager.split("\n| Situation |")[0], r"waits only for an account's usage"
+        )
+
+    def test_monitor_checks_waits_first_and_is_quiet_only_after_every_step(self):
+        prompt = read("schedules.md").split("### Monitor prompt\n")[1]
+        positions = [
+            prompt.index(step)
+            for step in (
+                "every step on every run, also while Global CEO is working",
+                "First run the bundled `fallback.py ready`",
+                "Read all pages",
+                "`t3_environment_read`",
+                "`issue_projects`",
+                "`pull_request_read`",
+                "`t3_queue`",
+                "quiet only after every step ran",
+            )
+        ]
+        self.assertEqual(positions, sorted(positions))
+        self.assertRegex(prompt, r"name any step you skipped")
+        self.assertRegex(prompt, r"write their own waits record.*edit no files")
+        self.assertRegex(prompt, r"telling waiting managers.*need no `may_move`")
+
+    def test_setup_and_guide_leave_a_saved_prompt_to_the_owner(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        for text in (read("setup.md"), guide):
+            self.assertRegex(
+                text, r"(?s)waits only for usage.*existing checker.*approve"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
