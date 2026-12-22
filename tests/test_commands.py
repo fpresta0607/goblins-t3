@@ -2664,7 +2664,10 @@ try {{
         for name, entry in before["files"].items():
             if name.startswith(".claude/"):
                 self.assertEqual(saved["files"][name], entry)
-        self.assertEqual(saved["folders"], before["folders"])
+        self.assertEqual(
+            saved["folders"],
+            sorted([*before["folders"], ".agents/skills/goblins/workflows"]),
+        )
         self.assertFalse((self.base / "private").exists())
         self.assertFalse((self.base / "other").exists())
         removed = self.run_command("--uninstall", "--apply")

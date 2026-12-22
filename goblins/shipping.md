@@ -2,19 +2,21 @@
 
 The `goblins-ship` workflow takes one change from brief to live for any project.
 It builds, waits for the GitHub checks, has a fresh chat review the work, asks for the owner's yes where the settings require it, merges exactly the reviewed commit, deploys and checks the live result.
+Right before the merge it reads everything from GitHub again and merges only a reviewed commit with green checks and permission.
 Project facts belong in the settings file or the brief, never in the workflow file.
 
 ## Settings
 
 `~/.goblins-ship.json` holds one block per project.
 Write it only with the owner's yes.
+A project's block also allows the flow to push that project's work branch, named `work/<topic>`, and open its pull request, so say so when asking for that yes.
 
 ```json
 {
-  "accounts": [{ "instanceId": "<provider id>", "model": "<model>" }],
+  "accounts": [{ "instanceId": "<provider id>", "model": "<model>", "small": "<cheapest model>" }],
   "projects": {
     "example-shop": {
-      "folder": "<project folder>",
+      "folder": "<T3 project id or folder>",
       "repository": "owner/example-shop",
       "manager": "<manager thread id>",
       "merge": "ask",
@@ -27,11 +29,12 @@ Write it only with the owner's yes.
 
 | Setting | Meaning |
 | --- | --- |
-| `accounts` | The accounts in order. The first allowed one builds and reviews. |
+| `accounts` | The accounts in order. The first allowed one builds and reviews. The chats are settled at the end on the first one with room, with its `small` model. |
+| `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
 | `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts`. |
-| `never` | Provider ids the project must never use, for example `["codex"]`. |
+| `never` | Provider ids the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
 | `base` | Branch to merge into, `main` when left out. |
-| `merge` | `"allowed"` merges after a passed review. Anything else asks for each commit. |
+| `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |
 | `deploy` | `"automatic"` when a merge publishes by itself, `"release"` when it waits for a release, or the exact deploy instructions. |
 | `live.page` | Public site to open and photograph at phone and desktop width. |
 | `live.commit` | Public address whose answer names the merged commit or the deployed version. |
@@ -43,7 +46,7 @@ Without `live`, a run ends as "Merged, not proven live".
 Ask the owner first, and say that step chats run with full access.
 Workflows must be on under **Settings > Labs > Workflows**, and `gh` must be signed in.
 Copy `workflows/goblins-ship.ts` from this skill's folder into `~/.t3/workflows/`.
-To update, wait until no `goblins-ship`, `goblins-ship-tell` or `goblins-ship-watch` run is unfinished, then replace the copy.
+To update, wait until no `goblins-ship` or `goblins-ship-tell` run is unfinished, then replace the copy.
 To remove it, wait the same way, then delete the copy and, with the owner's yes, the settings file.
 
 ## Run it
@@ -58,19 +61,26 @@ Add `--json` for output you read yourself.
 | Answer | `t3 workflow signal '{"choice":"Merge"}' --run <run> --wait <question>` |
 | Cancel | `t3 workflow cancel <run> --reason "<why>"` |
 
-Read the run once right after the start, because broken settings stop it before it can reach you.
-The title and the builder's summary become public with the pull request.
+Broken settings refuse the start with the reason, and the manager gets it as a message when the file still names one.
+The title, the builder's summary and tests and the reviewer's notes become public with the pull request.
+A text with an absolute path or a security word, such as "password", is left out whole, and such a title becomes "Update".
+The flow cannot recognize a client's name, so keep names out of the title and the brief.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
 An urgent run takes the next allowed account when one runs out.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
+Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 
-Every ending and every wait for a yes, a decision, usage or files sends you one message.
+Every ending and every wait for a yes, a decision, usage, files or its turn to merge or deploy sends you one message.
 Take a merge question to the owner as a card and pass on the answer for that commit only.
 **Change** sends a new ask back to the builder.
 **Hold** ends the run and keeps its branch.
 Decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
+The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
+A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
+Notes that are not fit for the public come to you too and stop nothing.
 To change the ask earlier, cancel the run and start one with the amended brief and the same `branch`.
-At the end, save the unsaved work the message names, then settle the chats it lists with `t3_thread_organize`.
+At the end the flow settles its own chats and keeps the run's files reserved until that is done.
+Save the unsaved work the message names, and check any chat it could not read.
 A paused run sends nothing, so the recovery check looks for paused runs.
