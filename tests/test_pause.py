@@ -19,6 +19,10 @@ from test_waits import (
 from hooks.manager_stop import REMINDER
 
 SCHEDULES = {"checker": True, "briefing": True, "server-check": True, "old": False}
+HELD = (
+    "Resume that names held or interrupted work, or in that work's own thread, "
+    "or while only holds are in force"
+)
 WORK = {"lead-store": "Filters", "task-import": "Import fix"}
 
 
@@ -206,6 +210,8 @@ class PauseRuleTests(unittest.TestCase):
             (("Unclear scope", pause), "Ask"),
             (("Pause while paused", pause), "Repeat"),
             (("Resume while not paused", "“Resume”"), "Keep"),
+            ((HELD, "Resume while not paused", "“Resume”"), "Lift"),
+            ((untrusted, HELD), "Keep"),
             (("Request for one specific thing while paused",), "Do"),
             (("Question while paused",), "Answer"),
         ):
@@ -229,6 +235,7 @@ class PauseRuleTests(unittest.TestCase):
             r"one plain sentence without quotes or backticks, never pasted",
             r"repeat.*`fallback\.py paused.*Keep the text of work already there unless",
             r"`scheduledTaskId` and `enabled: false`.*read it back",
+            r"Interrupt a run.*on its `boundThreadId`.*before sending the holds.*\*\*Stop",
             r"`t3_thread_interrupt` with `stop: true`",
             r"Never cancel the owner's",
             r"`pause_id`.*received line that starts with `Pause <pause_id>:`",
@@ -255,7 +262,9 @@ class PauseRuleTests(unittest.TestCase):
         for rule in (
             r"exactly the recorded schedules.*`nextRunAt`",
             r"one-time schedule whose time has passed",
+            r"[Ss]kip a thread that already has an untold wait for that work",
             r"account is out.*\[wait\].*send nothing",
+            r"\*\*Clear\.\*\* Only once every .*does not answer, keep the record",
             r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
             r"Ignore this if you already received Resume <resume_id>",
             r"on hold or waiting for the owner before the pause stays",
@@ -276,6 +285,20 @@ class PauseRuleTests(unittest.TestCase):
         self.assertRegex(entry.split("---")[1], r"pause everything.*resume")
         self.assertRegex(entry, r"inbox\.md#pause-until-resume")
         self.assertRegex(entry, r"While work is paused, start, continue.*nothing")
+        self.assertRegex(
+            entry,
+            r"manager.*start of a turn.*before starting work.*`fallback\.py paused "
+            r"~/\.goblins-waits\.json`.*\n.*linked machine.*relies on its hold",
+        )
+        # The record is cleared last, so a resumed manager still sees the pause.
+        self.assertRegex(
+            entry,
+            r"received `Resume <resume_id>:` message.*record still shows the pause",
+        )
+        self.assertRegex(
+            read("fallback.md"),
+            r"A manager looking.*`fallback\.py paused .*then `fallback\.py limits",
+        )
         self.assertIn("While work is paused, continue nothing.", REMINDER)
 
     def test_guide_and_setup_explain_the_difference_and_the_old_checker(self):
@@ -288,6 +311,7 @@ class PauseRuleTests(unittest.TestCase):
         self.assertRegex(
             section, r"“I'm back”.*reset never ends it, only \*\*resume\*\* does"
         )
+        self.assertRegex(section, r"only one project, name it.*\*\*resume\*\* with its")
         self.assertRegex(read("setup.md"), r"(?si)pause until resume.*setup summary")
         self.assertFalse((CORE.parent / "companions/goblins/pause").exists())
 

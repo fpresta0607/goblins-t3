@@ -75,7 +75,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 **0.3.1** · Waiting work continues by itself, and pause until resume
 
-- Work that waited for an account's usage continues by itself once that account has room again.
+- With an approved list, work that waited for an account's usage continues by itself once that account has room again.
 - A chat stopped by a failed or changing sign-in continues once when that sign-in works again.
 - Say [pause](#pause-and-resume), and Goblins stops the work and its scheduled checks until you say resume.
 - Every Global CEO turn ends with one line on what is still running and what comes next.
@@ -316,7 +316,7 @@ While paused, nothing continues by itself, not even when an account resets.
 You can still ask questions or ask for one specific thing, and the pause stays on.
 “I'm back”, AFK, a report or a reset never ends it, only **resume** does.
 Then exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
-To pause only one project, name it.
+To pause only one project, name it, and say **resume** with its name to start it again.
 
 ### Where to review work
 
@@ -731,6 +731,7 @@ If you edited an installed Goblins design copy, rollback stops with `Local edits
 To keep your edits, move that `goblins-design` folder out of the skills folder, then repeat the same rollback command.
 It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
+Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.

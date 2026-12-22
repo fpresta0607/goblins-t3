@@ -1071,6 +1071,16 @@ class CleanupPolicyTests(unittest.TestCase):
                 self.assertRegex(text, r"`unshipped` keeps listing")
         self.assertRegex(finished, r"[Oo]ther users' programs.*the plan says so")
 
+    def test_work_copy_paths_come_from_the_tool_that_returns_them(self):
+        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = finished.split("\n### ")[0]
+        for text in (finished, self.read("schedules.md")):
+            self.assertRegex(text, r"`worktreePath` in `t3_thread_read`")
+            self.assertNotRegex(
+                text,
+                r"worktree paths[^.\n]*from `t3_thread_list`|_list` worktree paths",
+            )
+
     def test_settling_runs_the_leftover_check_without_force(self):
         finished = self.read("fallback.md").split("### Finished and reported")[1]
         finished = finished.split("\n### ")[0]

@@ -342,7 +342,8 @@ class WaitRuleTests(unittest.TestCase):
         self.assertNotIn("clientRequestId", look + read("inbox.md"))
         manager = read("SKILL.md").split("## Report from a project manager\n")[1]
         self.assertRegex(
-            manager.split("\n| Situation |")[0], r"waits only for an account's usage"
+            manager.split("\n| Situation |")[0],
+            r"With an approved list, record work that waits only for an account's usage",
         )
 
     def test_monitor_checks_waits_first_and_is_quiet_only_after_every_step(self):
@@ -362,6 +363,8 @@ class WaitRuleTests(unittest.TestCase):
         ]
         self.assertEqual(positions, sorted(positions))
         self.assertRegex(prompt, r"name any step you skipped")
+        self.assertIn("A check whose list is missing counts as done.", prompt)
+        self.assertNotIn("Skip a check", prompt)
         self.assertRegex(prompt, r"write their own waits record.*edit no files")
         self.assertRegex(prompt, r"telling waiting managers.*need no `may_move`")
 
@@ -371,6 +374,10 @@ class WaitRuleTests(unittest.TestCase):
             self.assertRegex(
                 text, r"(?s)waits only for usage.*existing checker.*approve"
             )
+        self.assertRegex(guide, r"With an approved list, work that waited for an acc")
+        self.assertRegex(
+            guide, r"back to 0\.3\.0 or older, .*checker's earlier prompt.*`ready`"
+        )
 
 
 class SignInTests(unittest.TestCase):

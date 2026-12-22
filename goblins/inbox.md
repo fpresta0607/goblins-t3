@@ -198,6 +198,7 @@ Apply the first matching row.
 | Unclear scope | Ask | For example a bare “pause” in a project's thread. Ask one short question: only this project, or everything? |
 | Request for one specific thing while paused | Do | Do only that and stay paused. |
 | Question while paused | Answer | Answer and start nothing. |
+| Resume that names held or interrupted work, or in that work's own thread, or while only holds are in force | Lift | End that hold and send the work back once. If several are held, ask which. |
 | Resume while not paused | Keep | Say that nothing was paused. |
 | Pause while paused | Repeat | Repeat the steps, which stop only what still runs, and say since when it is paused. |
 | “Pause”, “pause Goblins”, “pause everything” or “stop work” | Pause | Follow the steps below before anything else. |
@@ -215,6 +216,7 @@ Apply the first matching row.
    Keep the text of work already there unless its thread runs again after its hold, because only new text gives that thread new IDs and a new hold.
    Add `--machine <environment ID>` after an item on a linked machine.
 3. **Switch off.** Use `schedule_task` with each recorded `scheduledTaskId` and `enabled: false`, then read it back.
+   Interrupt a run of these schedules that is still going with `t3_thread_interrupt` on its `boundThreadId`, and read it back before sending the holds.
 4. **Stop.** The pause is the owner's permission to interrupt.
    For a Claude turn paused until a reset use `t3_thread_interrupt` with `stop: true`, so T3 cannot resume it, and send it nothing.
    Its own PR watch can still wake it, so name it as not stopped yet while `pullRequests[].watching` shows one.
@@ -237,10 +239,12 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 1. **Read.** Run `fallback.py paused ~/.goblins-waits.json` for the recorded schedules and threads.
 2. **Switch on.** Set `enabled: true` on exactly the recorded schedules and read back each `nextRunAt`.
    Leave a one-time schedule whose time has passed off and name it.
-3. **Continue.** If a recorded thread's account is out, record its work as a [wait](fallback.md#waiting-only-for-usage) and send nothing.
+3. **Continue.** Skip a thread that already has an untold wait for that work, which `fallback.py waits` shows.
+   If a recorded thread's account is out, record its work as a [wait](fallback.md#waiting-only-for-usage) and send nothing.
    Otherwise send it the message below once with its `resume_id`, unless its `messages` view or queue already has a received line that starts with `Resume <resume_id>:`.
    Work that was on hold or waiting for the owner before the pause stays so, and so does work the owner stopped since.
-4. **Clear.** Run `fallback.py resume ~/.goblins-waits.json` last, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
+4. **Clear.** Only once every recorded schedule is on, apart from passed one-time ones, and every thread was sent its message or has its wait, run `fallback.py resume ~/.goblins-waits.json`, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
+   If a schedule cannot be switched on or a machine does not answer, keep the record, name it and ask the owner whether to go on without it.
 5. **Confirm.** Say in one line what continues, what waits for usage and when the checker runs next.
 
 ```text

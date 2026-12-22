@@ -64,7 +64,7 @@ For approved changes update the existing task by ID and re-list after an uncerta
   Convert to the target environment's time zone and verify the next occurrence in the owner's time zone.
   Include the read-only briefing and daily release notice rules above and send one short summary to the verified private inbox under the reporting rules.
   For each active local project folder, run `fallback.py leftovers ~/.goblins-inbox.json <folder>` without `--copy`, which only lists.
-  Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `t3_thread_list` worktree paths.
+  Add one line with the finished copies still present, their total size and the thread that should have removed each, matched by `worktreePath` in `t3_thread_read`.
   With no finished copies, add no line.
   Add one line per machine where helpers ran with the size of the harness's own session temp folders there, such as `/tmp/claude-<uid>` on Linux, measured read-only by a helper on that machine with nothing removed, saying that removing them comes in a later release.
   With none on a machine, add no line for it.
@@ -112,7 +112,7 @@ Report that check as pending until observed.
 > Act on threads only if the approved list sets the checker's `may_move` to true, otherwise report, but telling waiting managers and the one-line notices below need no `may_move`.
 > Then compare `t3_environment_read` here and on the allowed `machines` in `~/.goblins-inbox.json` under its busy machine rules.
 > In that file's `issue_projects`, find an issue “in progress” with nobody on it, or finished by a merge into the default branch but still open or labelled, and write nothing to GitHub.
-> Skip a check whose list is missing.
+> A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
 > Where available, check workflow gates with `t3 workflow list`, `show` and `questions`, and use `pull_request_read` for PR status at the current commit.

@@ -4,7 +4,7 @@ Use this one table on every Global CEO turn, for a manager's own workers and on 
 With an approved list, Global CEO and the checker first run `python -B "<installed skill>/fallback.py" ready ~/.goblins-waits.json ~/.goblins-fallback.json` for what is left, the likely run-out and what [waited only for usage](#waiting-only-for-usage).
 If it shows a `pause`, change nothing and follow [Pause until resume](inbox.md#pause-until-resume).
 Without a list, `fallback.py paused ~/.goblins-waits.json` shows a pause.
-A manager looking at its own workers runs `fallback.py limits ~/.goblins-fallback.json` instead.
+A manager looking at its own workers instead runs `fallback.py paused ~/.goblins-waits.json`, then `fallback.py limits ~/.goblins-fallback.json`.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
 With `view: "activity"`, read threads that hold listed work or that `ready` names, settled or not, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
@@ -95,7 +95,7 @@ Look at your own stopped workers, then finish only unfinished work.
 
 ### Waiting only for usage
 
-A list entry alone wakes nobody, so whoever parks work that waits only for an account's usage records it in the same step as writing it on the project's list:
+A list entry alone wakes nobody, so with an approved list whoever parks work that waits only for an account's usage records it in the same step as writing it on the project's list:
 
 ```text
 python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <manager or task thread that owns it> --entry <instance> --work "<what continues, in one plain sentence without quotes or backticks>"
@@ -168,7 +168,7 @@ A message or child result reopens a settled thread.
 If the last message is not the report, read one earlier.
 
 In the same step, once the result is delivered and its pull request merged or rejected, the manager removes its own finished work copies.
-Take its own threads' and workers' worktree paths, and the paths of every running or waiting thread, from `t3_thread_list`.
+Take the path of its own threads and workers, and of every running or waiting thread, from `worktreePath` in `t3_thread_read`, because `t3_thread_list` does not return it.
 Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
 It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit at its head, in its history and in its own refs is on a live GitHub ref, no chat or program works in it or holds a file open there, and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
 Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, while anything not on GitHub keeps the copy.
