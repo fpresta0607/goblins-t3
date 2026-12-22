@@ -336,6 +336,23 @@
    ],
    "items": [
     {
+     "position": 39,
+     "visibility": "local",
+     "sourceThreadId": "lead-store",
+     "itemId": "item:lead-store:39",
+     "runId": "run:lead-store:11",
+     "messageId": null,
+     "createdBy": "agent",
+     "creationSource": "provider",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "text": "python -B fallback.py wait ~/.goblins-waits.json --thread lead-store --entry bravo --work \"Merge the reviewed catalog filters\"",
+     "textTruncated": false,
+     "updatedAt": "2030-01-02T03:15:00.000Z",
+     "commandOutput": "{\n  \"id\": \"wait-merge-filters\",\n  \"thread\": \"lead-store\",\n  \"machine\": null,\n  \"entry\": \"bravo\",\n  \"work\": \"Merge the reviewed catalog filters\",\n  \"recorded_at\": \"2030-01-02T03:15:00+00:00\",\n  \"told_at\": null\n}"
+    },
+    {
      "position": 40,
      "visibility": "local",
      "sourceThreadId": "lead-store",

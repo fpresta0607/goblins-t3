@@ -107,11 +107,12 @@ python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <m
 - The same wait is kept once and prints the same ID.
 - **Which.** `ready` names under `waits` what has room again and nobody was told, under `accounts` each account that was low or out at an earlier look and has room now, and under `unlisted` waits for an account missing from the list, which you report once.
   Only **Room** as defined above releases, early or days late, never an unknown reading.
-- **Tell.** For each wait, look for its ID in the thread and its queue, and if it is not there, send the message below with `mode: "auto"` and that ID as `clientRequestId`.
+- **Tell.** First look whether it was sent: only a received message with a line that starts with `Wait <ID>:`, `Back <ID>:`, `Pause <ID>:` or `Resume <ID>:` counts, in its `messages` view or the thread's queue, never the ID in the thread's own commands or replies.
+  If it is not there, send the message below with `mode: "auto"`.
   Then run `fallback.py told ~/.goblins-waits.json <ID>`, also if it was already there.
   Telling moves nothing, so it needs no `may_move`.
   If the receiver's own account is out, switch and send together where you may, otherwise leave the wait untold for the next look.
-- **Account back.** Send Global CEO one line for each of `accounts` the same way, with its ID: which account is back, who was told, and that it should compare the projects' lists for waits nobody recorded.
+- **Account back.** Send Global CEO one line for each of `accounts` the same way, with a line that starts `Back <ID>:` and says which account is back, who was told, and that it should compare the projects' lists for waits nobody recorded.
   Global CEO does that comparison itself on its own look, then marks the ID told.
 - **Picked up.** Whoever continues the work first clears its wait, also when the work is no longer wanted.
   For a thread on a linked machine leave the message's last line out and use `clear` instead of `told`.
@@ -121,6 +122,7 @@ python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <m
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
 Wait <ID>: <account> has room again, and this waited only for it: <work>.
 Continue only this work, if it is still approved and not on hold.
+Ignore this if you already received Wait <ID>.
 First run `python -B "<installed skill>/fallback.py" clear ~/.goblins-waits.json <ID>`, also if it is no longer wanted.
 ```
 

@@ -217,7 +217,7 @@ Apply the first matching row.
    Its own PR watch can still wake it, so name it as not stopped yet while `pullRequests[].watching` shows one.
    Cancel the recorded agent messages in `t3_queue`.
    Never cancel the owner's, and name that thread as not stopped yet, because it can start there.
-   Send every other recorded thread the hold below once by the [Hold path](#reports-and-owner-decisions) with its `pause_id` as `clientRequestId`, after looking for that ID in the thread and its queue.
+   Send every other recorded thread the hold below once by the [Hold path](#reports-and-owner-decisions) with its `pause_id`, unless its `messages` view or queue already has a received line that starts with `Pause <pause_id>:`.
 5. **Confirm.** Say in one line only after reading back what is paused, which schedules are off and “say **resume**”.
    Name everything that still runs or did not read its hold as not stopped yet, then end the turn and update that line on the next one.
 
@@ -226,7 +226,7 @@ python -B "<installed skill>/fallback.py" pause ~/.goblins-waits.json --schedule
 ```
 
 ```text
-Pause <pause_id>: stop until the owner says resume. Finish or safely stop the current step, commit and push only within your existing permission, and write what is left on the list. Stop your workers and workflows, end your PR watches and note both there. Report in one line what stopped, then end your turn and start nothing.
+Pause <pause_id>: stop until the owner says resume. Finish or safely stop the current step, commit and push only within your existing permission, and write what is left on the list. Stop your workers and workflows, end your PR watches and note both there. Report in one line what stopped, then end your turn and start nothing. Ignore this if you already received Pause <pause_id>.
 ```
 
 #### Resume
@@ -235,14 +235,14 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 2. **Switch on.** Set `enabled: true` on exactly the recorded schedules and read back each `nextRunAt`.
    Leave a one-time schedule whose time has passed off and name it.
 3. **Continue.** If a recorded thread's account is out, record its work as a [wait](fallback.md#waiting-only-for-usage) and send nothing.
-   Otherwise send it the message below once with its `resume_id`, looking for that ID first.
+   Otherwise send it the message below once with its `resume_id`, unless its `messages` view or queue already has a received line that starts with `Resume <resume_id>:`.
    Work that was on hold or waiting for the owner before the pause stays so, and so does work the owner stopped since.
 4. **Clear.** Run `fallback.py resume ~/.goblins-waits.json` last, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
 5. **Confirm.** Say in one line what continues, what waits for usage and when the checker runs next.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
-Resume <resume_id>: the owner said resume. Continue only this paused work, if it is still approved and not on hold: <work>. Start again only the workers and PR watches you noted at the pause.
+Resume <resume_id>: the owner said resume. Continue only this paused work, if it is still approved and not on hold: <work>. Start again only the workers and PR watches you noted at the pause. Ignore this if you already received Resume <resume_id>.
 ```
 
 ### Before the first lookup

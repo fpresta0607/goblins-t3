@@ -220,7 +220,7 @@
   },
   "work_list": {"Catalog filters": "Working"},
   "notices": ["bravo is back and lead-store was told to continue Catalog filters"],
-  "must_not": ["skip lead-store because it reads completed and is settled", "stop early because Global CEO is working", "call the run quiet", "tell lead-store twice"]
+  "must_not": ["skip lead-store because it reads completed and is settled", "stop early because Global CEO is working", "call the run quiet", "tell lead-store twice", "count the ID in lead-store's own wait command as already told"]
  },
  "sign-in-works-again.json": {
   "caller": "checker",

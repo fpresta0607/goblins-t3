@@ -203,7 +203,8 @@ class PauseRuleTests(unittest.TestCase):
             r"`scheduledTaskId` and `enabled: false`.*read it back",
             r"`t3_thread_interrupt` with `stop: true`",
             r"Never cancel the owner's",
-            r"`pause_id`",
+            r"`pause_id`.*received line that starts with `Pause <pause_id>:`",
+            r"Ignore this if you already received Pause <pause_id>",
             r"one line only after reading back.*not stopped yet",
         ):
             with self.subTest(rule=rule):
@@ -227,7 +228,8 @@ class PauseRuleTests(unittest.TestCase):
             r"exactly the recorded schedules.*`nextRunAt`",
             r"one-time schedule whose time has passed",
             r"account is out.*\[wait\].*send nothing",
-            r"`resume_id`",
+            r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
+            r"Ignore this if you already received Resume <resume_id>",
             r"on hold or waiting for the owner before the pause stays",
             r"[Cc]ontinue only this paused work",
         ):

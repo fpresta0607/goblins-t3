@@ -109,6 +109,36 @@ class WaitTests(RecordCase):
         manager = CASE["t3_thread_read"]["lead-store"]["thread"]
         self.assertEqual((manager["status"], manager["settled"]), ("completed", True))
 
+    def test_id_in_the_managers_own_wait_command_never_counts_as_told(self):
+        section = read("fallback.md").split("### Waiting only for usage\n")[1]
+        rule = re.search(
+            r"only a received message with a line that starts with `([^`]+)`, "
+            r"`([^`]+)`, `([^`]+)` or `([^`]+)`",
+            section,
+        )
+        self.assertIsNotNone(rule)
+        starts = [start.replace("<ID>", "one") for start in rule.groups()]
+        self.assertEqual(
+            starts, ["Wait one:", "Back one:", "Pause one:", "Resume one:"]
+        )
+
+        key = CASE["waits_record"]["waits"][0]["id"]
+        items = CASE["t3_thread_read"]["lead-store"]["items"]
+        self.assertIn(key, json.dumps(items))
+
+        def is_told(items):
+            return any(
+                line.startswith(rule[1].replace("<ID>", key))
+                for item in items
+                if item["type"] == "user_message"
+                for line in item["text"].splitlines()
+            )
+
+        self.assertFalse(is_told(items))
+        message = section.split("```text\n")[2].split("\n```")[0]
+        sent = {"type": "user_message", "text": message.replace("<ID>", key)}
+        self.assertTrue(is_told([*items, sent]))
+
     def test_only_room_releases_never_an_unknown_or_low_reading(self):
         self.wait()
         self.ready(bravo=OUT)
@@ -265,8 +295,10 @@ class WaitRuleTests(unittest.TestCase):
             r"fallback\.py\" wait ~/\.goblins-waits\.json --thread .*--entry .*--work",
             r"--machine <environment ID>",
             r"never an unknown reading",
-            r"look for its ID in the thread and its queue.*that ID as `clientRequestId`",
-            r"`clientRequestId`.*Then run `fallback\.py told",
+            r"First look whether it was sent.*`messages` view or the thread's queue",
+            r"never the ID in the thread's own commands or replies",
+            r"send the message below.*Then run `fallback\.py told",
+            r"with a line that starts `Back <ID>:`",
             r"needs no `may_move`",
             r"own account is out, switch and send together where you may, otherwise",
             r"compare the projects' lists for waits nobody recorded",
@@ -285,6 +317,8 @@ class WaitRuleTests(unittest.TestCase):
         self.assertIn(
             "only this work, if it is still approved and not on hold", message
         )
+        self.assertIn("Ignore this if you already received Wait <ID>.", message)
+        self.assertNotIn("clientRequestId", look + read("inbox.md"))
         manager = read("SKILL.md").split("## Report from a project manager\n")[1]
         self.assertRegex(
             manager.split("\n| Situation |")[0], r"waits only for an account's usage"
