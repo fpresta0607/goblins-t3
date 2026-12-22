@@ -2052,8 +2052,8 @@ class PackageTests(unittest.TestCase):
         outcome = []
         for name, role, facts in chats:
             stopped = {
-                "Stopped by a service failure with unfinished work or an unanswered "
-                "owner message"
+                "Stopped by a service or sign-in failure with unfinished work or an "
+                "unanswered owner message"
             }
             action = first_action(table, stopped)
             if action == "Continue":
@@ -2061,9 +2061,9 @@ class PackageTests(unittest.TestCase):
                 if not may_move:
                     known.add("Checker without `may_move`")
                 known.add(
-                    "Service works again"
+                    "Service or sign-in works again"
                     if works_again
-                    else "Service not shown to work again"
+                    else "Service or sign-in not shown to work again"
                 )
                 action = first_action(section, known)
             rank = min(
@@ -2108,7 +2108,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual({action for _, action in outcome}, {"Wait"})
 
     def test_outage_rule_never_covers_another_reason_to_stop(self):
-        other = "Owner's stop, declined permission, sign-in failure or usage limit"
+        other = "Owner's stop, declined permission or usage limit"
         for facts in ({other}, {other, "Failed the same way on its continued run"}):
             with self.subTest(facts=facts):
                 outcome = self.outage(self.outage_chats(*facts))

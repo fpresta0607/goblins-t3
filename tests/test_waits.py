@@ -318,5 +318,56 @@ class WaitRuleTests(unittest.TestCase):
             )
 
 
+class SignInTests(unittest.TestCase):
+    """Replay a sign-in change, then a limit, with a message held behind each stop."""
+
+    CASE = json.loads(
+        (ROOT / "tests/fixtures/sign-in-works-again.json").read_text(encoding="utf-8")
+    )
+    STOPPED = (
+        "Stopped by a service or sign-in failure with unfinished work or an "
+        "unanswered owner message"
+    )
+
+    def replay(self, thread, *facts, limits=None):
+        """Take the row for a thread's newest failure and its account's reading."""
+        seen = self.CASE["t3_thread_read"][thread]
+        limits = limits or self.CASE["limits"]
+        if seen["items"][-1]["title"] == "Usage limit reached":
+            return look_action("Stopped by a limit with unfinished work")
+        self.assertIn("sign-in is changing", seen["items"][-1]["text"])
+        action = look_action(self.STOPPED)
+        self.assertEqual(action, "Continue")
+        section = read("fallback.md").split("### Stopped by a service failure\n")[1]
+        rows = re.findall(r"^\| ([^|\n]+) \| (\w+) \|", section, re.MULTILINE)
+        reading = limits[seen["thread"]["providerInstanceId"]]["status"]
+        works = "works again" if reading != "unknown" else "not shown to work again"
+        facts = {*facts, f"Service or sign-in {works}"}
+        return next(action for event, action in rows if event in facts)
+
+    def test_work_continues_once_its_own_sign_in_works_again(self):
+        self.assertTrue(self.CASE["t3_queue"]["lead-store"]["items"])
+        self.assertEqual(self.replay("lead-store"), "Continue")
+        broken = {**self.CASE["limits"], "bravo": UNKNOWN}
+        self.assertEqual(self.replay("lead-store", limits=broken), "Wait")
+        same = "Failed the same way on its continued run"
+        self.assertEqual(self.replay("lead-store", same), "Report")
+
+    def test_limit_after_a_sign_in_change_is_a_new_stop(self):
+        self.assertEqual(self.replay("lead-pay"), "Switch")
+
+    def test_rules_need_proof_for_that_account_and_ignore_held_messages(self):
+        section = read("fallback.md").split("### Stopped by a service failure\n")[1]
+        for rule in (
+            r"sign-in needs proof for that same account from after the failure",
+            r"stop for another reason is a new stop with its own row",
+            r"held message is not a newer run, also when an agent sent it, and does not",
+            r"never retry and look again next time",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(section, rule)
+        self.assertRegex(read("schedules.md"), r"> .*once a failed sign-in works again")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -327,8 +327,8 @@ Offer only enabled, signed-in accounts the owner confirms are subscriptions, nev
 Ask whether threads move only when an account is `empty`, the default, or `early` at a safe point, saved as `move`.
 Without a list, a stopped thread stays on hold.
 
-Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage for Global CEO and managers, or only report.
-On an update, ask again before an earlier yes covers outages.
+Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage or once a failed sign-in works again for Global CEO and managers, or only report.
+On an update, ask again before an earlier yes covers outages or sign-ins.
 Recommend one that neither Global CEO nor regular work uses, even a last resort for work.
 If it has none or shares one, or only one account is approved, say plainly that nobody can rescue the threads when that account runs out.
 

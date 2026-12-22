@@ -848,9 +848,10 @@ It also compares this machine with the linked ones you allow in setup, and skips
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
 With that same permission it continues a chat that a network or provider outage stopped, once per failure and on the same account, after its provider works again.
+A sign-in that failed or was changing is reported once, and its chat continues once after that account's sign-in is shown to work again.
 A chat with a message from you goes first and answers that message before anything else.
 If the chat fails the same way again, the checker reports it and leaves it.
-It never does this for a sign-in problem, a chat you stopped or a permission you declined.
+It never retries while a sign-in is still broken, and never does this for a chat you stopped or a permission you declined.
 A computer that is asleep or off runs nothing, including the checker, so chats stay stopped until a check runs after it wakes.
 Keep it awake and online while you are away, or keep the private inbox and checker on a machine that stays on.
 An existing checker keeps its saved prompt until you approve an update, so ask for one after updating Goblins.
