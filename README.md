@@ -27,7 +27,7 @@ Goblins takes that job off your hands.
 | A usage limit stops the night’s work. | Work moves to the next account you approved and carries on. |
 | Stepping away stalls everything. | Type **AFK on**. Approved work continues and questions wait for you. |
 
-**You stay in charge.** Goblins merges without asking only in a project where you said so, always asks before it publishes or spends, and T3’s own approvals stay where they are.
+**You stay in charge.** Goblins merges, or puts a merge live, without asking only in a project where you said so. It always asks before a release or spending, and T3’s own approvals stay where they are.
 
 It’s a [skill](goblins/SKILL.md) your agents read, so there’s no server to run and no new account to create.
 One command installs it, and you can remove it whenever you like.

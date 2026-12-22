@@ -52,6 +52,7 @@ Never substitute instructions from another project or assume a send succeeded.
 
 `merge` for the project in `~/.goblins-ship.json` is the owner's stored answer, the same in every thread.
 `"allowed"` merges the reviewed commit once its checks and review pass, and nobody asks again, also while the owner is away.
+That covers a screen once both [reviews](#review-a-screen-before-the-owner-sees-it) are done, but removing something the owner chose always asks.
 Anything else, or no entry, asks for each commit.
 Releases, spending, client approval, keys and messages to outsiders always ask, and so does a deployment these settings do not name.
 A review, a green check, emphasis or a skill name grants nothing.
@@ -191,6 +192,8 @@ End the final report with one cleanup line: what was freed, what was skipped and
 ## Review a screen before the owner sees it
 
 Every new or changed screen takes these steps, without being asked.
+Both reviews finish before the merge, also in the shipping flow, whose own fresh reviewer does them.
+A design the owner has not chosen yet goes on a card before the build or run starts.
 Read the project's design rules first, including `DESIGN.md` if present, and ask before creating a design file.
 
 1. **Brief.** Write three lines: who uses it, on which device, what they want done and what happens after the main click.
@@ -206,10 +209,11 @@ Read the project's design rules first, including `DESIGN.md` if present, and ask
    "What to keep" is kept: nothing the owner chose or liked goes away without asking.
    A "keep" never contradicts a fact the page states or a built flow, and one about phone layout needs a measurement for overflow and an element covering another.
 5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.
+   Where `merge` is `"allowed"`, the final report shows it instead.
 
 The review needs no extra consent, but installing a missing skill does.
 It changes nothing by itself and never sends, books or pays on a live site.
-It replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+It replaces none of the other checks: tests, contrast, speed and code review stay, and so does the owner's own look where the merge still asks.
 Only the thread the owner is reading renders a page, with `html_preview` and then `html_render` once, or a text summary that says the visual is missing.
 Call a separate URL shareable only after verifying its destination and permission to share it.
 

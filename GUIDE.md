@@ -508,7 +508,9 @@ What you chose or liked stays unless you agree to drop it.
 
 In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.
 It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.
-So it replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+So it replaces none of the other checks: tests, contrast, speed and code review stay, and so does the owner's own look where the merge still asks.
+Both reviews finish before the merge, also in a project where you allowed merges.
+A design you have not chosen yet comes to you as a card before the work starts.
 
 The installer and its bundles never include turtleneck, because it carries references and scripts beyond one skill file.
 To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into your skills folder.

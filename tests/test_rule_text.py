@@ -129,6 +129,27 @@ class RuleTextTests(unittest.TestCase):
             r"Offer that line on its own",
         )
 
+    def test_a_screen_is_reviewed_before_its_merge_in_both_ways_of_working(self):
+        review = part("SKILL.md", "## Review a screen before the owner sees it")
+        self.assertRegex(
+            review,
+            r"Both reviews finish before the merge, also in the shipping flow, whose own"
+            r" fresh reviewer does them",
+        )
+        self.assertRegex(
+            review,
+            r"design the owner has not chosen yet goes on a card before the build or run"
+            r" starts",
+        )
+        self.assertRegex(review, r"owner's own look where the merge still asks")
+
+    def test_a_stored_merge_answer_covers_a_reviewed_screen(self):
+        self.assertRegex(
+            part("SKILL.md", "## One merge answer"),
+            r"covers a screen once both \[reviews\].*are done, but removing something the"
+            r" owner chose always asks",
+        )
+
     def test_the_handoff_is_one_page_that_is_never_appended(self):
         page = read("inbox.md").split("### One handoff page\n")[1].split("\n### ")[0]
         self.assertRegex(page, r"whole page new each time and never append")
