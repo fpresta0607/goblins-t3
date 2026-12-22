@@ -309,13 +309,32 @@ class LimitTests(unittest.TestCase):
             mock.patch.object(fallback, "read_limits", lambda *_: {"alpha": {}}),
         ):
             fallback.main(["limits", str(approved)])
-        self.assertEqual(json.loads(output.getvalue()), {"alpha": {}})
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "limits": {"alpha": {}},
+                "moves": {"move": "empty", "never_move_to": {}},
+            },
+        )
         for arguments in ([], ["limits"], ["plan", str(approved)]):
             with (
                 self.subTest(arguments=arguments),
                 self.assertRaisesRegex(SystemExit, "Usage"),
             ):
                 fallback.main(arguments)
+
+    def test_limits_name_when_work_may_move_and_which_projects_never_do(self):
+        rules = {"move": "urgent", "never_move_to": {"codex": ["project-1"]}}
+        path = self.home / "list.json"
+        path.write_text(json.dumps({"entries": [ALPHA, BRAVO], **rules}), "utf-8")
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            mock.patch.object(fallback, "_claude_limits", return_value={}),
+            mock.patch.object(fallback, "_codex_limits", return_value={}),
+        ):
+            fallback.main(["limits", str(path)])
+        self.assertEqual(json.loads(output.getvalue())["moves"], rules)
 
     def test_unreadable_lists_say_what_is_wrong_without_their_contents(self):
         path = self.home / "private-list.json"
@@ -326,6 +345,8 @@ class LimitTests(unittest.TestCase):
                 b'{\n"move": "empty",\n"private"\n}',
                 r"not valid JSON.*line 4",
             ),
+            ("huge number", b"[" + b"1" * 5000 + b"]", "not valid JSON"),
+            ("endless nesting", b"[" * 100_000, "not valid JSON"),
             ("other encoding", "{}".encode("utf-16"), "not UTF-8"),
             ("array", b'["private"]', "must be a JSON object"),
         ):
@@ -344,7 +365,7 @@ class LimitTests(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             fallback.main(["limits", str(path)])
-        self.assertEqual(list(json.loads(output.getvalue())), ["alpha"])
+        self.assertEqual(list(json.loads(output.getvalue())["limits"]), ["alpha"])
 
     def test_full_list_and_providers_without_a_reader_are_accepted(self):
         options = {"effort": "high"}
@@ -373,6 +394,17 @@ class LimitTests(unittest.TestCase):
         for other in others:
             self.assertEqual(readings[other["instance"]]["status"], "unknown")
 
+    def test_urgent_only_moves_and_projects_kept_off_a_provider_are_accepted(self):
+        for move in ("empty", "early", "urgent"):
+            for more in (
+                {},
+                {"never_move_to": {}},
+                {"never_move_to": {"codex": ["p"]}},
+            ):
+                with self.subTest(move=move, more=more):
+                    approved = {"entries": [ALPHA, BRAVO], "move": move, **more}
+                    fallback.check_list(approved)
+
     def test_documented_example_is_accepted(self):
         setup = (ROOT / "goblins/setup.md").read_text("utf-8")
         example = json.loads(setup.split("```json\n")[1].split("```")[0])
@@ -395,6 +427,18 @@ class LimitTests(unittest.TestCase):
             ({"entries": [ALPHA], "mvoe": "early"}, "approved list.*'mvoe'"),
             ({"entries": [ALPHA], "move": "soon"}, "move"),
             ({"entries": [ALPHA], "move": None}, "move"),
+            ({"entries": [ALPHA], "never_move_to": ["p"]}, "never_move_to.*object"),
+            *(
+                ({"entries": [ALPHA, BRAVO], "never_move_to": broken}, message)
+                for broken, message in (
+                    ({"codex": "p"}, "never_move_to.*project IDs"),
+                    ({"codex": []}, "never_move_to.*project IDs"),
+                    ({"codex": ["p", " "]}, "never_move_to.*project IDs"),
+                    ({"codex": [1]}, "never_move_to.*project IDs"),
+                    # A name no account uses would protect nothing.
+                    ({"Codex": ["p"]}, "'Codex'.*no account"),
+                )
+            ),
             ({"entries": [ALPHA, {**BRAVO, "last": True}]}, "Entry 2.*'last'"),
             ({"entries": [without(ALPHA, "instance")]}, "Entry 1.*instance"),
             ({"entries": [without(ALPHA, "model")]}, "Entry 1.*model"),

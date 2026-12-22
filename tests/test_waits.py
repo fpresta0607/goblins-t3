@@ -230,6 +230,15 @@ class WaitTests(RecordCase):
         self.assertEqual(self.names(result), ([], []))
         self.assertEqual([w["id"] for w in result["unlisted"]], [parked["id"]])
 
+    def test_the_look_names_when_work_may_move_and_which_projects_never_do(self):
+        self.assertEqual(self.ready()["moves"], {"move": "empty", "never_move_to": {}})
+        approved = CASE["approved_list"]
+        driver = approved["entries"][0]["driver"]
+        rules = {"move": "urgent", "never_move_to": {driver: ["project-1"]}}
+        self.approved.write_text(json.dumps({**approved, **rules}), encoding="utf-8")
+
+        self.assertEqual(self.ready()["moves"], rules)
+
     def test_broken_record_stops_every_command_and_stays_as_it_was(self):
         for content in (
             b"",
