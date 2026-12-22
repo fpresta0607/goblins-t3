@@ -268,7 +268,7 @@ On desktop, open its sidebar menu, then **Organize** if shown and **Remove from 
 Verify its link, project, group and pin afterward.
 Check settled threads before creating a same-name group.
 A standing grant can cover manager creation and promotion for requested work in selected projects.
-Other new chats, changes to existing threads, pins and schedules require separate permission.
+Other new chats, changes to existing threads, pins and repeating schedules require separate permission.
 
 ## What you can ask Global CEO
 
@@ -858,7 +858,8 @@ You can steer the same work directly in its project thread.
 
 ### Optional schedules
 
-Choose either or both from Global CEO.
+A check tied to a date, in work you already approved, gets its own one-time schedule without another question.
+Repeating schedules always need your yes, so choose either or both from Global CEO.
 Each run uses provider capacity, even when there is nothing to report.
 First check [Scheduled tasks](https://t3.codes/docs/project-settings), including disabled copies, webhooks, workflow triggers and PR watches for overlapping work.
 Goblins leaves conflicts or incomplete inventories for review.

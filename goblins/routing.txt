@@ -3,7 +3,7 @@
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
   No polling, thread waits or waiting on workers, review or CI unless the owner explicitly requests synchronous follow-through.
-  Promote or create managers only with approval or a standing setup grant and require explicit approval for other new chats and schedules.
+  Promote or create managers only with approval or a standing setup grant and require explicit approval for other new chats and schedules, except a one-time schedule on the acting thread for a dated check of already approved work.
   Project managers or direct task owners report completion and blockers.
   Managers send all owner decisions to the configured private inbox, which uses any native question control available, such as `request_user_input_async` or `AskUserQuestion`, otherwise plain text, unless away.
   Keep projects separate and leave secrets and approvals at source.

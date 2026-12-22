@@ -47,6 +47,8 @@ For example, “Goblins 0.3.1 continues work that waited for an account - say Up
 
 ## Optional schedules
 
+The one-time schedule for a [dated check](SKILL.md#report-from-a-project-manager) of approved work needs no request and stays on the thread that acts, in any project.
+Everything below is for repeating schedules.
 Configure each only on explicit request from the verified private inbox, normally under **No project**.
 Give each new schedule its own private thread, never an inbox subagent or an inbox turn.
 Keep existing bindings unless the owner approves migration.

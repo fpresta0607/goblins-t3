@@ -107,6 +107,27 @@ class RuleTextTests(unittest.TestCase):
             r" only a line in a list",
         )
         self.assertRegex(report, r"\{type: \"once\", runAt\}.*read back its next run")
+        self.assertRegex(report, r"a repeating one still needs a yes")
+
+    def test_no_other_rule_forbids_the_schedule_for_a_dated_check(self):
+        schedules = part("schedules.md", "## Optional schedules")
+        self.assertRegex(
+            schedules,
+            r"^\n?The one-time schedule for a \[dated check\]"
+            r"\(SKILL\.md#report-from-a-project-manager\) of approved work needs no"
+            r" request.*\nEverything below is for repeating schedules",
+        )
+        routing = read("routing.txt")
+        self.assertRegex(
+            routing,
+            r"explicit approval for other new chats and schedules, except a one-time"
+            r" schedule on the acting thread for a dated check of already approved work",
+        )
+        self.assertRegex(
+            part("setup.md", "### Optional routing in T3"),
+            r"This release requires one change.*one-time schedule for a dated check.*\n"
+            r"Offer that line on its own",
+        )
 
     def test_the_handoff_is_one_page_that_is_never_appended(self):
         page = read("inbox.md").split("### One handoff page\n")[1].split("\n### ")[0]

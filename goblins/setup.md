@@ -171,7 +171,7 @@ For rollback preview `python -B install.py --agent <original providers> --bundle
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
-Never rerun setup, change routing or renew grants as part of an update.
+Never rerun setup, change routing or renew grants as part of an update, and offer a [changed routing line](#optional-routing-in-t3) on its own afterwards.
 
 ### Optional routing in T3
 
@@ -191,6 +191,8 @@ Use the first matching row per file.
 | No approval | Skip | Make no changes. |
 | Approved new rule | Append | Add the rule once to the approved regular file or create it if absent. |
 
+This release requires one change, because older rules in the owner's own instructions forbid it: the one-time schedule for a dated check of already approved work needs no further yes.
+Offer that line on its own, and in an edited rule name it and leave the change to the owner.
 Verify an older paragraph against its published release before proposing a change.
 Never overwrite personal edits, edit around unknown links or create an alternate file to bypass a conflict.
 Before writing, make a private backup or record that the file was absent.
