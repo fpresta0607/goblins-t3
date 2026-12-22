@@ -539,7 +539,7 @@ class SkillListPolicyTests(unittest.TestCase):
 
     def test_the_docs_say_list_only_and_no_update_command(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
-        section = guide.split("### Check your other skills\n")[1].split("\n### ")[0]
+        section = guide.split("### Watch for updates\n")[1].split("\n### ")[0]
         for name, text in (("setup", self.read("setup.md")), ("guide", section)):
             with self.subTest(name=name):
                 self.assertRegex(text, r"recommends nothing|never recommend")

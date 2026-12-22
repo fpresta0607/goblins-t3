@@ -14,7 +14,7 @@ Only if no design rules exist, propose them in your reply and get owner approval
 Keep review-only work read-only.
 Use synthetic data, never real accounts or private records.
 Keep evidence local.
-Get explicit consent for network access, downloads, tools, new reviewers or sharing; the fresh helper that reviews a screen before the owner sees it needs none.
+Get explicit consent for network access, downloads, tools, new reviewers or sharing; the real examples and the fresh helper of the screen review need none.
 Never run upstream scripts, enable hooks, use material for training or add dependencies or brand files.
 
 ## Observe the job

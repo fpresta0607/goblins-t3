@@ -1,5 +1,6 @@
 """Read limits without contacting any provider and check the replay fixtures."""
 
+import errno
 import io
 import json
 import os
@@ -891,6 +892,118 @@ class SessionSizeTests(unittest.TestCase):
                 self.assertRaisesRegex(SystemExit, "Usage|hours"),
             ):
                 fallback.main(arguments)
+
+
+class HandoffPageTests(unittest.TestCase):
+    """Save one page, replace it whole and never let it grow."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.draft = self.folder / "draft.md"
+        self.page = self.folder / "handoff.md"
+
+    def save(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["handoff", str(self.draft), str(self.page)])
+        return json.loads(output.getvalue())
+
+    def test_a_page_at_the_limit_replaces_the_old_one_whole(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("ü" * 10_000, encoding="utf-8")
+
+        result = self.save()
+
+        self.assertEqual(result["characters"], 10_000)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "ü" * 10_000)
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()}, {"draft.md", "handoff.md"}
+        )
+
+    def test_a_first_page_is_created(self):
+        self.draft.write_text("Open: the title.\n", encoding="utf-8")
+        self.save()
+        self.assertEqual(self.page.read_bytes(), b"Open: the title.\n")
+
+    def test_a_longer_empty_unreadable_or_missing_page_changes_nothing(self):
+        for name, content, message in (
+            ("longer", b"a" * 10_001, "10,001 characters.*shorten it"),
+            ("empty", b" \n", "is empty"),
+            ("not text", b"\xff\xfe\x00", "not UTF-8"),
+            ("missing", None, "The new page cannot be opened: No such file"),
+        ):
+            with self.subTest(page=name):
+                self.page.write_text("old page\n", encoding="utf-8")
+                self.draft.unlink(missing_ok=True)
+                if content is not None:
+                    self.draft.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message):
+                    self.save()
+                self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+
+    def test_a_long_old_page_is_never_overwritten(self):
+        self.page.write_text("a" * 10_001, encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "move it aside first"):
+            self.save()
+        self.assertEqual(len(self.page.read_text(encoding="utf-8")), 10_001)
+
+    def test_a_file_left_by_a_crash_is_kept_and_blocks_nothing(self):
+        waiting = self.folder / "handoff.md.new"
+        waiting.write_text("half a page", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.save()
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "new page\n")
+        self.assertEqual(waiting.read_text(encoding="utf-8"), "half a page")
+
+    def test_swapped_files_destroy_neither(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        for name in ("handoff.md", "Manager-Handoff.md"):
+            page = self.folder / name
+            page.write_text("old page\n", encoding="utf-8")
+            with self.subTest(page=name):
+                with self.assertRaisesRegex(SystemExit, "Give the new page first"):
+                    fallback.main(["handoff", str(page), str(self.draft)])
+                self.assertEqual(page.read_text(encoding="utf-8"), "old page\n")
+                self.assertEqual(self.draft.read_text(encoding="utf-8"), "new page\n")
+
+    def test_two_pages_never_replace_each_other(self):
+        other = self.folder / "copy" / "handoff.md"
+        other.parent.mkdir()
+        other.write_text("other page\n", encoding="utf-8")
+        self.page.write_text("old page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "under another name"):
+            fallback.main(["handoff", str(other), str(self.page)])
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "old page\n")
+
+    def test_each_failed_save_names_its_own_cause_and_leaves_nothing_behind(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        locked = PermissionError(errno.EACCES, "Permission denied")
+        for target, error, message in (
+            ((Path, "write_text"), full, "cannot be written there: No space left"),
+            ((fallback.os, "replace"), locked, "close any program.*Permission denied"),
+        ):
+            with (
+                self.subTest(message=message),
+                mock.patch.object(*target, side_effect=error),
+                self.assertRaisesRegex(SystemExit, message),
+            ):
+                self.save()
+            self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+            self.assertEqual(
+                {path.name for path in self.folder.iterdir()},
+                {"draft.md", "handoff.md"},
+            )
+
+    def test_a_missing_folder_is_named_as_the_cause(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.page = self.folder / "missing" / "handoff.md"
+        with self.assertRaisesRegex(SystemExit, "written there: No such file"):
+            self.save()
 
 
 class SmallSessionRuleTests(unittest.TestCase):

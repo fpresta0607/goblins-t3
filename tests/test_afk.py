@@ -14,7 +14,9 @@ class AwayModeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.entry = (CORE / "SKILL.md").read_text("utf-8")
         cls.inbox = (CORE / "inbox.md").read_text("utf-8")
-        cls.away = cls.inbox.split("### Away mode\n")[1].split("\n### ")[0]
+        mode = cls.inbox.split("### Away mode\n")[1].split("\n### ")[0]
+        steps = (CORE / "away.md").read_text("utf-8")
+        cls.away = steps.split("### Pause until resume\n")[0] + mode
         cls.rules = re.findall(r"^\| ([^|\n]+) \| (\w+) \|", cls.away, re.MULTILINE)
 
     def action(self, *events):

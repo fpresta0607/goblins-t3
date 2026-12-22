@@ -43,10 +43,12 @@ Ignore unrelated mentions of the version, such as a project's dependency list.
 | Unsafe or missing summary | Skip | Omit the notice if the main change cannot be stated safely. |
 | Newer stable release | Mention | Include the version, main change and invitation below in one line of the normal summary once per version. |
 
-For example, “Goblins 0.3.1 continues work that waited for an account - say Update Goblins to install it.”
+For example, “Goblins 0.4.0 ships one change from build to live in one flow - say Update Goblins to install it.”
 
 ## Optional schedules
 
+The one-time schedule for a [dated check](SKILL.md#report-from-a-project-manager) of approved work needs no request and stays on the thread that acts, in any project.
+Everything below is for repeating schedules.
 Configure each only on explicit request from the verified private inbox, normally under **No project**.
 Give each new schedule its own private thread, never an inbox subagent or an inbox turn.
 Keep existing bindings unless the owner approves migration.
@@ -92,7 +94,7 @@ Report that check as pending until observed.
 
 ### Monitor prompt
 
-> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill as the only rules for status and recovery.
+> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill, and the `recovery.md` it names, as the only rules for status and recovery.
 > Do every step on every run, also while Global CEO is working, and name any step you skipped in a visible reply.
 > First run the bundled `fallback.py ready` under “Waiting only for usage” there, then after the checks of threads below tell each waiting manager before anything else.
 > If it shows a `pause`, change nothing, send nothing and end the run.

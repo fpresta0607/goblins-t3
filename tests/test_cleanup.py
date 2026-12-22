@@ -1034,30 +1034,30 @@ class CleanupPolicyTests(unittest.TestCase):
         return (ROOT / "goblins" / name).read_text(encoding="utf-8")
 
     def test_retention_table_and_never_touched_items(self):
-        fallback_rules = self.read("fallback.md")
+        cleanup = self.read("cleanup.md")
         for row in (
             "| Work copy | Until its result is delivered and merged or rejected |",
             "| Build output, test browsers and scratch | Until the worker's final report |",
             "| Proof and screenshots | Until the decision plus 7 days |",
             "| Raw files of a project with its own storage | Move them there |",
         ):
-            self.assertIn(row, fallback_rules)
+            self.assertIn(row, cleanup)
         self.assertRegex(
-            fallback_rules,
+            cleanup,
             r"Never touch chats, transcripts, memory, client files, backups, credentials, "
             r"unsaved work or work only on this machine",
         )
         self.assertRegex(
-            fallback_rules, r"T3's 7 days.*settling, which deletes nothing"
+            cleanup, r"T3's 7 days.*settling, which deletes nothing"
         )
 
     def test_cleanup_keeps_only_what_github_does_not_hold(self):
-        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = self.read("cleanup.md").split("## Remove finished work copies")[1]
         finished = finished.split("\n### ")[0]
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         clean = guide.split("### Clean up finished work\n")[1].split("\n### ")[0]
         notes = guide.split("\n**0.3.0**")[1].split("\n**0.2.6**")[0]
-        for name, text in (("fallback", finished), ("guide", clean), ("notes", notes)):
+        for name, text in (("cleanup", finished), ("guide", clean), ("notes", notes)):
             with self.subTest(name=name):
                 self.assertNotIn("proven live", text)
                 self.assertRegex(text, r"even when its work is not live or unclear")
@@ -1065,14 +1065,14 @@ class CleanupPolicyTests(unittest.TestCase):
                     text,
                     r"copy no local branch points at goes only when its work is live",
                 )
-        for name, text in (("fallback", finished), ("guide", clean)):
+        for name, text in (("cleanup", finished), ("guide", clean)):
             with self.subTest(name=name):
                 self.assertRegex(text, r"GitHub's refs again just before each removal")
                 self.assertRegex(text, r"`unshipped` keeps listing")
         self.assertRegex(finished, r"[Oo]ther users' programs.*the plan says so")
 
     def test_work_copy_paths_come_from_the_tool_that_returns_them(self):
-        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = self.read("cleanup.md").split("## Remove finished work copies")[1]
         finished = finished.split("\n### ")[0]
         for text in (finished, self.read("schedules.md")):
             self.assertRegex(text, r"`worktreePath` in `t3_thread_read`")
@@ -1082,7 +1082,7 @@ class CleanupPolicyTests(unittest.TestCase):
             )
 
     def test_settling_runs_the_leftover_check_without_force(self):
-        finished = self.read("fallback.md").split("### Finished and reported")[1]
+        finished = self.read("cleanup.md").split("## Remove finished work copies")[1]
         finished = finished.split("\n### ")[0]
         self.assertIn('fallback.py" leftovers', finished)
         self.assertIn("never `--force`", finished)
@@ -1141,7 +1141,7 @@ class CleanupPolicyTests(unittest.TestCase):
         clean = guide.split("### Clean up finished work\n")[1].split("\n### ")[0]
         for name, text in (
             ("schedules", self.read("schedules.md")),
-            ("fallback", self.read("fallback.md")),
+            ("cleanup", self.read("cleanup.md")),
             ("guide", clean),
         ):
             with self.subTest(name=name):
