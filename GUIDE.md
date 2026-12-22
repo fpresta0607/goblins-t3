@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.3.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.3.1 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,7 +20,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.3.0** release folder and Python 3.10 or newer.
+Use the verified **0.3.1** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -72,6 +72,19 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.3.1** · Waiting work continues by itself, and pause until resume
+
+- Work that waited for an account's usage continues by itself once that account has room again.
+- Say pause, and Goblins stops the work and its scheduled checks until you say resume.
+- Every Global CEO turn ends with one line on what is still running and what comes next.
+- Decisions that need you are checked at their source before you see them, and one that could not be checked says “not verified”.
+  If you answer in a manager's chat, the manager tells Global CEO at once, so you are not asked twice.
+- While you are away, no prompt with a time limit opens.
+  It waits and opens fresh after **AFK off**.
+- When a chat stands still at an approval prompt, you get its link at once.
+- The size check no longer counts token numbers quoted inside a tool call.
+- The weekly skill check shows added lines as code, so an HTML comment is visible too.
 
 **0.3.0** · Work across machines and keep going after outages
 
@@ -463,8 +476,8 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.0/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.0/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.1/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.1/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
@@ -585,7 +598,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.3.0.zip` and `goblins-0.3.0.zip.sha256` from the [0.3.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0).
+To inspect the release before running anything, download `goblins-0.3.1.zip` and `goblins-0.3.1.zip.sha256` from the [0.3.1 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -675,7 +688,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.3.0 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.3.1 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -688,15 +701,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.3.0 is already up to date.`
+A clean repeat prints only `Goblins 0.3.1 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.3.0 folder.
+For rollback to [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.3.1 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
