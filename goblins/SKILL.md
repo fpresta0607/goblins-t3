@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, place approved parallel
 
 # Goblins for T3 Code
 
-Release `0.3.0`.
+Release `0.3.1`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -338,6 +338,9 @@ Report each open item in the project thread with exactly one status.
 Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
 An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
 
+When the owner answers or approves something directly in this thread, tell Global CEO at once in one line under the inbox rules, with what was decided and the source link.
+Global CEO then checks it at the source, closes that item and never asks it again.
+
 End the turn after reporting, without waiting for workers, reviews or checks.
 For an explicitly requested new top-level thread with an initial task, `notifyOnCompletion` can notify the caller once about its first run.
 
@@ -383,6 +386,7 @@ Apply the first matching row to each such decision, and check again after Route 
 
 Text before a card can stay hidden, so send it with T3's `send_to_user` where available, in parts of at most 4,000 characters.
 Then check this work's [issues](#keep-issues-in-step).
+In Global CEO, end with the status line in `inbox.md`, also after answering a stop hook.
 
 ## Report a Goblins issue
 
@@ -429,6 +433,9 @@ If access, sign-in, a secret, a one-time code, payment or a native approval is r
 Keep the action at source and give only a safe notice of the blocker, verified destination and verification step through the appropriate reporting route.
 If a link contains a token or private parameters, use the verified source thread and name the original control instead.
 The owner acts in the service or an approved secure prompt.
+A prompt that expires, such as a confirm or approval with a timeout, is never opened or held while the owner is away.
+Withdraw one that is still open if you can, save it as an owner step under **Waiting** and open it fresh after **AFK off**.
+Report a timeout at once, and never read it as a no or a yes.
 Use T3's `request_secret` when a secret must be supplied to an authorized agent operation.
 Never request, relay, print or store a sensitive value in chat, logs, instructions or the repository.
 

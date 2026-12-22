@@ -50,6 +50,10 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
 
 On every turn, look at live threads across authorized projects under `fallback.md` before answering or writing any status, but send a new hold first.
 Before ending it, run the closing check in the entry skill.
+End every turn with one status line that says what is still running and what comes next, taken from this turn's look, for example “Still running: page review, pull request checks. Next from me: their reports.”
+If nothing runs, say so and name what is paused and what resumes it, for example “Nothing is running. Paused: checkout tests, until you say resume.”
+An answer to a stop hook, such as “nothing qualified”, goes before that line and never ends a turn alone.
+A fixed Away mode reply keeps its wording, and “AFK is still on” comes after the status line.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask without waiting for a write-up.
 Keep approvals at source and never treat green checks as authority to merge.
@@ -149,6 +153,7 @@ While away, suspend all selectors, including `request_user_input_async` and the 
 This overrides every instruction to ask, including during briefings, monitor updates and recovery.
 Continue approved work, reviews, reporting and routing within existing gates.
 Save each question with its recommendation under **Waiting**.
+Never open or hold a prompt that expires, and save it there as an owner step.
 Away mode grants no permission to merge, publish, deploy, spend or contact anyone and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
 Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.
@@ -171,7 +176,9 @@ Summarize first with safe verified links and relevant images in this order.
 
 Keep all three labels, using “Nothing pending.” only when verified empty and “Not verified.” for unknown status.
 Confirm that AFK is off in the Done line.
-Link source-only approvals under **Needs you** and never include them in the selector.
+List under **Needs you** only items checked at their source, as under [Reports and owner decisions](#reports-and-owner-decisions).
+Link source-only approvals there and never include them in the selector.
+Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready for it.
 Then group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
 If none remain, stop after the summary.
@@ -329,6 +336,7 @@ Use only two totals, Needs you and Open PRs.
 
 1. **Needs you** lists one plain question or action per project in urgency order in `needs` as `project` and `text`.
    Lead with the project name alone in both formats.
+   Show only items checked at their source, as under [Reports and owner decisions](#reports-and-owner-decisions).
    Check revisions, holds, prior answers and queued replies first.
    Keep further decisions on the private list and leave approvals and sensitive actions at source.
 2. **Usage** requires separate, revocable opt-ins, both off by default.
@@ -491,6 +499,8 @@ Never add a watch just to prevent settlement.
   Check origin, current status and whether a decision is still needed.
   Maintain one private list keyed by verified project ID, topic and current revision, bound to the verified originating thread and evidence.
   Keep a reference to the source for each item and remove verified completions.
+  Save every owner item with its check, meaning where to look and what shows it is done, and who checks it.
+  Before showing any **Needs you** list, have each item checked at its source, drop the done ones and mark one that cannot be checked “not verified”.
   Update each item in place with the question, latest owner direction, delivery state and next owner.
   Before closing an update, recheck authorized dependencies across projects against the verified result and gates.
   Route newly unblocked outcomes once to each verified project manager under the steering rules above.

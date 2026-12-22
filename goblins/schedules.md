@@ -8,7 +8,7 @@ Check waitingForInput, pending questions and unresolved decisions here.
 Where supported, check `t3 workflow list`, `show` and `questions` for paused or failed steps, missed completions and gates without exposing raw output.
 Look at live threads under `fallback.md`, including failed turns and outstanding reviews without an inbox question.
 Use manager reports for child status and leave child final results to the owning manager.
-Lead with open decisions, then changes and up to three priorities.
+Lead with open decisions checked at their source under `inbox.md`, then changes and up to three priorities.
 While away, summarize status without asking questions or presenting options.
 Group quiet projects and report coverage.
 Keep the briefing private and read-only.
@@ -43,7 +43,7 @@ Ignore unrelated mentions of the version, such as a project's dependency list.
 | Unsafe or missing summary | Skip | Omit the notice if the main change cannot be stated safely. |
 | Newer stable release | Mention | Include the version, main change and invitation below in one line of the normal summary once per version. |
 
-For example, “Goblins 0.3.0 continues chats after a network outage - say Update Goblins to install it.”
+For example, “Goblins 0.3.1 continues work that waited for an account - say Update Goblins to install it.”
 
 ## Optional schedules
 
@@ -73,9 +73,9 @@ For approved changes update the existing task by ID and re-list after an uncerta
   With none, no line.
   On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#check-other-skills) once a week with `fallback.py skills`, which only reads.
   No change means no line.
-  Otherwise ask with one card: how many changed, their names, one line each on what is new in your own words, the files added, removed and changed, and its hints as plain hints.
+  Otherwise report with one card that asks nothing: how many changed, their names, one line each on what is new in your own words, the files added, removed and changed, and its hints as plain hints.
   Every change is “look at it yourself”: recommend nothing, offer no update command and never call a change harmless or safe.
-  Show each skill's `added` lines in full as quoted text.
+  Show each skill's `added` lines in full in a code block, so an HTML comment shows too, with a fence longer than any run of backticks inside.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.

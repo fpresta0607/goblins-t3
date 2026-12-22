@@ -12,6 +12,8 @@ With `view: "activity"`, read threads that hold listed work or that `ready` name
   It is **Working** while one of them runs, even after the manager's turn ends.
   A stopped worker's own work has nobody on it, even beside a healthy sibling.
 - A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
+- A running thread with `waitingForInput` true and no pending request in `t3_pending_request` has an approval prompt waiting there, because that list leaves approvals out.
+  Tell the owner at once with that chat's link, and never answer an approval for the owner.
 - Work the owner stopped or withdrew permission for is **Waiting** once its thread and every unfinished worker it covers have read the stop.
   Until then report the stop as not in effect.
   Either way nobody returns or continues it, or switches it except to deliver the stop, and never a paused turn without the owner's permission.
