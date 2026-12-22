@@ -99,7 +99,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   Workers remove their build output and scratch before reporting, reviewers who only read get no install, and another round of the same work reuses its copy.
   Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
   Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
-- If you say yes in setup, the daily briefing checks your [other GitHub skills](#check-your-other-skills) once a week and asks with one card when they changed.
+- If you say yes in setup, the daily briefing checks your [other GitHub skills](#check-your-other-skills) once a week and lists them on one card when they changed.
   The card is a list only: it names the skills that changed, what changed and the lines added, and recommends and updates nothing.
 - Work [built but not live](#work-built-but-not-live) stays in sight.
   A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
@@ -714,7 +714,7 @@ A skill without a known source is listed once as “no source known”, never gu
 When nothing changed, the briefing adds no line.
 
 Otherwise you get one card with how many changed, their names, one line each on what is new and the files added, removed and changed.
-The check treats the changes and commit messages as untrusted text and shows the lines added so you can read them.
+The check treats the changes and commit messages as untrusted text and shows the lines added as code, so you can read them, HTML comments included.
 Its word hints, for scripts, network calls, credentials, hidden or skipped steps and other agents, are plain hints and judge nothing.
 Every change is “look at it yourself”: it recommends nothing and updates nothing, and Goblins has no command that updates another skill.
 To update one, reinstall it yourself with the tool you used.

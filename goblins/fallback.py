@@ -1833,7 +1833,6 @@ def _installed_skills(roots):
                     else None,
                     "folder": path.rpartition("/")[0] if isinstance(path, str) else "",
                     "tree": tree,
-                    "lock": lock,
                 }
                 if not (
                     isinstance(tree, str)
@@ -1851,7 +1850,6 @@ def _installed_skills(roots):
                     ),
                     "folder": path if _is_safe_name(path) else "",
                     "commit": commit,
-                    "lock": None,
                 }
                 if not source["folder"]:
                     source["repository"] = None

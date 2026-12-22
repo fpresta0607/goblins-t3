@@ -494,8 +494,22 @@ class SkillListPolicyTests(unittest.TestCase):
         )
         self.assertRegex(schedules, r"(?s)one card.*how many changed.*names.*hints")
         self.assertRegex(schedules, r"“look at it yourself”: recommend nothing")
+        self.assertRegex(schedules, r"one card that asks nothing")
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        for name, text in (("schedules", schedules), ("guide", guide)):
+            with self.subTest(name=name):
+                self.assertNotRegex(text, r"asks? with one card")
         setup = self.read("setup.md")
         self.assertRegex(setup, r"`skill_updates`.*off until.*yes.*never fetches")
+
+    def test_added_lines_are_shown_as_code_so_hidden_text_is_seen(self):
+        for name in ("schedules.md", "setup.md"):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    self.read(name),
+                    r"`added`.*code block.*HTML comment shows"
+                    r".*fence longer than any run of backticks",
+                )
 
     def test_the_docs_say_list_only_and_no_update_command(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
