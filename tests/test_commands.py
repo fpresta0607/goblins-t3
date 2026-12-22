@@ -29,7 +29,7 @@ from offline_github import OFFLINE_CURL
 
 HELPERS = ("fill_status.py", "github_pulls.py", "fallback.md", "fallback.py")
 ASSETS = ("icon.png", "status.html", *HELPERS)
-PUBLISHED_VERSION = "0.3.0"
+PUBLISHED_VERSION = "0.3.1"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -52,7 +52,7 @@ OLD_DESIGN_BYTES = (
 
 def earlier_skill(skill):
     """Drop what a release without the fallback files could not mention."""
-    return re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill)
+    return re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill)
 
 
 class CommandTests(unittest.TestCase):
@@ -468,7 +468,7 @@ try {{
             return stream
 
         def status(code):
-            return HTTPError("https://github.com", code, "Failed", {}, None)
+            return HTTPError("https://github.com", code, "Failed", {}, BytesIO())
 
         failure = "^Goblins download failed"
         offline = "^The connection to GitHub failed"
@@ -506,6 +506,9 @@ try {{
                     runpy.run_path(str(program))
                 launch.assert_not_called()
                 self.assertEqual(list(self.home.iterdir()), [])
+                for reply in (sidecar, body):
+                    if isinstance(reply, HTTPError):
+                        self.assertTrue(reply.closed)
 
     def snapshot(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
@@ -707,15 +710,16 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_and_026_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_030_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
+            ("0.3.0", "Goblins 0.3.0 continues chats after a network outage"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.3.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.3.1`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.3.0 continues chats after a network outage",
+                    "Goblins 0.3.1 continues work that waited for an account",
                     notice,
                 ),
             }
@@ -733,7 +737,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.3.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.3.1 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):

@@ -835,6 +835,82 @@ class PackageTests(unittest.TestCase):
             r"`send_to_user` where available, in parts of at most 4,000 characters",
         )
 
+    def test_every_global_ceo_turn_ends_with_one_status_line(self):
+        ceo = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        ceo = ceo.split("## In Global CEO\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            ceo,
+            r"End every turn with one status line.*still running and what comes next",
+        )
+        self.assertRegex(ceo, r"“Still running: .+ Next from me: .+”")
+        self.assertRegex(ceo, r"from this turn's look")
+        self.assertRegex(
+            ceo, r"stop hook.*goes before that line and never ends a turn alone"
+        )
+        self.assertRegex(ceo, r"nothing runs.*paused.*“Nothing is running\. Paused: ")
+        self.assertRegex(ceo, r"fixed Away mode reply")
+        check = SKILL.read_text(encoding="utf-8")
+        check = check.split("## Check every reply before ending a turn\n")[1]
+        self.assertRegex(
+            check.split("\n## ")[0], r"Global CEO.*status line in `inbox\.md`"
+        )
+
+    def test_an_expiring_prompt_never_opens_or_waits_while_the_owner_is_away(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        person = skill.split("## When only a person can act\n")[1]
+        self.assertRegex(
+            person,
+            r"prompt that expires.*timeout, is never opened or held while the owner is"
+            r" away",
+        )
+        self.assertRegex(person, r"owner step.*open it fresh after \*\*AFK off\*\*")
+        self.assertRegex(person, r"Report a timeout at once")
+        away = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        away = away.split("### Away mode\n")[1].split("\n### ")[0]
+        start, back = away.split("#### Explicit return\n")
+        self.assertRegex(start, r"(?s)#### While away.*[Pp]rompt that expires")
+        self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
+
+    def test_owner_items_carry_a_check_and_are_checked_before_they_are_shown(self):
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        reports = inbox.split("### Reports and owner decisions\n")[1]
+        self.assertRegex(
+            reports, r"every owner item with its check.*and who checks it"
+        )
+        self.assertRegex(
+            reports,
+            r"Before showing any \*\*Needs you\*\* list, have each item checked at its"
+            r" source, drop the done ones and mark one that cannot be checked “not"
+            r" verified”",
+        )
+        shown = inbox.split("1. **Needs you** lists")[1].split("2. **Usage**")[0]
+        back = inbox.split("#### Explicit return\n")[1].split("\n### ")[0]
+        briefing = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        briefing = briefing.split("### Daily release notice")[0]
+        for name, text in (("view", shown), ("return", back), ("briefing", briefing)):
+            with self.subTest(name=name):
+                self.assertRegex(text, r"checked at (its|their) source")
+
+    def test_a_direct_owner_answer_in_a_manager_chat_reaches_global_ceo_at_once(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        report = skill.split("## Report from a project manager\n")[1].split("\n## ")[0]
+        self.assertRegex(
+            report,
+            r"owner answers or approves something directly in this thread, tell Global"
+            r" CEO at once in one line",
+        )
+        self.assertRegex(report, r"closes? that item.*never asks it again")
+
+    def test_a_waiting_chat_without_a_question_is_an_approval_prompt(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        rules = look.split("Apply the first matching row per thread.")[0]
+        self.assertRegex(
+            rules,
+            r"(?s)- A running thread with `waitingForInput` true and no pending request"
+            r".*approval prompt waiting there.*[Tt]ell the owner at once.*link",
+        )
+        self.assertRegex(rules, r"never answer.*approval for the owner")
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(
@@ -1080,7 +1156,7 @@ class PackageTests(unittest.TestCase):
             r"`issue_projects`.*“in progress”.*nobody.*merge into the default branch but "
             r"still open or labelled.*write nothing to GitHub",
         )
-        self.assertRegex(prompt, r"Skip a check whose list is missing")
+        self.assertRegex(prompt, r"A check whose list is missing counts as done")
         self.assertRegex(prompt, r"owns the work one line per run.*all its items.*once")
 
     def test_private_detail_never_reaches_a_public_issue(self):
@@ -2052,8 +2128,8 @@ class PackageTests(unittest.TestCase):
         outcome = []
         for name, role, facts in chats:
             stopped = {
-                "Stopped by a service failure with unfinished work or an unanswered "
-                "owner message"
+                "Stopped by a service or sign-in failure with unfinished work or an "
+                "unanswered owner message"
             }
             action = first_action(table, stopped)
             if action == "Continue":
@@ -2061,9 +2137,9 @@ class PackageTests(unittest.TestCase):
                 if not may_move:
                     known.add("Checker without `may_move`")
                 known.add(
-                    "Service works again"
+                    "Service or sign-in works again"
                     if works_again
-                    else "Service not shown to work again"
+                    else "Service or sign-in not shown to work again"
                 )
                 action = first_action(section, known)
             rank = min(
@@ -2108,7 +2184,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual({action for _, action in outcome}, {"Wait"})
 
     def test_outage_rule_never_covers_another_reason_to_stop(self):
-        other = "Owner's stop, declined permission, sign-in failure or usage limit"
+        other = "Owner's stop, declined permission or usage limit"
         for facts in ({other}, {other, "Failed the same way on its continued run"}):
             with self.subTest(facts=facts):
                 outcome = self.outage(self.outage_chats(*facts))
@@ -2444,8 +2520,8 @@ class ReleaseTests(unittest.TestCase):
         for name in ("fallback.md", *(helper.name for helper in HELPERS)):
             (core / name).unlink()
         skill = core / "SKILL.md"
-        earlier = re.sub(rb"(?m)^.*fallback\.md.*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.3.0", b"0.2.2"))
+        earlier = re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill.read_bytes())
+        skill.write_bytes(earlier.replace(b"0.3.1", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -2591,7 +2667,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.3.0 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.3.1 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},

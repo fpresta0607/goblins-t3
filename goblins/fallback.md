@@ -1,14 +1,19 @@
 ## Look at live threads
 
 Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
-With an approved list, first run `python -B "<installed skill>/fallback.py" limits ~/.goblins-fallback.json` for what is left and the likely run-out.
+With an approved list, Global CEO and the checker first run `python -B "<installed skill>/fallback.py" ready ~/.goblins-waits.json ~/.goblins-fallback.json` for what is left, the likely run-out and what [waited only for usage](#waiting-only-for-usage).
+If it shows a `pause`, change nothing and follow [Pause until resume](inbox.md#pause-until-resume).
+Without a list, `fallback.py paused ~/.goblins-waits.json` shows a pause.
+A manager looking at its own workers instead runs `fallback.py paused ~/.goblins-waits.json`, then `fallback.py limits ~/.goblins-fallback.json`.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
-With `view: "activity"`, read threads that hold listed work, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
+With `view: "activity"`, read threads that hold listed work or that `ready` names, settled or not, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
 - A listed item covers its thread, settled or not, and its workers.
   It is **Working** while one of them runs, even after the manager's turn ends.
   A stopped worker's own work has nobody on it, even beside a healthy sibling.
 - A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
+- A running thread with `waitingForInput` true and no pending request in `t3_pending_request` has an approval prompt waiting there, because that list leaves approvals out.
+  Tell the owner at once with that chat's link, and never answer an approval for the owner.
 - Work the owner stopped or withdrew permission for is **Waiting** once its thread and every unfinished worker it covers have read the stop.
   Until then report the stop as not in effect.
   Either way nobody returns or continues it, or switches it except to deliver the stop, and never a paused turn without the owner's permission.
@@ -22,8 +27,10 @@ Apply the first matching row per thread.
 
 | What the look shows | Action | Next step |
 | --- | --- | --- |
+| Work is paused until the owner says resume | Leave | Change nothing. |
 | Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
-| Stopped by a service failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account, as below. |
+| Stopped by a service or sign-in failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account, as below. |
+| Waited only for an account's usage, and that account has room | Tell | Tell the owning manager once to continue, also when its thread reads `completed` or is settled, as below. |
 | Finished and reported | Settle | Settle the top-level thread and remove its finished work copies. |
 | Marked Working, unfinished, with nobody on it | Return | Send the approved work back to its manager once. |
 | Working, idle, or waiting on the owner or a date | Leave | Change nothing. |
@@ -32,13 +39,14 @@ Only a thread's owner acts on it.
 A manager owns its workers, and Global CEO owns managers and top-level task threads.
 If a worker's manager is not running, act on that manager instead, but send a low-account message straight to the running worker.
 While Global CEO is not working, the checker acts for it and moves a stopped Global CEO last.
+It tells waiting managers also while Global CEO works, because that moves nothing.
 Nobody moves the checker.
 
 ### Stopped by a limit
 
 The newest run failed with **Usage limit reached** and text naming a usage limit or quota, or a Claude turn is paused.
 If the reset is within ten minutes, wait for it.
-Report a sign-in failure once and leave that work until it is fixed.
+Report a sign-in failure once and leave that work until the sign-in works again, then continue it as a [service failure](#stopped-by-a-service-failure).
 
 - **Room** means a reading shows more than 10% left.
 - **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
@@ -73,8 +81,8 @@ Look at your own stopped workers, then finish only unfinished work.
 - **Running low.** At 10% left, tell each running thread “N% is left on <account> until <reset>. Commit locally and leave a next-step note after every step. Below 5%, start nothing that cannot be cut off, such as a merge, database change or release.”
   With `move` set to `early` and room on a regular entry, also ask it to end its turn at the next safe point, then switch it.
 - **Last account low.** If every other entry is out, say instead “N% is left on <account> until <reset>. Stop at a safe step, commit locally, note what is done, next and where it lives, then end your turn.”
-  Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset.
-  Once it has room, return them in list order.
+  Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset and record each [wait](#waiting-only-for-usage).
+  Once it has room, those waits release them in the order they were recorded, so never return the same work a second time.
 - **Once per event.** Sent messages are the only record.
   Before sending, check that thread, its queue and the inbox for the same kind of message, account and reset.
   Match a continue or return message only on its stopped run.
@@ -85,34 +93,69 @@ Look at your own stopped workers, then finish only unfinished work.
   The checker replies visibly in its own thread and also tells the inbox if Global CEO's account has room.
 - **Limits of permission.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
 
+### Waiting only for usage
+
+A list entry alone wakes nobody, so with an approved list whoever parks work that waits only for an account's usage records it in the same step as writing it on the project's list:
+
+```text
+python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <manager or task thread that owns it> --entry <instance> --work "<what continues, in one plain sentence without quotes or backticks>"
+```
+
+- Work that also waits for the owner, a date or another project gets no record until only usage is left.
+- The record lives on Global CEO's machine and only `fallback.py` writes it.
+  For a thread on a linked machine add `--machine <environment ID>`, and a manager there asks Global CEO to record it.
+- Before recording, see the thread's open waits with `fallback.py waits ~/.goblins-waits.json --thread <ID>`.
+  Record each item once, and record it again only when it was picked up and stopped again.
+- **Which.** `ready` names under `waits` what has room again and nobody was told, under `accounts` each account that was low or out at an earlier look and has room now, and under `unlisted` waits for an account missing from the list, which you report once.
+  Only **Room** as defined above releases, early or days late, never an unknown reading.
+- **Tell.** First look whether it was sent: only a received message with a line that starts with `Wait <ID>:`, `Back <ID>:`, `Pause <ID>:` or `Resume <ID>:` counts, in its `messages` view or the thread's queue, never the ID in the thread's own commands or replies.
+  If it is not there, send the message below with `mode: "auto"`.
+  Then run `fallback.py told ~/.goblins-waits.json <ID>`, also if it was already there.
+  Telling moves nothing, so it needs no `may_move`.
+  If the receiver's own account is out, switch and send together where you may, otherwise leave the wait untold for the next look.
+- **Account back.** Send Global CEO one line for each of `accounts` the same way, with a line that starts `Back <ID>:` and says which account is back, who was told, and that it should compare the projects' lists for waits nobody recorded.
+  Global CEO does that comparison itself on its own look, then marks the ID told.
+- **Picked up.** Whoever continues the work first clears its wait, also when the work is no longer wanted.
+  For a thread on a linked machine leave the message's last line out and use `clear` instead of `told`.
+- Report a damaged record once with the error, and never delete or reset it.
+
+```text
+Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.
+Wait <ID>: <account> has room again, and this waited only for it: <work>.
+Continue only this work, if it is still approved and not on hold.
+Ignore this if you already received Wait <ID>.
+First run `python -B "<installed skill>/fallback.py" clear ~/.goblins-waits.json <ID>`, also if it is no longer wanted.
+```
+
 ### Stopped by a service failure
 
-The newest run failed because the network, API server or provider was down, for example “Can't reach the API server (ENOTFOUND)”.
+The newest run failed because the network, API server or provider was down, for example “Can't reach the API server (ENOTFOUND)”, or because its account's sign-in failed or was changing.
 Apply the first matching row.
 
 | What the stopped thread shows | Action | Next step |
 | --- | --- | --- |
-| Owner's stop, declined permission, sign-in failure or usage limit | Skip | That is no service failure, so follow its own rule. |
+| Owner's stop, declined permission or usage limit | Skip | That is neither failure, so follow its own rule. |
 | Newer run, or T3 is retrying | Leave | The work already goes on. |
-| Failed the same way on its continued run | Report | Say so once and leave it. |
+| Failed the same way on its continued run | Report | Say so once and leave it. A stop for another reason is a new stop with its own row. |
 | Checker without `may_move` | Report | Say once what stopped and that nobody restarted it. |
-| Service not shown to work again | Wait | Report it once and look again next time. |
-| Service works again | Continue | Send the message once. |
+| Service or sign-in not shown to work again | Wait | Report it once, never retry and look again next time. |
+| Service or sign-in works again | Continue | Send the message once. |
 
 - **Proof.** The checker's own run proves its own provider works on its machine.
   Another provider or machine needs its own proof from after the failure: a run that got a reply or, for a network error only, a fresh limit reading.
+  A sign-in needs proof for that same account from after the failure: a fresh limit reading or a run there that got a reply.
 - **Order.** First a thread with an unanswered owner message, then Global CEO, managers and other top-level threads.
   If you cannot tell who wrote a queued message, count it as the owner's for this order only, never as a reason to restart an old thread that is not listed.
   A limit moves Global CEO last because the checker acts only until it works, but here the checker finishes its list anyway.
 - **Sending.** T3 holds what the owner queued before a failure, and an agent's message does not release it.
-  A held message is not a newer run.
+  A held message is not a newer run, also when an agent sent it, and does not mean someone is on the work.
   Follow steps 2 and 4 above, but replace the message's sentence about queued messages with the text below.
   For a thread kept off the work list, also replace its last line with “Then stop and do nothing else.”
   If its account is out by now, follow the limit rules instead.
 - **Reports.** While Global CEO is stopped and may not be continued, send it nothing, because any message would restart it, and reply visibly in your own thread.
 
 ```text
-First answer the owner's unanswered messages, once each. If one is still in your `t3_queue`, use `promote_to_steer` into this run and never copy or cancel it. Then read the queue again, and if it is still there, leave it and tell the owner to press Resume. Never answer an open question for the owner.
+First answer the owner's unanswered messages, once each, then handle other queued messages once. If one is still in your `t3_queue`, use `promote_to_steer` into this run and never copy or cancel it. Then read the queue again, and if it is still there, leave it and tell the owner to press Resume. Never answer an open question for the owner.
 ```
 
 ### Finished and reported
@@ -125,7 +168,7 @@ A message or child result reopens a settled thread.
 If the last message is not the report, read one earlier.
 
 In the same step, once the result is delivered and its pull request merged or rejected, the manager removes its own finished work copies.
-Take its own threads' and workers' worktree paths, and the paths of every running or waiting thread, from `t3_thread_list`.
+Take the path of its own threads and workers, and of every running or waiting thread, from `worktreePath` in `t3_thread_read`, because `t3_thread_list` does not return it.
 Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
 It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit at its head, in its history and in its own refs is on a live GitHub ref, no chat or program works in it or holds a file open there, and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
 Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, while anything not on GitHub keeps the copy.
