@@ -687,12 +687,16 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         for path in before.keys() - changed:
             # Atomic replacement can change the parent directory timestamps.
             if path in (self.shared, self.claude, self.shared / "goblins"):
-                # Directory link counts may include newly added entries.
+                # Link counts include every added entry on macOS, only folders on Linux.
                 device, inode, links, mode = before[path][:-2]
-                additions = sum(item.parent == path for item in added)
+                entries = [item for item in added if item.parent == path]
+                folders = [item for item in entries if item.is_dir()]
                 self.assertIn(
                     installed[path][:-2],
-                    {before[path][:-2], (device, inode, links + additions, mode)},
+                    {
+                        (device, inode, links + len(additions), mode)
+                        for additions in ((), entries, folders)
+                    },
                     path,
                 )
             elif path == self.home:
