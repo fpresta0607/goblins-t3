@@ -1,6 +1,7 @@
 """Read account limits, finished work copies, session sizes and changed skills.
 
-Keeps the private record of work that waits only for an account's usage. Never sends anything. Removes finished work copies only when the owner said yes.
+Keeps the private record of work that waits only for an account's usage and of a
+pause. Never sends anything. Removes finished work copies only when the owner said yes.
 Lists changed skills and never updates them.
 """
 
@@ -60,6 +61,7 @@ ACCOUNT_KEYS = {"instance", "model", "options"}
 ENTRY_KEYS = ACCOUNT_KEYS | {"last_resort", "driver", "home"}
 CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
 WAIT_KEYS = {"id", "thread", "machine", "entry", "work", "recorded_at", "told_at"}
+PAUSE_KEYS = {"paused_at", "schedules", "threads"}
 # Inherited settings could point the CLI at another instance's account.
 SIGN_IN_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
 CLAUDE_FAMILIES = {"opus", "sonnet", "haiku", "fable"}
@@ -575,13 +577,18 @@ def _load(path, name="The approved list"):
 
 def _check_waits(saved):
     broken = FallbackError("The waits record is damaged, so repair it by hand")
-    if not isinstance(saved, dict) or saved.keys() != {"waits", "short"}:
+    if not isinstance(saved, dict) or saved.keys() != {"waits", "short", "pause"}:
         raise broken
     if not isinstance(saved["waits"], list) or not isinstance(saved["short"], dict):
         raise broken
     for wait in saved["waits"]:
         if not isinstance(wait, dict) or wait.keys() != WAIT_KEYS:
             raise broken
+    pause = saved["pause"]
+    if pause is not None and (
+        not isinstance(pause, dict) or pause.keys() != PAUSE_KEYS
+    ):
+        raise broken
 
 
 @contextmanager
@@ -611,7 +618,7 @@ def _waits(record):
     path = Path(record).expanduser()
     try:
         with _locked(path):
-            saved = {"waits": [], "short": {}}
+            saved = {"waits": [], "short": {}, "pause": None}
             if path.exists():
                 saved = _load(path, "The waits record")
                 _check_waits(saved)
@@ -663,11 +670,15 @@ def add_wait(record: str, options: list[str], now: datetime) -> dict:
 
 def ready(record: str, approved: dict, now: datetime) -> dict:
     """Name untold waits and accounts that have room again. Marks nothing as told."""
+    held = {"waits": [], "accounts": [], "unlisted": [], "limits": {}}
     # Check the record first and leave it free while the providers answer.
-    with _waits(record):
-        pass
+    with _waits(record) as saved:
+        if saved["pause"]:
+            return {"pause": saved["pause"], **held}
     limits = read_limits(approved, now)
     with _waits(record) as saved:
+        if saved["pause"]:
+            return {"pause": saved["pause"], **held}
         # An account stays short through unknown readings until its return is told.
         short = {name: key for name, key in saved["short"].items() if name in limits}
         for name, reading in limits.items():
@@ -677,6 +688,7 @@ def ready(record: str, approved: dict, now: datetime) -> dict:
         room = {name for name in limits if limits[name]["status"] == "available"}
         untold = [wait for wait in saved["waits"] if not wait["told_at"]]
         return {
+            "pause": None,
             "waits": [wait for wait in untold if wait["entry"] in room],
             "accounts": [
                 {"id": key, "entry": name}
@@ -710,6 +722,49 @@ def clear_wait(record: str, key: str) -> dict:
         found = len(kept) < len(saved["waits"])
         saved["waits"] = kept
         return {"id": key, "found": found}
+
+
+def pause(record: str, options: list[str], now: datetime) -> dict:
+    """Record what a pause stops. A repeat keeps it and adds only what is missing."""
+    items = _items(options, ("--schedule", "--thread"), ("--work", "--machine"))
+    if any(("thread" in item) != ("work" in item) for item in items):
+        raise FallbackError(USAGE)
+    with _waits(record) as saved:
+        current = saved["pause"]
+        is_new = current is None
+        if is_new:
+            current = {"paused_at": now.isoformat(), "schedules": [], "threads": []}
+            saved["pause"] = current
+        before = json.dumps(current)
+        for item in items:
+            kind = "thread" if "thread" in item else "schedule"
+            known = current[f"{kind}s"]
+            if any(
+                other[kind] == item[kind] and other["machine"] == item["machine"]
+                for other in known
+            ):
+                continue
+            if kind == "thread":
+                item.update(pause_id=str(uuid4()), resume_id=str(uuid4()))
+            known.append(item)
+        return {
+            "changed": is_new or json.dumps(current) != before,
+            "pause": current,
+        }
+
+
+def paused(record: str) -> dict:
+    """Show the current pause without changing it."""
+    with _waits(record) as saved:
+        return {"pause": saved["pause"]}
+
+
+def resume(record: str) -> dict:
+    """End the pause, once everything it recorded runs again."""
+    with _waits(record) as saved:
+        is_paused = saved["pause"] is not None
+        saved["pause"] = None
+        return {"changed": is_paused, "pause": None}
 
 
 def _is_opted_in(record, choice):
@@ -2097,6 +2152,8 @@ USAGE = (
     " | sizes [--hours HOURS] FOLDER..."
     " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
+    " | pause RECORD [--schedule ID [--machine ID]]..."
+    " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
 )
 
 
@@ -2121,6 +2178,15 @@ def main(arguments: list[str]) -> None:
             case ["clear", record, key]:
                 stopped = "Wait stopped"
                 result = clear_wait(record, key)
+            case ["pause", record, *options] if len(options) % 2 == 0:
+                stopped = "Pause stopped"
+                result = pause(record, options, now)
+            case ["paused", record]:
+                stopped = "Pause check stopped"
+                result = paused(record)
+            case ["resume", record]:
+                stopped = "Resume stopped"
+                result = resume(record)
             case ["leftovers", record, repo, *options] if len(options) % 2 == 0:
                 pairs = list(zip(options[::2], options[1::2]))
                 if any(flag not in ("--copy", "--busy") for flag, _ in pairs):

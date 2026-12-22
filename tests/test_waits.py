@@ -189,8 +189,8 @@ class WaitTests(RecordCase):
             b'{"waits": [',
             b"[]",
             b'{"waits": []}',
-            b'{"waits": {}, "short": {}}',
-            b'{"waits": [{"id": "one"}], "short": {}}',
+            b'{"waits": {}, "short": {}, "pause": null}',
+            b'{"waits": [{"id": "one"}], "short": {}, "pause": null}',
         ):
             self.record.write_bytes(content)
             for command in (
