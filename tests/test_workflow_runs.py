@@ -164,7 +164,6 @@ class WorkflowRunTests(unittest.TestCase):
         for kind, question, is_reported in (
             ("wait", False, True),
             ("ask", False, True),
-            ("ask", True, False),
             # T3 also calls a run waiting while an agent works or a timer runs.
             ("agent", False, False),
             ("sleep", False, False),
@@ -186,6 +185,27 @@ class WorkflowRunTests(unittest.TestCase):
                 self.assertEqual(
                     [why for item in found for why in item["why"]], expected
                 )
+
+    def test_an_open_question_is_reported_as_a_question_without_its_text(self):
+        question = {"runId": "one", "name": "approve", "question": "Private question"}
+        for status in ("waiting", "running"):
+            with self.subTest(status=status):
+                folder = self.base / f"home-{status}"
+                self.install(
+                    folder / "bin",
+                    runs=[run("one", status), run("two", "running")],
+                    steps={"one": [step("approve", "ask"), step("build", "agent")]},
+                    questions=[question],
+                )
+                os.environ["T3CODE_HOME"] = str(folder)
+
+                result = fallback.workflow_runs()
+
+                self.assertEqual(
+                    [(item["run"], item["why"]) for item in result["attention"]],
+                    [("one", ["open question"])],
+                )
+                self.assertNotIn("Private", json.dumps(result))
 
     def test_waiting_for_an_open_child_run_is_left_to_the_child(self):
         parent = run("parent", "waiting")
@@ -212,9 +232,29 @@ class WorkflowRunTests(unittest.TestCase):
             r"\AWorkflow check stopped: T3 could not read its workflow runs\n\Z",
         )
 
-    def test_a_run_id_that_is_no_plain_word_is_never_passed_on(self):
-        with self.assertRaisesRegex(fallback.FallbackError, "unexpected answer"):
-            self.attention(runs=[run("one & calc", "paused")])
+    def test_an_odd_run_id_is_named_but_never_passed_on_and_hides_no_other_run(self):
+        odd = ("one & calc", "--help", "a" * 200, 7, None)
+        result = self.attention(
+            runs=[*(run(key, "paused") for key in odd), run("two", "paused")]
+        )
+
+        *unread, last = result["attention"]
+        self.assertEqual(result["open_runs"], 6)
+        self.assertEqual((last["run"], last["why"]), ("two", ["paused"]))
+        self.assertEqual(
+            unread,
+            [{"run": None, "why": ["unreadable run ID, so it was not checked"]}] * 5,
+        )
+
+    def test_no_home_folder_stops_with_one_line(self):
+        gone = RuntimeError("Could not determine home directory.")
+        with (
+            mock.patch.object(Path, "home", side_effect=gone),
+            self.assertRaisesRegex(
+                SystemExit, r"\AWorkflow check stopped: Could not determine home"
+            ),
+        ):
+            fallback.main(["runs"])
 
     def test_the_rules_run_the_helper_and_report_a_skipped_check(self):
         text = (ROOT / "goblins/schedules.md").read_text(encoding="utf-8")

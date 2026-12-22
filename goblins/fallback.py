@@ -116,7 +116,16 @@ WATCHED_TOOLS = (
         "kunchenguid/chrome-devtools-axi",
     ),
 )
-VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)([-+][\w.+-]+)?", re.ASCII)
+VERSION = re.compile(r"\d{1,9}(?:\.\d{1,9}){2}", re.ASCII)
+# An installed version may also be a preview or own build, such as 1.2.0-beta.3.
+INSTALLED_VERSION = re.compile(
+    VERSION.pattern + r"(?:-[a-z]{1,20}(?:\.\d{1,9}){0,3})?", re.ASCII
+)
+UNCLEAR_VERSION = "only plain x.y.z versions are compared"
+# Repositories, branches and folders from a marketplace, so no sentence fits in.
+PLAIN_PATH = re.compile(r"(?=.{1,200}\Z)\w[\w.-]*(?:/\w[\w.-]*)*", re.ASCII)
+PLUGIN_NAME = re.compile(r"\w[\w.-]{0,99}@\w[\w.-]{0,99}", re.ASCII)
+RUN_ID = re.compile(r"\w[\w-]{0,99}", re.ASCII)
 WEB_TIMEOUT = 15
 WINDOWS_DEVICES = {
     "AUX",
@@ -598,6 +607,14 @@ def read_limits(approved: dict, now: datetime) -> dict:
     return readings
 
 
+def _moves(approved):
+    """When work may move and which projects never do, for whoever moves it."""
+    return {
+        "move": approved.get("move", "empty"),
+        "never_move_to": approved.get("never_move_to", {}),
+    }
+
+
 def _load(path, name="The approved list"):
     try:
         # Windows editors may save a byte order mark.
@@ -612,6 +629,9 @@ def _load(path, name="The approved list"):
         raise FallbackError(
             f"{name} is not valid JSON at line {error.lineno}"
         ) from None
+    except (RecursionError, ValueError):
+        # Endless nesting or a number too long to read.
+        raise FallbackError(f"{name} is not valid JSON") from None
 
 
 def _check_waits(saved):
@@ -748,10 +768,7 @@ def ready(record: str, approved_list: str, now: datetime) -> dict:
             ],
             "unlisted": [wait for wait in untold if wait["entry"] not in limits],
             "limits": limits,
-            "moves": {
-                "move": approved.get("move", "empty"),
-                "never_move_to": approved.get("never_move_to", {}),
-            },
+            "moves": _moves(approved),
         }
 
 
@@ -884,8 +901,8 @@ def _workflow(command, *arguments):
 
 def _run_attention(command, run, asked, children):
     """Why an open run needs a look, without its title, details or results."""
-    if not re.fullmatch(r"[\w-]+", run["runId"]):
-        raise ValueError
+    if not _plain(run["runId"], RUN_ID):
+        return {"run": None, "why": ["unreadable run ID, so it was not checked"]}
     steps = _workflow(command, "show", run["runId"])["steps"]
     failed = [step["name"] for step in steps if step["status"] == "failed"]
     # A run also counts as waiting while an agent, timer, queue or child run goes on.
@@ -900,6 +917,7 @@ def _run_attention(command, run, asked, children):
     is_stuck = run["status"] == "waiting" and run["runId"] not in asked and not goes_on
     why = ["paused"] * (run["status"] == "paused")
     why += ["failed step"] * bool(failed)
+    why += ["open question"] * (run["runId"] in asked)
     why += ["waiting without a question"] * is_stuck
     subject = run.get("subject") or {}
     return why and {
@@ -2337,23 +2355,20 @@ def _read_web(url, down):
             down[host] = reason
     except (OSError, http.client.HTTPException):
         reason = down[host] = f"{host} could not be reached"
-    except ValueError:
+    except (RecursionError, ValueError):
         reason = f"{host} gave an unexpected answer"
     raise FallbackError(reason)
 
 
-def _version(value):
-    """The value if it is a plain version number, so no other text gets further."""
-    return value if isinstance(value, str) and VERSION.fullmatch(value) else None
+def _plain(value, pattern=VERSION):
+    """The value if it has exactly this plain shape, so no other text gets further."""
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
 
 
 def _is_newer(version, than):
-    def order(text):
-        major, minor, patch, extra = VERSION.fullmatch(text).groups()
-        # A preview such as 1.2.0-beta comes before 1.2.0.
-        return int(major), int(minor), int(patch), not (extra or "").startswith("-")
-
-    return order(version) > order(than)
+    return [int(part) for part in version.split(".")] > [
+        int(part) for part in than.split(".")
+    ]
 
 
 def _npm_folder(launcher, package):
@@ -2384,11 +2399,13 @@ def _installed_tool(command, package, npm_root):
         saved = _load(folder / "package.json", f"The {command} package file")
         return (
             "npm global",
-            _version(saved.get("version")),
+            _plain(saved.get("version"), INSTALLED_VERSION),
             f"npm install -g {package}@",
         )
-    printed = VERSION.search(_output([launcher, "--version"]) or "")
-    version = printed and printed[0]
+    output = _output([launcher, "--version"]) or ""
+    # Read the whole word, so 1.2.0-beta never passes as 1.2.0.
+    printed = re.search(r"(?<![\w.])v?(\d+\.\d+\.\d+\S*)", output, re.ASCII)
+    version = printed and _plain(printed[1], INSTALLED_VERSION)
     if command == "t3":
         return "T3's own command", version, None
     own = Path.home() / ".local"
@@ -2406,23 +2423,25 @@ def _check_tool(row, command, package, npm_root, down):
     """Fill in one tool. Only fixed text and plain version numbers form a command."""
     row["how"], installed, install = _installed_tool(command, package, npm_root)
     row["installed"] = installed
-    if not installed:
-        raise FallbackError("its installed version could not be read")
     address = "https://registry.npmjs.org/" + package.replace("/", "%2f")
-    newest = _version((_read_web(f"{address}/latest", down) or {}).get("version"))
+    newest = _plain((_read_web(f"{address}/latest", down) or {}).get("version"))
     row["newest"] = newest
-    if not newest:
-        raise FallbackError("npm gave no version number")
-    if installed == newest:
-        if row["how"] == "could not tell":
-            raise FallbackError("same version number, but from an unknown install")
-        row["state"] = "current"
-        return
-    if row["how"] == "npm global" and not _read_web(f"{address}/{installed}", down):
+    if (
+        row["how"] == "npm global"
+        and installed not in (None, newest)
+        and not _read_web(f"{address}/{installed}", down)
+    ):
         row.update(
             state="own build",
             note="npm does not have this version, so an update would replace it for good",
         )
+        return
+    if not newest or not _plain(installed):
+        raise FallbackError(UNCLEAR_VERSION)
+    if installed == newest:
+        if row["how"] == "could not tell":
+            raise FallbackError("same version number, but from an unknown install")
+        row["state"] = "current"
         return
     if not _is_newer(newest, installed):
         row["state"] = "ahead of the newest release"
@@ -2448,7 +2467,7 @@ def _tools():
         rows.append(row)
         try:
             _check_tool(row, command, package, npm_root, down)
-        except FallbackError as error:
+        except (FallbackError, RuntimeError) as error:
             row["note"] = str(error)
         except (AttributeError, OSError):
             row["note"] = "its files or newest version could not be read"
@@ -2464,11 +2483,8 @@ def _plugin_source(source, market):
         repository = _github_source(source)
         ref = source.get("sha") or source.get("ref") or "HEAD"
         folder = source.get("path", "").removeprefix("./").strip("/")
-    if (
-        not repository
-        or not _is_safe_name(ref)
-        or not (folder == "" or _is_safe_name(folder))
-    ):
+    names = [repository, ref, *filter(None, [folder])]
+    if not all(_plain(name, PLAIN_PATH) for name in names):
         raise FallbackError("its source is not a plain GitHub repository")
     return repository, ref, folder
 
@@ -2490,7 +2506,12 @@ def _check_plugin(row, name, saved_market, down):
         f"{raw}/{'/'.join(market)}/.claude-plugin/marketplace.json", down
     )
     offer = next(
-        (offer for offer in (listed or {})["plugins"] if offer["name"] == name), None
+        (
+            offer
+            for offer in (listed or {})["plugins"]
+            if isinstance(offer, dict) and offer.get("name") == name
+        ),
+        None,
     )
     if not offer:
         raise FallbackError("its marketplace no longer offers it")
@@ -2511,25 +2532,26 @@ def _check_plugin(row, name, saved_market, down):
         ".claude-plugin/plugin.json",
     ]
     manifest = _read_web("/".join(parts), down) or {}
-    newest = _version(manifest.get("version") or offer.get("version"))
+    newest = _plain(manifest.get("version") or offer.get("version"))
     row["newest"] = newest
-    if not newest or not row["installed"]:
-        if row["commit"] != ref:
-            raise FallbackError("it has no version number to compare")
-        row["state"] = "current"
-        return
+    if not newest or not _plain(row["installed"]):
+        raise FallbackError(UNCLEAR_VERSION)
     if _is_newer(newest, row["installed"]):
         row["state"] = "newer"
         row["note"] = "no command restores an older plugin version"
         return
+    if newest != row["installed"]:
+        row["state"] = "ahead of the newest release"
+        return
     if is_external and not folder:
         # The maker may have released more than the marketplace offers so far.
-        latest = _redirect(f"{page}/releases/latest")
-        if not latest:
+        latest = _redirect(f"{page}/releases/latest") or ""
+        released = _plain(latest.partition("/releases/tag/")[2].removeprefix("v"))
+        # GitHub leads to the plain list when there was never a release.
+        if not released and latest != f"{page}/releases":
             raise FallbackError("its releases could not be read")
-        released = VERSION.search(latest.partition("/releases/tag/")[2])
-        if released and _is_newer(released[0], newest):
-            row["released"] = released[0]
+        if released and _is_newer(released, newest):
+            row["released"] = released
             row["state"] = "released, but not offered here yet"
             return
     row["state"] = "current"
@@ -2547,16 +2569,22 @@ def _plugins():
     for key, entries in installed["plugins"].items():
         name, _, market = key.rpartition("@")
         for version, commit in dict.fromkeys(
-            (entry.get("version"), entry.get("gitCommitSha")) for entry in entries
+            (
+                _plain(entry.get("version"), INSTALLED_VERSION),
+                _plain(entry.get("gitCommitSha"), FULL_ID),
+            )
+            for entry in entries
         ):
             row = {
-                "name": key,
+                "name": _plain(key, PLUGIN_NAME),
                 "state": "could not tell",
-                "installed": _version(version),
+                "installed": version,
                 "commit": commit,
             }
             rows.append(row)
             try:
+                if not row["name"]:
+                    raise FallbackError("its name is not a plain plugin name")
                 _check_plugin(row, name, markets[market], down)
             except FallbackError as error:
                 row["note"] = str(error)
@@ -2579,10 +2607,17 @@ def check_updates(record: str, roots: list[str]) -> dict:
     for part, look in looks.items():
         try:
             result[part] = look.result()
-        except FallbackError as error:
+        except (FallbackError, RuntimeError) as error:
             result[part] = []
             result["problems"].append(f"{part} could not be read: {error}")
-        except (AttributeError, KeyError, OSError, TypeError):
+        except (
+            AttributeError,
+            LookupError,
+            OSError,
+            TypeError,
+            ValueError,
+            subprocess.SubprocessError,
+        ):
             result[part] = []
             result["problems"].append(f"{part} could not be read")
     return result
@@ -2612,7 +2647,9 @@ def main(arguments: list[str]) -> None:
         match arguments:
             case ["limits", path]:
                 stopped = "Limit check stopped"
-                result = read_limits(_load(path), now)
+                approved = _load(path)
+                limits = read_limits(approved, now)
+                result = {"limits": limits, "moves": _moves(approved)}
             case ["wait", record, *options] if len(options) % 2 == 0:
                 stopped = "Wait stopped"
                 result = add_wait(record, options, now)
@@ -2670,7 +2707,8 @@ def main(arguments: list[str]) -> None:
                 result = check_updates(record, roots)
             case _:
                 raise FallbackError(USAGE)
-    except FallbackError as error:
+    except (FallbackError, RuntimeError) as error:
+        # Python raises RuntimeError without a home folder.
         sys.exit(f"{stopped}: {error}")
     print(json.dumps(result, indent=2))
     if result.get("same") is False:
