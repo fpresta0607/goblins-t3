@@ -200,6 +200,23 @@ class WaitTests(RecordCase):
         saved = json.loads(self.record.read_text(encoding="utf-8"))
         self.assertEqual(len(saved["waits"]), 2)
 
+    def test_open_waits_of_one_thread_are_listed_without_changing_the_record(self):
+        def listed(thread):
+            return self.run_command("waits", self.record, "--thread", thread)["waits"]
+
+        self.assertEqual(listed("lead-store"), [])
+        self.assertFalse(self.record.exists())
+        first = self.wait()
+        self.wait("lead-pay")
+        self.told(first["id"])
+        before = self.record.read_bytes()
+
+        # A wait stays open until it is picked up, also after it was told.
+        self.assertEqual([wait["id"] for wait in listed("lead-store")], [first["id"]])
+        self.assertEqual(self.record.read_bytes(), before)
+        self.run_command("clear", self.record, first["id"])
+        self.assertEqual(listed("lead-store"), [])
+
     def test_cleared_wait_is_gone_and_a_repeat_says_so(self):
         parked = self.wait()
         self.assertTrue(self.run_command("clear", self.record, parked["id"])["found"])
@@ -244,6 +261,8 @@ class WaitTests(RecordCase):
             ["wait", self.record, "--thread", "a", "--entry", "b", "--work"],
             ["wait", self.record, "--thread", "a", "--entry", "b", "--plan", "c"],
             ["ready", self.record],
+            ["waits", self.record],
+            ["waits", self.record, "--entry", "a"],
         ):
             with (
                 self.subTest(arguments=arguments),
@@ -294,6 +313,8 @@ class WaitRuleTests(unittest.TestCase):
             r"records it in the same step as writing it on the project's list",
             r"fallback\.py\" wait ~/\.goblins-waits\.json --thread .*--entry .*--work",
             r"--machine <environment ID>",
+            r"fallback\.py waits ~/\.goblins-waits\.json --thread <ID>",
+            r"Record each item once.*again only when it was picked up and stopped again",
             r"never an unknown reading",
             r"First look whether it was sent.*`messages` view or the thread's queue",
             r"never the ID in the thread's own commands or replies",

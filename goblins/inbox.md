@@ -209,7 +209,10 @@ Apply the first matching row.
    Leave the owner's other schedules alone, and never list one that is already off.
    Leave out work that was already on hold, waiting for the owner or [for usage](fallback.md#waiting-only-for-usage).
 2. **Record.** Before changing anything run the command below with those schedules and the manager and direct task threads, whose workers belong to them.
-   Put any agent message still in a thread's queue into its `--work`.
+   Put any agent message still in a thread's queue into its `--work` too.
+   Describe work in one plain sentence without quotes or backticks, never pasted.
+   On a repeat, first run `fallback.py paused ~/.goblins-waits.json`.
+   Keep the text of work already there unless its thread runs again after its hold, because only new text gives that thread new IDs and a new hold.
    Add `--machine <environment ID>` after an item on a linked machine.
 3. **Switch off.** Use `schedule_task` with each recorded `scheduledTaskId` and `enabled: false`, then read it back.
 4. **Stop.** The pause is the owner's permission to interrupt.

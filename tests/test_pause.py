@@ -49,7 +49,8 @@ class PauseRecordTests(RecordCase):
             [("checker", None), ("briefing", None), ("server-check", "server")],
         )
         self.assertEqual(
-            {item["thread"]: item["work"] for item in saved["threads"]}, WORK
+            {item["thread"]: item["work"] for item in saved["threads"]},
+            {thread: [work] for thread, work in WORK.items()},
         )
         self.assertRegex(saved["paused_at"], r"^\d{4}-\d\d-\d\dT.*\+00:00$")
         keys = [item[key] for item in saved["threads"] for key in item if "_id" in key]
@@ -82,6 +83,16 @@ class PauseRecordTests(RecordCase):
         self.assertEqual(held["waits"], [])
         self.assertIsNotNone(held["pause"])
 
+    def test_pause_shows_even_when_the_approved_list_is_missing_or_broken(self):
+        self.pause()
+        self.approved.write_text("{", encoding="utf-8")
+        self.assertEqual(self.ready()["pause"], self.paused())
+        self.approved.unlink()
+        self.assertEqual(self.ready()["pause"], self.paused())
+        self.resume()
+        with self.assertRaisesRegex(SystemExit, "approved list is missing"):
+            self.ready()
+
     def test_repeated_pause_and_resume_change_nothing_and_say_so(self):
         self.assertFalse(self.resume()["changed"])
         first = self.pause()
@@ -98,7 +109,7 @@ class PauseRecordTests(RecordCase):
         first = self.pause(schedules=["checker"], work={"lead-store": "Filters"})
         repeat = self.pause(
             schedules=["checker", "briefing"],
-            work={"lead-store": "Reworded", "task-import": "Import fix"},
+            work={"lead-store": "Filters", "task-import": "Import fix"},
         )
         self.assertTrue(repeat["changed"])
         self.assertEqual(repeat["pause"]["threads"][0], first["pause"]["threads"][0])
@@ -108,6 +119,21 @@ class PauseRecordTests(RecordCase):
             [item["schedule"] for item in repeat["pause"]["schedules"]],
             ["checker", "briefing"],
         )
+
+    def test_new_work_of_a_paused_thread_is_added_and_gets_a_new_hold(self):
+        first = self.pause(work={"lead-store": "Filters", "task-import": "Import fix"})
+        repeat = self.pause(schedules=[], work={"lead-store": "Login typo"})
+        self.assertTrue(repeat["changed"])
+        before, other = first["pause"]["threads"]
+        after, unchanged = repeat["pause"]["threads"]
+        self.assertEqual(after["work"], ["Filters", "Login typo"])
+        for key in ("pause_id", "resume_id"):
+            self.assertNotEqual(after[key], before[key])
+        self.assertEqual(unchanged, other)
+        for known in ("Filters", "Login typo"):
+            again = self.pause(schedules=[], work={"lead-store": known})
+            self.assertFalse(again["changed"])
+            self.assertEqual(again["pause"], repeat["pause"])
 
     def test_crash_during_resume_keeps_the_record_and_the_same_message_ids(self):
         self.pause()
@@ -200,6 +226,8 @@ class PauseRuleTests(unittest.TestCase):
             r"never list one that is already off",
             r"owner's other schedules alone",
             r"on hold, waiting for the owner or \[for usage\]",
+            r"one plain sentence without quotes or backticks, never pasted",
+            r"repeat.*`fallback\.py paused.*Keep the text of work already there unless",
             r"`scheduledTaskId` and `enabled: false`.*read it back",
             r"`t3_thread_interrupt` with `stop: true`",
             r"Never cancel the owner's",

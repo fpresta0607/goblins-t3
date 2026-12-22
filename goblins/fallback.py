@@ -672,14 +672,25 @@ def add_wait(record: str, options: list[str], now: datetime) -> dict:
         return wait
 
 
-def ready(record: str, approved: dict, now: datetime) -> dict:
+def open_waits(record: str, options: list[str]) -> dict:
+    """List one thread's waits, told or not, until they are cleared."""
+    items = _items(options, ("--thread",), ())
+    if len(items) != 1:
+        raise FallbackError(USAGE)
+    with _waits(record) as saved:
+        thread = items[0]["thread"]
+        return {"waits": [wait for wait in saved["waits"] if wait["thread"] == thread]}
+
+
+def ready(record: str, approved_list: str, now: datetime) -> dict:
     """Name untold waits and accounts that have room again. Marks nothing as told."""
     held = {"waits": [], "accounts": [], "unlisted": [], "limits": {}}
-    # Check the record first and leave it free while the providers answer.
+    # A pause shows even without a readable list, and the record stays free
+    # while the providers answer.
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
-    limits = read_limits(approved, now)
+    limits = read_limits(_load(approved_list), now)
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
@@ -729,7 +740,7 @@ def clear_wait(record: str, key: str) -> dict:
 
 
 def pause(record: str, options: list[str], now: datetime) -> dict:
-    """Record what a pause stops. A repeat keeps it and adds only what is missing."""
+    """Record what a pause stops. A repeat adds only what is missing."""
     items = _items(options, ("--schedule", "--thread"), ("--work", "--machine"))
     if any(("thread" in item) != ("work" in item) for item in items):
         raise FallbackError(USAGE)
@@ -742,15 +753,21 @@ def pause(record: str, options: list[str], now: datetime) -> dict:
         before = json.dumps(current)
         for item in items:
             kind = "thread" if "thread" in item else "schedule"
-            known = current[f"{kind}s"]
-            if any(
-                other[kind] == item[kind] and other["machine"] == item["machine"]
-                for other in known
-            ):
-                continue
-            if kind == "thread":
-                item.update(pause_id=str(uuid4()), resume_id=str(uuid4()))
-            known.append(item)
+            saved_item = next(
+                (
+                    other
+                    for other in current[f"{kind}s"]
+                    if other[kind] == item[kind] and other["machine"] == item["machine"]
+                ),
+                None,
+            )
+            if saved_item is None:
+                saved_item = {**item, "work": []} if kind == "thread" else item
+                current[f"{kind}s"].append(saved_item)
+            if kind == "thread" and item["work"] not in saved_item["work"]:
+                saved_item["work"].append(item["work"])
+                # New work means the thread ran again, so it needs a new hold.
+                saved_item.update(pause_id=str(uuid4()), resume_id=str(uuid4()))
         return {
             "changed": is_new or json.dumps(current) != before,
             "pause": current,
@@ -2161,6 +2178,7 @@ USAGE = (
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
     " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
+    " | waits RECORD --thread ID"
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
     " | pause RECORD [--schedule ID [--machine ID]]..."
     " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
@@ -2179,9 +2197,12 @@ def main(arguments: list[str]) -> None:
             case ["wait", record, *options] if len(options) % 2 == 0:
                 stopped = "Wait stopped"
                 result = add_wait(record, options, now)
+            case ["waits", record, *options] if len(options) % 2 == 0:
+                stopped = "Wait check stopped"
+                result = open_waits(record, options)
             case ["ready", record, path]:
                 stopped = "Wait check stopped"
-                result = ready(record, _load(path), now)
+                result = ready(record, path, now)
             case ["told", record, key]:
                 stopped = "Wait stopped"
                 result = mark_told(record, key, now)

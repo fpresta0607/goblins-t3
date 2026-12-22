@@ -98,13 +98,14 @@ Look at your own stopped workers, then finish only unfinished work.
 A list entry alone wakes nobody, so whoever parks work that waits only for an account's usage records it in the same step as writing it on the project's list:
 
 ```text
-python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <manager or task thread that owns it> --entry <instance> --work "<what continues>"
+python -B "<installed skill>/fallback.py" wait ~/.goblins-waits.json --thread <manager or task thread that owns it> --entry <instance> --work "<what continues, in one plain sentence without quotes or backticks>"
 ```
 
 - Work that also waits for the owner, a date or another project gets no record until only usage is left.
 - The record lives on Global CEO's machine and only `fallback.py` writes it.
   For a thread on a linked machine add `--machine <environment ID>`, and a manager there asks Global CEO to record it.
-- The same wait is kept once and prints the same ID.
+- Before recording, see the thread's open waits with `fallback.py waits ~/.goblins-waits.json --thread <ID>`.
+  Record each item once, and record it again only when it was picked up and stopped again.
 - **Which.** `ready` names under `waits` what has room again and nobody was told, under `accounts` each account that was low or out at an earlier look and has room now, and under `unlisted` waits for an account missing from the list, which you report once.
   Only **Room** as defined above releases, early or days late, never an unknown reading.
 - **Tell.** First look whether it was sent: only a received message with a line that starts with `Wait <ID>:`, `Back <ID>:`, `Pause <ID>:` or `Resume <ID>:` counts, in its `messages` view or the thread's queue, never the ID in the thread's own commands or replies.
