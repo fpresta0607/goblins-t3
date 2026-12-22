@@ -427,6 +427,9 @@ If access, sign-in, a secret, a one-time code, payment or a native approval is r
 Keep the action at source and give only a safe notice of the blocker, verified destination and verification step through the appropriate reporting route.
 If a link contains a token or private parameters, use the verified source thread and name the original control instead.
 The owner acts in the service or an approved secure prompt.
+A prompt that expires, such as a confirm or approval with a timeout, is never opened or held while the owner is away.
+Withdraw one that is still open if you can, save it as an owner step under **Waiting** and open it fresh after **AFK off**.
+Report a timeout at once, and never read it as a no or a yes.
 Use T3's `request_secret` when a secret must be supplied to an authorized agent operation.
 Never request, relay, print or store a sensitive value in chat, logs, instructions or the repository.
 

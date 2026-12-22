@@ -282,6 +282,7 @@ If you say you plan to leave soon, Global CEO can first offer up to four specifi
 Managers continue approved work and collect new questions without prompting you.
 Replying to a question or asking for an update leaves AFK on and preserves the start time.
 AFK grants no permission to merge, publish, deploy or spend and creates no schedule.
+A prompt that would time out before you see it waits for your return and then opens fresh.
 A computer that is asleep or off runs nothing, including the checker.
 Keep it awake and online while you are away, or keep your private inbox on a machine that stays on.
 

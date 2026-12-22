@@ -855,6 +855,22 @@ class PackageTests(unittest.TestCase):
             check.split("\n## ")[0], r"Global CEO.*status line in `inbox\.md`"
         )
 
+    def test_an_expiring_prompt_never_opens_or_waits_while_the_owner_is_away(self):
+        skill = SKILL.read_text(encoding="utf-8")
+        person = skill.split("## When only a person can act\n")[1]
+        self.assertRegex(
+            person,
+            r"prompt that expires.*timeout, is never opened or held while the owner is"
+            r" away",
+        )
+        self.assertRegex(person, r"owner step.*open it fresh after \*\*AFK off\*\*")
+        self.assertRegex(person, r"Report a timeout at once")
+        away = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        away = away.split("### Away mode\n")[1].split("\n### ")[0]
+        start, back = away.split("#### Explicit return\n")
+        self.assertRegex(start, r"(?s)#### While away.*[Pp]rompt that expires")
+        self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(

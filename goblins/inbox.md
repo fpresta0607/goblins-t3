@@ -153,6 +153,7 @@ While away, suspend all selectors, including `request_user_input_async` and the 
 This overrides every instruction to ask, including during briefings, monitor updates and recovery.
 Continue approved work, reviews, reporting and routing within existing gates.
 Save each question with its recommendation under **Waiting**.
+Never open or hold a prompt that expires, and save it there as an owner step.
 Away mode grants no permission to merge, publish, deploy, spend or contact anyone and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
 Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.
@@ -176,6 +177,7 @@ Summarize first with safe verified links and relevant images in this order.
 Keep all three labels, using “Nothing pending.” only when verified empty and “Not verified.” for unknown status.
 Confirm that AFK is off in the Done line.
 Link source-only approvals under **Needs you** and never include them in the selector.
+Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready for it.
 Then group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
 If none remain, stop after the summary.
