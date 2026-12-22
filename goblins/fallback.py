@@ -60,7 +60,7 @@ PROFILES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
     "codex": ("CODEX_HOME", ".codex"),
 }
-LIST_KEYS = {"approvedOn", "move", "entries", "checker"}
+LIST_KEYS = {"approvedOn", "move", "never_move_to", "entries", "checker"}
 ACCOUNT_KEYS = {"instance", "model", "options"}
 ENTRY_KEYS = ACCOUNT_KEYS | {"last_resort", "driver", "home"}
 CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
@@ -247,8 +247,10 @@ def _check_account(account, keys, required, flag, place):
 def check_list(approved: dict) -> None:
     """Reject a list that does not have the shape described in setup.md."""
     _check_object(approved, LIST_KEYS, "The approved list")
-    if approved.get("move", "empty") not in ("empty", "early"):
-        raise FallbackError("The approved list needs move as 'empty' or 'early'")
+    if approved.get("move", "empty") not in ("empty", "early", "urgent"):
+        raise FallbackError(
+            "The approved list needs move as 'empty', 'early' or 'urgent'"
+        )
     entries = approved.get("entries")
     if not isinstance(entries, list) or not entries:
         raise FallbackError("The approved list needs at least one account in entries")
@@ -276,6 +278,18 @@ def check_list(approved: dict) -> None:
     order = [entry.get("last_resort", False) for entry in entries]
     if order != sorted(order) or order[0]:
         raise FallbackError("Put last-resort entries after the regular ones")
+    drivers = {entry["driver"] for entry in entries}
+    kept_off = approved.get("never_move_to", {})
+    _check_object(kept_off, kept_off, "never_move_to")
+    for driver, projects in kept_off.items():
+        if driver not in drivers:
+            raise FallbackError(f"never_move_to names {driver!r}, which no account uses")
+        if (
+            not isinstance(projects, list)
+            or not projects
+            or not all(isinstance(item, str) and item.strip() for item in projects)
+        ):
+            raise FallbackError(f"never_move_to needs {driver} as a list of project IDs")
 
 
 def _profile(entry):
@@ -690,7 +704,8 @@ def ready(record: str, approved_list: str, now: datetime) -> dict:
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
-    limits = read_limits(_load(approved_list), now)
+    approved = _load(approved_list)
+    limits = read_limits(approved, now)
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
@@ -712,6 +727,10 @@ def ready(record: str, approved_list: str, now: datetime) -> dict:
             ],
             "unlisted": [wait for wait in untold if wait["entry"] not in limits],
             "limits": limits,
+            "moves": {
+                "move": approved.get("move", "empty"),
+                "never_move_to": approved.get("never_move_to", {}),
+            },
         }
 
 

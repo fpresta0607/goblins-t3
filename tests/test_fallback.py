@@ -373,6 +373,13 @@ class LimitTests(unittest.TestCase):
         for other in others:
             self.assertEqual(readings[other["instance"]]["status"], "unknown")
 
+    def test_urgent_only_moves_and_projects_kept_off_a_provider_are_accepted(self):
+        for move in ("empty", "early", "urgent"):
+            for more in ({}, {"never_move_to": {}}, {"never_move_to": {"codex": ["p"]}}):
+                with self.subTest(move=move, more=more):
+                    approved = {"entries": [ALPHA, BRAVO], "move": move, **more}
+                    fallback.check_list(approved)
+
     def test_documented_example_is_accepted(self):
         setup = (ROOT / "goblins/setup.md").read_text("utf-8")
         example = json.loads(setup.split("```json\n")[1].split("```")[0])
@@ -395,6 +402,18 @@ class LimitTests(unittest.TestCase):
             ({"entries": [ALPHA], "mvoe": "early"}, "approved list.*'mvoe'"),
             ({"entries": [ALPHA], "move": "soon"}, "move"),
             ({"entries": [ALPHA], "move": None}, "move"),
+            ({"entries": [ALPHA], "never_move_to": ["p"]}, "never_move_to.*object"),
+            *(
+                ({"entries": [ALPHA, BRAVO], "never_move_to": broken}, message)
+                for broken, message in (
+                    ({"codex": "p"}, "never_move_to.*project IDs"),
+                    ({"codex": []}, "never_move_to.*project IDs"),
+                    ({"codex": ["p", " "]}, "never_move_to.*project IDs"),
+                    ({"codex": [1]}, "never_move_to.*project IDs"),
+                    # A name no account uses would protect nothing.
+                    ({"Codex": ["p"]}, "'Codex'.*no account"),
+                )
+            ),
             ({"entries": [ALPHA, {**BRAVO, "last": True}]}, "Entry 2.*'last'"),
             ({"entries": [without(ALPHA, "instance")]}, "Entry 1.*instance"),
             ({"entries": [without(ALPHA, "model")]}, "Entry 1.*model"),
