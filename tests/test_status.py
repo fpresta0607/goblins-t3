@@ -27,8 +27,8 @@ import github_pulls
 sys.dont_write_bytecode = writes_bytecode
 sys.path.remove(str(SCRIPT.parent))
 
-INBOX = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
-COSTS = INBOX.partition("### Optional GitHub costs")[2].split("\n### ")[0]
+RULES = (PACKAGE / "status.md").read_text(encoding="utf-8")
+COSTS = RULES.partition("### Optional GitHub costs")[2].split("\n### ")[0]
 SCHEDULES = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
 SNAPSHOT = {"snapshot_time": "Dec 15, 2:20 PM"}
 

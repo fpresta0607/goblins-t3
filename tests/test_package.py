@@ -29,7 +29,18 @@ SKILL = PACKAGE / "SKILL.md"
 ROUTING = PACKAGE / "routing.txt"
 REFERENCES = tuple(
     PACKAGE / name
-    for name in ("setup.md", "placement.md", "inbox.md", "fallback.md", "schedules.md")
+    for name in (
+        "setup.md",
+        "placement.md",
+        "inbox.md",
+        "fallback.md",
+        "schedules.md",
+        "away.md",
+        "cleanup.md",
+        "github.md",
+        "recovery.md",
+        "status.md",
+    )
 )
 SHIPPING = PACKAGE / "shipping.md"
 FLOW = PACKAGE / "workflows/goblins-ship.ts"
@@ -120,7 +131,7 @@ def check_links(path, text):
                 raise ValueError("Link outside the package repository")
         targets.add(target)
         if url.fragment:
-            if target not in (OVERVIEW, GUIDE, SKILL, *REFERENCES):
+            if target not in (OVERVIEW, GUIDE, SKILL, SHIPPING, *REFERENCES):
                 raise ValueError("Unexpected anchor target")
             headings = re.findall(
                 r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.MULTILINE
@@ -260,7 +271,7 @@ class PackageTests(unittest.TestCase):
         self.assertLess(len(entry.splitlines()), 500)
         self.assertCountEqual(
             re.findall(r"\]\(([\w-]+\.md)\)", entry),
-            [path.name for path in REFERENCES],
+            [path.name for path in (SHIPPING, *REFERENCES)],
         )
         for path in REFERENCES:
             heading = path.read_text(encoding="utf-8").splitlines()[0]
@@ -311,11 +322,11 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(first_action(section, facts), outcome)
 
     def test_ready_to_push_reviews_the_integrated_diff_before_release_jobs(self):
-        section = read_policy().split("## Verify the candidate")[1].split("\n## ")[0]
+        section = read_policy().split("### Ready to push")[1].split("\n## ")[0]
         self.assertRegex(
             section,
-            r"(?is)ready to push.*integrate.*focused local checks.*leaving full suites"
-            r" to the places above.*one consolidated"
+            r"(?is)integrate.*focused local checks.*leaving full suites"
+            r" to the machines named in the entry skill.*one consolidated"
             r".*independent review.*whole candidate diff.*before push"
             r".*every finding.*blocking.*next version.*verify.*fix",
         )
@@ -623,24 +634,22 @@ class PackageTests(unittest.TestCase):
         workers = skill.split("## Delegate from the owning project thread\n")[1].split(
             "\n## "
         )[0]
+        groups = workers.split("### Thread groups\n")[1].split("\n### ")[0]
         recovery = skill.split("## Provider recovery\n")[1].split("\n## ")[0]
         for token in (
             "projectId",
             "t3_thread_read",
             "generateTitle: false",
-            "Remove from group",
         ):
             self.assertIn(token, mapping)
-        self.assertRegex(mapping, r"inherit.*across projects.*Global CEO")
-        self.assertRegex(
-            mapping, r"(?i)delegated tasks.*workflow steps.*outside groups"
-        )
+        self.assertIn("Remove from group", groups)
+        self.assertRegex(groups, r"inherit.*across projects.*Global CEO")
+        self.assertRegex(groups, r"(?i)delegated tasks.*workflow steps.*outside groups")
         self.assertRegex(workers, r"(?s)parentThreadId.*readOnly.*withhold.*link")
         self.assertIn("Ctrl+K > Open workflows > All runs", workers)
         self.assertRegex(
             recovery, r"(?i)never.*paid credentials.*rerun builds.*approvals"
         )
-        self.assertRegex(recovery, r"(?i)cannot act while idle.*no timer")
 
     def test_manager_routes_all_owner_decisions_but_keeps_controls_at_source(self):
         skill = read_policy()
@@ -867,10 +876,11 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(person, r"owner step.*open it fresh after \*\*AFK off\*\*")
         self.assertRegex(person, r"Report a timeout at once")
-        away = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
-        away = away.split("### Away mode\n")[1].split("\n### ")[0]
-        start, back = away.split("#### Explicit return\n")
-        self.assertRegex(start, r"(?s)#### While away.*[Pp]rompt that expires")
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        away = inbox.split("#### While away\n")[1].split("\n### ")[0]
+        back = (PACKAGE / "away.md").read_text(encoding="utf-8")
+        back = back.split("### Explicit return\n")[1].split("\n### ")[0]
+        self.assertRegex(away, r"[Pp]rompt that expires")
         self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
 
     def test_owner_items_carry_a_check_and_are_checked_before_they_are_shown(self):
@@ -885,8 +895,10 @@ class PackageTests(unittest.TestCase):
             r" source, drop the done ones and mark one that cannot be checked “not"
             r" verified”",
         )
-        shown = inbox.split("1. **Needs you** lists")[1].split("2. **Usage**")[0]
-        back = inbox.split("#### Explicit return\n")[1].split("\n### ")[0]
+        shown = (PACKAGE / "status.md").read_text(encoding="utf-8")
+        shown = shown.split("1. **Needs you** lists")[1].split("2. **Usage**")[0]
+        back = (PACKAGE / "away.md").read_text(encoding="utf-8")
+        back = back.split("### Explicit return\n")[1].split("\n### ")[0]
         briefing = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
         briefing = briefing.split("### Daily release notice")[0]
         for name, text in (("view", shown), ("return", back), ("briefing", briefing)):
@@ -930,8 +942,9 @@ class PackageTests(unittest.TestCase):
     def test_busy_machine_beside_an_idle_allowed_one_is_reported_once(self):
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
         place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
-        self.assertIn("### Busy machine beside an idle one\n", look)
-        section = look.split("### Busy machine beside an idle one\n")[1]
+        steps = (PACKAGE / "recovery.md").read_text(encoding="utf-8")
+        self.assertIn("### Busy machine beside an idle one\n", steps)
+        section = steps.split("### Busy machine beside an idle one\n")[1]
         section = section.split("\n### ")[0]
 
         # Read the published limits instead of repeating them here.
@@ -1038,9 +1051,9 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
 
     def test_environment_that_is_off_is_never_offered_as_idle(self):
-        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        steps = (PACKAGE / "recovery.md").read_text(encoding="utf-8")
         place = (PACKAGE / "placement.md").read_text(encoding="utf-8")
-        section = look.split("### Busy machine beside an idle one\n")[1]
+        section = steps.split("### Busy machine beside an idle one\n")[1]
         section = section.split("\n### ")[0]
         off = "Machine off or unreadable"
         for facts in (
@@ -1073,9 +1086,9 @@ class PackageTests(unittest.TestCase):
 
     def issue_step(self, *facts):
         """Read the published issue table for one project that may have opted in."""
-        skill = SKILL.read_text(encoding="utf-8")
-        self.assertIn("## Keep issues in step\n", skill)
-        section = skill.split("## Keep issues in step\n")[1].split("\n## ")[0]
+        rules = (PACKAGE / "github.md").read_text(encoding="utf-8")
+        self.assertIn("## Keep issues in step\n", rules)
+        section = rules.split("## Keep issues in step\n")[1].split("\n## ")[0]
         return first_action(section, set(facts))
 
     def test_issue_option_off_or_small_chat_job_writes_nothing(self):
@@ -1090,7 +1103,8 @@ class PackageTests(unittest.TestCase):
                     self.issue_step("Option off, no record or small chat job", event),
                     "Skip",
                 )
-        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        section = (PACKAGE / "github.md").read_text(encoding="utf-8")
+        section = section.split("## Keep issues in step\n")[1]
         self.assertRegex(
             section,
             r"\A\nOnly in projects whose owner opted in, listed as `issue_projects` in "
@@ -1122,7 +1136,7 @@ class PackageTests(unittest.TestCase):
         )
 
     def test_partial_pull_request_refers_to_the_issue_without_closing_it(self):
-        section = SKILL.read_text(encoding="utf-8")
+        section = (PACKAGE / "github.md").read_text(encoding="utf-8")
         self.assertEqual(self.issue_step("Pull request finishes only part"), "Refs")
         self.assertEqual(self.issue_step("Pull request finishes the issue"), "Closes")
         self.assertRegex(
@@ -1138,7 +1152,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(self.issue_step("Work stopped but still labelled"), "Clear")
         merged = "Finished by a merge into the repository's default branch"
         self.assertEqual(self.issue_step(merged), "Close")
-        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        section = (PACKAGE / "github.md").read_text(encoding="utf-8")
+        section = section.split("## Keep issues in step\n")[1]
         self.assertRegex(
             section, r"still labelled \| Clear \| Remove only this work's label"
         )
@@ -1170,7 +1185,8 @@ class PackageTests(unittest.TestCase):
         ):
             with self.subTest(event=event):
                 self.assertEqual(self.issue_step(private, event), "Clean")
-        section = SKILL.read_text(encoding="utf-8").split("## Keep issues in step\n")[1]
+        section = (PACKAGE / "github.md").read_text(encoding="utf-8")
+        section = section.split("## Keep issues in step\n")[1]
         self.assertRegex(
             section,
             r"\| Clean \|.*client names and data, account names, secrets.*logs and "
@@ -1193,7 +1209,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             inbox, r"one private list.*project ID, topic and current revision"
         )
-        self.assertRegex(inbox, r"(?i)return.*reconcile.*before grouping.*unresolved")
+        self.assertRegex(skill, r"(?i)return.*reconcile.*before grouping.*unresolved")
         self.assertRegex(inbox, r"(?i)away.*no permission.*service.*polling.*schedule")
         self.assertRegex(route, r"(?i)away.*route.*unrelated.*authorized work")
         for decision in ("Routine manager decision", "Consequential owner decision"):
@@ -1631,9 +1647,7 @@ class PackageTests(unittest.TestCase):
         )
         for gate in ("Owner action required", "Worker dispatch impossible"):
             self.assertRegex(report, rf"{gate}.*Global CEO immediately")
-        self.assertRegex(report, r"PR waiting.*parent.*never.*polling worker")
-        self.assertRegex(report, r"owning parent.*`watch_pull_request`.*ends the turn")
-        self.assertRegex(report, r"without waiting for workers, reviews or checks")
+        self.assertRegex(report, r"PR waiting.*shipping flow or T3's own watch")
         self.assertRegex(report, r"Report each open item.*exactly one status")
         self.assertEqual(
             re.findall(r"^- \*\*(\w+)\*\*", report, re.MULTILINE),
@@ -2045,15 +2059,16 @@ class PackageTests(unittest.TestCase):
             self.assertRegex(
                 policy, r"(?i)destination link.*delivery state.*queued.*ends the turn"
             )
-            self.assertRegex(
-                policy,
-                r"No polling, thread waits.*review or CI unless.*explicitly requests synchronous",
-            )
             self.assertRegex(policy, r"owners report completion and blockers")
+        self.assertRegex(
+            routing,
+            r"No polling, thread waits.*review or CI unless.*explicitly requests synchronous",
+        )
 
     def test_one_look_decides_status_recovery_and_settling_everywhere(self):
         policy = read_policy()
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        steps = (PACKAGE / "recovery.md").read_text(encoding="utf-8")
         stopped = "Stopped by a limit with unfinished work"
         unattended = "Marked Working, unfinished, with nobody on it"
         idle = "Working, idle, or waiting on the owner or a date"
@@ -2106,7 +2121,7 @@ class PackageTests(unittest.TestCase):
             r"report a gap, never a stall or idle",
         ):
             with self.subTest(rule=rule):
-                self.assertRegex(look, rf"(?s){rule}")
+                self.assertRegex(look + steps, rf"(?s){rule}")
         self.assertRegex(look, r"Never use an account outside the list, bought credits")
         self.assertRegex(
             look,
@@ -2119,7 +2134,8 @@ class PackageTests(unittest.TestCase):
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
         table = look.split("Apply the first matching row per thread.\n")[1]
         table = table.split("\n### ")[0]
-        section = look.partition("### Stopped by a service failure\n")[2]
+        steps = (PACKAGE / "recovery.md").read_text(encoding="utf-8")
+        section = steps.partition("### Stopped by a service failure\n")[2]
         section = section.split("\n### ")[0]
         order = re.search(
             r"First a thread with (an unanswered owner message), then (Global CEO), "
@@ -2202,8 +2218,9 @@ class PackageTests(unittest.TestCase):
 
     def test_outage_rule_protects_the_owner_message_and_needs_real_proof(self):
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
-        self.assertIn("### Stopped by a service failure\n", look)
-        section = look.split("### Stopped by a service failure\n")[1]
+        steps = (PACKAGE / "recovery.md").read_text(encoding="utf-8")
+        self.assertIn("### Stopped by a service failure\n", steps)
+        section = steps.split("### Stopped by a service failure\n")[1]
         section = section.split("\n### ")[0]
         for rule in (
             r"checker's own run proves its own provider",
@@ -2282,8 +2299,10 @@ class PackageTests(unittest.TestCase):
 
     def test_old_dropped_thread_answers_the_owner_without_resuming_its_work(self):
         look = (PACKAGE / "fallback.md").read_text("utf-8")
-        limit = look.split("### Stopped by a limit\n")[1].split("\n### ")[0]
-        outage = look.split("### Stopped by a service failure\n")[1].split("\n### ")[0]
+        steps = (PACKAGE / "recovery.md").read_text("utf-8")
+        limit = steps.split("### Stopped by a limit\n")[1].split("\n### ")[0]
+        outage = steps.split("### Stopped by a service failure\n")[1]
+        outage = outage.split("\n### ")[0]
         message = limit.split("```text\n")[1].split("\n```")[0]
         last = message.splitlines()[-1]
         self.assertIn("finish only unfinished work", last)
@@ -2297,9 +2316,9 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(outage, r"account is out by now, follow the limit rules")
 
     def test_only_a_reply_proves_that_a_provider_works_after_its_own_error(self):
-        look = (PACKAGE / "fallback.md").read_text("utf-8")
+        steps = (PACKAGE / "recovery.md").read_text("utf-8")
         self.assertRegex(
-            look,
+            steps,
             r"a run that got a reply or, for a network error only, a fresh limit reading",
         )
 
@@ -2310,8 +2329,9 @@ class PackageTests(unittest.TestCase):
             " setup, and stop local-only work before any other external write.\n",
             entry,
         )
+        rules = (PACKAGE / "github.md").read_text("utf-8")
         clean = next(
-            line for line in entry.splitlines() if line.startswith("| Private detail")
+            line for line in rules.splitlines() if line.startswith("| Private detail")
         )
         for private in (
             "client names",
@@ -2870,6 +2890,9 @@ class ReleaseTests(unittest.TestCase):
                         self.assertIn("morluto", content)
                         self.assertIn("SIQstack", content)
                         continue
+                    if skill == "goblins":
+                        # Kept in the installed folder, outside the file every turn loads.
+                        content = (root / skill / "status.md").read_text(encoding="utf-8")
                     if skill in {"goblins", "afk"}:
                         notice = ROOT / "LICENSE"
                     else:

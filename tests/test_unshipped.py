@@ -505,7 +505,7 @@ class UnshippedPolicyTests(unittest.TestCase):
         return (ROOT / "goblins" / name).read_text(encoding="utf-8")
 
     def test_the_check_names_what_it_writes_and_what_it_cannot_mark(self):
-        built = self.read("fallback.md").split("### Built, not live")[1]
+        built = self.read("cleanup.md").split("### Built, not live")[1]
         built = built.split("\n### ")[0]
         self.assertNotIn("changes nothing", built)
         self.assertRegex(
@@ -523,7 +523,9 @@ class UnshippedPolicyTests(unittest.TestCase):
     def test_reports_releases_waiting_and_briefing_follow_the_rules(self):
         skill = self.read("SKILL.md")
         self.assertRegex(skill, r"“built, not live”.*never “done”")
-        self.assertRegex(skill, r"(?s)Before a release.*chosen, but not in it")
+        self.assertRegex(
+            self.read("github.md"), r"(?s)Before a release.*chosen, but not in it"
+        )
         self.assertRegex(skill, r"(?s)same day.*every day until.*never final")
         schedules = self.read("schedules.md")
         self.assertRegex(
@@ -554,11 +556,20 @@ class UnshippedPolicyTests(unittest.TestCase):
         self.assertRegex(
             skill, r"Never override protections, force-push \(except.*train branch"
         )
-        self.assertRegex(skill, r"Merging, releases and deployments always ask")
+        answer = skill.split("## One merge answer\n")[1].split("\n## ")[0]
+        self.assertRegex(answer, r"`merge`.*`~/\.goblins-ship\.json`.*stored answer")
+        self.assertRegex(answer, r"`\"allowed\"` merges the reviewed commit once its")
+        self.assertRegex(answer, r"Anything else, or no entry, asks for each commit")
+        self.assertRegex(
+            answer,
+            r"Releases, spending, client approval, keys and messages to outsiders "
+            r"always ask, and so does a deployment these settings do not name",
+        )
         self.assertRegex(
             skill, r"setup yes counts as that permission for work branches only"
         )
-        train = skill.split("## Work branches and the merge train")[1].split("\n## ")[0]
+        rules = self.read("github.md")
+        train = rules.split("## Keep a release focused")[0]
         self.assertNotIn("end of the day", train)
         self.assertNotRegex(train, r"(?i)\brebase each")
         for rule in (
@@ -590,9 +601,9 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"tips as they are.*onto the tip of the default branch.*`ceo/train-<date>-<time>`",
             r"never rebase, cherry-pick, copy or squash",
             r"left off.*merges the default branch into its work branch",
-            r"one train pull request, also for a lone rider",
+            r"Only when several reviewed branches must land together.*one merge train",
             r"once.*halve",
-            r"Every landing, each green half included, needs the owner's yes",
+            r"Every landing, each green half included, follows the \[one merge answer\]",
             r"`--match-head-commit`",
             r"default branch is deploying",
             r"hold keeps the train's pull request open",
@@ -632,8 +643,8 @@ class UnshippedPolicyTests(unittest.TestCase):
             r"never force-pushed",
             r"GitHub issue",
             r"merged as they are.*merge commits",
-            r"every landing.*your yes",
-            r"lone",
+            r"every landing.*\[who may merge\]\(#who-may-merge\)",
+            r"Several reviewed branches that must land together",
             r"deploying",
             r"(?s)pushes nothing until they are out.*already pushed.*rotate",
             (
