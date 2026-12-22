@@ -1,5 +1,6 @@
 """Read limits without contacting any provider and check the replay fixtures."""
 
+import errno
 import io
 import json
 import os
@@ -931,7 +932,7 @@ class HandoffPageTests(unittest.TestCase):
             ("longer", b"a" * 10_001, "10,001 characters.*shorten it"),
             ("empty", b" \n", "is empty"),
             ("not text", b"\xff\xfe\x00", "not UTF-8"),
-            ("missing", None, "cannot be opened"),
+            ("missing", None, "The new page cannot be opened: No such file"),
         ):
             with self.subTest(page=name):
                 self.page.write_text("old page\n", encoding="utf-8")
@@ -949,14 +950,60 @@ class HandoffPageTests(unittest.TestCase):
             self.save()
         self.assertEqual(len(self.page.read_text(encoding="utf-8")), 10_001)
 
-    def test_a_file_already_waiting_beside_the_page_is_kept(self):
+    def test_a_file_left_by_a_crash_is_kept_and_blocks_nothing(self):
         waiting = self.folder / "handoff.md.new"
-        waiting.write_text("someone else's\n", encoding="utf-8")
+        waiting.write_text("half a page", encoding="utf-8")
         self.draft.write_text("new page\n", encoding="utf-8")
-        with self.assertRaisesRegex(SystemExit, "handoff.md.new is already there"):
+        self.save()
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "new page\n")
+        self.assertEqual(waiting.read_text(encoding="utf-8"), "half a page")
+
+    def test_swapped_files_destroy_neither(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        for name in ("handoff.md", "Manager-Handoff.md"):
+            page = self.folder / name
+            page.write_text("old page\n", encoding="utf-8")
+            with self.subTest(page=name):
+                with self.assertRaisesRegex(SystemExit, "Give the new page first"):
+                    fallback.main(["handoff", str(page), str(self.draft)])
+                self.assertEqual(page.read_text(encoding="utf-8"), "old page\n")
+                self.assertEqual(self.draft.read_text(encoding="utf-8"), "new page\n")
+
+    def test_two_pages_never_replace_each_other(self):
+        other = self.folder / "copy" / "handoff.md"
+        other.parent.mkdir()
+        other.write_text("other page\n", encoding="utf-8")
+        self.page.write_text("old page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "under another name"):
+            fallback.main(["handoff", str(other), str(self.page)])
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "old page\n")
+
+    def test_each_failed_save_names_its_own_cause_and_leaves_nothing_behind(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        locked = PermissionError(errno.EACCES, "Permission denied")
+        for target, error, message in (
+            ((Path, "write_text"), full, "cannot be written there: No space left"),
+            ((fallback.os, "replace"), locked, "close any program.*Permission denied"),
+        ):
+            with (
+                self.subTest(message=message),
+                mock.patch.object(*target, side_effect=error),
+                self.assertRaisesRegex(SystemExit, message),
+            ):
+                self.save()
+            self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+            self.assertEqual(
+                {path.name for path in self.folder.iterdir()},
+                {"draft.md", "handoff.md"},
+            )
+
+    def test_a_missing_folder_is_named_as_the_cause(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.page = self.folder / "missing" / "handoff.md"
+        with self.assertRaisesRegex(SystemExit, "written there: No such file"):
             self.save()
-        self.assertEqual(waiting.read_text(encoding="utf-8"), "someone else's\n")
-        self.assertFalse(self.page.exists())
 
 
 class SmallSessionRuleTests(unittest.TestCase):
