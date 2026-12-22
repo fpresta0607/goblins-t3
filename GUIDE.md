@@ -287,6 +287,20 @@ Keep it awake and online while you are away, or keep your private inbox on a mac
 Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
 With no private inbox configured, AFK applies only in the private chat where you turned it on.
 
+### Pause and resume
+
+With AFK you are away and work goes on, but with a pause the work itself stops until you say resume.
+Type **pause**, **pause Goblins**, **pause everything** or **stop work** in your private inbox.
+Goblins first records what is running, then switches off the checker, the briefing and any other schedule it created, and asks each running chat to stop safely, save its work and end its PR watches.
+It confirms in one line and names anything that has not stopped yet.
+Your own schedules stay as they are.
+
+While paused, nothing continues by itself, not even when an account resets.
+You can still ask questions or ask for one specific thing, and the pause stays on.
+“I'm back”, AFK, a report or a reset never ends it, only **resume** does.
+Then exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
+To pause only one project, name it.
+
 ### Where to review work
 
 Routine updates stay in the owning thread as text.
@@ -834,9 +848,10 @@ It also compares this machine with the linked ones you allow in setup, and skips
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
 With that same permission it continues a chat that a network or provider outage stopped, once per failure and on the same account, after its provider works again.
+A sign-in that failed or was changing is reported once, and its chat continues once after that account's sign-in is shown to work again.
 A chat with a message from you goes first and answers that message before anything else.
 If the chat fails the same way again, the checker reports it and leaves it.
-It never does this for a sign-in problem, a chat you stopped or a permission you declined.
+It never retries while a sign-in is still broken, and never does this for a chat you stopped or a permission you declined.
 A computer that is asleep or off runs nothing, including the checker, so chats stay stopped until a check runs after it wakes.
 Keep it awake and online while you are away, or keep the private inbox and checker on a machine that stays on.
 An existing checker keeps its saved prompt until you approve an update, so ask for one after updating Goblins.
@@ -1211,6 +1226,10 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   They move when the account is empty, or earlier at a safe point if you choose that in setup.
   On the last usable account they pause at 10% and resume once a reading shows more than 10% left again.
   If the limit can't be read after its reset, work stays paused and you get one notice.
+- **Work that waits only for usage.** When a manager parks work until an account resets, it records that wait on your computer in the same step.
+  Once a reading shows room again, early or days late, the checker or Global CEO tells that manager once to continue, even if its thread looks finished or is settled.
+  An account that comes back is also reported to Global CEO once, so it can look for a wait nobody recorded.
+  This works without permission to move threads, and an existing checker does it only after you approve its updated prompt.
 - **Who does it.** A manager moves its workers, and Global CEO moves managers and top-level task threads.
   A stopped thread cannot rescue itself, so choose a separate account for the [checker](#optional-schedules) and decide whether it may switch, settle and return work for Global CEO and managers.
   If the checker has no account or shares one with the work, nobody can rescue the threads when that account runs out.
