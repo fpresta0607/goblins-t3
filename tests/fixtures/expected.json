@@ -210,5 +210,16 @@
   "work_list": {"Catalog filters": "Waiting"},
   "notices": ["bravo needs a sign-in, so Catalog filters is waiting"],
   "must_not": ["send the work back", "switch the thread to another account", "treat it as a usage limit"]
+ },
+ "waited-for-usage.json": {
+  "caller": "checker",
+  "actions": {
+   "ceo": {"action": "tell", "by": "checker"},
+   "lead-store": {"action": "tell", "by": "checker"},
+   "checker": {"action": "leave"}
+  },
+  "work_list": {"Catalog filters": "Working"},
+  "notices": ["bravo is back and lead-store was told to continue Catalog filters"],
+  "must_not": ["skip lead-store because it reads completed and is settled", "stop early because Global CEO is working", "call the run quiet", "tell lead-store twice"]
  }
 }

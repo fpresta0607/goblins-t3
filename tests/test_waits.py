@@ -1,0 +1,252 @@
+"""Replay work that waits only for an account's usage, with sample names only."""
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from goblins import fallback
+
+CORE = ROOT / "goblins"
+CASE = json.loads(
+    (ROOT / "tests/fixtures/waited-for-usage.json").read_text(encoding="utf-8")
+)
+WAITED = "Waited only for an account's usage, and that account has room"
+IDLE = "Working, idle, or waiting on the owner or a date"
+FINISHED = "Finished and reported"
+
+
+def read(name):
+    return (CORE / name).read_text(encoding="utf-8")
+
+
+def look_action(*facts):
+    """Take the first matching row of the published look table."""
+    table = read("fallback.md").split("Apply the first matching row per thread.\n")[1]
+    rules = re.findall(r"^\| ([^|\n]+) \| (\w+) \|", table, re.MULTILINE)
+    return next(action for event, action in rules if event in facts)
+
+
+def reading(status, left=0):
+    return {"status": status, "left_percent": left}
+
+
+OUT, LOW = reading("out"), reading("low", 10)
+ROOM, UNKNOWN = reading("available", 76), {"status": "unknown", "reason": "No reply"}
+
+
+class RecordCase(unittest.TestCase):
+    """Run the real commands on a private record in a temporary folder."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.record = Path(folder.name) / "waits.json"
+        self.approved = Path(folder.name) / "list.json"
+        self.approved.write_text(json.dumps(CASE["approved_list"]), encoding="utf-8")
+
+    def run_command(self, *arguments):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main([str(argument) for argument in arguments])
+        return json.loads(output.getvalue())
+
+    def wait(self, thread="lead-store", entry="bravo", work="Merge filters", *more):
+        return self.run_command(
+            *("wait", self.record, "--thread", thread),
+            *("--entry", entry, "--work", work, *more),
+        )
+
+    def ready(self, **limits):
+        limits = {"alpha": ROOM, "bravo": OUT, "charlie": ROOM, **limits}
+        with mock.patch.object(fallback, "read_limits", lambda *_: limits):
+            return self.run_command("ready", self.record, self.approved)
+
+    def told(self, key):
+        return self.run_command("told", self.record, key)
+
+
+class WaitTests(RecordCase):
+    def names(self, result):
+        return (
+            [wait["thread"] for wait in result["waits"]],
+            [account["entry"] for account in result["accounts"]],
+        )
+
+    def test_reset_releases_a_completed_then_settled_manager_exactly_once(self):
+        for facts in ((WAITED, IDLE), (WAITED, FINISHED, IDLE)):
+            with self.subTest(facts=facts):
+                self.assertEqual(look_action(*facts), "Tell")
+        parked = self.wait()
+        self.assertEqual(self.names(self.ready(bravo=OUT)), ([], []))
+
+        first = self.ready(bravo=ROOM)
+        self.assertEqual(self.names(first), (["lead-store"], ["bravo"]))
+        self.assertEqual(first["waits"][0]["id"], parked["id"])
+        self.assertEqual(first["waits"][0]["work"], "Merge filters")
+        self.assertEqual(first["limits"]["bravo"], ROOM)
+        for item in (*first["waits"], *first["accounts"]):
+            self.assertTrue(self.told(item["id"])["found"])
+
+        self.assertEqual(self.names(self.ready(bravo=ROOM)), ([], []))
+
+    def test_fixture_record_releases_its_settled_manager(self):
+        self.record.write_text(json.dumps(CASE["waits_record"]), encoding="utf-8")
+        result = self.ready(**CASE["limits"])
+        self.assertEqual(self.names(result), (["lead-store"], ["bravo"]))
+        manager = CASE["t3_thread_read"]["lead-store"]["thread"]
+        self.assertEqual((manager["status"], manager["settled"]), ("completed", True))
+
+    def test_only_room_releases_never_an_unknown_or_low_reading(self):
+        self.wait()
+        self.ready(bravo=OUT)
+        for limit in (UNKNOWN, LOW, UNKNOWN):
+            with self.subTest(limit=limit):
+                self.assertEqual(self.names(self.ready(bravo=limit)), ([], []))
+        self.assertEqual(
+            self.names(self.ready(bravo=ROOM)), (["lead-store"], ["bravo"])
+        )
+
+    def test_early_reset_and_days_without_a_look_still_release(self):
+        self.wait()
+        saved = json.loads(self.record.read_text(encoding="utf-8"))
+        days_ago = datetime.now(timezone.utc) - timedelta(days=9)
+        saved["waits"][0]["recorded_at"] = days_ago.isoformat()
+        self.record.write_text(json.dumps(saved), encoding="utf-8")
+        # No look ever saw the account out, and its predicted reset plays no part.
+        early = {**ROOM, "resets_at": "2099-01-01T00:00:00+00:00"}
+        self.assertEqual(self.names(self.ready(bravo=early)), (["lead-store"], []))
+
+    def test_two_waits_on_two_accounts_are_released_separately(self):
+        self.wait("lead-store", "bravo")
+        self.wait("lead-pay", "alpha", "Refund form", "--machine", "server")
+        only_alpha = self.ready(alpha=ROOM, bravo=OUT)
+        self.assertEqual(self.names(only_alpha)[0], ["lead-pay"])
+        self.assertEqual(only_alpha["waits"][0]["machine"], "server")
+        self.told(only_alpha["waits"][0]["id"])
+        self.assertEqual(self.names(self.ready(bravo=ROOM))[0], ["lead-store"])
+
+    def test_crash_between_send_and_told_repeats_the_same_ids(self):
+        self.wait()
+        self.ready(bravo=OUT)
+        first, repeat = self.ready(bravo=ROOM), self.ready(bravo=ROOM)
+        self.assertEqual(first["waits"], repeat["waits"])
+        self.assertEqual(first["accounts"], repeat["accounts"])
+        self.assertTrue(self.told(first["waits"][0]["id"])["found"])
+        self.assertTrue(self.told(first["waits"][0]["id"])["found"])
+
+    def test_wait_nobody_recorded_is_noticed_through_its_account_once(self):
+        for limit in (OUT, LOW):
+            with self.subTest(limit=limit):
+                self.ready(bravo=limit)
+                self.ready(bravo=UNKNOWN)
+                back = self.ready(bravo=ROOM)
+                self.assertEqual(self.names(back), ([], ["bravo"]))
+                self.told(back["accounts"][0]["id"])
+                self.assertEqual(self.names(self.ready(bravo=ROOM)), ([], []))
+
+    def test_same_wait_is_kept_once_until_told_and_can_be_parked_again(self):
+        first = self.wait()
+        self.assertEqual(self.wait(), first)
+        self.assertNotEqual(self.wait(work="Release notes")["id"], first["id"])
+        self.told(first["id"])
+        again = self.wait()
+        self.assertNotEqual(again["id"], first["id"])
+        self.assertEqual(
+            [wait["id"] for wait in self.ready(bravo=ROOM)["waits"]][-1], again["id"]
+        )
+        saved = json.loads(self.record.read_text(encoding="utf-8"))
+        self.assertEqual(len(saved["waits"]), 2)
+
+    def test_cleared_wait_is_gone_and_a_repeat_says_so(self):
+        parked = self.wait()
+        self.assertTrue(self.run_command("clear", self.record, parked["id"])["found"])
+        self.assertFalse(self.run_command("clear", self.record, parked["id"])["found"])
+        self.assertFalse(self.told("unknown")["found"])
+        self.assertEqual(self.names(self.ready(bravo=ROOM)), ([], []))
+
+    def test_wait_for_an_account_off_the_list_is_named_instead_of_lost(self):
+        parked = self.wait(entry="old-account")
+        result = self.ready()
+        self.assertEqual(self.names(result), ([], []))
+        self.assertEqual([w["id"] for w in result["unlisted"]], [parked["id"]])
+
+    def test_broken_record_stops_every_command_and_stays_as_it_was(self):
+        for content in (
+            b"",
+            b'{"waits": [',
+            b"[]",
+            b'{"waits": []}',
+            b'{"waits": {}, "short": {}}',
+            b'{"waits": [{"id": "one"}], "short": {}}',
+        ):
+            self.record.write_bytes(content)
+            for command in (
+                self.wait,
+                self.ready,
+                lambda: self.told("one"),
+                lambda: self.run_command("clear", self.record, "one"),
+            ):
+                with (
+                    self.subTest(content=content),
+                    self.assertRaisesRegex(SystemExit, "waits record"),
+                ):
+                    command()
+                self.assertEqual(self.record.read_bytes(), content)
+
+    def test_incomplete_waits_are_refused(self):
+        for arguments in (
+            ["wait", self.record],
+            ["wait", self.record, "--thread", "a", "--entry", "b"],
+            ["wait", self.record, "--thread", "a", "--entry", "b", "--work", " "],
+            ["wait", self.record, "--thread", "a", "--entry", "b", "--work"],
+            ["wait", self.record, "--thread", "a", "--entry", "b", "--plan", "c"],
+            ["ready", self.record],
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaisesRegex(SystemExit, "Usage|needs"),
+            ):
+                self.run_command(*arguments)
+        self.assertFalse(self.record.exists())
+
+    def test_commands_at_the_same_time_lose_nothing(self):
+        def park(number):
+            command = [sys.executable, "-B", str(CORE / "fallback.py"), "wait"]
+            command += [str(self.record), "--thread", f"thread-{number}"]
+            command += ["--entry", "bravo", "--work", "Sample"]
+            return subprocess.run(command, capture_output=True, check=True)
+
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(park, range(8)))
+        saved = json.loads(self.record.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {wait["thread"] for wait in saved["waits"]},
+            {f"thread-{number}" for number in range(8)},
+        )
+
+    def test_failed_save_keeps_the_earlier_record(self):
+        self.wait()
+        before = self.record.read_bytes()
+        with (
+            mock.patch.object(os, "replace", side_effect=PermissionError("private")),
+            self.assertRaisesRegex(SystemExit, "waits record .*cannot be saved$"),
+        ):
+            self.wait("lead-pay")
+        self.assertEqual(self.record.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,6 @@
 """Read account limits, finished work copies, session sizes and changed skills.
 
-Never sends anything. Removes finished work copies only when the owner said yes.
+Keeps the private record of work that waits only for an account's usage. Never sends anything. Removes finished work copies only when the owner said yes.
 Lists changed skills and never updates them.
 """
 
@@ -21,10 +21,11 @@ import threading
 import urllib.error
 import urllib.request
 from collections import Counter
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
+from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 TIMEOUT = 60
@@ -58,6 +59,7 @@ LIST_KEYS = {"approvedOn", "move", "entries", "checker"}
 ACCOUNT_KEYS = {"instance", "model", "options"}
 ENTRY_KEYS = ACCOUNT_KEYS | {"last_resort", "driver", "home"}
 CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
+WAIT_KEYS = {"id", "thread", "machine", "entry", "work", "recorded_at", "told_at"}
 # Inherited settings could point the CLI at another instance's account.
 SIGN_IN_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
 CLAUDE_FAMILIES = {"opus", "sonnet", "haiku", "fable"}
@@ -569,6 +571,143 @@ def _load(path, name="The approved list"):
         raise FallbackError(
             f"{name} is not valid JSON at line {error.lineno}"
         ) from None
+
+
+def _check_waits(saved):
+    broken = FallbackError("The waits record is damaged, so repair it by hand")
+    if not isinstance(saved, dict) or saved.keys() != {"waits", "short"}:
+        raise broken
+    if not isinstance(saved["waits"], list) or not isinstance(saved["short"], dict):
+        raise broken
+    for wait in saved["waits"]:
+        if not isinstance(wait, dict) or wait.keys() != WAIT_KEYS:
+            raise broken
+
+
+@contextmanager
+def _locked(path):
+    """Wait for other commands on this record. A crash frees the lock by itself."""
+    with open(path.with_name(path.name + ".lock"), "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@contextmanager
+def _waits(record):
+    """Open the waits record for one change and save it only if it changed."""
+    path = Path(record).expanduser()
+    try:
+        with _locked(path):
+            saved = {"waits": [], "short": {}}
+            if path.exists():
+                saved = _load(path, "The waits record")
+                _check_waits(saved)
+            before = json.dumps(saved)
+            yield saved
+            if json.dumps(saved) != before:
+                staged = path.with_name(path.name + ".new")
+                staged.touch(0o600)
+                staged.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+                os.replace(staged, path)
+    except OSError:
+        raise FallbackError("The waits record is in use or cannot be saved") from None
+
+
+def _items(options, first, more):
+    """Read flags as items, where each `first` flag starts the next one."""
+    items = []
+    for flag, value in zip(options[::2], options[1::2]):
+        name = flag.removeprefix("--")
+        if not value.strip():
+            raise FallbackError(f"{flag} needs a value")
+        if flag in first:
+            items.append({"machine": None, name: value})
+        elif flag in more and items:
+            items[-1][name] = value
+        else:
+            raise FallbackError(USAGE)
+    return items
+
+
+def add_wait(record: str, options: list[str], now: datetime) -> dict:
+    """Record work that waits only for one account's usage, once until it is told."""
+    items = _items(options, ("--thread",), ("--entry", "--work", "--machine"))
+    if len(items) != 1 or not {"entry", "work"} <= items[0].keys():
+        raise FallbackError(USAGE)
+    with _waits(record) as saved:
+        others = []
+        for wait in saved["waits"]:
+            if any(wait[key] != value for key, value in items[0].items()):
+                others.append(wait)
+            elif not wait["told_at"]:
+                return wait
+        # Work parked again needs a new id, because the old message was sent.
+        wait = {"id": str(uuid4()), **items[0]}
+        wait.update(recorded_at=now.isoformat(), told_at=None)
+        saved["waits"] = [*others, wait]
+        return wait
+
+
+def ready(record: str, approved: dict, now: datetime) -> dict:
+    """Name untold waits and accounts that have room again. Marks nothing as told."""
+    # Check the record first and leave it free while the providers answer.
+    with _waits(record):
+        pass
+    limits = read_limits(approved, now)
+    with _waits(record) as saved:
+        # An account stays short through unknown readings until its return is told.
+        short = {name: key for name, key in saved["short"].items() if name in limits}
+        for name, reading in limits.items():
+            if reading["status"] in ("low", "out"):
+                short.setdefault(name, str(uuid4()))
+        saved["short"] = short
+        room = {name for name in limits if limits[name]["status"] == "available"}
+        untold = [wait for wait in saved["waits"] if not wait["told_at"]]
+        return {
+            "waits": [wait for wait in untold if wait["entry"] in room],
+            "accounts": [
+                {"id": key, "entry": name} for name, key in short.items() if name in room
+            ],
+            "unlisted": [wait for wait in untold if wait["entry"] not in limits],
+            "limits": limits,
+        }
+
+
+def mark_told(record: str, key: str, now: datetime) -> dict:
+    """Record that the message for this wait or returned account was sent."""
+    with _waits(record) as saved:
+        found = False
+        for wait in saved["waits"]:
+            if wait["id"] == key:
+                found = True
+                wait["told_at"] = wait["told_at"] or now.isoformat()
+        for name, other in list(saved["short"].items()):
+            if other == key:
+                found = True
+                del saved["short"][name]
+        return {"id": key, "found": found}
+
+
+def clear_wait(record: str, key: str) -> dict:
+    """Remove a wait whose work was picked up or is no longer wanted."""
+    with _waits(record) as saved:
+        kept = [wait for wait in saved["waits"] if wait["id"] != key]
+        found = len(kept) < len(saved["waits"])
+        saved["waits"] = kept
+        return {"id": key, "found": found}
 
 
 def _is_opted_in(record, choice):
@@ -1954,17 +2093,32 @@ USAGE = (
     " | skills RECORD SKILLS..."
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
+    " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
+    " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
 )
 
 
 def main(arguments: list[str]) -> None:
     """Print account limits, finished work copies or a moved-file check."""
     stopped = "Cleanup check stopped"
+    now = datetime.now(timezone.utc)
     try:
         match arguments:
             case ["limits", path]:
                 stopped = "Limit check stopped"
-                result = read_limits(_load(path), datetime.now(timezone.utc))
+                result = read_limits(_load(path), now)
+            case ["wait", record, *options] if len(options) % 2 == 0:
+                stopped = "Wait stopped"
+                result = add_wait(record, options, now)
+            case ["ready", record, path]:
+                stopped = "Wait check stopped"
+                result = ready(record, _load(path), now)
+            case ["told", record, key]:
+                stopped = "Wait stopped"
+                result = mark_told(record, key, now)
+            case ["clear", record, key]:
+                stopped = "Wait stopped"
+                result = clear_wait(record, key)
             case ["leftovers", record, repo, *options] if len(options) % 2 == 0:
                 pairs = list(zip(options[::2], options[1::2]))
                 if any(flag not in ("--copy", "--busy") for flag, _ in pairs):
