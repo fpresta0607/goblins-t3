@@ -176,7 +176,8 @@ Summarize first with safe verified links and relevant images in this order.
 
 Keep all three labels, using “Nothing pending.” only when verified empty and “Not verified.” for unknown status.
 Confirm that AFK is off in the Done line.
-Link source-only approvals under **Needs you** and never include them in the selector.
+List under **Needs you** only items checked at their source, as under [Reports and owner decisions](#reports-and-owner-decisions).
+Link source-only approvals there and never include them in the selector.
 Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready for it.
 Then group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
@@ -273,6 +274,7 @@ Use only two totals, Needs you and Open PRs.
 
 1. **Needs you** lists one plain question or action per project in urgency order in `needs` as `project` and `text`.
    Lead with the project name alone in both formats.
+   Show only items checked at their source, as under [Reports and owner decisions](#reports-and-owner-decisions).
    Check revisions, holds, prior answers and queued replies first.
    Keep further decisions on the private list and leave approvals and sensitive actions at source.
 2. **Usage** requires separate, revocable opt-ins, both off by default.
@@ -435,6 +437,8 @@ Never add a watch just to prevent settlement.
   Check origin, current status and whether a decision is still needed.
   Maintain one private list keyed by verified project ID, topic and current revision, bound to the verified originating thread and evidence.
   Keep a reference to the source for each item and remove verified completions.
+  Save every owner item with its check, meaning where to look and what shows it is done, and who checks it.
+  Before showing any **Needs you** list, have each item checked at its source, drop the done ones and mark one that cannot be checked “not verified”.
   Update each item in place with the question, latest owner direction, delivery state and next owner.
   Before closing an update, recheck authorized dependencies across projects against the verified result and gates.
   Route newly unblocked outcomes once to each verified project manager under the steering rules above.

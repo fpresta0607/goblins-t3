@@ -871,6 +871,26 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(start, r"(?s)#### While away.*[Pp]rompt that expires")
         self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
 
+    def test_owner_items_carry_a_check_and_are_checked_before_they_are_shown(self):
+        inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
+        reports = inbox.split("### Reports and owner decisions\n")[1]
+        self.assertRegex(
+            reports, r"every owner item with its check.*and who checks it"
+        )
+        self.assertRegex(
+            reports,
+            r"Before showing any \*\*Needs you\*\* list, have each item checked at its"
+            r" source, drop the done ones and mark one that cannot be checked “not"
+            r" verified”",
+        )
+        shown = inbox.split("1. **Needs you** lists")[1].split("2. **Usage**")[0]
+        back = inbox.split("#### Explicit return\n")[1].split("\n### ")[0]
+        briefing = (PACKAGE / "schedules.md").read_text(encoding="utf-8")
+        briefing = briefing.split("### Daily release notice")[0]
+        for name, text in (("view", shown), ("return", back), ("briefing", briefing)):
+            with self.subTest(name=name):
+                self.assertRegex(text, r"checked at (its|their) source")
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(

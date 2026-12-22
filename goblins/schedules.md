@@ -8,7 +8,7 @@ Check waitingForInput, pending questions and unresolved decisions here.
 Where supported, check `t3 workflow list`, `show` and `questions` for paused or failed steps, missed completions and gates without exposing raw output.
 Look at live threads under `fallback.md`, including failed turns and outstanding reviews without an inbox question.
 Use manager reports for child status and leave child final results to the owning manager.
-Lead with open decisions, then changes and up to three priorities.
+Lead with open decisions checked at their source under `inbox.md`, then changes and up to three priorities.
 While away, summarize status without asking questions or presenting options.
 Group quiet projects and report coverage.
 Keep the briefing private and read-only.

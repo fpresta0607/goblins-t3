@@ -322,6 +322,7 @@ Only an explicit request for synchronous follow-through changes that behavior.
 
 In your private inbox, ask **“Show Global CEO.”**
 Start with the decisions that need you and the number of open pull requests.
+Each decision is checked at its source before it is listed, and one that could not be checked says “not verified”.
 Goblins checks GitHub for your signed-in account and the additional owners and organizations you choose.
 The count covers repositories visible to that account.
 Open the older pull requests to see the rest by project.
