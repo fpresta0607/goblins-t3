@@ -901,6 +901,16 @@ class PackageTests(unittest.TestCase):
         )
         self.assertRegex(report, r"closes? that item.*never asks it again")
 
+    def test_a_waiting_chat_without_a_question_is_an_approval_prompt(self):
+        look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
+        rules = look.split("Apply the first matching row per thread.")[0]
+        self.assertRegex(
+            rules,
+            r"(?s)- A running thread with `waitingForInput` true and no pending request"
+            r".*approval prompt waiting there.*[Tt]ell the owner at once.*link",
+        )
+        self.assertRegex(rules, r"never answer.*approval for the owner")
+
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         self.assertRegex(
