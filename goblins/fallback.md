@@ -51,6 +51,7 @@ Use these words before messaging, moving or holding any thread.
   A second stop before that reset outweighs the reading, and it is out on every machine that shares it.
 - **No forecasts.** Nothing is held, paused or moved because of a predicted run-out time or a low reading.
   Only a reading of out or a stop counts.
+  But below 5% left, by a real reading, start no database change or release, though a merge may start.
 - **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
 - **Order.** Stay on its own account if that has room again, otherwise use the first other entry that is not out, or hold.
@@ -121,7 +122,7 @@ In the middle of a step, only continue or give the rest to helpers.
 2. **Start fresh?** Everything that matters is written down: the list, the branch, the pull request and the project's memory.
    The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
    While helpers or commands of that chat are still running, T3 refuses a fresh start, so wait for their reports first.
-   Then send the same chat one message with `t3_thread_send` and `freshContext: true` that names the list's address, the branch and the next step.
+   Then send the same chat one message with `t3_thread_send` and `freshContext: true` that names the list's address, the handoff page, the branch and the next step.
    Before doing anything, the new session says in three lines what is open and who is on it, and checks that the named branch and pull request exist as described.
    The manager or Global CEO compares that with the list.
    If something is missing, the old conversation stays readable in T3 above the new session.
@@ -139,7 +140,7 @@ In the middle of a step, only continue or give the rest to helpers.
    For Codex send exactly `/compact` and put the sentence in the continue message.
 
 - A new task gets a new helper with a handoff, so no helper's session grows through one round after another all day.
-- To choose the process for the next step, use `ask-matt` if installed, otherwise take the smallest process that ends the step.
+- Choose the next step's process with `ask-matt` if installed, otherwise take the smallest that ends the step.
 - `python -B "<installed skill>/fallback.py" sizes <folder>...` lists sessions above 150,000 tokens that were used in the last 3 hours, and `--hours` changes that time.
   Give it each account's Claude Code `projects` folder and Codex `sessions` folder, inside the sign-in folder that `home` names in the approved list, otherwise `~/.claude` and `~/.codex`.
-  It reads only the token numbers of each session's newest request and never message text.
+  It reads only token numbers and never message text.

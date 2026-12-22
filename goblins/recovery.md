@@ -28,7 +28,7 @@ First check git status, live workers, sent messages and finished effects. Messag
 Look at your own stopped workers, then finish only unfinished work.
 ```
 
-- **Running low.** At 10% left, tell each running thread once “N% is left on <account> until <reset>. Go on as planned, and commit locally with a next-step note after every step.”
+- **Running low.** At 10% left, tell each running thread once “N% is left on <account> until <reset>. Go on as planned, and commit locally with a next-step note after every step. Below 5% left, start no database change or release.”
 - **Once per event.** Sent messages are the only record.
   Before sending, check that thread, its queue and the inbox for the same kind of message, account and reset.
   Match a continue or return message only on its stopped run.

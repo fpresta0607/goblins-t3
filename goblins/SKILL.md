@@ -11,7 +11,7 @@ Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
 If one is missing, say once in one line what is missing and what you will use instead.
 Continue independent work without bypassing an approval or silently substituting a provider.
-Goblins does not intercept system dialogs or monitor conversations while agents are idle.
+Goblins cannot intercept system dialogs or watch chats while agents are idle.
 
 ## Start with the request
 
@@ -38,12 +38,12 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision or reporting to the inbox.
 - [Away and pause](away.md) when the owner leaves, returns, pauses or resumes.
-- [Status page](status.md) for a requested status page, project timeline or GitHub costs, or before linking a pull request to the inbox.
+- [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
 - [GitHub](github.md) before pushing a work branch, landing several branches together, preparing a release, taking a new request during one, shipping without the flow or writing to an issue.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
 - [Live threads](fallback.md) before writing or acting on a thread's status, when a thread stops or finishes and at the end of each step to keep sessions small.
 - [Recovery](recovery.md) when a limit, outage or failed sign-in stopped a thread, or an account runs low.
-- [Cleanup](cleanup.md) before deleting a work copy or moved files, or calling finished work live.
+- [Cleanup](cleanup.md) before deleting a work copy, branch, stash, screenshot, backup or moved files, or calling finished work live.
 
 If a required reference is absent or belongs to a different installation, hold only the affected operation and report the gap.
 Never substitute instructions from another project or assume a send succeeded.
@@ -90,7 +90,7 @@ If uncertain, reconcile without launching a replacement.
 | Unavailable grouping | Mark membership unknown and leave it unchanged. |
 | Stale group | Report the mismatch and request authorization for that thread alone before any correction. |
 
-For authorized new threads, choose short, distinct titles, deliverable first, such as **Checkout tests** or **Catalog filters PR 42**.
+For authorized new threads, choose short, distinct titles, deliverable first, such as **Catalog filters PR 42**.
 Use `t3_thread_launch` with the verified `projectId`, explicit `title` and `generateTitle: false`, and for a new manager send no initial message.
 On uncertain creation, reconcile with the original request ID before retrying.
 Verify the returned ID, title, project, top-level status, group and direct `link` before dispatching work or posting the link.
@@ -123,7 +123,7 @@ Before substantial work, quote the owner's exact words separately where privacy 
 Label agent suggestions and assumptions as undecided.
 If installed, use `ask-matt` to choose the smallest process, `grill-with-docs` for substantial decisions, `to-spec` and `to-tickets` for agreed requirements and `implement-spec` for approved work.
 Otherwise read the relevant code and docs, confirm the goal and boundaries, list testable outcomes and split only independent work.
-Flag missing capabilities and never install skills implicitly.
+Never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
 Keep manager turns to a few minutes to read, decide, delegate and report.
@@ -211,7 +211,7 @@ Read the project's design rules first, including `DESIGN.md` if present, and ask
 5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.
    Where `merge` is `"allowed"`, the final report shows it instead.
 
-The review needs no extra consent, but installing a missing skill does.
+The review needs no extra consent.
 It changes nothing by itself and never sends, books or pays on a live site.
 It replaces none of the other checks: tests, contrast, speed and code review stay, and so does the owner's own look where the merge still asks.
 Only the thread the owner is reading renders a page, with `html_preview` and then `html_render` once, or a text summary that says the visual is missing.
@@ -282,6 +282,7 @@ Only where `issue_projects` in `~/.goblins-inbox.json` lists the project, follow
 ## When only a person can act
 
 Complete the authorized setup and checks that are possible with existing access first.
+Keep launch gates closed until every required check and approval is there.
 If access, sign-in, a secret, a one-time code, payment or a native approval is required, pause the dependent step.
 Keep the action at source and give only a safe notice of the blocker, verified destination and verification step.
 If a link contains a token or private parameters, use the verified source thread and name the original control instead.

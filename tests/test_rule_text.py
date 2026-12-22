@@ -57,7 +57,20 @@ class RuleTextTests(unittest.TestCase):
             r" low reading\.\n  Only a reading of out or a stop counts",
         )
         for name in ("fallback.md", "recovery.md"):
-            self.assertNotRegex(read(name), r"(?i)below 5%|stop at a safe step")
+            self.assertNotRegex(
+                read(name), r"(?i)predicted[^.\n]*5%|stop at a safe step"
+            )
+
+    def test_below_five_percent_by_a_reading_nothing_uncuttable_starts(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"below 5% left, by a real reading, start no database change or release,"
+            r" though a merge may start",
+        )
+        self.assertRegex(
+            part("recovery.md", "### Stopped by a limit"),
+            r"Go on as planned.*Below 5% left, start no database change or release",
+        )
 
     def test_urgent_only_accounts_keep_other_work_on_its_own_account(self):
         accounts = read("fallback.md").split("### Accounts\n")[1].split("\n### ")[0]
@@ -154,6 +167,10 @@ class RuleTextTests(unittest.TestCase):
         page = read("inbox.md").split("### One handoff page\n")[1].split("\n### ")[0]
         self.assertRegex(page, r"whole page new each time and never append")
         self.assertRegex(page, r'fallback\.py" handoff .*more than 10,000 characters')
+        self.assertRegex(
+            page,
+            r"private folder, never in a repository, and a new session reads it first",
+        )
 
     def test_a_handoff_to_another_account_still_needs_its_approval(self):
         self.assertRegex(
@@ -166,6 +183,27 @@ class RuleTextTests(unittest.TestCase):
             read("SKILL.md"),
             r"After an update, list every option that is new, or approved but still off",
         )
+
+    def test_launch_gates_and_ambiguous_recipients_stop_work(self):
+        self.assertRegex(
+            part("SKILL.md", "## When only a person can act"),
+            r"launch gates closed until every required check and approval",
+        )
+        self.assertRegex(
+            read("inbox.md"),
+            r"\| Draft \| Helper \|.*address, stopping if it is ambiguous",
+        )
+
+    def test_triggers_name_the_moments_that_need_the_file(self):
+        entry = read("SKILL.md")
+        for name, moments in (
+            ("cleanup.md", ("branch", "stash", "screenshot", "backup")),
+            ("status.md", ("Where is work stuck?",)),
+        ):
+            trigger = re.search(rf"(?m)^- \[.*\]\({name}\) (.*)$", entry)[1]
+            for moment in moments:
+                with self.subTest(name=name, moment=moment):
+                    self.assertIn(moment, trigger)
 
     def test_every_rule_file_is_named_with_its_trigger(self):
         entry = read("SKILL.md")

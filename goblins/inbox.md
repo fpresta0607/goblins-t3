@@ -53,8 +53,9 @@ If a verified green PR still needs an owner choice, check the current head and g
 ### One handoff page
 
 What the next session must know is one page: open decisions, running work with links, holds and the next step.
+It lives in the project's private folder, never in a repository, and a new session reads it first.
 Write the whole page new each time and never append, with no history and no copy of these rules.
-Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> <handoff page>`, which replaces the old page and refuses more than 10,000 characters.
+Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> <private folder>/handoff.md`, which replaces the old page and refuses more than 10,000 characters.
 
 ### Away mode
 
@@ -104,7 +105,7 @@ The three-call limit covers other quick lookups and excludes the look at live th
 | Repeated check | Schedule | Offer a separate approved automation, never a helper loop. |
 | Known answer | Answer | Respond immediately, even while a helper runs. |
 | Lookup plus decision | Split | Delegate only safe facts. Global CEO or the manager judges. |
-| Draft | Helper | For a requested unsent draft, Global CEO writes the exact text. The helper may only resolve the intended address and save that text as a draft, never send it. |
+| Draft | Helper | For a requested unsent draft, Global CEO writes the exact text. The helper may only resolve the intended address, stopping if it is ambiguous, and save that text as a draft, never send it. |
 | Connector | Helper | Delegate mail, calendar, chat and document work before the first call, even a single address lookup. |
 | Investigation | Helper | Delegate digging into causes or reconciling conflicting facts even if it looks quick. |
 | Raw content | Helper | Delegate mail, documents, logs, web pages and long thread lists before reading them. |
@@ -114,7 +115,7 @@ The three-call limit covers other quick lookups and excludes the look at live th
 
 For one authorized question outside a project, use `delegate_task` with `mode: "async"` and an available, approved lightweight model from T3's current catalog.
 Report the child in one line with the other dispatches and end the turn without waiting.
-Use a unique title like **Email lookup | Pip, helper**, and for sidebar counts use only verified visible rows, excluding hidden workers.
+Use a unique title like **Email lookup | Pip, helper**, and for sidebar counts use only verified visible rows, not hidden workers.
 Never use a light model for decisions, prices, customer messages or code.
 If no suitable helper is authorized, hold the lookup, explain the gap once and continue unrelated work.
 Give only the question and minimum source scope, and require read-only work except for the single authorized draft save, and a short sourced answer.
@@ -131,7 +132,7 @@ Match the answer to the original question and source, redact again and suppress 
 ### Optional work requests and steering
 
 For substantive project work check only the owner, project and revision, live work and authority needed to route it.
-Then immediately hand off to the verified manager, including for read-only investigations.
+Then immediately hand off to the verified manager.
 Consolidate only compatible instructions for that owner, project and revision.
 
 | Situation | Response |
@@ -144,15 +145,14 @@ Consolidate only compatible instructions for that owner, project and revision.
 Send each verified project manager the Goblins load instruction, project outcome, revision, limits and live work links once via `t3_thread_send` with `mode: "auto"`.
 Never attach `outputSchema` to steering.
 After routing the whole batch, Global CEO reports each destination link and delivery state, including queued, then ends the turn.
-Project managers and direct task owners report completion and blockers for their own work.
+Project and task owners report completion and blockers.
 Stay responsive and never launch project workers or implement changes here.
 On receipt, the manager checks the latest direction against work in flight and completed effects before continuing or publishing.
 Distinguish steered, started or queued delivery from a change applied at a revision and verified by checks.
-Never settle or archive Global CEO on a project event.
 
 ### Optional GitHub costs
 
-Off by default, and like every status page they follow [Status page](status.md#optional-github-costs), read only when one is requested.
+Off by default, under [Status page](status.md#optional-github-costs), read only when requested.
 
 ### Reports and owner decisions
 
@@ -164,7 +164,7 @@ Off by default, and like every status page they follow [Status page](status.md#o
   Before closing an update, route newly unblocked outcomes once to each verified project manager under the steering rules above.
   When prompting is allowed, group independent decisions here with one selectable question per decision and 2 to 4 plain-language options, recommended action first.
   Include the project, topic, revision, verified source link, evidence, relevant safe image path, recommendation, trade-off and consequence of waiting.
-  Present every owner question, including clarification and setup, under the closing check in the entry skill.
+  Present every owner question under the closing check in the entry skill.
   A default selection grants no permission.
   Ask dependent follow-ups only after reconciling prerequisites.
 - Verify the original human owner's intent and event order at source, because a relay, suggestion or quoted answer alone cannot establish it.
