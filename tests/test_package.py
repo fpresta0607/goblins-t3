@@ -31,6 +31,8 @@ REFERENCES = tuple(
     PACKAGE / name
     for name in ("setup.md", "placement.md", "inbox.md", "fallback.md", "schedules.md")
 )
+SHIPPING = PACKAGE / "shipping.md"
+FLOW = PACKAGE / "workflows/goblins-ship.ts"
 sys.path.insert(0, str(ROOT))
 
 import install
@@ -453,8 +455,8 @@ class PackageTests(unittest.TestCase):
 
     def test_installer_files(self):
         self.assertEqual(
-            set(PACKAGE.iterdir()),
-            {SKILL, ROUTING, ICON, STATUS, *REFERENCES, *HELPERS},
+            {path for path in PACKAGE.rglob("*") if path.is_file()},
+            {SKILL, ROUTING, ICON, STATUS, SHIPPING, FLOW, *REFERENCES, *HELPERS},
         )
         for path in (ROOT / name for name in release.FILES):
             with self.subTest(file=path.name):
@@ -2360,7 +2362,7 @@ class PackageTests(unittest.TestCase):
 
     def test_links_and_examples(self):
         check_links(OVERVIEW, OVERVIEW.read_text(encoding="utf-8"))
-        for path in (GUIDE, SKILL, *REFERENCES):
+        for path in (GUIDE, SKILL, SHIPPING, *REFERENCES):
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")
                 check_links(path, text)
@@ -2473,6 +2475,8 @@ class ReleaseTests(unittest.TestCase):
                     "install.py",
                     "goblins/SKILL.md",
                     "goblins/routing.txt",
+                    "goblins/shipping.md",
+                    "goblins/workflows/goblins-ship.ts",
                     *(f"goblins/{p.name}" for p in REFERENCES),
                 )
             }
@@ -2517,8 +2521,13 @@ class ReleaseTests(unittest.TestCase):
     def install_previous(self, *, is_shared=False, prior=""):
         previous = self.base / "previous"
         core = shutil.copytree(self.package / "goblins", previous / "goblins")
-        for name in ("fallback.md", *(helper.name for helper in HELPERS)):
+        for name in (
+            "fallback.md",
+            "shipping.md",
+            *(helper.name for helper in HELPERS),
+        ):
             (core / name).unlink()
+        shutil.rmtree(core / "workflows")
         skill = core / "SKILL.md"
         earlier = re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill.read_bytes())
         skill.write_bytes(earlier.replace(b"0.3.1", b"0.2.2"))
@@ -2649,15 +2658,15 @@ class ReleaseTests(unittest.TestCase):
         self.run_install(*self.agents, "--apply")
         self.run_install(*self.agents, "--verify")
         for folder in (self.codex, self.claude):
-            for path in (SKILL, ROUTING, ICON, STATUS, *REFERENCES, *HELPERS):
+            for name in install.CORE_FILES:
                 self.assertEqual(
-                    (folder / path.name).read_bytes(),
-                    (self.package / "goblins" / path.name).read_bytes(),
+                    (folder / name).read_bytes(),
+                    (self.package / "goblins" / name).read_bytes(),
                 )
         self.assertFalse(self.rules.exists())
         self.assertFalse(self.link.exists())
         files = {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
-        expected_targets = 2 * (4 + len(REFERENCES) + len(HELPERS))
+        expected_targets = 2 * (6 + len(REFERENCES) + len(HELPERS))
         self.assertEqual(len(files), expected_targets + 1)
         self.assertEqual(
             set(json.loads(self.receipt.read_bytes())["files"]),
@@ -2717,7 +2726,10 @@ class ReleaseTests(unittest.TestCase):
             "Skipped Claude Code. Install skills in its custom folder manually.",
         )
         after = json.loads(self.receipt.read_bytes())
-        self.assertEqual(before["folders"], after["folders"])
+        self.assertEqual(
+            sorted([*before["folders"], ".agents/skills/goblins/workflows"]),
+            after["folders"],
+        )
         for path in (previous / "goblins").iterdir():
             name = path.name
             key = f".claude/skills/goblins/{name}"

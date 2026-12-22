@@ -40,7 +40,7 @@ def build(output):
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             if name.startswith("goblins/"):
-                content = core[source.name]
+                content = core[name.removeprefix("goblins/")]
             elif source.suffix in {".webp", ".png"}:
                 content = source.read_bytes()
             else:

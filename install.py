@@ -126,7 +126,9 @@ PREVIOUS_CORE = (*PREVIOUS_FILES, *REFERENCE_FILES)
 DASHBOARD_FILES = ("fill_status.py", "github_pulls.py")
 DASHBOARD_CORE = (*PREVIOUS_CORE, *DASHBOARD_FILES)
 FALLBACK_FILES = ("fallback.md", "fallback.py")
-CORE_FILES = (*DASHBOARD_CORE, *FALLBACK_FILES)
+FALLBACK_CORE = (*DASHBOARD_CORE, *FALLBACK_FILES)
+SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")
+CORE_FILES = (*FALLBACK_CORE, *SHIPPING_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -181,9 +183,18 @@ def read_package(root, *, allow_legacy=False):
     folder = root / "goblins"
     absolute = Path(os.path.abspath(folder))
     checked_path(Path(absolute.anchor), absolute, directory=True)
-    names = {p.name for p in folder.iterdir()}
+    names = set()
+    for path in folder.iterdir():
+        if path.name == "workflows" and checked_path(root, path, directory=True):
+            names.update(f"workflows/{file.name}" for file in path.iterdir())
+        else:
+            names.add(path.name)
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
-    is_previous = allow_legacy and names in (set(PREVIOUS_CORE), set(DASHBOARD_CORE))
+    is_previous = allow_legacy and names in (
+        set(PREVIOUS_CORE),
+        set(DASHBOARD_CORE),
+        set(FALLBACK_CORE),
+    )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
     files = {}
@@ -205,6 +216,9 @@ def read_package(root, *, allow_legacy=False):
             compile(files[name].decode(), name, "exec")
         except SyntaxError:
             raise ValueError(f"Incomplete {name}") from None
+    for name in names.intersection(SHIPPING_FILES):
+        if not files[name].strip():
+            raise ValueError(f"Incomplete {name}")
     if (
         not skill.startswith("---\nname: goblins\ndescription: ")
         or not skill.partition("\n---\n")[2].strip()
@@ -407,7 +421,9 @@ def previous_core(skill):
     version = release_version(skill)
     if (0, 2, 0) <= version < (0, 2, 4):
         return set(PREVIOUS_CORE)
-    return set(DASHBOARD_CORE) if version == (0, 2, 4) else set()
+    if version == (0, 2, 4):
+        return set(DASHBOARD_CORE)
+    return set(FALLBACK_CORE) if (0, 2, 5) <= version <= (0, 3, 1) else set()
 
 
 def skill_link_target(path, info):
@@ -492,11 +508,11 @@ def check_skill_destinations(home, shared, paths, custom_claude):
     siblings = {
         root
         for root in roots
-        if shared or any(path.parent.parent != root for path in paths)
+        if shared or any(not path.is_relative_to(root) for path in paths)
     }
     if custom_claude:
         siblings.add(custom_claude / "skills")
-    affected = {str(item).casefold() for path in paths for item in (path, path.parent)}
+    affected = {str(item).casefold() for path in paths for item in (path, *path.parents)}
     try:
         for root in siblings:
             base = home if root in roots else Path(root.anchor)
@@ -524,7 +540,7 @@ def check_skill_destinations(home, shared, paths, custom_claude):
 
 
 def skill_aliases(key, shared):
-    name, file = key.split("/")[2:]
+    name, file = key.split("/", 3)[2:]
     link = shared.get("") or shared.get(name)
     if not link:
         return [key]
@@ -818,7 +834,8 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
             key in records
             and before is None
             and (
-                path.name in REFERENCE_FILES + DASHBOARD_FILES + FALLBACK_FILES
+                name.removeprefix("goblins/")
+                in REFERENCE_FILES + DASHBOARD_FILES + FALLBACK_FILES + SHIPPING_FILES
                 or name == AFK_FILE
             )
         ):
@@ -898,7 +915,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 elif name == DESIGN_FILE:
                     is_previous = False
                 elif name.startswith("goblins/"):
-                    is_previous = installed == old.get(path.name)
+                    is_previous = installed == old.get(name.removeprefix("goblins/"))
                 else:
                     source = selected[name.split("/")[0]]
                     prior = (
@@ -996,7 +1013,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
         count = len(changed)
         files = f"{count} skill file" + ("s" if count != 1 else "")
         if fresh:
-            skills = len({path.parent.name for path in requested})
+            skills = len({name.split("/")[0] for name in requested.values()})
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
         if not args.preview and (fresh or has_additions):
@@ -1361,7 +1378,7 @@ def install(home, args):
             path.parent.relative_to(home).as_posix()
             for path, (_, after) in plan.items()
             if after is None
-            and path.parent.name in ("afk", "rea-design", "goblins-design")
+            and path.parent.name in ("afk", "rea-design", "goblins-design", "workflows")
         }
         folders -= removed
         for path, (before, after) in plan.items():

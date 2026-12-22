@@ -50,12 +50,14 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 112 files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 116 files and a private receipt).\n"
 HELPERS = {
     "goblins/fill_status.py",
     "goblins/github_pulls.py",
     "goblins/fallback.md",
     "goblins/fallback.py",
+    "goblins/shipping.md",
+    "goblins/workflows/goblins-ship.ts",
 }
 AFK = "afk/SKILL.md"
 DESIGN = "goblins-design/SKILL.md"
@@ -398,7 +400,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
                 for name in (*self.skills, *((DESIGN,) if previous else ()))
-                if not previous or name != AFK
+                if not previous or name not in {AFK, *HELPERS}
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (
                     folder / (OLD_DESIGN if previous and name == DESIGN else name)
@@ -545,7 +547,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
         expected = COMPANIONS if has_custom else ""
-        count = 18
+        count = 22
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -572,7 +574,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
             expected = SKIPPED_CLAUDE
-            count = 9
+            count = 11
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
@@ -581,6 +583,9 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                     state["folders"].append(
                         (folder / name).parent.relative_to(self.home).as_posix()
                     )
+                state["folders"].append(
+                    (folder / "goblins/workflows").relative_to(self.home).as_posix()
+                )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
@@ -632,7 +637,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(10 skill files and a private receipt).\n"
+            "(12 skill files and a private receipt).\n"
         )
         self.run_pipeline(
             kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
@@ -641,6 +646,8 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
 
         installed = self.snapshot(self.profile)
         added = {self.shared / name for name in HELPERS}
+        added.add(self.shared / "goblins/workflows")
+        state["folders"].append(".agents/skills/goblins/workflows")
         for root, name in product((self.shared, self.claude), (AFK,)):
             path = root / name
             added.update((path.parent, path))
@@ -765,7 +772,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 56)
+        self.assertEqual(len(self.skills), 58)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")
