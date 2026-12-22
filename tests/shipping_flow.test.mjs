@@ -848,6 +848,15 @@ test("the last message carries the result line and the pictures", async () => {
   assert.match(state.sent[0].text, /Live: Fix the cart total\.[\s\S]*\/home\/look\.png/);
 });
 
+test("an ending read before T3 wrote it down is read again", async () => {
+  const state = world({ chats: manager() });
+  const [early, written] = [{ run: { endedAt: null, result: null }, steps: [] }, ended("completed", { line: "Live: Fix the cart total." }).run1];
+  const reads = [early, early];
+  Object.defineProperty(state.shown, "run1", { get: () => reads.shift() ?? written });
+  await play(state, { workflow: "goblins-ship-tell", payload: { ...note, text: "", outcome: "completed" } });
+  assert.match(state.sent[0].text, /Live: Fix the cart total/);
+});
+
 test("an ending without a reason still says where it ended", async () => {
   const state = world({ chats: manager(), shown: ended("cancelled", null, [{ name: "review-1", kind: "agent", status: "failed", threadId: null }]) });
   await play(state, { workflow: "goblins-ship-tell", payload: { ...note, text: "", outcome: "cancelled" } });

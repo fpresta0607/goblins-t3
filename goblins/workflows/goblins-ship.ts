@@ -277,6 +277,7 @@ const settleText = (chats: string[]) =>
   `Settle these chats with \`t3_thread_organize\`, so none starts again when an account resets:\n${lines(chats)}`;
 const describeEnding = async (note: Note) => {
   const { shown, last, unsettled, unsaved } = await readChats(note.run);
+  if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const outcome = note.outcome === "completed" ? "" : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}: ${note.title}. `;
   const parts = [`${outcome}${reason}`];
