@@ -790,6 +790,38 @@ class SessionSizeTests(unittest.TestCase):
                         [row["tokens"] for row in result["sessions"]], [160_002]
                     )
 
+    def test_numbers_quoted_inside_the_requests_own_line_never_count(self):
+        usage = json.loads(claude_turn(1, 1, 900_000))["message"]["usage"]
+        quoted = {"type": "assistant", "message": {"usage": usage}}
+        codex = json.loads(codex_turn(900_000))
+        call = {"type": "tool_use", "name": "Write", "input": quoted}
+        after = json.loads(claude_turn(1, 1, 160_000))
+        after["message"]["content"] = after["message"].pop("content") + [call]
+        before = json.loads(claude_turn(1, 1, 160_000))
+        before["message"]["content"].append(call)
+        beside = {**json.loads(claude_turn(1, 1, 160_000)), "extra": [quoted]}
+        only = {"type": "assistant", "message": {"content": [call]}}
+        tool = {"type": "mcp_tool_call_end", "arguments": codex}
+        cases = {
+            "tool input after the numbers": (after,),
+            "tool input before the numbers": (before,),
+            "beside the message": (beside,),
+            "tool input without own numbers": (before, only),
+            "Codex tool arguments": (
+                json.loads(codex_turn(160_002)),
+                {"type": "event_msg", "payload": tool},
+            ),
+        }
+        for name, records in cases.items():
+            for block in (512, fallback.SIZE_BLOCK):
+                with self.subTest(case=name, block=block):
+                    self.write("projects/p/quoted.jsonl", *map(compact_line, records))
+                    with mock.patch.object(fallback, "SIZE_BLOCK", block):
+                        result = self.sizes()
+                    self.assertEqual(
+                        [row["tokens"] for row in result["sessions"]], [160_002]
+                    )
+
     def test_command_line_prints_numbers_only_and_explains_bad_input(self):
         self.write(
             "projects/p/one.jsonl", claude_turn(1, 1, 400_000, text="secret-marker")

@@ -44,10 +44,14 @@ CODEX_USAGE = re.compile(
     rb'"last_token_usage":\{"input_tokens":(\d+)[^{}]*\}'
     rb'(?:,"model_context_window":(\d+)(?=[,}]))?'
 )
+# A whole string, with a colon when it is a key, or one bracket.
+JSON_TOKEN = re.compile(rb'("[^"\\]*(?:\\.[^"\\]*)*")(:)?|[{}\[\]]', re.DOTALL)
+# Where a session line keeps its own request's numbers.
+SIZE_PATHS = {
+    (None, b'"message"', b'"usage"'): CLAUDE_USAGE,
+    (None, b'"payload"', b'"info"', b'"last_token_usage"'): CODEX_USAGE,
+}
 SIZE_BLOCK = 1 << 20
-SIZE_OVERLAP = 4096
-CLAUDE_REQUEST = b'"type":"assistant"'
-TOOL_RESULT = b'"toolUseResult":'
 SESSION_LIMIT = 150_000
 SESSION_HIGH = 400_000
 PROFILES = {
@@ -1403,55 +1407,63 @@ def compare(source, destination):
     }
 
 
-def _is_claude_request(handle, block, start, match):
-    """Whether numbers belong to the request on their own line, not a tool result."""
-    marks = (CLAUDE_REQUEST, TOOL_RESULT)
-    keep = max(map(len, marks)) - 1
-    found = set()
-    # A line can be longer than a block, so read back to its start in pieces.
-    text, position = block[: match.start()], start
-    while True:
-        line_start = text.rfind(b"\n") + 1
-        found.update(mark for mark in marks if mark in text[line_start:])
-        if line_start or position == 0:
-            break
-        piece_start = max(0, position - SIZE_BLOCK)
-        handle.seek(piece_start)
-        text = handle.read(position - piece_start) + text[:keep]
-        position = piece_start
-    # Claude Code writes the type after the message, so read on to the line's end.
-    handle.seek(start + match.end())
-    carried = b""
-    while chunk := handle.read(SIZE_BLOCK):
-        line, *rest = (carried + chunk).split(b"\n", 1)
-        found.update(mark for mark in marks if mark in line)
+def _lines_from_end(handle):
+    """Yield a file's lines from the last to the first, however long they are."""
+    end = handle.seek(0, os.SEEK_END)
+    pieces = []
+    while end > 0:
+        start = max(0, end - SIZE_BLOCK)
+        handle.seek(start)
+        first, *rest = handle.read(end - start).split(b"\n")
         if rest:
-            break
-        carried = line[-keep:]
-    return CLAUDE_REQUEST in found and TOOL_RESULT not in found
+            yield b"".join([rest.pop(), *reversed(pieces)])
+            yield from reversed(rest)
+            pieces = []
+        pieces.append(first)
+        end = start
+    yield b"".join(reversed(pieces))
+
+
+def _own_numbers(line):
+    """The numbers of the line's own request, never of a tool result or a quoted one."""
+    path, key, kind = [], None, None
+    numbers = {}
+    for token in JSON_TOKEN.finditer(line):
+        text = token[0]
+        if text in (b"{", b"["):
+            path.append(key and key[1])
+            usage = SIZE_PATHS.get(tuple(path))
+            if usage:
+                numbers[usage] = usage.match(line, key.start())
+            key = None
+        elif text in (b"}", b"]"):
+            if not path:
+                return None
+            path.pop()
+            key = None
+        elif token[2]:
+            key = token
+            if path == [None] and key[1] == b'"toolUseResult"':
+                return None
+        else:
+            if path == [None] and key and key[1] == b'"type"':
+                kind = text
+            key = None
+    if kind == b'"assistant"' and (match := numbers.get(CLAUDE_USAGE)):
+        return sum(int(number) for number in match.groups()), None
+    if match := numbers.get(CODEX_USAGE):
+        return int(match[1]), match[2] and int(match[2])
+    return None
 
 
 def _newest_size(path):
     """Read the newest request's token numbers from the end, never decoding text."""
     with open(path, "rb") as handle:
-        end = handle.seek(0, os.SEEK_END)
-        carried = b""
-        while end > 0:
-            start = max(0, end - SIZE_BLOCK)
-            handle.seek(start)
-            block = handle.read(end - start) + carried
-            matches = [*CLAUDE_USAGE.finditer(block), *CODEX_USAGE.finditer(block)]
-            for match in sorted(matches, key=lambda match: -match.start()):
-                if match.re is CODEX_USAGE:
-                    if int(match[1]):
-                        return int(match[1]), match[2] and int(match[2])
-                    continue
-                tokens = sum(int(number) for number in match.groups())
-                if tokens and _is_claude_request(handle, block, start, match):
-                    return tokens, None
-            # Numbers cut by the block's start are read with the block before it.
-            carried = block[:SIZE_OVERLAP]
-            end = start
+        for line in _lines_from_end(handle):
+            if CLAUDE_USAGE.search(line) or CODEX_USAGE.search(line):
+                size = _own_numbers(line)
+                if size and size[0]:
+                    return size
     return None
 
 
