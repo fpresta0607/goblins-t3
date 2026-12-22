@@ -25,6 +25,7 @@ const UNPAID = /past due|billing|payment/i;
 // Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
 const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\w)-[\w-]*(\/\w|[a-z]:[\\/])|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
 const NOT_MERGED = "it is not merged yet";
+const DROPPED = "The reviewer raised this earlier without a failing case and no longer lists it";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
 type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
@@ -319,11 +320,12 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const last = steps.filter(({ name }: { name: string }) => name !== "onEnd").pop()?.name ?? "the start";
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const url = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value;
+  const doubts = steps.filter(({ name }: { name: string }) => name.startsWith("doubts-")).pop()?.result?.value;
   const pull = url && (await readPull(url).catch(() => ({ state: "" })));
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
     ["Pictures:", shown.result?.pictures ?? []],
-    ["The reviewer raised this earlier without a failing case and no longer lists it, or the merge came first:", shown.result?.doubts ?? []],
+    [`${DROPPED}, or the merge or the end of the run came first:`, shown.result?.doubts ?? doubts ?? []],
     ["Tests the builder ran:", shown.result?.tests ?? []],
     ["Keep this work, it exists nowhere else:", (await Promise.all(copies.map(readWorkCopy))).filter(Boolean)],
     ["These chats could not be read. Check them for unsaved work and settle them:", [...unread, ...gone]],
@@ -501,7 +503,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 1,
+    version: 2,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -630,6 +632,8 @@ workflow(
       doubts: [...new Set(doubts)],
       tests: [built.tests],
     });
+    /** Only a step outlives a stop or a cancel, so the ending reads the list from there. */
+    const recordDoubts = (name: string) => code(`doubts-${name}`, async () => [...new Set(doubts)], ONCE);
     const openPoints = () => known.filter((one) => !accepted.includes(describe(one)));
     const isForManager = (one: Blocker) => !isProven(one) || earlier.includes(describe(one));
     turns: for (let turn = 1; merged === ""; turn++) {
@@ -664,6 +668,7 @@ workflow(
         if (reviewed !== commit) [earlier, accepted] = [[...earlier, ...accepted], []];
         known = found.blocking;
         doubts.push(...known.filter((one) => !isProven(one)).map(describe));
+        yield* recordDoubts(`${turn}`);
         if (found.later.length > 0) yield* inform(`points-${turn}`, `The reviewer of ${job.title} also said this about ${url}. It stops nothing:\n${lines(found.later)}`);
         reviewed = commit;
       }
@@ -682,6 +687,7 @@ workflow(
           earlier.includes(describe(disputed[0])) ? "The code changed since this point was accepted"
           : disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
         doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
+        yield* recordDoubts(question);
         const points = `Open points:\n${lines(disputed.map(describe))}${isRejected ? `\n\nThe builder says:\n${lines(rejected)}` : ""}`;
         yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question);
         const answer = yield* ask(question, {
@@ -707,7 +713,8 @@ workflow(
         if ((!mayMerge || pull.checks === "none") && approved !== commit) {
           const question = `yes-${turn}-${short(commit)}`;
           const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
-          const review = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
+          const verdict = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
+          const review = doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`;
           const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\nTests: ${built.tests}\n${review}\n${checks}\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
           const answer = yield* ask(question, {

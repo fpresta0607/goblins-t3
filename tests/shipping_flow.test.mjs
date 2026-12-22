@@ -252,6 +252,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   const started = [];
   const asked = {};
   const said = [];
+  const recorded = [];
   const pushes = [...heads];
   const definitions = [];
   const once = (step) => {
@@ -342,7 +343,9 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         once(step);
         checkOptions("step", options);
         if (steps[step] !== undefined) return steps[step];
-        return attempt(options, body);
+        const result = await attempt(options, body);
+        recorded.push({ name: step, kind: "step", status: "completed", result });
+        return result;
       }),
   });
   T3.agent = Object.assign(() => assert.fail("a plain agent pauses the run in silence"), {
@@ -377,7 +380,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   const process = { execPath: "/t3/program", argv: ["/t3/program", "/t3/bin.mjs"], env: { KEEP: "yes" } };
   new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code)(T3, Effect, Schema, Option, Schedule, state.modules, process, state.fetch);
   const definition = definitions.find((one) => one.name === name);
-  const outcome = { names, slept, started, asked, said, definitions };
+  const outcome = { names, slept, started, asked, said, recorded, definitions };
   const end = async (how, reason) => {
     if (definition.options.onEnd) await drive(definition.options.onEnd(payload, { id: runId, outcome: how, ...(reason === undefined ? {} : { reason }) }));
   };
@@ -671,6 +674,51 @@ test("a doubt the manager decided on is not named again in the ending", async ()
   });
   assert.match(run.result.line, /^Merged and live/);
   assert.doesNotMatch(JSON.stringify(run.result), /Any visitor/);
+});
+
+const doubted = { ...passed, blocking: [blocker("tax is lost"), doubts[0]] };
+const fixed = { summary: "fixed", rejected: [] };
+const DROPPED = /raised[^\n]*earlier[^\n]*no longer lists[^\n]*\n- app\/login\.js: Any visitor/i;
+/** The text the manager gets for the ending of a played run, read from the steps it recorded. */
+const readEnding = async (run) => {
+  const payload = told(run).at(-1);
+  const state = world({ chats: manager(), shown: ended(payload.outcome, run.result, run.recorded) });
+  await playEnding(state, { payload });
+  return state.sent.at(-1).text;
+};
+
+test("the owner's question names a doubt that vanished in the recheck", async () => {
+  const run = await play(world({ without: ["merge"] }), { heads: [FIRST, SECOND], agents: { build: built, review: [doubted, passed], fix: fixed } });
+  assert.equal(run.waiting, "yes-2-bbbbbbb");
+  for (const text of [told(run).at(-1).text, run.asked[run.waiting].data.review]) {
+    assert.match(text, /The review passed/);
+    assert.match(text, DROPPED);
+    assert.doesNotMatch(text, /tax is lost/);
+  }
+});
+
+for (const [name, reviews, answers, reason] of [
+  ["a hold", [passed], { yes: [{ choice: "Hold" }] }, /^Stopped: [\s\S]*On hold/],
+  ["a stop", [{ ...passed, blocking: [doubts[1]] }], { ruling: [{ choice: "Stop" }] }, /^Stopped: [\s\S]*Stopped at the open points/],
+  ["a cancel", [passed], {}, /^Cancelled: [\s\S]*a newer ask/],
+  ["a stop after three fix rounds", Array(3).fill({ ...passed, blocking: [blocker("tax is lost")] }), {}, /^Stopped: [\s\S]*three fix rounds/],
+]) {
+  test(`${name} names a doubt that vanished in the recheck`, async () => {
+    const run = await play(world({ without: ["merge"] }), { heads: [FIRST, SECOND, THIRD, FOURTH], agents: { build: built, review: [doubted, ...reviews], fix: fixed }, answers });
+    if (run.waiting) await run.end("cancelled", "a newer ask");
+    const text = await readEnding(run);
+    assert.match(text.split("\n").slice(1).join("\n"), reason);
+    assert.match(text, DROPPED);
+  });
+}
+
+test("a cancel at a decision names only the doubts nobody was asked about", async () => {
+  const run = await play(world(), { agents: { build: built, review: { ...passed, blocking: doubts } } });
+  assert.equal(run.waiting, "ruling-1");
+  await run.end("cancelled", "a newer ask");
+  const text = await readEnding(run);
+  assert.match(text, /The export may be empty/);
+  assert.doesNotMatch(text, /Any visitor/);
 });
 
 test("a held message about a wait is dropped once its run has ended", async () => {
