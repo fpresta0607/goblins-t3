@@ -19,12 +19,15 @@ const PHONE_WIDTH = 390;
 const DESKTOP_WIDTH = 1280;
 const RETRY = { times: 5, schedule: Schedule.exponential("10 seconds") };
 const SETTING_NAMES = ["folder", "repository", "manager", "base", "builder", "reviewer", "never", "merge", "deploy", "live"];
+const LIST_NAMES = ["approvedOn", "move", "never_move_to", "entries", "checker"];
 const OUT_OF_USAGE = /(usage|rate|weekly|session|daily|monthly|hourly|opus|sonnet)[ _-]?limit|hit your .{0,40}limit|current quota|out of (extra )?usage/i;
 const UNPAID = /past due|billing|payment/i;
-const NOT_PUBLIC = /secur|vulnerab|exploit|inject|password|token|secret|credential|[a-z]:\\|\/(users|home)\//i;
+const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|~[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|%\w+%|\$(env:|\{?home)/i;
+const SECURITY = /secur|vulnerab|exploit|attack|inject|hijack|bypass|unauthori|permission|password|token|secret|credential|leak|expos|private|personal|xss|csrf|anyone|(any|other) (customer|user|visitor|person|account)/i;
+const NOT_MERGED = "it is not merged yet";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
-type Settings = Awaited<ReturnType<typeof readSettings>>;
+type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
 type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string };
 type Pull = Record<"url" | "state" | "checks" | "headRefOid" | "headRefName" | "baseRefName" | "mergeable" | "mergeStateStatus", string> & {
   isCrossRepository: boolean;
@@ -44,6 +47,8 @@ type Blocker = typeof Blocker.Type;
 type Note = typeof Note.Type;
 
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
+/** Every text the flow publishes goes through here. A text with anything doubtful in it is left out whole. */
+const toPublic = (text: string) => (PRIVATE_PATH.test(text) || SECURITY.test(text) ? "" : text);
 const short = (commit: string) => commit.slice(0, 7);
 
 const execute = (program: string, args: string[], env = process.env) =>
@@ -93,29 +98,69 @@ const readSettings = async (project: string) => {
     if (!["page", "commit"].includes(key)) throw refuse(`live has an unknown setting: ${key}`);
     if (!/^https?:/.test(String(address)) || !URL.canParse(String(address))) throw refuse(`live.${key} is not a web address`);
   }
-  const isNever = ({ instanceId }: Account) => (own.never ?? []).some((name: string) => instanceId === name || instanceId.startsWith(`${name}_`));
-  const accounts: Account[] = (all.accounts ?? []).filter((account: Account) => !isNever(account));
-  const pick = (role: string): Account & { small?: string } => {
-    const account = own[role] ?? accounts[0];
-    if (!account?.instanceId || !account.model) throw refuse(`${project} has no account left for the ${role}`);
-    if (isNever(account)) throw refuse(`the ${role} is on a provider ${project} must never use`);
-    return account;
-  };
-  const { small, ...builder } = pick("builder");
-  const { small: _, ...reviewer } = pick("reviewer");
   return {
     folder: own.folder as string,
     repository: String(own.repository).toLowerCase(),
     manager: await readManager(project),
     base: String(own.base ?? "main"),
-    builder,
-    reviewer,
-    settler: small === undefined ? builder : { instanceId: builder.instanceId, model: small },
-    accounts,
     mayMerge: own.merge === "allowed",
     deploy: String(own.deploy ?? "automatic"),
     live,
   };
+};
+
+const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+/** Reads the owner's approved list: the driver of each account and the drivers this project is kept off. */
+const readKeptOff = async (folder: string) => {
+  const wrong = (problem: string) => new Error(`~/.goblins-fallback.json ${problem}`);
+  const list = await readJson(".goblins-fallback.json").catch((error) => {
+    if (error.code === "ENOENT") return undefined;
+    throw wrong(`cannot be read: ${error.message}`);
+  });
+  if (list === undefined) return { drivers: new Map<string, string | undefined>(), keptOff: [] };
+  if (typeof list !== "object" || list === null) throw wrong("must be a JSON object");
+  const unknown = Object.keys(list).filter((key) => !LIST_NAMES.includes(key));
+  if (unknown.length > 0) throw wrong(`has an unknown setting: ${unknown.join(", ")}`);
+  const { entries, never_move_to: rules = {} } = list;
+  if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
+  const drivers = new Map<string, string | undefined>();
+  for (const entry of entries) {
+    if (!isText(entry?.instance)) throw wrong("needs instance as text in every entry");
+    const { instance, driver } = entry;
+    if (driver !== undefined && (!isText(driver) || /^(claude|codex)./i.test(driver))) throw wrong(`needs the driver of ${instance} written as claude, codex or another provider's name`);
+    drivers.set(instance, driver);
+  }
+  if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
+  const known = [...drivers.values()];
+  for (const [driver, projects] of Object.entries(rules)) {
+    if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
+    if (!known.includes(driver) && !known.includes(undefined)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
+  }
+  if (Object.keys(rules).length === 0) return { drivers, keptOff: [] };
+  const id = /^(\/|[a-z]:)/i.test(folder) ? (await t3("thread", "list", "--project", folder))[0]?.projectId : folder;
+  if (!id) throw new Error(`The T3 project of ${folder} was not found, so ~/.goblins-fallback.json cannot be applied. Write its ID as folder in ~/.goblins-ship.json`);
+  return { drivers, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
+};
+/** Every account this project may use now. Nothing else picks one. */
+const readAccounts = async (project: string) => {
+  const { accounts: listed = [], projects } = await readJson(".goblins-ship.json");
+  const own = projects[project];
+  const { drivers, keptOff } = await readKeptOff(own.folder);
+  const isNever = ({ instanceId }: Account) => {
+    const driver = drivers.get(instanceId);
+    const isKeptOff = keptOff.length > 0 && (driver === undefined || keptOff.includes(driver));
+    return isKeptOff || (own.never ?? []).some((name: string) => instanceId === name || instanceId.startsWith(`${name}_`));
+  };
+  const accounts: Account[] = listed.filter((account: Account) => !isNever(account));
+  const pick = (role: string): Account => {
+    const { small: _, ...account } = own[role] ?? accounts[0] ?? {};
+    if (!account.instanceId || !account.model) throw refuse(`${project} has no account left for the ${role}`);
+    if (isNever(account)) throw refuse(`the ${role} ${account.instanceId} is on a provider ${project} must never use, or on one ~/.goblins-fallback.json does not name`);
+    return account;
+  };
+  const [builder, reviewer] = [pick("builder"), pick("reviewer")];
+  const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
+  return { builder, reviewer, accounts, settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
@@ -137,15 +182,21 @@ const readChecks = async (url: string) => {
     throw error;
   });
   const buckets: string[] = JSON.parse(read);
-  if (buckets.length === 0) return "none";
   if (buckets.some((bucket) => !["pass", "skipping", "pending"].includes(bucket))) return "failing";
-  return buckets.includes("pending") ? "pending" : "passing";
+  if (buckets.includes("pending")) return "pending";
+  return buckets.includes("pass") ? "passing" : "none";
 };
 /** Reads the checks first, so a head that is still the same commit afterwards is the one they ran on. */
 const readPull = async (url: string): Promise<Pull> => {
   const checks = await readChecks(url);
   const fields = "url,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,mergeStateStatus,mergeCommit";
   return { ...JSON.parse(await gh("pr", "view", url, "--json", fields)), checks };
+};
+
+const readMerge = async (url: string) => {
+  const { mergeCommit } = await readPull(url);
+  if (!mergeCommit) throw new Error(NOT_MERGED);
+  return mergeCommit.oid;
 };
 
 /** The one gate. It reads everything again and merges exactly the reviewed commit, or says why not. Safe to repeat. */
@@ -162,16 +213,16 @@ const passGate = async (project: string, url: string, branch: string, { commit, 
     if (before.mergeable === "CONFLICTING") return { state: "behind" };
     if (["failing", "pending"].includes(before.checks)) return { state: "changed" };
     if (approved !== commit && (!mayMerge || before.checks === "none")) return { state: "ask" };
-    await gh("pr", "merge", url, "--merge", "--match-head-commit", commit).catch((error) => {
-      refusal = error.message;
-    });
+    refusal = await gh("pr", "merge", url, "--merge", "--match-head-commit", commit).then(() => "", ({ message }) => message);
+    // Kept at once, so a GitHub that is down from here on cannot hide the merge.
+    if (refusal === "") return { state: "taken" };
   }
   const pull = await readPull(url);
   if (pull.state === "MERGED" && pull.headRefOid === commit && pull.mergeCommit) return { state: "merged", commit: pull.mergeCommit.oid };
   if (pull.state === "CLOSED" || pull.headRefOid !== commit) return { state: "changed" };
   if (pull.mergeable === "CONFLICTING" || pull.mergeStateStatus === "BEHIND") return { state: "behind" };
   // GitHub needs a moment to work out a new merge, so a refusal is tried again before it counts.
-  throw new Error(refusal || "it is not merged yet");
+  throw new Error(refusal || NOT_MERGED);
 };
 
 const readAddress = async (address: string) => {
@@ -271,7 +322,7 @@ const readChats = async (...of: string[]) => {
   }
   return chats;
 };
-const describeEnding = async (note: Note, ending: string) => {
+const describeEnding = async (note: Note, ending: string, problem: string) => {
   const { run: shown, steps } = await readRun(note.run);
   if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
   const { open, unread, gone, copies } = await readChats(note.run);
@@ -284,7 +335,7 @@ const describeEnding = async (note: Note, ending: string) => {
     ["Pictures:", shown.result?.pictures ?? []],
     ["Keep this work, it exists nowhere else:", (await Promise.all(copies.map(readWorkCopy))).filter(Boolean)],
     ["These chats could not be read. Check them for unsaved work and settle them:", [...unread, ...gone]],
-    ["These chats are not settled yet and could start again when an account resets:", open],
+    [`These chats are not settled yet and could start again when an account resets (${problem}):`, open],
   ];
   const parts = lists.filter(([, items]) => items.length > 0).map(([heading, items]) => `${heading}\n${lines(items)}`);
   if (pull?.state === "") parts.unshift(`GitHub could not be asked whether ${url} is merged.`);
@@ -296,58 +347,60 @@ ${lines(chats)}
 
 Load the tool first if it is not in your list. Then call it once more without a threadId to settle this chat too. Open, answer and change nothing else.`;
 
-const tell = workflow(
+const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
   { version: 1, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
     yield* title(`Tell the manager: ${note.title}`);
-    const send = function* (name: string, words: string) {
-      let text = `[${SHIP} run ${note.run}, project ${note.project}]\n${words}`;
-      for (let turn = 1; turn <= 500; turn++) {
-        const sent = yield* code(`${name}-${turn}`, () => deliver(note, text), ONCE);
-        if (sent.value === "sent" || sent.value === "closed") return;
-        if (sent.value === "answered") {
-          text = `The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n${text}`;
-        } else yield* sleep(`${name}-wait-${turn}`, turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
+    if (note.outcome !== "") {
+      // The message is a run of its own, so a busy manager never holds up the settling or the files.
+      const report = (name: string, text: string) =>
+        step.try(name, { returns: Schema.Json, retry: RETRY }, start(tell, { ...note, text, outcome: "" }, { key: `${note.run}/${name}` }));
+      const chats = new Map<string, { threadId: string }>();
+      for (let turn = 1; turn <= MAX_SETTLE_TURNS; turn++) {
+        const found = yield* code(`chats-${turn}`, () => readChats(note.run, own.id));
+        const { open, unread } = found.value ?? { open: [], unread: [found.reason] };
+        const settings = open.length > 0 ? yield* code(`account-${turn}`, async () => ({ ...(await readSettings(note.project)), ...(await readAccounts(note.project)) }), ONCE) : {};
+        const { folder, settlers = [] } = settings.value ?? {};
+        let problem = settings.reason ?? "";
+        for (const [index, model] of settlers.entries()) {
+          const thread = chats.get(model.instanceId);
+          const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
+          const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
+          if (settled.thread?.threadId) chats.set(model.instanceId, settled.thread);
+          problem = settled.outcome === "done" ? "the settling chat left them open" : `no allowed account could do it: ${settled.reason}`;
+          if (settled.outcome === "done") break;
+        }
+        if (turn === 1) {
+          const ending = yield* code("ending", () => describeEnding(note, own.id, problem));
+          yield* report("report", ending.value ?? `${note.outcome}: ${note.title}. ${note.text}\n\nIts chats and work copies could not be checked: ${ending.reason}`);
+        }
+        if (open.length + unread.length === 0) return;
+        // The settling chat is settled when its turn ends, so the second look comes soon.
+        yield* sleep(`settle-wait-${turn}`, turn === 1 ? "2 minutes" : "1 hour");
       }
-      return yield* stop(`The manager could not be reached for over two weeks. ${words}`);
-    };
-    if (note.question.startsWith("@pool:")) yield* sleep("queue", "2 minutes");
-    if (note.outcome === "") {
-      const isAsked = note.question !== "" && !note.question.startsWith("@pool:");
-      const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
-      yield* send("send", `${note.text}${isAsked ? how : ""}`);
-      if (note.pull === undefined) return;
-      for (let turn = 1; ; turn++) {
-        if ((yield* code(`answered-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;
-        const closed = yield* pullRequests.wait(`closed-${turn}`, note.pull, { until: "closed", timeout: "6 hours" });
-        if (Option.isSome(closed)) break;
-      }
-      yield* step.try("withdraw", { returns: Schema.Json, retry: RETRY }, withdraw({ run: note.run, name: note.question, reason: "The pull request was merged or closed elsewhere." }));
+      yield* report("give-up", `Some chats of ${note.title} could not be settled for over two weeks. Its files are free again. See t3 workflow show ${note.run}`);
       return;
     }
-    let chat: { threadId: string } | undefined;
-    for (let turn = 1; turn <= MAX_SETTLE_TURNS; turn++) {
-      const found = yield* code(`chats-${turn}`, () => readChats(note.run, own.id));
-      const { open, unread } = found.value ?? { open: [], unread: [found.reason] };
-      if (open.length > 0) {
-        const settings = yield* code(`account-${turn}`, () => readSettings(note.project), ONCE);
-        const { folder, settler } = settings.value ?? {};
-        const where = chat === undefined ? { project: folder, model: settler, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread: chat };
-        if (folder !== undefined) {
-          const settled = yield* agent.try(turn === 1 ? "settle-chat" : `settle-${turn}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
-          if (settled.thread?.threadId) chat = settled.thread;
-        }
-      }
-      if (turn === 1) {
-        const ending = yield* code("ending", () => describeEnding(note, own.id));
-        yield* send("send", ending.value ?? `${note.outcome}: ${note.title}. ${note.text}\n\nIts chats and work copies could not be checked: ${ending.reason}`);
-      }
-      if (open.length + unread.length === 0) return;
-      // The settling chat is settled when its turn ends, so the second look comes soon.
-      yield* sleep(`settle-wait-${turn}`, turn === 1 ? "2 minutes" : "1 hour");
+    const isQueue = note.question.startsWith("@pool:");
+    if (isQueue) yield* sleep("queue", "2 minutes");
+    const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
+    let text = `[${SHIP} run ${note.run}, project ${note.project}]\n${note.text}${note.question !== "" && !isQueue ? how : ""}`;
+    for (let turn = 1; ; turn++) {
+      if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      const sent = yield* code(`send-${turn}`, () => deliver(note, text), ONCE);
+      if (sent.value === "sent" || sent.value === "closed") break;
+      if (sent.value === "answered") {
+        text = `The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n${text}`;
+      } else yield* sleep(`send-wait-${turn}`, turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
     }
-    yield* send("give-up", `Some chats of ${note.title} could not be settled for over two weeks. Its files are free again. See t3 workflow show ${note.run}`);
+    if (note.pull === undefined) return;
+    for (let turn = 1; ; turn++) {
+      if ((yield* code(`answered-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;
+      const closed = yield* pullRequests.wait(`closed-${turn}`, note.pull, { until: "closed", timeout: "6 hours" });
+      if (Option.isSome(closed)) break;
+    }
+    yield* step.try("withdraw", { returns: Schema.Json, retry: RETRY }, withdraw({ run: note.run, name: note.question, reason: "The pull request was merged or closed elsewhere." }));
   }),
 );
 
@@ -377,7 +430,8 @@ ${WORK_RULES}
 Return summary (two plain sentences on what changed), tests (the commands you ran and their results) and blocked (empty, or why the task cannot be finished, for example that you could not reproduce it).`;
 
 const point = (problem: string): Blocker => ({ file: "", problem, failingCase: "" });
-const describe = ({ file, problem, failingCase }: Blocker) => `${file ? `${file}: ` : ""}${problem}${failingCase ? ` Failing case: ${failingCase}` : ""}`;
+const isProven = ({ failingCase }: Blocker) => failingCase.trim() !== "";
+const describe = ({ file, problem, failingCase }: Blocker) => `${file ? `${file}: ` : ""}${problem}${failingCase.trim() ? ` Failing case: ${failingCase}` : ""}`;
 
 const fixBrief = (blockers: Blocker[], ruling: string, branch: string) => `Fix these points and nothing else:
 ${lines(blockers.map(describe))}
@@ -399,7 +453,7 @@ ${job.files.length === 0 ? "- any" : lines(job.files)}
 
 ${REVIEW_RULES}`;
 
-const REVIEW_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. Only the builder and the project's manager read blocking. Anything else, matters of taste included, goes into later as one line each. Those lines are posted publicly on the pull request, so a security matter never goes there: put it into blocking, with an empty failingCase if you have none.
+const REVIEW_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. Only the builder and the project's manager read blocking. Anything else, matters of taste included, goes into later as one line each. Those lines are posted publicly on the pull request, so a security matter never goes there: put it into blocking, with an empty failingCase if you have none. The manager then decides on it before the merge.
 If the change adds or alters a screen, also open the rendered page ${PHONE_WIDTH} and ${DESKTOP_WIDTH} pixels wide and review it with the skill \`turtleneck\` for the task, then \`turtleneck-ui\` for spacing. If one is missing, say so in later and do the same walk by hand. A Blocker or Major goes into blocking, with what a person does and sees as its failingCase, and a Minor into later. A change that removes something the screen showed before, which was not asked for, also goes into blocking.
 Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.
 Return commit (the full commit you checked, from \`git rev-parse HEAD\`), blocking (file, empty when a part is missing, problem and failingCase) and later.`;
@@ -432,7 +486,7 @@ Return isLive (true only when you saw the change itself in both), address (the p
 
 /** Tells the manager, if the broken settings still name one, and returns the problem. */
 const findStartProblem = ({ project, title: name }: typeof Job.Type) =>
-  readSettings(project).then(() => "", async ({ message }: Error) => {
+  readSettings(project).then(() => readAccounts(project)).then(() => "", async ({ message }: Error) => {
     const note: Note = { project, run: "not started", title: name, text: `It did not start: ${name}. ${message}`, question: "", outcome: "" };
     await readManager(project).then(() => t3("workflow", "start", tell.name, "--key", `refused/${randomUUID()}`, "--input", JSON.stringify(note))).catch(() => undefined);
     return message;
@@ -467,10 +521,11 @@ workflow(
       if (made.outcome === "failed") return yield* stop(`${name} failed: ${made.reason}`);
       return made.value;
     };
-    const settings: Settings = yield* must("settings", () => readSettings(job.project), ONCE);
+    const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project)) }), ONCE);
     yield* subject({ threadId: settings.manager });
     const { repository, base, live } = settings;
-    const words = job.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
+    const publicTitle = toPublic(job.title) || "Update";
+    const words = publicTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
     const branch = job.branch ?? `work/${words}-${run.id.slice(0, 6)}`;
     if (!/^\w[\w./-]*$/.test(branch) || branch === base) return yield* stop(`${branch} is not a branch this run may build on.`);
 
@@ -493,6 +548,7 @@ workflow(
       if (chat.problem !== undefined) return { outcome: "failed", reason: chat.problem };
       let words = brief;
       let waits = 0;
+      let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
         const reply = yield* agent.try(now, {
@@ -504,10 +560,13 @@ workflow(
         if (reply.thread?.threadId) chat.thread = reply.thread;
         if (reply.outcome === "done" || !OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
+        let stuck = "";
         if (job.urgent && chat.thread !== undefined) {
           const { threadId } = chat.thread;
+          const allowed = yield* code(`${now}-accounts`, () => readAccounts(job.project), ONCE);
+          if (allowed.outcome === "failed") stuck = ` It takes no other account: ${allowed.reason}.`;
           let isMoved = false;
-          for (const next of settings.accounts) {
+          for (const next of allowed.value?.accounts ?? []) {
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
             chat.tried.push(next.instanceId);
             const options = (next.options ?? []).flatMap(({ id, value }) => ["--option", `${id}=${value}`]);
@@ -518,9 +577,10 @@ workflow(
           if (isMoved) continue;
         }
         if (++waits > MAX_USAGE_WAITS) return reply;
-        if (waits === 1 || (yield* code(`${now}-worked`, () => hasWorked(run.id, now), ONCE)).value === true) {
-          yield* inform(`${now}-usage`, `Waiting for usage: ${job.title}. The account ${chat.account.instanceId} has none left. This run goes on by itself after the reset, so start nothing in its place.`);
+        if (waits === 1 || (stuck !== "" && stuck !== told) || (yield* code(`${now}-worked`, () => hasWorked(run.id, now), ONCE)).value === true) {
+          yield* inform(`${now}-usage`, `Waiting for usage: ${job.title}. The account ${chat.account.instanceId} has none left.${stuck} This run goes on by itself after the reset, so start nothing in its place.`);
         }
+        told = stuck;
         yield* sleep(`${name}-usage-${turn}`, waits <= 6 ? "1 hour" : "3 hours");
         chat.tried = [chat.account.instanceId];
       }
@@ -557,7 +617,7 @@ workflow(
     }
     if (built.blocked !== "") return yield* stop(`The builder could not finish: ${built.blocked}${hasWork ? ` Its work is on ${branch}.` : ""}`);
     if (!hasWork) return yield* stop(`The builder pushed nothing and gave no reason. It said: ${built.summary}`);
-    const url: string = yield* must("pull-request", () => openPullRequest(settings, branch, job.title, `${built.summary}\n\nTests: ${built.tests}`));
+    const url: string = yield* must("pull-request", () => openPullRequest(settings, branch, publicTitle, [built.summary, `Tests: ${built.tests}`].map(toPublic).filter(Boolean).join("\n\n")));
 
     let reviewer: Chat | undefined;
     let known: Blocker[] = [];
@@ -574,7 +634,7 @@ workflow(
       pictures,
     });
     const openPoints = () => known.map(describe).filter((said) => !accepted.includes(said));
-    for (let turn = 1; merged === ""; turn++) {
+    turns: for (let turn = 1; merged === ""; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
       const pull: Pull = yield* must(`head-${turn}`, () => readPull(url));
       const commit = pull.headRefOid;
@@ -605,40 +665,49 @@ workflow(
           found = yield* request(reviewer, `review-${turn}-commit`, `You checked ${found.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, Review);
         }
         if (!isSameCommit(found.commit, commit)) return yield* stop(`The reviewer did not check ${short(commit)}, the newest commit of ${url}.`);
-        blockers = found.blocking.filter(({ failingCase }: Blocker) => failingCase.trim() !== "");
-        const [hidden, shown]: string[][] = [true, false].map((isHidden) => found.later.filter((note: string) => NOT_PUBLIC.test(note) === isHidden));
+        known = found.blocking;
+        blockers = known.filter(isProven);
+        const [hidden, shown]: string[][] = [true, false].map((isHidden) => found.later.filter((note: string) => (toPublic(note) === "") === isHidden));
         const posted = shown.length > 0 && (yield* code(`later-${turn}`, () => gh("pr", "comment", url, "--body", `For a later version:\n${lines(shown)}`), ONCE)).outcome === "done";
         if (posted) notes += shown.length;
-        const untold = [...found.blocking.filter((one: Blocker) => !blockers.includes(one)).map(describe), ...hidden, ...(posted ? [] : shown)];
+        const untold = [...hidden, ...(posted ? [] : shown)];
         if (untold.length > 0) yield* inform(`points-${turn}`, `The reviewer of ${job.title} also said this. It stops nothing and is not on ${url}:\n${lines(untold)}`);
         reviewed = commit;
-        known = blockers;
       }
 
-      if (blockers.length > 0 && commit === fixedFrom) {
-        const points = `Open points:\n${lines(blockers.map(describe))}\n\nThe builder says:\n${lines(rejected)}`;
-        yield* inform(`ruling-${turn}`, `Needs a decision: ${job.title}. Builder and reviewer disagree on ${url}.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, `ruling-${turn}`);
-        const answer = yield* ask(`ruling-${turn}`, {
-          title: `Builder and reviewer disagree: ${job.title}`,
-          choices: [choice("Fix", "The points stand. The builder fixes them."), choice("Accept", "The code is right as it is. A conflict or a failed check must still clear."), choice("Stop", "End this run and keep its branch.")],
+      // The builder fixes what has a failing case. What it rejects, and each point without one, the manager decides.
+      const isRejected = commit === fixedFrom;
+      const unproven = unclear === "" ? known.filter((one) => !isProven(one) && !accepted.includes(describe(one))).map((one) => [one]) : [];
+      const contested = blockers.length === 0 ? unproven : isRejected ? [blockers, ...unproven] : [];
+      if (contested.length > 0) blockers = [];
+      for (const [index, disputed] of contested.entries()) {
+        const question = `ruling-${turn}${index === 0 ? "" : `-${index + 1}`}`;
+        const why = disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
+        const points = `Open points:\n${lines(disputed.map(describe))}${isRejected ? `\n\nThe builder says:\n${lines(rejected)}` : ""}`;
+        yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question);
+        const answer = yield* ask(question, {
+          title: `${why}: ${job.title}`,
+          choices: [choice("Fix", "This stands. The builder fixes it."), choice("Accept", "The code is right as it is. A conflict or a failed check must still clear."), choice("Stop", "End this run and keep its branch.")],
           data: { points },
           links: [{ label: "Pull request", url }],
         });
-        if (Option.isNone(answer)) continue;
-        if (answer.value.choice === "Stop") return yield* stop(`Stopped at the disagreement. The work is on ${branch}.\n${points}`);
+        if (Option.isNone(answer)) continue turns;
+        if (answer.value.choice === "Stop") return yield* stop(`Stopped at the open points. The work is on ${branch}.\n${points}`);
         if (answer.value.choice === "Accept") {
           fixedFrom = "";
-          if (unclear !== "") continue;
-          accepted.push(...blockers.map(describe));
-          blockers = [];
-        } else ruling = `\nThe manager decided that these points stand. ${answer.value.reason ?? ""}\n`;
+          if (unclear !== "") continue turns;
+          accepted.push(...disputed.map(describe));
+        } else {
+          blockers.push(...disputed);
+          ruling += `\nThe manager decided that this stands: ${lines(disputed.map(describe))}\n${answer.value.reason ?? ""}\n`;
+        }
       }
 
       if (blockers.length === 0) {
-        const { mayMerge }: Settings = yield* must(`permission-${turn}`, () => readSettings(job.project));
+        const { mayMerge } = yield* must(`permission-${turn}`, () => readSettings(job.project));
         if ((!mayMerge || pull.checks === "none") && approved !== commit) {
           const question = `yes-${turn}-${short(commit)}`;
-          const checks = pull.checks === "none" ? "The repository has no GitHub checks." : `GitHub checks: ${pull.checks}.`;
+          const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
           const review = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
           const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\n${review}\n${checks} Notes for a later version on the pull request: ${notes}.\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
@@ -662,9 +731,14 @@ workflow(
       if (blockers.length === 0) {
         if (live.commit) addressBefore = (yield* code(`address-${turn}`, () => readAddress(live.commit!), ONCE)).value;
         const landed = yield* inTurn(`${SHIP} ${repository}`, code(`merge-${turn}`, () => passGate(job.project, url, branch, { commit, reviewed, open: openPoints(), approved })));
-        const { state, commit: made, reason } = landed.outcome === "done" ? landed.value : { state: "refused", ...landed };
+        const { state, commit: made, reason } = landed.value ?? { state: "", ...landed };
+        const undone = "This run did no deploy and no live check.";
         if (state === "refused") return yield* stop(`This run did not merge ${url}: ${reason}`);
-        merged = made ?? "";
+        if (state === "") return yield* stop(`The merge of ${url} is not confirmed: ${reason}. ${undone}`);
+        const read = state === "taken" ? yield* code(`merged-${turn}`, () => readMerge(url)) : { value: made ?? "" };
+        if (read.reason === NOT_MERGED) return yield* stop(`This run did not merge ${url}: ${NOT_MERGED}`);
+        if (read.reason) return finish("Merged, not proven live", `GitHub took the merge of ${short(commit)} and could not be read since: ${read.reason}. ${undone}`);
+        merged = read.value;
         if (merged !== "" && !isDeployed) {
           const chat: Chat = yield* open("deploy", settings.builder, base);
           const reply = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
