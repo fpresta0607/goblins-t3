@@ -441,6 +441,11 @@ for (const path of [
   "file://nas/clients",
   "//nas/clients/acme/app.js",
   "-I/opt/acme/include",
+  "`-I/opt/acme/include`",
+  "(-I/opt/acme/include)",
+  "CFLAGS=-I/opt/acme/include",
+  "-IC:\\clients\\acme\\include",
+  "-LD:/acme",
   "/root",
   "/opt",
 ]) {
@@ -454,7 +459,7 @@ for (const path of [
 test("web addresses, paths inside the project and harmless words stay in the public text", async () => {
   const state = world();
   const title = "Fix the password field on the private /cart page";
-  const summary = "See https://shop.example/cart/items, http://localhost:3000/cart/, app/cart.js, ./app/menu.js, @/components/cart and <b>bold</b>. Anyone can bypass and/or skip it.";
+  const summary = "See https://shop.example/cart/items, http://localhost:3000/cart/, app/cart.js, ./app/menu.js, @/components/cart and <b>bold</b>. A read-only or built-in a/b check passes. Anyone can bypass and/or skip it.";
   await play(state, { payload: { ...JOB, title }, agents: { build: { ...built, summary }, review: passed } });
   assert.deepEqual(opened(state), { title, body: summary, head: "work/fix-the-password-field-on-the-private-ca-run1" });
 });

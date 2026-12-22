@@ -23,7 +23,7 @@ const LIST_NAMES = ["approvedOn", "move", "never_move_to", "entries", "checker"]
 const OUT_OF_USAGE = /(usage|rate|weekly|session|daily|monthly|hourly|opus|sonnet)[ _-]?limit|hit your .{0,40}limit|current quota|out of (extra )?usage/i;
 const UNPAID = /past due|billing|payment/i;
 // Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
-const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\S)-[\w-]*\/\w|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
+const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\w)-[\w-]*(\/\w|[a-z]:[\\/])|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
 const NOT_MERGED = "it is not merged yet";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
