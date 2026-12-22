@@ -76,7 +76,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 **0.3.1** · Waiting work continues by itself, and pause until resume
 
 - Work that waited for an account's usage continues by itself once that account has room again.
-- Say pause, and Goblins stops the work and its scheduled checks until you say resume.
+- A chat stopped by a failed or changing sign-in continues once when that sign-in works again.
+- Say [pause](#pause-and-resume), and Goblins stops the work and its scheduled checks until you say resume.
 - Every Global CEO turn ends with one line on what is still running and what comes next.
 - Decisions that need you are checked at their source before you see them, and one that could not be checked says “not verified”.
   If you answer in a manager's chat, the manager tells Global CEO at once, so you are not asked twice.
