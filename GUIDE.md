@@ -287,6 +287,20 @@ Keep it awake and online while you are away, or keep your private inbox on a mac
 Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
 With no private inbox configured, AFK applies only in the private chat where you turned it on.
 
+### Pause and resume
+
+With AFK you are away and work goes on, but with a pause the work itself stops until you say resume.
+Type **pause**, **pause Goblins**, **pause everything** or **stop work** in your private inbox.
+Goblins first records what is running, then switches off the checker, the briefing and any other schedule it created, and asks each running chat to stop safely, save its work and end its PR watches.
+It confirms in one line and names anything that has not stopped yet.
+Your own schedules stay as they are.
+
+While paused, nothing continues by itself, not even when an account resets.
+You can still ask questions or ask for one specific thing, and the pause stays on.
+“I'm back”, AFK, a report or a reset never ends it, only **resume** does.
+Then exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
+To pause only one project, name it.
+
 ### Where to review work
 
 Routine updates stay in the owning thread as text.

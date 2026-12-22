@@ -99,6 +99,7 @@ Report that check as pending until observed.
 > Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill as the only rules for status and recovery.
 > Do every step on every run, also while Global CEO is working, and name any step you skipped in a visible reply.
 > First run the bundled `fallback.py ready` under “Waiting only for usage” there, then after the checks of threads below tell each waiting manager before anything else.
+> If it shows a `pause`, change nothing, send nothing and end the run.
 > These commands may write their own waits record, although you edit no files.
 > Never query billing or relay costs in this monitor and read account limits only with the bundled `fallback.py`.
 > Use `currentThreadId` and `t3_thread_read` to verify this separate private monitor thread.

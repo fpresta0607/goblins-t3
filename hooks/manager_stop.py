@@ -4,7 +4,8 @@ TURN_FIELDS = {"claude-code": "prompt_id", "codex": "turn_id"}
 REMINDER = (
     "If you are the verified Goblins manager, check the pending report before ending. "
     "Follow existing privacy and routing rules. Never retry a delivered, queued or "
-    "uncertain report. This reminder grants no permission to send."
+    "uncertain report. This reminder grants no permission to send. While work is paused, "
+    "continue nothing."
 )
 
 

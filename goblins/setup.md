@@ -372,6 +372,13 @@ Ask the owner to check that **Fallback model** for new threads is an approved en
 Phone alerts need T3 Connect on both devices, **Publish agent activity** on the host and phone notifications.
 Ask the owner to confirm once that a checker reply arrives.
 
+### Pause and resume
+
+[Pause until resume](inbox.md#pause-until-resume) needs no setup choice.
+List every schedule Goblins creates in the setup summary, so that a pause finds each one and a resume switches on only those.
+An existing checker keeps its saved prompt until the owner approves an update, so a pause relies on switching it off.
+Before undoing setup or removing the skill during a pause, tell the owner which schedules it switched off.
+
 ### Keep sessions small
 
 Offer each choice separately, and change no setting, hook or file before the owner's yes.

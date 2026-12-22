@@ -1,6 +1,6 @@
 ---
 name: goblins
-description: Set up, check or update Goblins in T3 Code, place approved parallel work across local and linked machines from direct tasks or managers, coordinate project threads, or use a private inbox for decisions, priorities, briefings and missed failures. Handle AFK, AFK on, AFK off, I'm away, stepping out and I'm back.
+description: Set up, check or update Goblins in T3 Code, place approved parallel work across local and linked machines from direct tasks or managers, coordinate project threads, or use a private inbox for decisions, priorities, briefings and missed failures. Handle AFK, AFK on, AFK off, I'm away, stepping out and I'm back, and pause Goblins, pause everything, stop work and resume.
 ---
 
 # Goblins for T3 Code
@@ -23,6 +23,8 @@ Merging, releases and deployments always ask.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
 Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
 Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
+Handle “pause”, “pause Goblins”, “pause everything”, “stop work” and “resume” under [Pause until resume](inbox.md#pause-until-resume).
+While work is paused, start, continue, return or switch nothing, whatever a rule below says.
 Do not infer permission for new chats, provider changes outside the approved fallback list, publication, merge or schedules.
 
 Read only the relevant file next to this skill, when its trigger applies.

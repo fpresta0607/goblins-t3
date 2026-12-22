@@ -2,6 +2,8 @@
 
 Use this one table on every Global CEO turn, for a manager's own workers and on each scheduled check.
 With an approved list, Global CEO and the checker first run `python -B "<installed skill>/fallback.py" ready ~/.goblins-waits.json ~/.goblins-fallback.json` for what is left, the likely run-out and what [waited only for usage](#waiting-only-for-usage).
+If it shows a `pause`, change nothing and follow [Pause until resume](inbox.md#pause-until-resume).
+Without a list, `fallback.py paused ~/.goblins-waits.json` shows a pause.
 A manager looking at its own workers runs `fallback.py limits ~/.goblins-fallback.json` instead.
 Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
 With `view: "activity"`, read threads that hold listed work or that `ready` names, settled or not, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
@@ -23,6 +25,7 @@ Apply the first matching row per thread.
 
 | What the look shows | Action | Next step |
 | --- | --- | --- |
+| Work is paused until the owner says resume | Leave | Change nothing. |
 | Stopped by a limit with unfinished work | Switch | Move it to the next approved account and continue once, in the same step. |
 | Stopped by a service failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account, as below. |
 | Waited only for an account's usage, and that account has room | Tell | Tell the owning manager once to continue, also when its thread reads `completed` or is settled, as below. |
