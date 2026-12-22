@@ -17,6 +17,8 @@ import release
 
 FLOW = "workflows/goblins-ship.ts"
 SHIPPING = ("shipping.md", FLOW)
+# The files that arrived in the same release.
+TRIGGERS = install.TRIGGER_FILES
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
 
@@ -63,12 +65,13 @@ class ShippingPackageTests(unittest.TestCase):
         previous = shutil.copytree(self.package, self.base / "previous")
         core = previous / "goblins"
         shutil.rmtree(core / "workflows")
-        (core / "shipping.md").unlink()
+        for name in ("shipping.md", *TRIGGERS):
+            (core / name).unlink()
         skill = core / "SKILL.md"
         kept = [
             line
             for line in skill.read_bytes().splitlines(keepends=True)
-            if not any(name.encode() in line for name in SHIPPING)
+            if not any(name.encode() in line for name in (*SHIPPING, *TRIGGERS))
         ]
         current = release.NAME.removeprefix("goblins-").encode()
         skill.write_bytes(b"".join(kept).replace(current, version.encode()))
@@ -79,7 +82,10 @@ class ShippingPackageTests(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         line = 'SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")'
         self.assertEqual(text.count(line), 1)
-        path.write_text(text.replace(line, "SHIPPING_FILES = ()"), encoding="utf-8")
+        text = text.replace(line, "SHIPPING_FILES = ()")
+        line = f"TRIGGER_FILES = {TRIGGERS}".replace("'", '"')
+        self.assertEqual(text.count(line), 1)
+        path.write_text(text.replace(line, "TRIGGER_FILES = ()"), encoding="utf-8")
 
     def test_release_and_fresh_install_carry_both_files(self):
         self.run_install(*BOTH, "--apply")

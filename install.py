@@ -128,7 +128,8 @@ DASHBOARD_CORE = (*PREVIOUS_CORE, *DASHBOARD_FILES)
 FALLBACK_FILES = ("fallback.md", "fallback.py")
 FALLBACK_CORE = (*DASHBOARD_CORE, *FALLBACK_FILES)
 SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")
-CORE_FILES = (*FALLBACK_CORE, *SHIPPING_FILES)
+TRIGGER_FILES = ("away.md", "cleanup.md", "github.md", "recovery.md", "status.md")
+CORE_FILES = (*FALLBACK_CORE, *SHIPPING_FILES, *TRIGGER_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -231,7 +232,9 @@ def read_package(root, *, allow_legacy=False):
         return files
     if not is_legacy:
         links = re.findall(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)", skill)
-        for name in names.intersection((*REFERENCE_FILES, "fallback.md")):
+        for name in names.intersection(
+            (*REFERENCE_FILES, "fallback.md", "shipping.md", *TRIGGER_FILES)
+        ):
             if name not in links:
                 raise ValueError(f"Missing link to {name} in SKILL.md")
             text = files[name].decode()
@@ -835,7 +838,11 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
             and before is None
             and (
                 name.removeprefix("goblins/")
-                in REFERENCE_FILES + DASHBOARD_FILES + FALLBACK_FILES + SHIPPING_FILES
+                in REFERENCE_FILES
+                + DASHBOARD_FILES
+                + FALLBACK_FILES
+                + SHIPPING_FILES
+                + TRIGGER_FILES
                 or name == AFK_FILE
             )
         ):

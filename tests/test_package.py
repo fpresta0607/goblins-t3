@@ -2544,12 +2544,15 @@ class ReleaseTests(unittest.TestCase):
         for name in (
             "fallback.md",
             "shipping.md",
+            *install.TRIGGER_FILES,
             *(helper.name for helper in HELPERS),
         ):
             (core / name).unlink()
         shutil.rmtree(core / "workflows")
         skill = core / "SKILL.md"
-        earlier = re.sub(rb"(?m)^.*fallback\.(?:md|py).*\n", b"", skill.read_bytes())
+        later = ("fallback.md", "fallback.py", "shipping.md", *install.TRIGGER_FILES)
+        names = "|".join(map(re.escape, later)).encode()
+        earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
         skill.write_bytes(earlier.replace(b"0.3.1", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
