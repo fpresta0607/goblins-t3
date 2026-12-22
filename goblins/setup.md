@@ -192,7 +192,7 @@ Use the first matching row per file.
 | Approved new rule | Append | Add the rule once to the approved regular file or create it if absent. |
 
 This release requires one change, because older rules in the owner's own instructions forbid it: the one-time schedule for a dated check of already approved work needs no further yes.
-Offer that line on its own, and in an edited rule name it and leave the change to the owner.
+Offer that line on its own, offer the new pause line with it, and in an edited rule name it and leave the change to the owner.
 Verify an older paragraph against its published release before proposing a change.
 Never overwrite personal edits, edit around unknown links or create an alternate file to bypass a conflict.
 Before writing, make a private backup or record that the file was absent.

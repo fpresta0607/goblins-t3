@@ -142,6 +142,12 @@ class RuleTextTests(unittest.TestCase):
             r"Offer that line on its own",
         )
 
+    def test_the_routing_rule_names_the_pause_words(self):
+        routing = read("routing.txt")
+        for words in ("pause", "pause Goblins", "pause everything", "stop work", "resume"):
+            self.assertIn(f'"{words}"', routing)
+        self.assertIn("Pause until resume in `goblins/away.md`", routing)
+
     def test_a_screen_is_reviewed_before_its_merge_in_both_ways_of_working(self):
         review = part("SKILL.md", "## Review a screen before the owner sees it")
         self.assertRegex(
