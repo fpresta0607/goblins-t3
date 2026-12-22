@@ -277,6 +277,9 @@ class WaitRuleTests(unittest.TestCase):
         self.assertRegex(look, r"tells waiting managers also while Global CEO works")
         self.assertRegex(look, r"`ready` names, settled or not")
         self.assertRegex(look, r"paused items as \*\*Waiting\*\*.*record each \[wait\]")
+        self.assertRegex(
+            look, r"waits release them.*never return the same work a second"
+        )
         message = section.split("```text\n")[2].split("\n```")[0]
         self.assertTrue(message.startswith("Load Goblins now by reading"))
         self.assertIn(

@@ -80,7 +80,7 @@ Look at your own stopped workers, then finish only unfinished work.
   With `move` set to `early` and room on a regular entry, also ask it to end its turn at the next safe point, then switch it.
 - **Last account low.** If every other entry is out, say instead “N% is left on <account> until <reset>. Stop at a safe step, commit locally, note what is done, next and where it lives, then end your turn.”
   Whatever the order above, start or move nothing onto it, and list paused items as **Waiting** for that reset and record each [wait](#waiting-only-for-usage).
-  Once it has room, return them in list order.
+  Once it has room, those waits release them in the order they were recorded, so never return the same work a second time.
 - **Once per event.** Sent messages are the only record.
   Before sending, check that thread, its queue and the inbox for the same kind of message, account and reset.
   Match a continue or return message only on its stopped run.
