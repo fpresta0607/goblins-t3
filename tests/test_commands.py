@@ -468,7 +468,7 @@ try {{
             return stream
 
         def status(code):
-            return HTTPError("https://github.com", code, "Failed", {}, None)
+            return HTTPError("https://github.com", code, "Failed", {}, BytesIO())
 
         failure = "^Goblins download failed"
         offline = "^The connection to GitHub failed"
@@ -506,6 +506,9 @@ try {{
                     runpy.run_path(str(program))
                 launch.assert_not_called()
                 self.assertEqual(list(self.home.iterdir()), [])
+                for reply in (sidecar, body):
+                    if isinstance(reply, HTTPError):
+                        self.assertTrue(reply.closed)
 
     def snapshot(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}

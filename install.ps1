@@ -98,6 +98,7 @@ def download(address, limit):
             if length is not None and len(data) != int(length):
                 sys.exit(offline)
     except HTTPError as error:
+        error.close()
         sys.exit(missing if error.code == 404 else failed)
     except OSError as error:
         is_insecure = isinstance(error, SSLError) or isinstance(getattr(error, 'reason', None), SSLError)
