@@ -923,6 +923,64 @@ test("a pull request merged elsewhere at the reviewed commit goes on to the live
   assert.deepEqual(merges(state), []);
 });
 
+for (const timing of ["during review", "after a refused merge"]) {
+  test(`a merge elsewhere ${timing} never starts a manual deploy`, async () => {
+    const pull = { state: "MERGED", mergeCommit: { oid: MERGED } };
+    const duringReview = timing === "during review";
+    const state = world({ shop: { deploy: "Run it." }, refusals: duringReview ? [] : [{ pull }] });
+    const review = duringReview ? { ...passed, saves: () => { Object.assign(state.pull, pull); return {}; } } : passed;
+    const run = await play(state, { agents: { build: built, review, deploy: { isDone: true, version: "", problem: "" } } });
+    assert.equal(merges(state).length, duringReview ? 0 : 1);
+    assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
+    assert.match(run.result.line, /^Merged, not proven live.*merged elsewhere/);
+  });
+}
+
+test("a successful gh exit with an already merged warning cannot authorize a deploy", async () => {
+  const state = world({ shop: { deploy: "Run it." } });
+  const real = state.modules["node:child_process"].execFile;
+  state.modules["node:child_process"].execFile = (program, args, options, done) => {
+    if (args[1] !== "merge") return real(program, args, options, done);
+    Object.assign(state.pull, { state: "MERGED", mergeCommit: { oid: MERGED } });
+    done(null, "", `! Pull request ${REPOSITORY}#7 was already merged\n`);
+  };
+  const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "", problem: "" } } });
+  assert.match(run.result.line, /^Merged, not proven live.*merged elsewhere/);
+  assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
+});
+
+for (const [name, change] of [
+  ["another base", { baseRefName: "release" }],
+  ["another branch", { headRefName: "other" }],
+  ["a fork", { isCrossRepository: true }],
+  ["another repository", { url: "https://github.com/owner/other/pull/7" }],
+  ["another pull request", { url: PULL_URL + "1" }],
+  ["no merge commit", { mergeCommit: null }],
+  ["a partial merge commit", { mergeCommit: { oid: MERGED.slice(0, 7) } }],
+]) {
+  test(`an external merge with ${name} cannot reach live verification`, async () => {
+    const pull = { state: "MERGED", mergeCommit: { oid: MERGED }, ...change };
+    const run = await play(world({ without: ["merge"] }), { agents: { build: built, review: passed }, answers: { yes: [{ pull }] } });
+    assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
+    assert.match(run.result.line, /^Merged, not proven live/);
+  });
+}
+
+for (const change of [{ baseRefName: "release" }, { headRefOid: SECOND }]) {
+  test(`merge confirmation checks ${Object.keys(change)[0]} before deploying`, async () => {
+    const state = world({ shop: { deploy: "Run it." } });
+    const real = state.modules["node:child_process"].execFile;
+    state.modules["node:child_process"].execFile = (program, args, options, done) => {
+      if (args[1] === "view" && state.pull.state === "MERGED") Object.assign(state.pull, change);
+      real(program, args, options, done);
+    };
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "", problem: "" } } });
+    assert.equal(merges(state).length, 1);
+    assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
+    assert.match(run.result.line, /^Merged, not/);
+  });
+}
+
 for (const [name, pull, reason] of [
   ["merged elsewhere at another commit", { state: "MERGED", headRefOid: SECOND, mergeCommit: { oid: MERGED } }, /^Merged, not reviewed: Fix the cart total\. .*elsewhere at bbbbbbb/],
   ["closed elsewhere", { state: "CLOSED" }, /closed/],
@@ -1050,6 +1108,38 @@ test("a page is live only with real pictures of it", async () => {
   const run = await play(world({ shop: { live: { page } } }), { agents: { build: built, review: passed, live: look(bothPictures) } });
   assert.match(run.result.line, /^Merged and live/);
   assert.deepEqual(run.result.pictures, ["/home/.goblins-ship/run1/look-1-phone.png", "/home/.goblins-ship/run1/look-1-desktop.png"]);
+});
+
+for (const [name, live] of [
+  ["negative check with no pictures", { ...look(() => ({}), false), seen: "" }],
+  ["negative check with pictures", { ...look(bothPictures, false), seen: "" }],
+  ["positive check with no observation", { ...look(bothPictures), seen: "  " }],
+]) {
+  test(`a ${name} cannot prove a page is live`, async () => {
+    const run = await play(world({ shop: { live: { page } } }), { agents: { build: built, review: passed, live } });
+    assert.match(run.result.line, /^Merged, not proven live/);
+    assert.deepEqual(run.result.pictures, []);
+  });
+}
+
+for (const version of ["1.5.0-rc.1", "1.5.0+build", "11.5.0", "1.5.01", "1.5.0.1"]) {
+  test(`${version} is not proof of deployment of 1.5.0`, async () => {
+    const state = world({ shop: { deploy: "Run it." }, answers: ["1.4.0", JSON.stringify({ version })] });
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+    assert.match(run.result.line, /^Merged, not proven live/);
+  });
+}
+
+test("a different commit with the same first seven characters is not live proof", async () => {
+  const state = world({ answers: ["{}", MERGED.slice(0, 7) + "0".repeat(33)] });
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.result.line, /^Merged, not proven live/);
+});
+
+test("a release can replace a prerelease at the same version endpoint", async () => {
+  const state = world({ shop: { deploy: "Run it." }, answers: ["1.5.0-rc.1", '{"version":"1.5.0"}'] });
+  const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+  assert.match(run.result.line, /^Merged and live/);
 });
 
 for (const [name, saves] of [
@@ -1537,6 +1627,19 @@ test("merge permission taken back after the review is seen at the gate", async (
   const run = await play(state, { agents: { build: built, review: passed } });
   assert.equal(run.waiting, "yes-2-aaaaaaa");
   assert.deepEqual(merges(state), []);
+});
+
+test("changing the settings and retargeting the pull request cannot move a review to another base", async () => {
+  const state = world();
+  state.fetch = async () => {
+    state.settings.projects.shop.base = "release";
+    state.files["/home/.goblins-ship.json"] = JSON.stringify(state.settings);
+    state.pull.baseRefName = "release";
+    return { ok: true, text: async () => "{}" };
+  };
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.deepEqual(merges(state), []);
+  assert.match(run.stopped, /did not merge/);
 });
 
 test("the owner's question names what the manager overruled", async () => {

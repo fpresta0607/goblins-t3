@@ -751,6 +751,7 @@ To keep your edits, move that `goblins-design` folder out of the skills folder, 
 It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
+Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.

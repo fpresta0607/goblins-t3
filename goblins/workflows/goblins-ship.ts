@@ -52,9 +52,12 @@ const short = (commit: string) => commit.slice(0, 7);
 
 const execute = (program: string, args: string[], env = process.env) =>
   new Promise<string>((resolve, reject) => {
-    execFile(program, args, { env, windowsHide: true, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) =>
-      error ? reject(new Error((stderr || error.message).trim().slice(0, 800))) : resolve(stdout.trim()),
-    );
+    execFile(program, args, { env, windowsHide: true, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error) return reject(new Error((stderr || error.message).trim().slice(0, 800)));
+      // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
+      if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
+      resolve(stdout.trim());
+    });
   });
 const gh = (...args: string[]) => execute("gh", args);
 // The running server's own program: `t3` is often missing from PATH, and a batch file on Windows.
@@ -189,13 +192,16 @@ const readPull = async (url: string): Promise<Pull> => {
   const fields = "url,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,mergeStateStatus,mergeCommit";
   return { ...JSON.parse(await gh("pr", "view", url, "--json", fields)), checks };
 };
+const isOwnPull = (pull: Pull, url: string, branch: string, { repository, base }: Settings) =>
+  pull.url === url && new URL(url).pathname.toLowerCase().startsWith(`/${repository}/pull/`) &&
+  pull.isCrossRepository === false && pull.headRefName === branch && pull.baseRefName === base;
 
 /** The one gate. It reads everything again and merges exactly the reviewed commit, or says why not. Safe to repeat. */
-const passGate = async (project: string, url: string, branch: string, { commit, reviewed, open, approved }: { commit: string; reviewed: string; open: Blocker[]; approved: string }) => {
+const passGate = async (project: string, url: string, branch: string, settings: Settings, { commit, reviewed, open, approved }: { commit: string; reviewed: string; open: Blocker[]; approved: string }) => {
   const { repository, base, mayMerge } = await readSettings(project);
   const before = await readPull(url);
-  const isOwn = new URL(before.url).pathname.toLowerCase().startsWith(`/${repository}/pull/`);
-  if (!isOwn || before.isCrossRepository || before.headRefName !== branch || before.baseRefName !== base) {
+  if (before.state === "MERGED") return { state: "external", pull: before };
+  if (repository !== settings.repository || base !== settings.base || !isOwnPull(before, url, branch, settings)) {
     return { state: "refused", reason: `it is not this run's own pull request from ${branch} to ${base} in ${repository}` };
   }
   if (reviewed !== commit || open.length > 0) return { state: "refused", reason: `${short(commit)} has no passed review` };
@@ -209,7 +215,7 @@ const passGate = async (project: string, url: string, branch: string, { commit, 
     if (refusal === "") return { state: "taken" };
   }
   const pull = await readPull(url);
-  if (pull.state === "MERGED" && pull.headRefOid === commit && pull.mergeCommit) return { state: "merged", commit: pull.mergeCommit.oid };
+  if (pull.state === "MERGED") return { state: "external", pull };
   if (pull.state === "CLOSED" || pull.headRefOid !== commit) return { state: "changed" };
   if (pull.mergeable === "CONFLICTING" || pull.mergeStateStatus === "BEHIND") return { state: "behind" };
   // GitHub needs a moment to work out a new merge, so a refusal is tried again before it counts.
@@ -503,7 +509,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 2,
+    version: 3,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -623,9 +629,8 @@ workflow(
     let [unchanged, fixedFrom, reviewed, approved, merged] = ["", "", "", "", ""];
     let [rounds, lateChecks] = [0, 0];
     let addressBefore: string | undefined;
-    /** A merge publishes by itself, or a release does it later. */
-    const isDeployed = ["automatic", "release"].includes(settings.deploy);
-    let deployed = { isDone: true, version: "", problem: "" };
+    let confirmed: Pull;
+    let isMergedByRun = false;
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
       line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
@@ -636,14 +641,12 @@ workflow(
     const recordDoubts = (name: string) => code(`doubts-${name}`, async () => [...new Set(doubts)], ONCE);
     const openPoints = () => known.filter((one) => !accepted.includes(describe(one)));
     const isForManager = (one: Blocker) => !isProven(one) || earlier.includes(describe(one));
-    turns: for (let turn = 1; merged === ""; turn++) {
+    turns: for (let turn = 1; ; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
       const pull: Pull = yield* must(`head-${turn}`, () => readPull(url));
       const commit = pull.headRefOid;
       if (pull.state === "MERGED") {
-        merged = pull.mergeCommit?.oid ?? commit;
-        if (reviewed !== commit || openPoints().length > 0) return finish("Merged, not reviewed", `Someone merged it elsewhere at ${short(commit)}, which this run had not passed. It did not deploy it or look at it.`);
-        if (!isDeployed) deployed = { isDone: false, version: "", problem: "It was merged elsewhere, so the deploy instructions were not carried out." };
+        confirmed = pull;
         break;
       }
       if (pull.state === "CLOSED") return yield* stop(`${url} was closed without a merge.`);
@@ -736,19 +739,26 @@ workflow(
 
       if (blockers.length === 0) {
         if (live.commit) addressBefore = (yield* code(`address-${turn}`, () => readAddress(live.commit!), ONCE)).value;
-        const landed = yield* inTurn(`${SHIP} ${repository}`, code(`merge-${turn}`, () => passGate(job.project, url, branch, { commit, reviewed, open: openPoints(), approved })));
-        const { state, commit: made, reason } = landed.value ?? { state: "", ...landed };
+        const landed = yield* inTurn(`${SHIP} ${repository}`, code(`merge-${turn}`, () => passGate(job.project, url, branch, settings, { commit, reviewed, open: openPoints(), approved })));
+        const { state, reason } = landed.value ?? { state: "", ...landed };
         const undone = "This run did no deploy and no live check.";
         if (state === "refused") return yield* stop(`This run did not merge ${url}: ${reason}`);
         if (state === "") return yield* stop(`The merge of ${url} is not confirmed: ${reason}. ${undone}`);
-        const read = state === "taken" ? yield* code(`merged-${turn}`, () => readPull(url).then(({ mergeCommit }) => mergeCommit?.oid ?? Promise.reject(new Error(NOT_MERGED)))) : { value: made ?? "" };
-        if (read.reason === NOT_MERGED) return yield* stop(`This run did not merge ${url}: ${NOT_MERGED}`);
-        if (read.reason) return finish("Merged, not proven live", `GitHub took the merge of ${short(commit)} and could not be read since: ${read.reason}. ${undone}`);
-        merged = read.value;
-        if (merged !== "" && !isDeployed) {
-          const chat: Chat = yield* open("deploy", settings.builder, base);
-          const reply = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
-          deployed = reply.outcome === "done" ? reply.value : { isDone: false, version: "", problem: reply.reason };
+        if (state === "external") {
+          confirmed = landed.value.pull;
+          break;
+        }
+        if (state === "taken") {
+          const read = yield* code(`merged-${turn}`, async () => {
+            const result = await readPull(url);
+            if (result.state !== "MERGED") throw new Error(NOT_MERGED);
+            return result;
+          });
+          if (read.reason === NOT_MERGED) return yield* stop(`This run did not merge ${url}: ${NOT_MERGED}`);
+          if (read.outcome === "failed") return finish("Merged, not proven live", `GitHub took the merge of ${short(commit)} and could not be read since: ${read.reason}. ${undone}`);
+          confirmed = read.value;
+          isMergedByRun = true;
+          break;
         }
         if (state !== "behind") continue;
         blockers = [point(`${base} moved on. Merge ${base} into the branch and solve any conflict.`)];
@@ -762,11 +772,32 @@ workflow(
       unchanged = `The builder changed nothing and gave no reason. It said: ${fixed.summary}\nStill open on ${url}:\n${lines(blockers.map(describe))}`;
     }
 
+    const mergeCommit = confirmed.mergeCommit?.oid ?? "";
+    if (!isOwnPull(confirmed, url, branch, settings) || !/^[a-f0-9]{40}$/.test(mergeCommit)) {
+      return finish("Merged, not proven live", `Could not confirm the merge commit from ${branch} to ${base} in ${repository}. This run did no deploy and no live check.`);
+    }
+    merged = mergeCommit;
+    if (reviewed !== confirmed.headRefOid || openPoints().length > 0) {
+      const where = isMergedByRun ? "GitHub reported a merge" : "Someone merged it elsewhere";
+      return finish("Merged, not reviewed", `${where} at ${short(confirmed.headRefOid)}, which this run had not passed. It did not deploy it or look at it.`);
+    }
     if (settings.deploy === "release") return finish("Merged, waiting for release", "It is not public until the next release.");
-    if (!deployed.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${deployed.problem}`);
+    let version = "";
+    if (settings.deploy !== "automatic") {
+      if (!isMergedByRun) return finish("Merged, not proven live", "It was merged elsewhere, so the deploy instructions were not carried out.");
+      const chat: Chat = yield* open("deploy", settings.builder, base);
+      const reply = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
+      if (reply.outcome === "failed") return finish("Merged, not proven live", `The deploy did not finish: ${reply.reason}`);
+      if (!reply.value.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${reply.value.problem}`);
+      version = reply.value.version;
+    }
     if (!live.commit && !live.page) return finish("Merged, not proven live", "The settings name no live check.");
     // The merged commit is new by itself. A version proves something only when the address did not name it before.
-    const proofs = [short(merged), ...(addressBefore === undefined ? [] : [deployed.version])].filter((name) => name !== "" && !addressBefore?.includes(name));
+    const identifiers = (body: string) => body.split(/[^\w.+-]+/);
+    const namesCommit = (name: string) => isSameCommit(name, merged);
+    const before = addressBefore === undefined ? undefined : identifiers(addressBefore);
+    const canProveCommit = !before?.some(namesCommit);
+    const canProveVersion = isText(version) && before !== undefined && !before.includes(version);
     const folder = join(homedir(), `.${SHIP}`, run.id);
     let problem = "";
     let visitor: Chat | undefined;
@@ -775,18 +806,37 @@ workflow(
       yield* sleep(`live-wait-${count}`, pause);
       if (live.commit) {
         const answer = yield* code(`live-address-${count}`, () => readAddress(live.commit!), ONCE);
-        problem = answer.outcome === "failed" ? answer.reason : proofs.some((name) => answer.value.includes(name)) ? "" : `${live.commit} shows nothing new since the merge.${addressBefore === undefined ? " It could not be read before the merge." : ""}`;
-        if (problem !== "") continue;
+        if (answer.outcome === "failed") {
+          problem = answer.reason;
+          continue;
+        }
+        const after = identifiers(answer.value);
+        if (!(canProveCommit && after.some(namesCommit)) && !(canProveVersion && after.includes(version))) {
+          problem = `${live.commit} shows nothing new since the merge.${addressBefore === undefined ? " It could not be read before the merge." : ""}`;
+          continue;
+        }
         if (!live.page) return finish("Merged and live", `${live.commit} names it.`);
       }
       yield* code(`pictures-folder-${count}`, () => mkdir(folder, { recursive: true }));
       const [phone, desktop] = ["phone", "desktop"].map((width) => join(folder, `look-${count}-${width}.png`));
       visitor ??= yield* open("live", settings.reviewer, base);
       const look = yield* talk(visitor, `live-${count}`, lookBrief(live.page!, job, phone, desktop), Look);
+      if (look.outcome === "failed") {
+        problem = look.reason;
+        continue;
+      }
+      const { isLive, address, seen } = look.value;
+      if (!isLive || !isText(seen)) {
+        problem = isText(seen) ? seen : "The page check gave no observation.";
+        continue;
+      }
+      if (!isAt(address, live.page!)) {
+        problem = `${address} is not the public site.`;
+        continue;
+      }
       const pictures = yield* code(`pictures-${count}`, () => readPictures([{ path: phone, width: PHONE_WIDTH }, { path: desktop, width: DESKTOP_WIDTH }]), ONCE);
-      const { isLive, address, seen } = look.value ?? { isLive: false, address: "", seen: look.reason };
-      problem = !isLive ? seen : !isAt(address, live.page!) ? `${address} is not the public site.` : pictures.reason ?? "";
-      if (problem === "") return finish("Merged and live", `${seen} ${address}`, [phone, desktop]);
+      if (pictures.outcome === "done") return finish("Merged and live", `${seen} ${address}`, [phone, desktop]);
+      problem = pictures.reason;
     }
     return finish("Merged, not proven live", problem);
   }),

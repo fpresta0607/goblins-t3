@@ -384,6 +384,9 @@ class WaitRuleTests(unittest.TestCase):
         self.assertRegex(
             guide, r"back to 0\.3\.0 or older, .*checker's earlier prompt.*`ready`"
         )
+        self.assertRegex(
+            guide, r"back to 0\.3\.1 or older, .*checker.*pause.*`fallback.py runs`"
+        )
 
 
 class SignInTests(unittest.TestCase):
