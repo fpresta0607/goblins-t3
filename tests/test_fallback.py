@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -998,6 +998,27 @@ class HandoffPageTests(unittest.TestCase):
                 {path.name for path in self.folder.iterdir()},
                 {"draft.md", "handoff.md"},
             )
+
+    def test_a_read_only_page_is_named_as_the_cause_and_stays_whole(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.page.chmod(0o444)
+        # Only Windows refuses to replace a read-only file by itself.
+        locked = PermissionError(errno.EACCES, "Permission denied")
+        refusal = (
+            nullcontext()
+            if os.name == "nt"
+            else mock.patch.object(fallback.os, "replace", side_effect=locked)
+        )
+        with (
+            refusal,
+            self.assertRaisesRegex(SystemExit, "read-only, so make it writable"),
+        ):
+            self.save()
+        self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()}, {"draft.md", "handoff.md"}
+        )
 
     def test_a_missing_folder_is_named_as_the_cause(self):
         self.draft.write_text("new page\n", encoding="utf-8")
