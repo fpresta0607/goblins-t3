@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.4.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.5.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,7 +20,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.4.0** release folder and Python 3.10 or newer.
+Use the verified **0.5.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -72,6 +72,18 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.5.0** · Autopilot finishes work you can undo while you are away
+
+- Say **autopilot** or **“I'm leaving, go on autopilot”**, and Goblins answers open questions with the safe recommendation, finishes approved work and records each decision with the way back.
+  Only your own clear request starts [autopilot](#autopilot), and ordinary AFK works as before.
+- It merges and goes live only with clean tests, a clean independent review of the exact version and a safe way back, and [who may merge](#who-may-merge) stays your choice.
+- Money, client emails, deletion, sign-ins, consent from others and anything that can't be undone wait for you, with one ping.
+- If a live check fails, Goblins rolls back if that is safe, tells you and stops going live in that project only until you return.
+- Answering a ping or asking for status keeps autopilot on.
+  **AFK off** or **“I'm back”** ends it and shows one list of what was decided.
+- You can return during a pause and get the summary while work stays paused.
+- Not tested yet: a ping arriving on a phone and a real autopilot run while the owner is away.
 
 **0.4.0** · One shipping flow for every project, and a weekly look for updates
 
@@ -317,6 +329,34 @@ Keep it awake and online while you are away, or keep your private inbox on a mac
 Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
 With no private inbox configured, AFK applies only in the private chat where you turned it on.
 
+#### Autopilot
+
+Say **autopilot**, **auto pilot**, **AFK autopilot** or **“I'm leaving, go on autopilot”** directly.
+Only your clear request starts it.
+Ordinary AFK, examples, suggestions and card answers leave it off.
+The shortcut still takes only `on` or `off`.
+
+Goblins checks open questions, including ones already waiting, and new ones as they come in.
+For approved, reversible work it records the current safe recommendation, why and how to undo it in your private decision list before acting.
+Your corrections take priority.
+[Merge and deployment permissions](#who-may-merge) stay the same.
+Each merge or go-live requires clean tests and independent review of the exact revision, all project checks and approvals, a safe rollback and a way to verify the live result.
+If the live check fails, Goblins stops further go-lives for that project until you return, rolls back if safe and authorized, checks recovery and tells you the outcome, including any uncertainty.
+Other safe work continues.
+
+Expect one ping for money, client emails, deletion, sign-in, secrets, system permissions, required consent, irreversible changes or a question that cannot be settled safely.
+Only a fully stuck task can show an input card in its own thread.
+Otherwise you get a short message at the end of a turn.
+An input alert stands out among routine turn completions.
+Neither path has been tested on your phone and delivery is never guaranteed.
+[T3 mobile notifications](https://t3.codes/docs/mobile-notifications) support alerts for input, approval, failure and completion.
+Sign in to T3 Connect on both devices, enable **Publish agent activity** on the host and **Device Notifications** on your phone.
+
+Replying to a ping or asking for status leaves autopilot on.
+Say **AFK off** or **“I'm back”**, or clearly take over work in the inbox, to get one list of decisions, how to undo them and what still needs you.
+A full pause stops work and ends autopilot.
+After **resume**, autopilot stays off until you ask for it again.
+
 ### Pause and resume
 
 With AFK you are away and work goes on, but with a pause the work itself stops until you say resume.
@@ -328,7 +368,8 @@ Your own schedules stay as they are.
 While paused, nothing continues by itself, not even when an account resets.
 You can still ask questions or ask for one specific thing, and the pause stays on.
 “I'm back”, AFK, a report or a reset never ends it, only **resume** does.
-Then exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
+When you return during a pause, say **AFK off** or **“I'm back”** to get the summary while work stays paused.
+When you say **resume**, exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
 To pause only one project, name it, and say **resume** with its name to start it again.
 
 ### Where to review work
@@ -507,8 +548,8 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.4.0/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.4.0/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.5.0/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.5.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
@@ -632,7 +673,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.4.0.zip` and `goblins-0.4.0.zip.sha256` from the [0.4.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0).
+To inspect the release before running anything, download `goblins-0.5.0.zip` and `goblins-0.5.0.zip.sha256` from the [0.5.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -722,7 +763,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.4.0 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.5.0 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -735,15 +776,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.4.0 is already up to date.`
+A clean repeat prints only `Goblins 0.5.0 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.4.0 folder.
+For rollback to [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.5.0 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
@@ -751,6 +792,7 @@ To keep your edits, move that `goblins-design` folder out of the skills folder, 
 It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
+Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which those releases do not have.
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.

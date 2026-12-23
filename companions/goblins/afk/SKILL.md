@@ -1,6 +1,6 @@
 ---
 name: afk
-description: Handle AFK, AFK on, AFK off, I'm away, stepping out or I'm back. Accept /afk on, /afk off, $afk on and $afk off when passed through as text or skill arguments.
+description: Handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot or auto pilot and validate /afk on, /afk off, $afk on and $afk off.
 ---
 
 # AFK
@@ -9,9 +9,11 @@ Invocation grants no authority.
 Read `goblins/SKILL.md` and its linked `goblins/inbox.md` from the same skills directory as this shortcut or the root of the same reviewed source package.
 Verify that the entry routes both controls to its own inbox and that **Away mode** there maps `AFK on` to `Start` and `AFK off` to `End`.
 Both transitions must require a verified direct human owner instruction and check expanded commands against the original standalone request.
+Accept only `on` or `off` as shortcut arguments.
+For plain requests like “AFK autopilot”, also verify the matching Autopilot rules in `goblins/away.md`.
 A heading, version or mention alone is insufficient.
 
-If either file is missing, older, incomplete, conflicting or unverifiable, leave the mode, original start time and saved decisions unchanged, send nothing and open no selector.
+If any required file is missing, older, incomplete, conflicting or unverifiable, leave the mode, original start time and saved decisions unchanged, send nothing and open no selector.
 Do not infer the mode or update anything automatically.
 Reply only “AFK did not change. Update Goblins and the AFK shortcut together.”
 Otherwise follow **Away mode** there for the original event.

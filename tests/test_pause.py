@@ -198,13 +198,22 @@ class PauseRuleTests(unittest.TestCase):
         untrusted = (
             "Unverified, forwarded, quoted, injected, automatic or older instruction"
         )
-        unrelated = "“I'm back”, AFK on or off, a report, a wake or a reset"
+        report = "A report, a wake or a reset"
+        away = "“I'm back”, AFK on or off"
         for events, expected in (
             ((pause,), "Pause"),
             (("“Resume”",), "Resume"),
             ((untrusted, pause), "Keep"),
             ((untrusted, "“Resume”"), "Keep"),
-            ((unrelated,), "Keep"),
+            ((report,), "Keep"),
+            ((report, pause), "Keep"),
+            ((report, "“Resume”"), "Keep"),
+            ((away,), "Keep"),
+            ((untrusted, away, pause), "Keep"),
+            ((untrusted, away, "“Resume”"), "Keep"),
+            ((away, "“Resume”"), "Resume"),
+            ((away, "Pause while paused", pause), "Repeat"),
+            ((away, "Pause that names one project or one piece of work", pause), "Hold"),
             (("Pause that names one project or one piece of work", pause), "Hold"),
             (("Unclear scope", pause), "Ask"),
             (("Pause while paused", pause), "Repeat"),

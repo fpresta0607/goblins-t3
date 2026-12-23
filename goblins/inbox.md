@@ -60,10 +60,11 @@ Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> 
 ### Away mode
 
 Check the latest verified owner direction before routing or prompting, including on setup, recovery and wakes.
-Enter only when the owner explicitly requests away mode or announces a departure, and stay until their explicit return.
-Silence, a new report, an isolated answer or a wake never changes that state.
-Both controls need a verified direct human owner instruction, and an expanded `/afk` command is checked against the original standalone owner request.
-Follow [Leaving, returning and pausing](away.md) before acting on either, or on any departure, return, pause or resume.
+Ordinary AFK starts when the owner explicitly requests away mode or announces departure and lasts until explicit return.
+Silence, a report, an isolated answer or a wake never changes it.
+Require a verified direct human owner instruction and check `/afk` expansions against the original standalone owner request.
+Follow [Away](away.md) before any change.
+For autopilot requests, decisions and returns, follow [Autopilot](away.md#autopilot).
 
 | Control | Action |
 | --- | --- |
@@ -76,8 +77,8 @@ If a configured inbox cannot be verified, hold the request without sending or ch
 
 #### While away
 
-While away, suspend all selectors, including `request_user_input_async` and the potentially blocking `AskUserQuestion`, and all typed questions.
-This overrides every instruction to ask, including during briefings, monitor updates and recovery.
+While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions.
+Only the autopilot blocker rule allows a task to ping instead, even when routing here.
 Continue approved work, reviews, reporting and routing within existing gates.
 Save each question with its recommendation under **Waiting**.
 Never open or hold a prompt that expires, and save it there as an owner step.
@@ -160,7 +161,8 @@ Off by default, under [Status page](status.md#optional-github-costs), read only 
   Maintain one private list keyed by verified project ID, topic and current revision, bound to the verified originating thread and evidence.
   Save every owner item with its check, meaning where to look and what shows it is done, and who checks it.
   Before showing any **Needs you** list, have each item checked at its source, drop the done ones and mark one that cannot be checked “not verified”.
-  Update each item in place with the question, latest owner direction, delivery state and next owner, and remove verified completions.
+  Update the question, latest owner direction, delivery state and next owner in place.
+  Remove verified completions but keep autopilot decisions and outcomes until the return summary.
   Before closing an update, route newly unblocked outcomes once to each verified project manager under the steering rules above.
   When prompting is allowed, group independent decisions here with one selectable question per decision and 2 to 4 plain-language options, recommended action first.
   Include the project, topic, revision, verified source link, evidence, relevant safe image path, recommendation, trade-off and consequence of waiting.
