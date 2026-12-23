@@ -120,13 +120,14 @@ The first yes wins.
 In the middle of a step, only continue or give the rest to helpers.
 
 1. **Continue?** The next step is expected to finish below about 150,000 tokens, or it really needs the exact conversation.
-2. **Start fresh?** Everything that matters is written down: the list, the branch, the pull request and the project's memory.
+2. **Start fresh?** The list, branch, pull request and project memory cover everything needed.
+   Never show, count or number automatic fresh starts for the owner.
    The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
-   While helpers or commands of that chat are still running, T3 refuses a fresh start, so wait for their reports first.
-   Then send the same chat one message with `t3_thread_send` and `freshContext: true` that names the list's address, the handoff page, the branch and the next step.
-   Before doing anything, the new session says in three lines what is open and who is on it, and checks that the named branch and pull request exist as described.
+   Wait for helpers or commands still running in that chat, or T3 refuses the fresh start.
+   Use `t3_thread_send` with `freshContext: true` to send the same chat one message naming the list's address, handoff page, branch and next step.
+   Before acting, the new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist as described.
    The manager or Global CEO compares that with the list.
-   If something is missing, the old conversation stays readable in T3 above the new session.
+   The old conversation stays readable in T3 above the new session.
 3. **Hand off?** The work goes to another account, machine or project.
    A side task goes to a helper under question 4, so handoffs stay for work leaving the account, machine or project.
    Use the `handoff` companion if installed, otherwise write the same parts by hand: goal, state, evidence, blockers and next action, written fresh and never a transcript.

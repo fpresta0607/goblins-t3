@@ -1307,7 +1307,9 @@ First the branch is pushed and the list updated, then the first yes of [five que
 
 1. **Continue** when the next step is expected to finish below about 150,000 tokens or needs the exact conversation.
 2. **Start fresh** in the same chat when everything that matters is written down.
-   The new session first says in three lines what is open and checks that the named branch and pull request exist, and the manager compares that with the list.
+   Goblins never shows, counts or numbers automatic fresh starts for you.
+   The new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist.
+   The manager compares that with the list.
    The old conversation stays readable in T3 above the new session.
 3. **Hand off** to another account, machine or project with a written handoff, never a transcript.
    A side task goes to a helper under question 4, so handoffs stay for work leaving the account, machine or project.

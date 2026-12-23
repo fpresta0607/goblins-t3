@@ -1070,6 +1070,15 @@ class SmallSessionRuleTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(self.rule, rf"(?s){rule}")
 
+    def test_automatic_fresh_starts_stay_private(self):
+        for name, text in (("rule", self.rule), ("guide", self.guide)):
+            with self.subTest(source=name):
+                fresh = text.split("**Start fresh", 1)[1].split("**Hand off", 1)[0]
+                self.assertRegex(fresh, r"privately .*three lines")
+                self.assertRegex(
+                    fresh, r"(?i)never shows?, counts? or numbers? automatic fresh starts"
+                )
+
     def test_handoffs_and_helpers_use_the_companions_within_the_project(self):
         for rule in (
             r"`handoff`.*goal, state, evidence, blockers.*next action",
