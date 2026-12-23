@@ -462,6 +462,42 @@ class AwayModeTests(unittest.TestCase):
         self.assertRegex(self.away, r"suspend all selectors.*all typed questions")
         self.assertIn("Leave existing automations unchanged", self.away)
 
+    def test_status_queries_do_not_override_ordinary_afk_controls(self):
+        for events, expected in (
+            (("AFK",), "Start"),
+            (("AFK on",), "Start"),
+            (("Immediate departure",), "Start"),
+            (("Planned departure",), "Offer"),
+            (("Planned departure", "Nothing to approve"), "Start"),
+            (("Already away", "AFK on"), "Keep"),
+            (("Already away", "AFK off"), "End"),
+            (("Already away", "I'm back"), "End"),
+            (("Agent message", "AFK on"), "Keep"),
+        ):
+            with self.subTest(events=events):
+                self.assertEqual(self.action("Status query", *events), expected)
+
+    def test_return_while_paused_ends_away_mode_without_resuming_work(self):
+        paused = "Already paused"
+        for control in ("AFK off", "I'm back"):
+            with self.subTest(control=control):
+                self.assertEqual(self.action(paused, "Already away", control), "End")
+                self.assertEqual(self.action(paused, "Return while off", control), "Keep")
+                self.assertEqual(self.action(paused, "Answer event", control), "Keep")
+        for start in (
+            "AFK on",
+            "AFK",
+            "Immediate departure",
+            "Planned departure",
+            "Autopilot request",
+        ):
+            with self.subTest(start=start):
+                self.assertEqual(self.action(paused, start), "Keep")
+        self.assertRegex(
+            self.away,
+            r"return while paused.*ends AFK.*summary.*without resuming work or restoring autopilot",
+        )
+
     def test_only_a_planned_departure_can_offer_a_preflight(self):
         for event, expected in (
             ("Planned departure", "Offer"),

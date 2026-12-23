@@ -356,7 +356,8 @@ Your own schedules stay as they are.
 While paused, nothing continues by itself, not even when an account resets.
 You can still ask questions or ask for one specific thing, and the pause stays on.
 “I'm back”, AFK, a report or a reset never ends it, only **resume** does.
-Then exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
+When you return during a pause, say **AFK off** or **“I'm back”** to get the summary while work stays paused.
+When you say **resume**, exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
 To pause only one project, name it, and say **resume** with its name to start it again.
 
 ### Where to review work
