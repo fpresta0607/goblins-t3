@@ -49,6 +49,15 @@ class RuleTextTests(unittest.TestCase):
             r"Away mode adds no permission to merge.*takes none away",
         )
 
+    def test_shipping_updates_protect_local_edits(self):
+        install = part("shipping.md", "## Install, update or remove")
+        self.assertRegex(install, r"wait.*`goblins-ship`.*`goblins-ship-tell`")
+        self.assertRegex(
+            install, r"Before replacing.*compare.*original.*installed release.*local edits"
+        )
+        self.assertRegex(install, r"local edits.*or.*unsure.*stop.*keep the copy")
+        self.assertRegex(install, r"resolve.*with the owner.*before replacing")
+
     def test_removing_what_the_owner_chose_is_never_accepted_without_asking(self):
         self.assertRegex(
             read("shipping.md"),
