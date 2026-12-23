@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZipInfo
 from install import CORE_FILES, companions, read_package
 
 ROOT = Path(__file__).resolve().parent
-NAME = "goblins-0.3.1"
+NAME = "goblins-0.4.0"
 FILES = (
     "LICENSE",
     "README.md",
@@ -40,7 +40,7 @@ def build(output):
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             if name.startswith("goblins/"):
-                content = core[source.name]
+                content = core[name.removeprefix("goblins/")]
             elif source.suffix in {".webp", ".png"}:
                 content = source.read_bytes()
             else:

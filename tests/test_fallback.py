@@ -1,5 +1,6 @@
 """Read limits without contacting any provider and check the replay fixtures."""
 
+import errno
 import io
 import json
 import os
@@ -9,7 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -309,13 +310,32 @@ class LimitTests(unittest.TestCase):
             mock.patch.object(fallback, "read_limits", lambda *_: {"alpha": {}}),
         ):
             fallback.main(["limits", str(approved)])
-        self.assertEqual(json.loads(output.getvalue()), {"alpha": {}})
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "limits": {"alpha": {}},
+                "moves": {"move": "empty", "never_move_to": {}},
+            },
+        )
         for arguments in ([], ["limits"], ["plan", str(approved)]):
             with (
                 self.subTest(arguments=arguments),
                 self.assertRaisesRegex(SystemExit, "Usage"),
             ):
                 fallback.main(arguments)
+
+    def test_limits_name_when_work_may_move_and_which_projects_never_do(self):
+        rules = {"move": "urgent", "never_move_to": {"codex": ["project-1"]}}
+        path = self.home / "list.json"
+        path.write_text(json.dumps({"entries": [ALPHA, BRAVO], **rules}), "utf-8")
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            mock.patch.object(fallback, "_claude_limits", return_value={}),
+            mock.patch.object(fallback, "_codex_limits", return_value={}),
+        ):
+            fallback.main(["limits", str(path)])
+        self.assertEqual(json.loads(output.getvalue())["moves"], rules)
 
     def test_unreadable_lists_say_what_is_wrong_without_their_contents(self):
         path = self.home / "private-list.json"
@@ -326,6 +346,8 @@ class LimitTests(unittest.TestCase):
                 b'{\n"move": "empty",\n"private"\n}',
                 r"not valid JSON.*line 4",
             ),
+            ("huge number", b"[" + b"1" * 5000 + b"]", "not valid JSON"),
+            ("endless nesting", b"[" * 100_000, "not valid JSON"),
             ("other encoding", "{}".encode("utf-16"), "not UTF-8"),
             ("array", b'["private"]', "must be a JSON object"),
         ):
@@ -344,7 +366,7 @@ class LimitTests(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             fallback.main(["limits", str(path)])
-        self.assertEqual(list(json.loads(output.getvalue())), ["alpha"])
+        self.assertEqual(list(json.loads(output.getvalue())["limits"]), ["alpha"])
 
     def test_full_list_and_providers_without_a_reader_are_accepted(self):
         options = {"effort": "high"}
@@ -373,6 +395,17 @@ class LimitTests(unittest.TestCase):
         for other in others:
             self.assertEqual(readings[other["instance"]]["status"], "unknown")
 
+    def test_urgent_only_moves_and_projects_kept_off_a_provider_are_accepted(self):
+        for move in ("empty", "early", "urgent"):
+            for more in (
+                {},
+                {"never_move_to": {}},
+                {"never_move_to": {"codex": ["p"]}},
+            ):
+                with self.subTest(move=move, more=more):
+                    approved = {"entries": [ALPHA, BRAVO], "move": move, **more}
+                    fallback.check_list(approved)
+
     def test_documented_example_is_accepted(self):
         setup = (ROOT / "goblins/setup.md").read_text("utf-8")
         example = json.loads(setup.split("```json\n")[1].split("```")[0])
@@ -395,6 +428,18 @@ class LimitTests(unittest.TestCase):
             ({"entries": [ALPHA], "mvoe": "early"}, "approved list.*'mvoe'"),
             ({"entries": [ALPHA], "move": "soon"}, "move"),
             ({"entries": [ALPHA], "move": None}, "move"),
+            ({"entries": [ALPHA], "never_move_to": ["p"]}, "never_move_to.*object"),
+            *(
+                ({"entries": [ALPHA, BRAVO], "never_move_to": broken}, message)
+                for broken, message in (
+                    ({"codex": "p"}, "never_move_to.*project IDs"),
+                    ({"codex": []}, "never_move_to.*project IDs"),
+                    ({"codex": ["p", " "]}, "never_move_to.*project IDs"),
+                    ({"codex": [1]}, "never_move_to.*project IDs"),
+                    # A name no account uses would protect nothing.
+                    ({"Codex": ["p"]}, "'Codex'.*no account"),
+                )
+            ),
             ({"entries": [ALPHA, {**BRAVO, "last": True}]}, "Entry 2.*'last'"),
             ({"entries": [without(ALPHA, "instance")]}, "Entry 1.*instance"),
             ({"entries": [without(ALPHA, "model")]}, "Entry 1.*model"),
@@ -849,6 +894,139 @@ class SessionSizeTests(unittest.TestCase):
                 fallback.main(arguments)
 
 
+class HandoffPageTests(unittest.TestCase):
+    """Save one page, replace it whole and never let it grow."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.draft = self.folder / "draft.md"
+        self.page = self.folder / "handoff.md"
+
+    def save(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fallback.main(["handoff", str(self.draft), str(self.page)])
+        return json.loads(output.getvalue())
+
+    def test_a_page_at_the_limit_replaces_the_old_one_whole(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("ü" * 10_000, encoding="utf-8")
+
+        result = self.save()
+
+        self.assertEqual(result["characters"], 10_000)
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "ü" * 10_000)
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()}, {"draft.md", "handoff.md"}
+        )
+
+    def test_a_first_page_is_created(self):
+        self.draft.write_text("Open: the title.\n", encoding="utf-8")
+        self.save()
+        self.assertEqual(self.page.read_bytes(), b"Open: the title.\n")
+
+    def test_a_longer_empty_unreadable_or_missing_page_changes_nothing(self):
+        for name, content, message in (
+            ("longer", b"a" * 10_001, "10,001 characters.*shorten it"),
+            ("empty", b" \n", "is empty"),
+            ("not text", b"\xff\xfe\x00", "not UTF-8"),
+            ("missing", None, "The new page cannot be opened: No such file"),
+        ):
+            with self.subTest(page=name):
+                self.page.write_text("old page\n", encoding="utf-8")
+                self.draft.unlink(missing_ok=True)
+                if content is not None:
+                    self.draft.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message):
+                    self.save()
+                self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+
+    def test_a_long_old_page_is_never_overwritten(self):
+        self.page.write_text("a" * 10_001, encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "move it aside first"):
+            self.save()
+        self.assertEqual(len(self.page.read_text(encoding="utf-8")), 10_001)
+
+    def test_a_file_left_by_a_crash_is_kept_and_blocks_nothing(self):
+        waiting = self.folder / "handoff.md.new"
+        waiting.write_text("half a page", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.save()
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "new page\n")
+        self.assertEqual(waiting.read_text(encoding="utf-8"), "half a page")
+
+    def test_swapped_files_destroy_neither(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        for name in ("handoff.md", "Manager-Handoff.md"):
+            page = self.folder / name
+            page.write_text("old page\n", encoding="utf-8")
+            with self.subTest(page=name):
+                with self.assertRaisesRegex(SystemExit, "Give the new page first"):
+                    fallback.main(["handoff", str(page), str(self.draft)])
+                self.assertEqual(page.read_text(encoding="utf-8"), "old page\n")
+                self.assertEqual(self.draft.read_text(encoding="utf-8"), "new page\n")
+
+    def test_two_pages_never_replace_each_other(self):
+        other = self.folder / "copy" / "handoff.md"
+        other.parent.mkdir()
+        other.write_text("other page\n", encoding="utf-8")
+        self.page.write_text("old page\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "under another name"):
+            fallback.main(["handoff", str(other), str(self.page)])
+        self.assertEqual(self.page.read_text(encoding="utf-8"), "old page\n")
+
+    def test_each_failed_save_names_its_own_cause_and_leaves_nothing_behind(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        locked = PermissionError(errno.EACCES, "Permission denied")
+        for target, error, message in (
+            ((Path, "write_text"), full, "cannot be written there: No space left"),
+            ((fallback.os, "replace"), locked, "close any program.*Permission denied"),
+        ):
+            with (
+                self.subTest(message=message),
+                mock.patch.object(*target, side_effect=error),
+                self.assertRaisesRegex(SystemExit, message),
+            ):
+                self.save()
+            self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+            self.assertEqual(
+                {path.name for path in self.folder.iterdir()},
+                {"draft.md", "handoff.md"},
+            )
+
+    def test_a_read_only_page_is_named_as_the_cause_and_stays_whole(self):
+        self.page.write_text("old page\n", encoding="utf-8")
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.page.chmod(0o444)
+        # Only Windows refuses to replace a read-only file by itself.
+        locked = PermissionError(errno.EACCES, "Permission denied")
+        refusal = (
+            nullcontext()
+            if os.name == "nt"
+            else mock.patch.object(fallback.os, "replace", side_effect=locked)
+        )
+        with (
+            refusal,
+            self.assertRaisesRegex(SystemExit, "read-only, so make it writable"),
+        ):
+            self.save()
+        self.assertEqual(self.page.read_bytes().split(), [b"old", b"page"])
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()}, {"draft.md", "handoff.md"}
+        )
+
+    def test_a_missing_folder_is_named_as_the_cause(self):
+        self.draft.write_text("new page\n", encoding="utf-8")
+        self.page = self.folder / "missing" / "handoff.md"
+        with self.assertRaisesRegex(SystemExit, "written there: No such file"):
+            self.save()
+
+
 class SmallSessionRuleTests(unittest.TestCase):
     """Keep sessions small with five ordered questions at the end of each step."""
 
@@ -891,6 +1069,15 @@ class SmallSessionRuleTests(unittest.TestCase):
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(self.rule, rf"(?s){rule}")
+
+    def test_automatic_fresh_starts_stay_private(self):
+        for name, text in (("rule", self.rule), ("guide", self.guide)):
+            with self.subTest(source=name):
+                fresh = text.split("**Start fresh", 1)[1].split("**Hand off", 1)[0]
+                self.assertRegex(fresh, r"privately .*three lines")
+                self.assertRegex(
+                    fresh, r"(?i)never shows?, counts? or numbers? automatic fresh starts"
+                )
 
     def test_handoffs_and_helpers_use_the_companions_within_the_project(self):
         for rule in (

@@ -184,8 +184,7 @@ class PauseRecordTests(RecordCase):
 class PauseRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        inbox = read("inbox.md")
-        cls.rules = inbox.split("### Pause until resume\n")[1].split("\n### ")[0]
+        cls.rules = read("away.md").split("### Pause until resume\n")[1]
         cls.rows = re.findall(r"^\| ([^|\n]+) \| (\w+) \|", cls.rules, re.MULTILINE)
         cls.stop, cls.restart = cls.rules.split("#### Pause\n")[1].split(
             "#### Resume\n"
@@ -284,7 +283,7 @@ class PauseRuleTests(unittest.TestCase):
         self.assertLess(prompt.index("`pause`"), prompt.index("Read all pages"))
         entry = read("SKILL.md")
         self.assertRegex(entry.split("---")[1], r"pause everything.*resume")
-        self.assertRegex(entry, r"inbox\.md#pause-until-resume")
+        self.assertRegex(entry, r"away\.md#pause-until-resume")
         self.assertRegex(entry, r"While work is paused, start, continue.*nothing")
         self.assertRegex(
             entry,

@@ -230,6 +230,15 @@ class WaitTests(RecordCase):
         self.assertEqual(self.names(result), ([], []))
         self.assertEqual([w["id"] for w in result["unlisted"]], [parked["id"]])
 
+    def test_the_look_names_when_work_may_move_and_which_projects_never_do(self):
+        self.assertEqual(self.ready()["moves"], {"move": "empty", "never_move_to": {}})
+        approved = CASE["approved_list"]
+        driver = approved["entries"][0]["driver"]
+        rules = {"move": "urgent", "never_move_to": {driver: ["project-1"]}}
+        self.approved.write_text(json.dumps({**approved, **rules}), encoding="utf-8")
+
+        self.assertEqual(self.ready()["moves"], rules)
+
     def test_broken_record_stops_every_command_and_stays_as_it_was(self):
         for content in (
             b"",
@@ -329,10 +338,7 @@ class WaitRuleTests(unittest.TestCase):
                 self.assertRegex(section, rf"(?s){rule}")
         self.assertRegex(look, r"tells waiting managers also while Global CEO works")
         self.assertRegex(look, r"`ready` names, settled or not")
-        self.assertRegex(look, r"paused items as \*\*Waiting\*\*.*record each \[wait\]")
-        self.assertRegex(
-            look, r"waits release them.*never return the same work a second"
-        )
+        self.assertRegex(look, r"held thread as \*\*Waiting\*\*.*record its \[wait\]")
         message = section.split("```text\n")[2].split("\n```")[0]
         self.assertTrue(message.startswith("Load Goblins now by reading"))
         self.assertIn(
@@ -378,6 +384,9 @@ class WaitRuleTests(unittest.TestCase):
         self.assertRegex(
             guide, r"back to 0\.3\.0 or older, .*checker's earlier prompt.*`ready`"
         )
+        self.assertRegex(
+            guide, r"back to 0\.3\.1 or older, .*checker.*pause.*`fallback.py runs`"
+        )
 
 
 class SignInTests(unittest.TestCase):
@@ -400,7 +409,7 @@ class SignInTests(unittest.TestCase):
         self.assertIn("sign-in is changing", seen["items"][-1]["text"])
         action = look_action(self.STOPPED)
         self.assertEqual(action, "Continue")
-        section = read("fallback.md").split("### Stopped by a service failure\n")[1]
+        section = read("recovery.md").split("### Stopped by a service failure\n")[1]
         rows = re.findall(r"^\| ([^|\n]+) \| (\w+) \|", section, re.MULTILINE)
         reading = limits[seen["thread"]["providerInstanceId"]]["status"]
         works = "works again" if reading != "unknown" else "not shown to work again"
@@ -419,7 +428,7 @@ class SignInTests(unittest.TestCase):
         self.assertEqual(self.replay("lead-pay"), "Switch")
 
     def test_rules_need_proof_for_that_account_and_ignore_held_messages(self):
-        section = read("fallback.md").split("### Stopped by a service failure\n")[1]
+        section = read("recovery.md").split("### Stopped by a service failure\n")[1]
         for rule in (
             r"sign-in needs proof for that same account from after the failure",
             r"stop for another reason is a new stop with its own row",

@@ -1,0 +1,246 @@
+"""Keep the rules short and each answer in one place."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RULES = ROOT / "goblins"
+# What each role loads on every turn. Global CEO's share was 111,471 bytes before the
+# shipping flow.
+BUDGETS = {
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 56_500),
+    "manager": (("SKILL.md", "fallback.md"), 37_500),
+}
+
+
+def read(name):
+    return (RULES / name).read_text(encoding="utf-8")
+
+
+def part(name, heading):
+    level = heading.split(" ")[0]
+    text = f"\n{read(name)}".split(f"\n{heading}\n", 1)[1]
+    return re.split(rf"(?m)^#{{1,{len(level)}}} ", text)[0]
+
+
+class RuleTextTests(unittest.TestCase):
+    def test_the_rules_read_on_every_turn_stay_within_their_budget(self):
+        for role, (names, budget) in BUDGETS.items():
+            with self.subTest(role=role):
+                size = sum(len(read(name).encode()) for name in names)
+                self.assertLess(
+                    size, budget, "Move rare rules to a file with a trigger"
+                )
+
+    def test_merge_permission_is_answered_in_one_place(self):
+        for name in ("github.md", "inbox.md", "away.md", "placement.md"):
+            with self.subTest(name=name):
+                self.assertNotRegex(
+                    read(name),
+                    r"(?i)merg\w*[^.\n]*(?:always asks?|needs the owner's yes)",
+                )
+        self.assertRegex(
+            read("github.md"),
+            r"Every landing.*\(SKILL\.md#one-merge-answer\)",
+        )
+        self.assertRegex(
+            read("inbox.md"),
+            r"Away mode adds no permission to merge.*takes none away",
+        )
+
+    def test_removing_what_the_owner_chose_is_never_accepted_without_asking(self):
+        self.assertRegex(
+            read("shipping.md"),
+            r"Never accept a point about removing something the owner chose on your"
+            r" own: ask the owner first\.",
+        )
+
+    def test_nothing_is_held_or_moved_because_of_a_forecast(self):
+        accounts = read("fallback.md").split("### Accounts\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            accounts,
+            r"Nothing is held, paused or moved because of a predicted run-out time or a"
+            r" low reading\.\n  Only a reading of out or a stop counts",
+        )
+        for name in ("fallback.md", "recovery.md"):
+            self.assertNotRegex(
+                read(name), r"(?i)predicted[^.\n]*5%|stop at a safe step"
+            )
+
+    def test_below_five_percent_by_a_reading_nothing_uncuttable_starts(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"below 5% left, by a real reading, start no database change or release,"
+            r" though a merge may start",
+        )
+        self.assertRegex(
+            part("recovery.md", "### Stopped by a limit"),
+            r"Go on as planned.*Below 5% left, start no database change or release",
+        )
+
+    def test_urgent_only_accounts_keep_other_work_on_its_own_account(self):
+        accounts = read("fallback.md").split("### Accounts\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            accounts,
+            r"Read `moves` in the `ready` or `limits` output before any switch or new"
+            r" worker",
+        )
+        self.assertRegex(
+            accounts,
+            r"`urgent`, only work.*and the rest, new work too, is held for its own"
+            r" account",
+        )
+
+    def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        switching = guide.split("## Switch accounts when usage runs out\n")[1]
+        for name, text in (
+            ("fallback.md", part("fallback.md", "### Accounts")),
+            ("GUIDE.md", switching.split("\n## ")[0]),
+        ):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    text,
+                    r"shipping flow[^.\n]*only runs started as urgent[^.\n]*others wait"
+                    r" for the reset",
+                )
+
+    def test_a_project_never_lands_on_a_provider_it_may_not_use(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"`never_move_to`.*never starts on or moves to.*urgent work, a hold or as a"
+            r" last resort",
+        )
+        # Every place that picks another account leads back to that one rule.
+        for name, heading, choice in (
+            ("SKILL.md", "### Every dispatch", "switch and send together"),
+            (
+                "placement.md",
+                "## Delegate from the owning project thread",
+                "fallback list for new work",
+            ),
+            ("fallback.md", "## Look at live threads", "| Switch |"),
+        ):
+            with self.subTest(name=name):
+                lines = [x for x in part(name, heading).splitlines() if choice in x]
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertIn("#accounts)", line)
+        self.assertRegex(
+            part("SKILL.md", "### Every dispatch"),
+            r"(?s)never to a provider.*If no switch is possible, deliver it once there is"
+            r" room.*tell the owner at once that it has not taken effect",
+        )
+
+    def test_a_dated_check_gets_its_own_schedule(self):
+        report = read("SKILL.md").split("## Report from a project manager\n")[1]
+        self.assertRegex(
+            report,
+            r"tied to a date gets its own one-time T3 schedule in the same step, never"
+            r" only a line in a list",
+        )
+        self.assertRegex(report, r"\{type: \"once\", runAt\}.*read back its next run")
+        self.assertRegex(report, r"a repeating one still needs a yes")
+
+    def test_no_other_rule_forbids_the_schedule_for_a_dated_check(self):
+        schedules = part("schedules.md", "## Optional schedules")
+        self.assertRegex(
+            schedules,
+            r"^\n?The one-time schedule for a \[dated check\]"
+            r"\(SKILL\.md#report-from-a-project-manager\) of approved work needs no"
+            r" request.*\nEverything below is for repeating schedules",
+        )
+        routing = read("routing.txt")
+        self.assertRegex(
+            routing,
+            r"explicit approval for other new chats and schedules, except a one-time"
+            r" schedule on the acting thread for a dated check of already approved work",
+        )
+        self.assertRegex(
+            part("setup.md", "### Optional routing in T3"),
+            r"This release requires one change.*one-time schedule for a dated check.*\n"
+            r"Offer that line on its own",
+        )
+
+    def test_the_routing_rule_names_the_pause_words(self):
+        routing = read("routing.txt")
+        for words in ("pause", "pause Goblins", "pause everything", "stop work", "resume"):
+            self.assertIn(f'"{words}"', routing)
+        self.assertIn("Pause until resume in `goblins/away.md`", routing)
+
+    def test_a_screen_is_reviewed_before_its_merge_in_both_ways_of_working(self):
+        review = part("SKILL.md", "## Review a screen before the owner sees it")
+        self.assertRegex(
+            review,
+            r"Both reviews finish before the merge, also in the shipping flow, whose own"
+            r" fresh reviewer does them",
+        )
+        self.assertRegex(
+            review,
+            r"design the owner has not chosen yet goes on a card before the build or run"
+            r" starts",
+        )
+        self.assertRegex(review, r"owner's own look where the merge still asks")
+
+    def test_a_stored_merge_answer_covers_a_reviewed_screen(self):
+        self.assertRegex(
+            part("SKILL.md", "## One merge answer"),
+            r"covers a screen once both \[reviews\].*are done, but removing something the"
+            r" owner chose always asks",
+        )
+
+    def test_the_handoff_is_one_page_that_is_never_appended(self):
+        page = read("inbox.md").split("### One handoff page\n")[1].split("\n### ")[0]
+        self.assertRegex(page, r"whole page new each time and never append")
+        self.assertRegex(page, r'fallback\.py" handoff .*more than 10,000 characters')
+        self.assertRegex(
+            page,
+            r"private folder, never in a repository, and a new session reads it first",
+        )
+
+    def test_a_handoff_to_another_account_still_needs_its_approval(self):
+        self.assertRegex(
+            read("fallback.md"),
+            r"another project, machine or account still needs its own approval",
+        )
+
+    def test_an_update_offers_every_option_that_is_still_off(self):
+        self.assertRegex(
+            read("SKILL.md"),
+            r"After an update, list every option that is new, or approved but still off",
+        )
+
+    def test_launch_gates_and_ambiguous_recipients_stop_work(self):
+        self.assertRegex(
+            part("SKILL.md", "## When only a person can act"),
+            r"launch gates closed until every required check and approval",
+        )
+        self.assertRegex(
+            read("inbox.md"),
+            r"\| Draft \| Helper \|.*address, stopping if it is ambiguous",
+        )
+
+    def test_triggers_name_the_moments_that_need_the_file(self):
+        entry = read("SKILL.md")
+        for name, moments in (
+            ("cleanup.md", ("branch", "stash", "screenshot", "backup")),
+            ("status.md", ("Where is work stuck?",)),
+        ):
+            trigger = re.search(rf"(?m)^- \[.*\]\({name}\) (.*)$", entry)[1]
+            for moment in moments:
+                with self.subTest(name=name, moment=moment):
+                    self.assertIn(moment, trigger)
+
+    def test_every_rule_file_is_named_with_its_trigger(self):
+        entry = read("SKILL.md")
+        for path in RULES.glob("*.md"):
+            if path.name != "SKILL.md":
+                with self.subTest(name=path.name):
+                    self.assertEqual(
+                        len(re.findall(rf"(?m)^- \[.*\]\({path.name}\) .", entry)), 1
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ Apply [Inbox](inbox.md) privacy and away rules before preparing a briefing.
 When asked what needs attention, enumerate active local projects and all pages of thread metadata.
 Exclude deleted and archived projects, No project and the verified private inbox workspace from the work project count.
 Check waitingForInput, pending questions and unresolved decisions here.
-Where supported, check `t3 workflow list`, `show` and `questions` for paused or failed steps, missed completions and gates without exposing raw output.
+Include every run under `attention` from `fallback.py runs`.
 Look at live threads under `fallback.md`, including failed turns and outstanding reviews without an inbox question.
 Use manager reports for child status and leave child final results to the owning manager.
 Lead with open decisions checked at their source under `inbox.md`, then changes and up to three priorities.
@@ -43,10 +43,12 @@ Ignore unrelated mentions of the version, such as a project's dependency list.
 | Unsafe or missing summary | Skip | Omit the notice if the main change cannot be stated safely. |
 | Newer stable release | Mention | Include the version, main change and invitation below in one line of the normal summary once per version. |
 
-For example, “Goblins 0.3.1 continues work that waited for an account - say Update Goblins to install it.”
+For example, “Goblins 0.4.0 ships one change from build to live in one flow - say Update Goblins to install it.”
 
 ## Optional schedules
 
+The one-time schedule for a [dated check](SKILL.md#report-from-a-project-manager) of approved work needs no request and stays on the thread that acts, in any project.
+Everything below is for repeating schedules.
 Configure each only on explicit request from the verified private inbox, normally under **No project**.
 Give each new schedule its own private thread, never an inbox subagent or an inbox turn.
 Keep existing bindings unless the owner approves migration.
@@ -71,11 +73,7 @@ For approved changes update the existing task by ID and re-list after an uncerta
   For each active local project folder, also run `fallback.py unshipped <folder>`, which only reads.
   Add one line per project with work built, not live: how many branches and work copies, the oldest and why it is not live, such as only on this machine or not in a pull request.
   With none, no line.
-  On the briefing's first run of each week, found in its private thread, run the [skill check](setup.md#check-other-skills) once a week with `fallback.py skills`, which only reads.
-  No change means no line.
-  Otherwise report with one card that asks nothing: how many changed, their names, one line each on what is new in your own words, the files added, removed and changed, and its hints as plain hints.
-  Every change is “look at it yourself”: recommend nothing, offer no update command and never call a change harmless or safe.
-  Show each skill's `added` lines in full in a code block, so an HTML comment shows too, with a fence longer than any run of backticks inside.
+  On the briefing's first run of each week, found in its private thread, [watch for updates](setup.md#watch-for-updates) once a week with `fallback.py updates` and show its one card only if something is worth it.
 - **15-minute checker.** Confirm permission for one separate private thread in the inbox's chosen location.
   Leave the daily briefing untouched.
   For a new checker, use `schedule_task` with `bindToCurrentThread: false`, `freshSession: true`, `schedule: {type: "interval", everyMs: 900000}` and the prompt below.
@@ -96,7 +94,7 @@ Report that check as pending until observed.
 
 ### Monitor prompt
 
-> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill as the only rules for status and recovery.
+> Check live threads across authorized projects, using `fallback.md` next to the verified Goblins skill, and the `recovery.md` it names, as the only rules for status and recovery.
 > Do every step on every run, also while Global CEO is working, and name any step you skipped in a visible reply.
 > First run the bundled `fallback.py ready` under “Waiting only for usage” there, then after the checks of threads below tell each waiting manager before anything else.
 > If it shows a `pause`, change nothing, send nothing and end the run.
@@ -115,7 +113,8 @@ Report that check as pending until observed.
 > A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
-> Where available, check workflow gates with `t3 workflow list`, `show` and `questions`, and use `pull_request_read` for PR status at the current commit.
+> Run the bundled `fallback.py runs` and report every run under `attention`, because T3 sends no signal when a run pauses, and if it stops, name it as skipped with the reason.
+> Use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.
 > While the owner is away, keep reporting missed decisions, never calling selectors or asking the owner questions.
 > For previously unreported manager decisions (routine or consequential), missed failures, blockers, requested outcomes, recoveries or account notices only, send one consolidated `t3_thread_send` with `mode: "auto"` to the verified inbox.

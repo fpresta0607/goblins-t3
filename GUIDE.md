@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.3.1 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.4.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,7 +20,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.3.1** release folder and Python 3.10 or newer.
+Use the verified **0.4.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -73,6 +73,19 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 
 ## Release notes
 
+**0.4.0** · One shipping flow for every project, and a weekly look for updates
+
+- One [shipping flow](goblins/shipping.md) takes a change from build to live: build, checks, fresh review, merge, deploy and a live check with pictures.
+  It merges only the exact version that was reviewed, and stops after three fix rounds and says so.
+  Every ending is reported to the project's manager, and nothing is called live without proof.
+- You answer [who may merge](#who-may-merge) once per project.
+- Goblins can [look for updates](#watch-for-updates) once a week and asks you before it changes anything.
+- Every new or changed screen starts from real examples and gets two design reviews before the merge.
+- Accounts can switch for [urgent work only](goblins/fallback.md#accounts), and a project can be kept off a provider everywhere, also in the shipping flow.
+- Nothing is held or moved because of a predicted run-out time.
+- Chats load about half as much rule text at the start, and the rest only when it is needed.
+- A check tied to a date gets its own one-time schedule, and a handoff is one short page.
+
 **0.3.1** · Waiting work continues by itself, and pause until resume
 
 - With an approved list, work that waited for an account's usage continues by itself once that account has room again.
@@ -113,7 +126,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   Workers remove their build output and scratch before reporting, reviewers who only read get no install, and another round of the same work reuses its copy.
   Managers remove their own finished work copies when they settle the work, but only clean copies whose commit is on GitHub and that nothing uses, so a copy with a `.env` or unsaved work stays.
   Setup asks once, and until you say yes Goblins only lists finished copies, with one line in the daily briefing.
-- If you say yes in setup, the daily briefing checks your [other GitHub skills](#check-your-other-skills) once a week and lists them on one card when they changed.
+- If you say yes in setup, the daily briefing checks your [other GitHub skills](#watch-for-updates) once a week and lists them on one card when they changed.
   The card is a list only: it names the skills that changed, what changed and the lines added, and recommends and updates nothing.
 - Work [built but not live](#work-built-but-not-live) stays in sight.
   A check that changes no branch or file calls each branch live, not live or unclear, using git's own merge test and merged pull requests, and lists stashes, tags not on GitHub and work copies with uncommitted files.
@@ -268,7 +281,7 @@ On desktop, open its sidebar menu, then **Organize** if shown and **Remove from 
 Verify its link, project, group and pin afterward.
 Check settled threads before creating a same-name group.
 A standing grant can cover manager creation and promotion for requested work in selected projects.
-Other new chats, changes to existing threads, pins and schedules require separate permission.
+Other new chats, changes to existing threads, pins and repeating schedules require separate permission.
 
 ## What you can ask Global CEO
 
@@ -295,7 +308,7 @@ If the agent hasn’t loaded Goblins, ask it to read the [installed skill](#prov
 If you say you plan to leave soon, Global CEO can first offer up to four specific approvals needed by running work.
 Managers continue approved work and collect new questions without prompting you.
 Replying to a question or asking for an update leaves AFK on and preserves the start time.
-AFK grants no permission to merge, publish, deploy or spend and creates no schedule.
+AFK grants no permission to merge, publish, deploy or spend, takes none away and creates no schedule.
 A prompt that would time out before you see it waits for your return and then opens fresh.
 A computer that is asleep or off runs nothing, including the checker.
 Keep it awake and online while you are away, or keep your private inbox on a machine that stays on.
@@ -383,7 +396,7 @@ No background dashboard is created and approvals stay in T3.
 ### Private GitHub usage
 
 Only in your verified private inbox, ask **“Show my net GitHub usage this month against last month for the projects I approve.”**
-The [status snapshot](goblins/inbox.md#optional-github-costs) uses existing read access, shows projects under aliases and labels estimates separately.
+The [status snapshot](goblins/status.md#optional-github-costs) uses existing read access, shows projects under aliases and labels estimates separately.
 Subscriptions and tax are excluded, and recent usage can arrive late.
 Missing access or incomplete data means **Unknown** for affected figures.
 If daily usage differs from GitHub's monthly total, keep the verified monthly net and explain the gap.
@@ -397,6 +410,9 @@ The feature changes no permissions, budgets or schedules.
 ### How to review a design
 
 Ask **“Sketch two ways to present the evidence for a design decision. Compare phone and desktop layouts. Keep the result local.”**
+
+Goblins already does the short form for every new or changed screen, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
+Use this longer comparison when you want to choose between directions.
 
 1. Start with the project's design rules.
    If you installed the optional [design checklist](#optional-design-checklist), it uses the existing guide and keeps approved decisions there.
@@ -491,26 +507,29 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.1/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.3.1/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.4.0/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.4.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
 ### Optional usability review
 
-Before you see a screen, Goblins has a fresh helper that did not build it walk the task on the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
-It uses the optional `turtleneck` skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT) when you install them, and otherwise the same walk-through without them.
-`turtleneck-ui` and `turtleneck-deslop` run only when the first review recommends them.
+For every new or changed screen, Goblins first looks at real examples of the same job, then has a fresh helper that did not build it review the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
+The helper runs `turtleneck` for the task and `turtleneck-ui` for spacing, both optional skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT).
+If one is not installed, Goblins says so and the helper does the same walk by hand.
+What you chose or liked stays unless you agree to drop it.
 
 In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.
 It missed taste, brand and business points and two measurable layout faults on a phone, and twice it listed something to keep that the owner wanted changed.
-So it replaces none of the other checks: tests, contrast, speed, code review and the owner's own look stay.
+So it replaces none of the other checks: tests, contrast, speed and code review stay, and so does the owner's own look where the merge still asks.
+Both reviews finish before the merge, also in a project where you allowed merges.
+A design you have not chosen yet comes to you as a card before the work starts.
 
 The installer and its bundles never include turtleneck, because it carries references and scripts beyond one skill file.
 To add it, these commands copy the three skills at the reviewed commit `9030e1656bb30f4c88662946ba84b3d213c6e0a2`, with the repository's `LICENSE` and `NOTICE.md`, into your skills folder.
 Use the folder where your agent reads skills: `~/.agents/skills` for Codex and other agents that share it, or `~/.claude/skills` for Claude Code.
 The commands use `~/.agents/skills`, so change that one line for Claude Code; they create the folder if it is missing.
-Each `SKILL.md` gets a `source:` line, so the weekly skill check under [Check your other skills](#check-your-other-skills) lists turtleneck's changes, and updating stays a manual reinstall by you.
+Each `SKILL.md` gets a `source:` line, so the weekly update watch under [Watch for updates](#watch-for-updates) lists turtleneck's changes, and updating stays a manual reinstall by you.
 The commands stop with an error if the clone fails, is not at that exact commit or lacks one of the three skills, and then install nothing.
 They never overwrite: if a turtleneck folder already exists, they stop, change nothing and print the command that adds its `source:` line when it has none, or say the folder is incomplete when it has no `SKILL.md`.
 
@@ -613,7 +632,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.3.1.zip` and `goblins-0.3.1.zip.sha256` from the [0.3.1 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1).
+To inspect the release before running anything, download `goblins-0.4.0.zip` and `goblins-0.4.0.zip.sha256` from the [0.4.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -703,7 +722,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.3.1 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.4.0 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -716,15 +735,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.3.1 is already up to date.`
+A clean repeat prints only `Goblins 0.4.0 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.3.1 folder.
+For rollback to [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.4.0 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
@@ -732,6 +751,7 @@ To keep your edits, move that `goblins-design` folder out of the skills folder, 
 It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
+Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
@@ -740,11 +760,15 @@ Never silently redirect an existing version.
 Use recorded removal below to undo a fresh install or restore replaced files from a manual upgrade.
 Use **“Undo my Goblins setup”** in T3 for setup choices, including any rule added there.
 
-### Check your other skills
+### Watch for updates
 
-Goblins can also check the skills you installed from GitHub with other tools, once a week in the daily briefing.
+Goblins can look once a week for newer versions of T3 Code, Claude Code and its plugins, Codex, gh-axi, chrome-devtools-axi and your other skills.
 Setup asks once, and until you say yes it never fetches anything.
-It reads each skill's source from the skills installer's `.skill-lock.json` or the `source:` line at the end of its `SKILL.md` and compares the content with the source's current commit, without changing anything.
+The look only reads, and you get one card only if something is worth it.
+Nothing is updated without your yes, and the old version and the way back are written down first.
+T3 Code is only reported.
+
+For skills, it reads each skill's source from the skills installer's `.skill-lock.json` or the `source:` line at the end of its `SKILL.md` and compares the content with the source's current commit, without changing anything.
 A skill without a known source is listed once as “no source known”, never guessed.
 When nothing changed, the briefing adds no line.
 
@@ -850,7 +874,8 @@ You can steer the same work directly in its project thread.
 
 ### Optional schedules
 
-Choose either or both from Global CEO.
+A check tied to a date, in work you already approved, gets its own one-time schedule without another question.
+Repeating schedules always need your yes, so choose either or both from Global CEO.
 Each run uses provider capacity, even when there is nothing to report.
 First check [Scheduled tasks](https://t3.codes/docs/project-settings), including disabled copies, webhooks, workflow triggers and PR watches for overlapping work.
 Goblins leaves conflicts or incomplete inventories for review.
@@ -963,8 +988,8 @@ Check which skills are installed before using them.
 Local-only work ends before any external write, such as a pull request or deployment, and work branches are pushed and the picks list written only if you said yes at setup.
 
 - For an authorized push or PR, use `full-stop` when installed or native verification and PR watches otherwise.
-  Stay within that scope and leave the merge decision to a person.
-  Only explicit permission to merge a specific PR can enable `full-send`, after fresh checks and all approvals.
+  Stay within that scope and leave merging to your [stored answer](#who-may-merge).
+  Only that answer or your yes for a specific PR can enable `full-send`, after fresh checks and all approvals.
   A phrase like “ship it” alone grants no permission.
 - Use `sol-loop` only on explicit request for a bounded review with a fresh independent reviewer each round.
   Reserve `council` for explicitly requested, justified reviews across explicitly authorized and available providers.
@@ -1104,8 +1129,14 @@ The owning parent thread uses a [PR watch](https://t3.codes/docs/source-control)
 T3 can stop a watch after repeated read failures or thread settlement.
 On recovery, the manager checks whether the watch is active and reports any gap in coverage.
 For a pull request, the manager brings you the PR link, migration impact, rollback plan, outstanding checks and approvals, and a recommendation.
-You decide explicitly whether to merge.
-All native gates still apply, and a merge decision grants no permission to run migrations or release.
+All native gates still apply, and permission to merge grants none to run migrations or release.
+
+### Who may merge
+
+You answer once per project, saved as `merge` in the [shipping settings](goblins/shipping.md#settings).
+With `"allowed"`, the reviewed commit is merged once its checks and review pass, and nobody asks you again, also while you are away.
+Anything else, or no entry, asks you for each commit.
+Releases, spending, client approval, keys and messages to outsiders always ask, and so does a deployment these settings do not name.
 
 ### Work built but not live
 
@@ -1125,19 +1156,21 @@ Work waiting on someone outside comes back to you the same day and every day unt
 
 ### Work branches and the merge train
 
+One change goes through the [shipping flow](goblins/shipping.md), which builds, checks, reviews, merges and proves it live.
+
 Helpers push their work to GitHub only if you say yes at setup.
 Each helper then pushes its own branch, named `work/<topic>`, whenever it stops, finished or not, so finished work never sits only on one PC.
 Before every push it checks every commit and message on the branch for keys, credentials and private notes, and in a public repository also for client names and private paths, and pushes nothing until they are out.
 Work branches are never force-pushed, so a key or credential already pushed stops the work and you are asked to rotate it.
-A work branch gets no pull request and no CI until its train, and Goblins never pushes to a branch that deploys.
+A work branch gets no pull request and no CI until the flow or a train takes it, and Goblins never pushes to a branch that deploys.
 Where a workflow runs `on: push` with no `branches`, `branches-ignore`, `tags` or `tags-ignore` filter, so on every branch, it adds `branches-ignore` for work and train branches together with `tags: ['**']`, so tag pushes keep running, with your yes, or names it to you as a blocker.
 A trigger whose branch filter still matches work or train branches, such as `branches: ['**']`, is named to you as a blocker.
 With your yes it turns off deploy previews for `work/*` and `ceo/train-*`, or names the preview to you as a blocker.
 Helpers share one GitHub issue per project listing open picks and branches, which the manager creates after your yes: each helper reads it before starting and leaves one comment when stopping, and only the manager edits it.
 
-Reviewed work lands on a merge train, as in the first Goblins: the pushed branches are merged as they are onto the default branch's tip on `ceo/train-<date>-<time>` with merge commits, never rebased, copied or squashed.
-One pull request tests them together once, even a lone branch, and a branch that conflicts waits for the next train after its helper merges the default branch into it.
-A failed run is tried once more, then the train is halved until the breaking branch is found, and every landing, each passing half included, needs your yes and waits while the default branch is deploying.
+Several reviewed branches that must land together use a merge train, as in the first Goblins: the pushed branches are merged as they are onto the default branch's tip on `ceo/train-<date>-<time>` with merge commits, never rebased, copied or squashed.
+One pull request tests them together once, and a branch that conflicts waits for the next train after its helper merges the default branch into it.
+A failed run is tried once more, then the train is halved until the breaking branch is found, and every landing, each passing half included, follows [who may merge](#who-may-merge) and waits while the default branch is deploying.
 Before every release, every branch that is not merged, also one pushed from another machine, has an entry on the list or a note saying where it landed.
 
 ### Clean up finished work
@@ -1241,11 +1274,14 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   Idle threads stay where they are until someone messages them.
   A thread that stopped over a day ago and was never on the work list is only reported, so dropped work does not restart by itself.
   If a message from you is still unanswered there, the chat answers it and does nothing else.
-- **Before an account runs out.** Goblins tells you once when a readable account is low and when it may run out.
-  That estimate uses your average pace since the last reset, so it runs late when work speeds up.
-  At 10% left, running threads are asked to save at every step, and below 5% to start nothing that cannot be cut off.
-  They move when the account is empty, or earlier at a safe point if you choose that in setup.
-  On the last usable account they pause at 10% and resume once a reading shows more than 10% left again.
+- **Before an account runs out.** Goblins tells you once when a readable account is low.
+  At 10% left, running threads are asked to go on and save at every step.
+  Nothing is held, paused or moved because of a predicted run-out time.
+  Below 5% left, by a real reading, no database change and no release starts, though a merge may.
+  Threads move when the account is empty, or only for urgent work if you choose that in setup, and then new work that isn't urgent waits too.
+  In the shipping flow only runs started as urgent move, and others wait for the reset.
+  A project you keep off a provider never starts or moves there, not even to deliver a stop, and Goblins tells you at once if a stop has to wait.
+  With no usable account left, work waits and continues once a reading shows more than 10% left again.
   If the limit can't be read after its reset, work stays paused and you get one notice.
 - **Work that waits only for usage.** When a manager parks work until an account resets, it records that wait on your computer in the same step.
   Once a reading shows room again, early or days late, the checker or Global CEO tells that manager once to continue, even if its thread looks finished or is settled.
@@ -1272,7 +1308,9 @@ First the branch is pushed and the list updated, then the first yes of [five que
 
 1. **Continue** when the next step is expected to finish below about 150,000 tokens or needs the exact conversation.
 2. **Start fresh** in the same chat when everything that matters is written down.
-   The new session first says in three lines what is open and checks that the named branch and pull request exist, and the manager compares that with the list.
+   Goblins never shows, counts or numbers automatic fresh starts for you.
+   The new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist.
+   The manager compares that with the list.
    The old conversation stays readable in T3 above the new session.
 3. **Hand off** to another account, machine or project with a written handoff, never a transcript.
    A side task goes to a helper under question 4, so handoffs stay for work leaving the account, machine or project.
@@ -1321,7 +1359,7 @@ If the destination is missing, shared, ambiguous or unverified, the manager repo
 If only privacy is unanswered, the manager still sends a safe project label, status and source link before finishing.
 Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
-This includes a current PR that passed its checks and still needs a merge decision.
+This includes a current PR that passed its checks and still needs your merge decision.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.

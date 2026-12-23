@@ -7,6 +7,7 @@ Lists changed skills and never updates them.
 
 import difflib
 import hashlib
+import http.client
 import json
 import locale
 import os
@@ -22,6 +23,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -56,11 +58,15 @@ SIZE_PATHS = {
 SIZE_BLOCK = 1 << 20
 SESSION_LIMIT = 150_000
 SESSION_HIGH = 400_000
+# One page the next session reads whole, about 2,500 tokens.
+HANDOFF_LIMIT = 10_000
+# Only the page may end in this, so swapped files never overwrite the new page.
+HANDOFF_NAME = "handoff.md"
 PROFILES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
     "codex": ("CODEX_HOME", ".codex"),
 }
-LIST_KEYS = {"approvedOn", "move", "entries", "checker"}
+LIST_KEYS = {"approvedOn", "move", "never_move_to", "entries", "checker"}
 ACCOUNT_KEYS = {"instance", "model", "options"}
 ENTRY_KEYS = ACCOUNT_KEYS | {"last_resort", "driver", "home"}
 CHECKER_KEYS = ACCOUNT_KEYS | {"may_move"}
@@ -101,6 +107,30 @@ INSTALLED_SOURCE = re.compile(
 )
 GITHUB_URL = re.compile(r"https://github\.com/([\w-]+/[\w.-]+?)(?:\.git)?/?")
 FULL_ID = re.compile(r"[0-9a-f]{40}")
+# The tools the update watch looks at: name, command, npm package and repository.
+WATCHED_TOOLS = (
+    ("T3 Code", "t3", "t3", "pingdotgg/t3code"),
+    ("Claude Code", "claude", "@anthropic-ai/claude-code", "anthropics/claude-code"),
+    ("Codex", "codex", "@openai/codex", "openai/codex"),
+    ("gh-axi", "gh-axi", "gh-axi", "kunchenguid/gh-axi"),
+    (
+        "chrome-devtools-axi",
+        "chrome-devtools-axi",
+        "chrome-devtools-axi",
+        "kunchenguid/chrome-devtools-axi",
+    ),
+)
+VERSION = re.compile(r"\d{1,9}(?:\.\d{1,9}){2}", re.ASCII)
+# An installed version may also be a preview or own build, such as 1.2.0-beta.3.
+INSTALLED_VERSION = re.compile(
+    VERSION.pattern + r"(?:-[a-z]{1,20}(?:\.\d{1,9}){0,3})?", re.ASCII
+)
+UNCLEAR_VERSION = "only plain x.y.z versions are compared"
+# Repositories, branches and folders from a marketplace, so no sentence fits in.
+PLAIN_PATH = re.compile(r"(?=.{1,200}\Z)\w[\w.-]*(?:/\w[\w.-]*)*", re.ASCII)
+PLUGIN_NAME = re.compile(r"\w[\w.-]{0,99}@\w[\w.-]{0,99}", re.ASCII)
+RUN_ID = re.compile(r"\w[\w-]{0,99}", re.ASCII)
+WEB_TIMEOUT = 15
 WINDOWS_DEVICES = {
     "AUX",
     "CON",
@@ -247,8 +277,10 @@ def _check_account(account, keys, required, flag, place):
 def check_list(approved: dict) -> None:
     """Reject a list that does not have the shape described in setup.md."""
     _check_object(approved, LIST_KEYS, "The approved list")
-    if approved.get("move", "empty") not in ("empty", "early"):
-        raise FallbackError("The approved list needs move as 'empty' or 'early'")
+    if approved.get("move", "empty") not in ("empty", "early", "urgent"):
+        raise FallbackError(
+            "The approved list needs move as 'empty', 'early' or 'urgent'"
+        )
     entries = approved.get("entries")
     if not isinstance(entries, list) or not entries:
         raise FallbackError("The approved list needs at least one account in entries")
@@ -276,6 +308,22 @@ def check_list(approved: dict) -> None:
     order = [entry.get("last_resort", False) for entry in entries]
     if order != sorted(order) or order[0]:
         raise FallbackError("Put last-resort entries after the regular ones")
+    drivers = {entry["driver"] for entry in entries}
+    kept_off = approved.get("never_move_to", {})
+    _check_object(kept_off, kept_off, "never_move_to")
+    for driver, projects in kept_off.items():
+        if driver not in drivers:
+            raise FallbackError(
+                f"never_move_to names {driver!r}, which no account uses"
+            )
+        if (
+            not isinstance(projects, list)
+            or not projects
+            or not all(isinstance(item, str) and item.strip() for item in projects)
+        ):
+            raise FallbackError(
+                f"never_move_to needs {driver} as a list of project IDs"
+            )
 
 
 def _profile(entry):
@@ -563,6 +611,14 @@ def read_limits(approved: dict, now: datetime) -> dict:
     return readings
 
 
+def _moves(approved):
+    """When work may move and which projects never do, for whoever moves it."""
+    return {
+        "move": approved.get("move", "empty"),
+        "never_move_to": approved.get("never_move_to", {}),
+    }
+
+
 def _load(path, name="The approved list"):
     try:
         # Windows editors may save a byte order mark.
@@ -577,6 +633,9 @@ def _load(path, name="The approved list"):
         raise FallbackError(
             f"{name} is not valid JSON at line {error.lineno}"
         ) from None
+    except (RecursionError, ValueError):
+        # Endless nesting or a number too long to read.
+        raise FallbackError(f"{name} is not valid JSON") from None
 
 
 def _check_waits(saved):
@@ -690,7 +749,8 @@ def ready(record: str, approved_list: str, now: datetime) -> dict:
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
-    limits = read_limits(_load(approved_list), now)
+    approved = _load(approved_list)
+    limits = read_limits(approved, now)
     with _waits(record) as saved:
         if saved["pause"]:
             return {"pause": saved["pause"], **held}
@@ -712,6 +772,7 @@ def ready(record: str, approved_list: str, now: datetime) -> dict:
             ],
             "unlisted": [wait for wait in untold if wait["entry"] not in limits],
             "limits": limits,
+            "moves": _moves(approved),
         }
 
 
@@ -786,6 +847,108 @@ def resume(record: str) -> dict:
         is_paused = saved["pause"] is not None
         saved["pause"] = None
         return {"changed": is_paused, "pause": None}
+
+
+def _output(command):
+    """What a program prints, or None if it is missing, fails or hangs."""
+    try:
+        with subprocess.Popen(
+            command,
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        ) as process:
+            try:
+                output, _ = process.communicate(timeout=TIMEOUT)
+            except subprocess.TimeoutExpired:
+                _stop(process)
+                return None
+    except OSError:
+        return None
+    return output if process.returncode == 0 else None
+
+
+def t3_command() -> str:
+    """Find T3's own command, which a session may not find by its bare name.
+
+    On Windows T3 installs only t3.cmd, and Git Bash never tries that ending.
+    """
+    name = "t3.cmd" if os.name == "nt" else "t3"
+    home = os.environ.get("T3CODE_HOME")
+    places = [
+        home and Path(home).expanduser() / "bin" / name,
+        # T3 names its launcher here in the sessions it starts.
+        os.environ.get("T3CODE_CLI_PATH"),
+        Path.home() / ".t3/bin" / name,
+        Path.home() / ".local/bin" / name,
+        shutil.which("t3"),
+    ]
+    for place in filter(None, places):
+        if Path(place).is_file():
+            return str(place)
+    raise FallbackError(
+        "The t3 command was not found, so set it up in T3 under "
+        "Settings > About > t3 command"
+    )
+
+
+def _workflow(command, *arguments):
+    output = _output([command, "workflow", *arguments, "--json"])
+    if output is None:
+        raise FallbackError("T3 could not read its workflow runs")
+    return json.loads(output)
+
+
+def _run_attention(command, run, asked, children):
+    """Why an open run needs a look, without its title, details or results."""
+    if not _plain(run["runId"], RUN_ID):
+        return {"run": None, "why": ["unreadable run ID, so it was not checked"]}
+    steps = _workflow(command, "show", run["runId"])["steps"]
+    failed = [step["name"] for step in steps if step["status"] == "failed"]
+    # A run also counts as waiting while an agent, timer, queue or child run goes on.
+    goes_on = any(
+        step["status"] == "running"
+        and (
+            step["kind"] not in ("wait", "ask")
+            or (run["runId"], step["name"]) in children
+        )
+        for step in steps
+    )
+    is_stuck = run["status"] == "waiting" and run["runId"] not in asked and not goes_on
+    why = ["paused"] * (run["status"] == "paused")
+    why += ["failed step"] * bool(failed)
+    why += ["open question"] * (run["runId"] in asked)
+    why += ["waiting without a question"] * is_stuck
+    subject = run.get("subject") or {}
+    return why and {
+        "run": run["runId"],
+        "workflow": run["workflow"],
+        "thread": (subject.get("address") or {}).get("threadId"),
+        "why": why,
+        "steps": failed,
+        "updated_at": run["updatedAt"],
+        "resumes_at": run["resumesAt"],
+    }
+
+
+def workflow_runs() -> dict:
+    """List open workflow runs that need a look. T3 says nothing when a run pauses."""
+    command = t3_command()
+    try:
+        runs = []
+        for status in ("paused", "waiting", "running"):
+            runs += _workflow(command, "list", "--status", status, "--limit", "500")
+        asked = {question["runId"] for question in _workflow(command, "questions")}
+        children = {(run["parentRunId"], run["parentStep"]) for run in runs}
+        looks = [_run_attention(command, run, asked, children) for run in runs]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        # Raw output can hold private titles, so never repeat it.
+        raise FallbackError("T3's workflow list gave an unexpected answer") from None
+    return {"open_runs": len(runs), "attention": [look for look in looks if look]}
 
 
 def _is_opted_in(record, choice):
@@ -1574,6 +1737,64 @@ def unshipped(repo):
     }
 
 
+def _page_text(path, name):
+    try:
+        return Path(path).read_text("utf-8-sig")
+    except OSError as error:
+        raise FallbackError(f"{name} cannot be opened: {error.strerror}") from None
+    except UnicodeDecodeError:
+        raise FallbackError(f"{name} is not UTF-8 text") from None
+
+
+def save_handoff(draft, page):
+    """Replace the one handoff page, and refuse a page that grew."""
+    draft, page = Path(draft), Path(page)
+    if draft.name.lower().endswith(HANDOFF_NAME) or not page.name.lower().endswith(
+        HANDOFF_NAME
+    ):
+        raise FallbackError(
+            f"Give the new page first, under another name, then the {HANDOFF_NAME}"
+            " it replaces"
+        )
+    text = _page_text(draft, "The new page")
+    if not text.strip():
+        raise FallbackError("The new page is empty")
+    if len(text) > HANDOFF_LIMIT:
+        raise FallbackError(
+            f"The new page has {len(text):,} characters and the limit is"
+            f" {HANDOFF_LIMIT:,}, so shorten it"
+        )
+    # A longer old page was never written here and may be the only copy.
+    if page.exists() and len(_page_text(page, "The old page")) > HANDOFF_LIMIT:
+        raise FallbackError(
+            f"The old page is over {HANDOFF_LIMIT:,} characters, so move it aside first"
+        )
+    staged = page.with_name(f"{page.name}.{uuid4().hex}.new")
+    try:
+        try:
+            staged.write_text(text, encoding="utf-8", newline="\n")
+        except OSError as error:
+            raise FallbackError(
+                f"The new page cannot be written there: {error.strerror}"
+            ) from None
+        try:
+            os.replace(staged, page)
+        except OSError as error:
+            if page.exists() and not page.stat().st_mode & stat.S_IWRITE:
+                raise FallbackError(
+                    "The old page is read-only, so make it writable and save again:"
+                    f" {error.strerror}"
+                ) from None
+            raise FallbackError(
+                "The old page cannot be replaced, so close any program that has it"
+                f" open: {error.strerror}"
+            ) from None
+    finally:
+        with suppress(OSError):
+            staged.unlink()
+    return {"page": str(page), "characters": len(text), "limit": HANDOFF_LIMIT}
+
+
 def compare(source, destination):
     """Check that every file under source is in destination with the same bytes."""
     if not Path(source).is_dir():
@@ -1820,9 +2041,11 @@ def _blobs(clone, ids):
     """Read many blobs in one call."""
     if not ids:
         return {}
-    data = _plumb(
-        clone, "cat-file", "--batch", stdin="\n".join(ids).encode() + b"\n", binary=True
-    )
+    wanted = "\n".join(ids).encode() + b"\n"
+    # One request for all of them, because git otherwise asks for each on its own.
+    fetch = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head")
+    _git(clone, *fetch, "--stdin", "origin", stdin=wanted, binary=True)
+    data = _plumb(clone, "cat-file", "--batch", stdin=wanted, binary=True)
     blobs = {}
     for blob in ids:
         header, _, data = data.partition(b"\n")
@@ -1867,24 +2090,30 @@ def _remote(repository):
     return f"https://github.com/{repository}.git"
 
 
-def _current_owner(repository):
-    """The owner/repository GitHub now serves for repository, or None if unknown."""
+def _redirect(url):
+    """Where a GitHub address leads, itself if it stays, or None if unknown."""
 
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *arguments):
             return None
 
-    request = urllib.request.Request(f"https://github.com/{repository}", method="HEAD")
+    request = urllib.request.Request(url, method="HEAD")
     try:
         urllib.request.build_opener(Stay).open(request, timeout=TIMEOUT).close()
     except urllib.error.HTTPError as error:
-        moved = re.match(
-            r"https://github\.com/([\w.-]+/[\w.-]+)", error.headers.get("Location", "")
-        )
-        return moved[1] if error.code in (301, 302, 307, 308) and moved else None
-    except (OSError, ValueError):
+        if error.code in (301, 302, 307, 308):
+            return error.headers.get("Location")
         return None
-    return repository
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return url
+
+
+def _current_owner(repository):
+    """The owner/repository GitHub now serves for repository, or None if unknown."""
+    now = _redirect(f"https://github.com/{repository}")
+    found = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)", now or "")
+    return found and found[1]
 
 
 def _warnings(text, place):
@@ -2081,7 +2310,7 @@ def _clone(repository, into):
             check=False,
             env=_git_environment(),
         )
-    except subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     return clone if cloned.returncode == 0 else None
 
@@ -2106,7 +2335,7 @@ def _check_skill(skill, folder, source, clone, owner):
         clone, "rev-parse", "--verify", "--quiet", f"HEAD:{source['folder']}"
     )
     if not clone or head.returncode or current.returncode:
-        skill["state"] = "source gone"
+        skill["state"] = "source gone or unreachable"
         return {}
     installed = _installed_tree(clone, source)
     if installed is None or _git(clone, "cat-file", "-e", installed).returncode:
@@ -2129,11 +2358,9 @@ def _check_skill(skill, folder, source, clone, owner):
     return added
 
 
-def check_skills(record, roots):
+def _skills(roots):
     """Compare installed skills with their source's current commit. Read only."""
-    if not _is_opted_in(record, "skill_updates"):
-        return {"skill_updates": "off"}
-    result = {"skill_updates": "on", "skills": []}
+    skills = []
     with tempfile.TemporaryDirectory() as temporary:
         clones, owners = {}, {}
         for name, folder, source in _installed_skills(roots):
@@ -2143,7 +2370,7 @@ def check_skills(record, roots):
                 "local_edits": [],
                 "hints": [],
             }
-            result["skills"].append(skill)
+            skills.append(skill)
             if source is None:
                 continue
             repository = source["repository"]
@@ -2167,6 +2394,294 @@ def check_skills(record, roots):
             if skill["state"] == "changed":
                 skill["verdict"] = "look at it yourself"
                 skill["added"] = {path: lines for path, lines in added.items() if lines}
+    return skills
+
+
+def _get(url):
+    with urllib.request.urlopen(url, timeout=WEB_TIMEOUT) as answer:
+        return answer.read()
+
+
+def _read_web(url, down):
+    """Read public JSON, None if it does not exist. A host in down is not asked again."""
+    host = url.split("/")[2]
+    if host in down:
+        raise FallbackError(down[host])
+    try:
+        return json.loads(_get(url))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        reason = f"{host} refused the read (HTTP {error.code})"
+        if error.code in (403, 429):
+            down[host] = reason
+    except (OSError, http.client.HTTPException):
+        reason = down[host] = f"{host} could not be reached"
+    except (RecursionError, ValueError):
+        reason = f"{host} gave an unexpected answer"
+    raise FallbackError(reason)
+
+
+def _plain(value, pattern=VERSION):
+    """The value if it has exactly this plain shape, so no other text gets further."""
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def _is_newer(version, than):
+    return [int(part) for part in version.split(".")] > [
+        int(part) for part in than.split(".")
+    ]
+
+
+def _npm_folder(launcher, package):
+    """The npm package folder a launcher starts, or None if it is no npm launcher."""
+    if os.name != "nt":
+        for folder in Path(os.path.realpath(launcher)).parents:
+            if folder.as_posix().endswith(f"/node_modules/{package}"):
+                return folder
+        return None
+    folder = launcher.parent / "node_modules" / package
+    inside = "\\node_modules\\" + package.replace("/", "\\") + "\\"
+    if (
+        launcher.suffix.lower() == ".cmd"
+        and inside in launcher.read_text("utf-8", "replace")
+        and not _is_link(os.lstat(folder))
+    ):
+        return folder
+    return None
+
+
+def _installed_tool(command, package, npm_root):
+    """How a tool is installed, its version and the command that installs a version."""
+    launcher = t3_command() if command == "t3" else shutil.which(command)
+    if not launcher:
+        raise FallbackError(f"no {command} command was found")
+    folder = command != "t3" and _npm_folder(Path(launcher), package)
+    if folder and npm_root and _key(folder.parents[package.count("/")]) == npm_root:
+        saved = _load(folder / "package.json", f"The {command} package file")
+        return (
+            "npm global",
+            _plain(saved.get("version"), INSTALLED_VERSION),
+            f"npm install -g {package}@",
+        )
+    output = _output([launcher, "--version"]) or ""
+    # Read the whole word, so 1.2.0-beta never passes as 1.2.0.
+    printed = re.search(r"(?<![\w.])v?(\d+\.\d+\.\d+\S*)", output, re.ASCII)
+    version = printed and _plain(printed[1], INSTALLED_VERSION)
+    if command == "t3":
+        return "T3's own command", version, None
+    own = Path.home() / ".local"
+    if (
+        command == "claude"
+        and _key(Path(launcher).parent) == _key(own / "bin")
+        and version
+        and (own / "share/claude/versions" / version).exists()
+    ):
+        return "its own installer", version, "claude install "
+    return "could not tell", version, None
+
+
+def _check_tool(row, command, package, npm_root, down):
+    """Fill in one tool. Only fixed text and plain version numbers form a command."""
+    row["how"], installed, install = _installed_tool(command, package, npm_root)
+    row["installed"] = installed
+    address = "https://registry.npmjs.org/" + package.replace("/", "%2f")
+    newest = _plain((_read_web(f"{address}/latest", down) or {}).get("version"))
+    row["newest"] = newest
+    if (
+        row["how"] == "npm global"
+        and installed not in (None, newest)
+        and not _read_web(f"{address}/{installed}", down)
+    ):
+        row.update(
+            state="own build",
+            note="npm does not have this version, so an update would replace it for good",
+        )
+        return
+    if not newest or not _plain(installed):
+        raise FallbackError(UNCLEAR_VERSION)
+    if installed == newest:
+        if row["how"] == "could not tell":
+            raise FallbackError("same version number, but from an unknown install")
+        row["state"] = "current"
+        return
+    if not _is_newer(newest, installed):
+        row["state"] = "ahead of the newest release"
+        return
+    row["state"] = "newer"
+    if install:
+        row.update(update=install + newest, restore=install + installed)
+    if command == "t3":
+        row["note"] = "report only, installing it stops every project's work"
+    elif row["how"] == "its own installer":
+        row["note"] = "it also updates itself"
+
+
+def _tools():
+    """Compare the watched tools with their newest release."""
+    npm = shutil.which("npm")
+    printed = npm and _output([npm, "root", "-g"])
+    npm_root = _key(printed.strip()) if printed and printed.strip() else None
+    rows, down = [], {}
+    for name, command, package, repository in WATCHED_TOOLS:
+        row = {"name": name, "state": "could not tell"}
+        row["notes"] = f"https://github.com/{repository}/releases"
+        rows.append(row)
+        try:
+            _check_tool(row, command, package, npm_root, down)
+        except (FallbackError, RuntimeError) as error:
+            row["note"] = str(error)
+        except (AttributeError, OSError):
+            row["note"] = "its files or newest version could not be read"
+    return rows
+
+
+def _plugin_source(source, market):
+    """The (repository, commit or branch, folder) a marketplace takes a plugin from."""
+    if isinstance(source, str):
+        repository, ref = market
+        folder = source.removeprefix("./").strip("/")
+    else:
+        repository = _github_source(source)
+        ref = source.get("sha") or source.get("ref") or "HEAD"
+        folder = source.get("path", "").removeprefix("./").strip("/")
+    names = [repository, ref, *filter(None, [folder])]
+    if not all(_plain(name, PLAIN_PATH) for name in names):
+        raise FallbackError("its source is not a plain GitHub repository")
+    return repository, ref, folder
+
+
+def _github_source(source):
+    """The owner/repository of a marketplace's or plugin's recorded source, or None."""
+    if source.get("source") == "github":
+        return _github_repository(f"https://github.com/{source.get('repo')}")
+    if source.get("source") in ("git", "url", "git-subdir"):
+        return _github_repository(source["url"])
+    return None
+
+
+def _check_plugin(row, name, saved_market, down):
+    """Fill in one plugin from what its marketplace offers now."""
+    raw = "https://raw.githubusercontent.com"
+    market = _plugin_source(saved_market["source"], None)[:2]
+    listed = _read_web(
+        f"{raw}/{'/'.join(market)}/.claude-plugin/marketplace.json", down
+    )
+    offer = next(
+        (
+            offer
+            for offer in (listed or {})["plugins"]
+            if isinstance(offer, dict) and offer.get("name") == name
+        ),
+        None,
+    )
+    if not offer:
+        raise FallbackError("its marketplace no longer offers it")
+    source = offer["source"]
+    repository, ref, folder = _plugin_source(source, market)
+    is_external = not isinstance(source, str)
+    page = f"https://github.com/{repository}"
+    row["notes"] = (
+        f"{page}/releases" if is_external else f"{page}/commits/{ref}/{folder}"
+    )
+    if market[1] != "HEAD":
+        row["note"] = "its marketplace is pinned here, which hides newer versions"
+    parts = [
+        raw,
+        repository,
+        ref,
+        *filter(None, [folder]),
+        ".claude-plugin/plugin.json",
+    ]
+    manifest = _read_web("/".join(parts), down) or {}
+    newest = _plain(manifest.get("version") or offer.get("version"))
+    row["newest"] = newest
+    if not newest or not _plain(row["installed"]):
+        raise FallbackError(UNCLEAR_VERSION)
+    if _is_newer(newest, row["installed"]):
+        row["state"] = "newer"
+        row["note"] = "no command restores an older plugin version"
+        return
+    if newest != row["installed"]:
+        row["state"] = "ahead of the newest release"
+        return
+    if is_external and not folder:
+        # The maker may have released more than the marketplace offers so far.
+        latest = _redirect(f"{page}/releases/latest") or ""
+        released = _plain(latest.partition("/releases/tag/")[2].removeprefix("v"))
+        # GitHub leads to the plain list when there was never a release.
+        if not released and latest != f"{page}/releases":
+            raise FallbackError("its releases could not be read")
+        if released and _is_newer(released, newest):
+            row["released"] = released
+            row["state"] = "released, but not offered here yet"
+            return
+    row["state"] = "current"
+
+
+def _plugins():
+    """Compare Claude Code's installed plugins with what their marketplaces offer."""
+    folder = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    folder = Path(folder).expanduser() / "plugins"
+    if not (folder / "installed_plugins.json").is_file():
+        return []
+    installed = _load(folder / "installed_plugins.json", "The plugins file")
+    markets = _load(folder / "known_marketplaces.json", "The plugin marketplaces file")
+    rows, down = [], {}
+    for key, entries in installed["plugins"].items():
+        name, _, market = key.rpartition("@")
+        for version, commit in dict.fromkeys(
+            (
+                _plain(entry.get("version"), INSTALLED_VERSION),
+                _plain(entry.get("gitCommitSha"), FULL_ID),
+            )
+            for entry in entries
+        ):
+            row = {
+                "name": _plain(key, PLUGIN_NAME),
+                "state": "could not tell",
+                "installed": version,
+                "commit": commit,
+            }
+            rows.append(row)
+            try:
+                if not row["name"]:
+                    raise FallbackError("its name is not a plain plugin name")
+                _check_plugin(row, name, markets[market], down)
+            except FallbackError as error:
+                row["note"] = str(error)
+            except (AttributeError, KeyError, TypeError):
+                row["note"] = "its source could not be read"
+    return rows
+
+
+def check_updates(record: str, roots: list[str]) -> dict:
+    """Look for newer tools, plugins and skills. Reads only and judges nothing."""
+    if not _is_opted_in(record, "update_watch"):
+        return {"update_watch": "off"}
+    result = {"update_watch": "on", "problems": []}
+    with ThreadPoolExecutor() as pool:
+        looks = {
+            "tools": pool.submit(_tools),
+            "plugins": pool.submit(_plugins),
+            "skills": pool.submit(_skills, roots),
+        }
+    for part, look in looks.items():
+        try:
+            result[part] = look.result()
+        except (FallbackError, RuntimeError) as error:
+            result[part] = []
+            result["problems"].append(f"{part} could not be read: {error}")
+        except (
+            AttributeError,
+            LookupError,
+            OSError,
+            TypeError,
+            ValueError,
+            subprocess.SubprocessError,
+        ):
+            result[part] = []
+            result["problems"].append(f"{part} could not be read")
     return result
 
 
@@ -2174,14 +2689,16 @@ USAGE = (
     "Usage: fallback.py limits LIST"
     " | leftovers RECORD REPO [--copy PATH]... [--busy PATH]..."
     " | compare SOURCE DESTINATION"
-    " | skills RECORD SKILLS..."
+    " | updates RECORD SKILLS..."
     " | unshipped REPO | mark REPO TIP landed as COMMIT|replaced by WHAT"
     " | sizes [--hours HOURS] FOLDER..."
+    " | handoff NEW_PAGE FOLDER/handoff.md"
     " | wait RECORD --thread ID --entry ACCOUNT --work TEXT [--machine ID]"
     " | waits RECORD --thread ID"
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
     " | pause RECORD [--schedule ID [--machine ID]]..."
     " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
+    " | runs"
 )
 
 
@@ -2193,7 +2710,9 @@ def main(arguments: list[str]) -> None:
         match arguments:
             case ["limits", path]:
                 stopped = "Limit check stopped"
-                result = read_limits(_load(path), now)
+                approved = _load(path)
+                limits = read_limits(approved, now)
+                result = {"limits": limits, "moves": _moves(approved)}
             case ["wait", record, *options] if len(options) % 2 == 0:
                 stopped = "Wait stopped"
                 result = add_wait(record, options, now)
@@ -2241,14 +2760,21 @@ def main(arguments: list[str]) -> None:
             case ["sizes", *folders] if folders and folders[0] != "--hours":
                 stopped = "Size check stopped"
                 result = session_sizes(folders, 3)
+            case ["handoff", draft, page]:
+                stopped = "Handoff not saved"
+                result = save_handoff(draft, page)
+            case ["runs"]:
+                stopped = "Workflow check stopped"
+                result = workflow_runs()
             case ["compare", source, destination]:
                 result = compare(source, destination)
-            case ["skills", record, *roots] if roots:
-                stopped = "Skill check stopped"
-                result = check_skills(record, roots)
+            case ["updates", record, *roots] if roots:
+                stopped = "Update watch stopped"
+                result = check_updates(record, roots)
             case _:
                 raise FallbackError(USAGE)
-    except FallbackError as error:
+    except (FallbackError, RuntimeError) as error:
+        # Python raises RuntimeError without a home folder.
         sys.exit(f"{stopped}: {error}")
     print(json.dumps(result, indent=2))
     if result.get("same") is False:

@@ -32,7 +32,7 @@ class DesignSkillTests(unittest.TestCase):
             self.instructions, r"explicit consent.*network.*downloads.*tools.*sharing"
         )
 
-    def test_screen_review_helper_is_the_only_reviewer_without_consent(self):
+    def test_only_the_screen_review_steps_need_no_consent(self):
         lines = [
             line
             for line in self.instructions.splitlines()
@@ -43,8 +43,8 @@ class DesignSkillTests(unittest.TestCase):
             [
                 (
                     "Get explicit consent for network access, downloads, tools, new"
-                    " reviewers or sharing; the fresh helper that reviews a screen"
-                    " before the owner sees it needs none."
+                    " reviewers or sharing; the real examples and the fresh helper of"
+                    " the screen review need none."
                 )
             ],
         )
@@ -59,15 +59,17 @@ class DesignSkillTests(unittest.TestCase):
 
     def test_core_routes_visual_work_without_requiring_a_companion(self):
         core = (ROOT / "goblins/SKILL.md").read_text(encoding="utf-8")
-        review = core.split("## Choose the review format", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("DESIGN.md", review)
+        review = core.split("## Review a screen before the owner sees it", 1)[1]
+        review = review.split("\n## ", 1)[0]
+        self.assertRegex(review, r"Every new or changed screen.*without being asked")
+        self.assertRegex(review, r"design rules first, including `DESIGN\.md`")
+        self.assertRegex(review, r"ask before creating a design file")
         self.assertRegex(
             review,
-            r"Only when the owner asks for design work or a design review"
-            r".*goblins-design.*when present or",
+            r"Before drawing.*Mobbin where it is connected, otherwise the project's own"
+            r" screens or approved public pages",
         )
-        self.assertRegex(review, r"Before visual work, every goblin reads.*DESIGN\.md")
-        self.assertNotIn("rea-design", review)
+        self.assertNotRegex(review, r"goblins-design|rea-design")
 
     def test_neighbor_check_covers_a_card_that_differs_only_at_rest(self):
         # The rule is prose, so this ties its wording to one example, not to a render.
@@ -83,7 +85,7 @@ class DesignSkillTests(unittest.TestCase):
         core = (ROOT / "goblins/SKILL.md").read_text(encoding="utf-8")
         for text in (
             self.instructions.split("## Test and revise\n")[1],
-            core.split("## Choose the review format\n")[1].split("\n## ")[0],
+            core.split("## Review a screen before the owner sees it\n")[1].split("\n## ")[0],
         ):
             rule = re.search(r"(?m)^.*changed element with its neighbors .*$", text)
             with self.subTest(text=text[:40]):

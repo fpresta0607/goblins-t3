@@ -21,6 +21,8 @@ REFERENCES = (
     "inbox.md",
     "schedules.md",
     "fallback.md",
+    "shipping.md",
+    *install.TRIGGER_FILES,
 )
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
