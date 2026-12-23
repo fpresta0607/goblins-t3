@@ -53,8 +53,11 @@ Without `live`, a run ends as "Merged, not proven live".
 
 Ask the owner first, and say that step chats run with full access.
 Workflows must be on under **Settings > Labs > Workflows**, and `gh` must be signed in.
-Copy `workflows/goblins-ship.ts` from this skill's folder into `~/.t3/workflows/`.
-To update, wait until no `goblins-ship` or `goblins-ship-tell` run is unfinished, then replace the copy.
+For a first install, copy `workflows/goblins-ship.ts` from this skill's folder into `~/.t3/workflows/`.
+To update, wait for all `goblins-ship` and `goblins-ship-tell` runs to finish.
+Before replacing the copy, compare it with the original from the previously installed release to check for local edits.
+If you find local edits or are unsure, stop and keep the copy.
+Then resolve any differences with the owner before replacing it.
 To remove it, wait the same way, then delete the copy and, with the owner's yes, the settings file.
 
 ## Run it
