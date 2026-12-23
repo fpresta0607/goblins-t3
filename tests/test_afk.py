@@ -129,9 +129,13 @@ class AwayModeTests(unittest.TestCase):
         request = "Autopilot request"
         for facts, expected in (
             (("Immediate departure",), "Autopilot"),
+            (("Immediate departure", "Planned return time"), "Autopilot"),
             (("AFK", "Planned departure"), "Autopilot"),
             (("Already away",), "Autopilot"),
             (("Already on autopilot",), "Keep"),
+            (("AFK off",), "End"),
+            (("I'm back",), "End"),
+            (("Ping reply alone",), "Keep"),
             (("Discussion or suggestion", "Immediate departure"), "Keep"),
             (("Recommendation",), "Keep"),
             (("Full pause",), "Pause"),
@@ -150,6 +154,8 @@ class AwayModeTests(unittest.TestCase):
             self.away,
             r"Discussion or suggestion .*Keep.*Goblins should have an autopilot mode",
         )
+        self.assertRegex(self.away, r"Autopilot request .*Autopilot.*planned return time")
+        self.assertRegex(self.away, r"Future return only .*Keep.*I'll be back at 3")
         pattern = re.search(r"full match of `([^`]+)`", self.away)[1]
         for command in ("/afk autopilot", "$afk on autopilot"):
             self.assertIsNone(re.fullmatch(pattern, command, re.IGNORECASE))
@@ -278,7 +284,7 @@ class AwayModeTests(unittest.TestCase):
             (("Changed source, evidence or revision",), "Recheck"),
             (("Checks or review pending",), "Wait"),
             (("Missing gate or rollback",), "Ping"),
-            (("Project go-lives stopped",), "Hold"),
+            (("Publishing in a stopped project",), "Hold"),
             (("Autopilot ended",), "Hold"),
         ):
             with self.subTest(facts=facts):
@@ -297,7 +303,12 @@ class AwayModeTests(unittest.TestCase):
             (("Already adopted", failure), "Recover"),
             (("Delivery uncertain", failure), "Recover"),
             (("Full pause", failure), "Pause"),
-            (("Project go-lives stopped", "Merge or go live"), "Hold"),
+            (("Publishing in a stopped project", "Merge or go live"), "Hold"),
+            (("Project go-lives stopped", "New question"), "Adopt"),
+            (
+                ("Project go-lives stopped", "Merge without deployment", "Merge or go live"),
+                "Verify",
+            ),
             (("New question",), "Adopt"),
         ):
             with self.subTest(facts=facts):
@@ -310,6 +321,7 @@ class AwayModeTests(unittest.TestCase):
         )
         self.assertRegex(live, r"unsafe.*fails.*hold.*ping.*unverified")
         self.assertIn("continue safe work here and in other projects", live)
+        self.assertRegex(live, r"merge without deployment.*normal merge checks")
 
     def test_only_a_clear_return_or_hands_on_inbox_work_ends_autopilot(self):
         work = "Hands-on inbox work during autopilot"
@@ -396,7 +408,7 @@ class AwayModeTests(unittest.TestCase):
             (("AFK",), "Start"),
             (("Answer event", "AFK off"), "Keep"),
             (("Ordinary owner message", "Already away"), "Keep"),
-            (("I'll be back at 3", "I'm back"), "Keep"),
+            (("Future return only", "I'm back"), "Keep"),
             (("Already away", "AFK on"), "Keep"),
             (("Already away", "I'm back"), "End"),
             (("Return while off", "AFK off"), "Keep"),

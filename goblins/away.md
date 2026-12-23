@@ -55,7 +55,7 @@ Acknowledge a repeated owner command once without a summary or selector.
 | Recommendation | Keep | A proposed answer cannot activate autopilot. |
 | Full pause | Pause | Follow [pause](#pause-until-resume) first. |
 | Already paused | Keep | Ignore any start, including one alongside resume. |
-| I'll be back at 3 | Keep | Future plans never count as a return or set a timer. |
+| Future return only | Keep | “I'll be back at 3” alone never counts as a return or sets a timer. |
 | Return while off | Keep | Reply only “AFK is already off.” |
 | AFK off | End | The owner explicitly turns AFK off. |
 | I'm back | End | The owner announces a return now, including “I am back” or “back”. |
@@ -64,7 +64,7 @@ Acknowledge a repeated owner command once without a summary or selector.
 | Ambiguous activity | Keep | Opening the inbox or a vague “OK” proves no return. |
 | Hands-on inbox work during autopilot | End | The owner clearly takes over work in the verified inbox, for example “I'm editing the draft now, follow my changes.” |
 | Already on autopilot | Keep | A repeated start keeps the original time and decisions. |
-| Autopilot request | Autopilot | Start for clear instructions like “autopilot”, “auto pilot”, “AFK autopilot” or “I'm leaving, go on autopilot”. |
+| Autopilot request | Autopilot | Start for clear instructions like “autopilot”, “auto pilot”, “AFK autopilot” or “I'm leaving, go on autopilot”, even with a planned return time. |
 | Ordinary owner message | Keep | Answer normally, including a separate approval. |
 | Already away | Keep | For a repeated start reply only with the original local time, for example “AFK has been on since 12:26 PM.” |
 | AFK on | Start | Activate immediately. |
@@ -111,7 +111,7 @@ Screen even preapproved work for these stops.
 | --- | --- | --- |
 | Autopilot ended | Hold | Discard unused authority, including queued instructions. |
 | Live check failed | Recover | Follow [recovery](#live-checks) before any other work on this incident. |
-| Project go-lives stopped | Hold | Block only publishing in that project, including merges that publish automatically. |
+| Publishing in a stopped project | Hold | Block only a go-live in that project, including a merge that deploys automatically. |
 | Owner answer or hold | Yield | Apply the latest verified direction through the usual gates and check any resulting action separately. |
 | Delivery uncertain | Reconcile | Check the source run, pending question, `t3_queue` and actual effects before any further action. |
 | Changed source, evidence or revision | Recheck | Discard the stale recommendation and assess the current question anew. |
@@ -154,6 +154,7 @@ Verify the live result against the shipped revision and expected behavior before
 
 On a failed or unprovable live check, stop further go-lives for that project until the owner returns, even after recovery.
 Keep the hold on the private list and continue safe work here and in other projects.
+For a merge without deployment in the affected project, apply the normal merge checks above.
 Check for newer changes, holds and any recovery already attempted.
 If safe and authorized, roll back to the last known good revision first, verify recovery live, then ping once with the outcome.
 If rollback is unsafe, blocked, fails or cannot be confirmed, hold and ping once with what failed and what remains unverified.
