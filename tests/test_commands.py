@@ -35,7 +35,7 @@ ADDED_FILES = (
     "workflows/goblins-ship.ts",
     *install.TRIGGER_FILES,
 )
-PUBLISHED_VERSION = "0.4.0"
+PUBLISHED_VERSION = "0.5.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -723,17 +723,18 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_to_031_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_040_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
             ("0.3.0", "Goblins 0.3.0 continues chats after a network outage"),
             ("0.3.1", "Goblins 0.3.1 continues work that waited for an account"),
+            ("0.4.0", "Goblins 0.4.0 ships one change from build to live in one flow"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.4.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.5.0`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.4.0 ships one change from build to live in one flow",
+                    "Goblins 0.5.0 finishes work you can undo while you are away",
                     notice,
                 ),
             }
@@ -751,7 +752,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.4.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.5.0 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):
