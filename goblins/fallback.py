@@ -1780,6 +1780,11 @@ def save_handoff(draft, page):
         try:
             os.replace(staged, page)
         except OSError as error:
+            if page.exists() and not page.stat().st_mode & stat.S_IWRITE:
+                raise FallbackError(
+                    "The old page is read-only, so make it writable and save again:"
+                    f" {error.strerror}"
+                ) from None
             raise FallbackError(
                 "The old page cannot be replaced, so close any program that has it"
                 f" open: {error.strerror}"
