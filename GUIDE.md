@@ -317,6 +317,34 @@ Keep it awake and online while you are away, or keep your private inbox on a mac
 Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
 With no private inbox configured, AFK applies only in the private chat where you turned it on.
 
+#### Autopilot
+
+Say **autopilot**, **auto pilot**, **AFK autopilot** or **“I'm leaving, go on autopilot”** directly.
+Only your clear request starts it.
+Ordinary AFK, examples, suggestions and card answers leave it off.
+The shortcut still takes only `on` or `off`.
+
+Goblins checks open questions, including ones already waiting, and new ones as they come in.
+For approved, reversible work it records the current safe recommendation, why and how to undo it in your private decision list before acting.
+Your corrections take priority.
+[Merge and deployment permissions](#who-may-merge) stay the same.
+Each merge or go-live requires clean tests and independent review of the exact revision, all project checks and approvals, a safe rollback and a way to verify the live result.
+If the live check fails, Goblins stops further go-lives for that project until you return, rolls back if safe and authorized, checks recovery and tells you the outcome, including any uncertainty.
+Other safe work continues.
+
+Expect one ping for money, client emails, deletion, sign-in, secrets, system permissions, required consent, irreversible changes or a question that cannot be settled safely.
+Only a fully stuck task can show an input card in its own thread.
+Otherwise you get a short message at the end of a turn.
+An input alert stands out among routine turn completions.
+Neither path has been tested on your phone and delivery is never guaranteed.
+[T3 mobile notifications](https://t3.codes/docs/mobile-notifications) support alerts for input, approval, failure and completion.
+Sign in to T3 Connect on both devices, enable **Publish agent activity** on the host and **Device Notifications** on your phone.
+
+Replying to a ping or asking for status leaves autopilot on.
+Say **AFK off** or **“I'm back”**, or clearly take over work in the inbox, to get one list of decisions, how to undo them and what still needs you.
+A full pause stops work and ends autopilot.
+After **resume**, autopilot stays off until you ask for it again.
+
 ### Pause and resume
 
 With AFK you are away and work goes on, but with a pause the work itself stops until you say resume.

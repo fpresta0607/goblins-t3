@@ -1,6 +1,6 @@
 ---
 name: goblins
-description: Set up, check or update Goblins in T3 Code, place approved parallel work across local and linked machines from direct tasks or managers, coordinate project threads, or use a private inbox for decisions, priorities, briefings and missed failures. Handle AFK, AFK on, AFK off, I'm away, stepping out and I'm back, and pause Goblins, pause everything, stop work and resume.
+description: Set up, check or update Goblins in T3 Code, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
 ---
 
 # Goblins for T3 Code
@@ -21,8 +21,7 @@ Keep unrelated clients separate and approvals and sign-in at source.
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
-Handle “AFK”, “AFK on”, “I'm away”, “stepping out”, “AFK off” and “I'm back” without a prefix or menu.
-Apply Away mode in `inbox.md` before routing an AFK request or prompting the owner.
+Apply Away mode in `inbox.md` before prompting or handling AFK or autopilot without a prefix or menu.
 Handle “pause”, “pause Goblins”, “pause everything”, “stop work” and “resume” under [Pause until resume](away.md#pause-until-resume).
 While work is paused, start, continue, return or switch nothing, whatever a rule below says.
 A manager or direct task thread checks this at the start of a turn, before starting work, with `fallback.py paused ~/.goblins-waits.json`.
@@ -36,8 +35,8 @@ Read only the relevant file next to this skill, when its trigger applies.
   After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
-- [Inbox](inbox.md) for AFK, on every Global CEO turn and before routing an owner decision or reporting to the inbox.
-- [Away and pause](away.md) when the owner leaves, returns, pauses or resumes.
+- [Inbox](inbox.md) for AFK, every Global CEO turn and before routing owner decisions or reports.
+- [Away and pause](away.md) for departures, returns, autopilot, pause or resume.
 - [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
 - [GitHub](github.md) before pushing a work branch, landing several branches together, preparing a release, taking a new request during one, shipping without the flow or writing to an issue.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
@@ -260,9 +259,10 @@ Apply the first matching row to each such decision, and check again after Route 
 | Decision in the draft | Action | Next step |
 | --- | --- | --- |
 | No open decision | End | Send the reply. |
-| Secret, access, sign-in or native approval | Source | Link the original control. |
+| Secret, access, sign-in or native approval | Source | Link the original control and follow Away rules for pings. |
 | Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
 | Decision that `inbox.md` handles outside this thread | Pass | Follow its row this turn, even if already asked here, and show no card. |
+| Autopilot active | Check | Follow [Autopilot](away.md#autopilot). |
 | Owner away | Defer | Save it under **Waiting** without a card or a typed question. |
 | Return awaiting reconciliation | Defer | Verify which decisions still need the owner first. |
 | Already on a card, even a closed one, or asked in words because no card was available | Keep | Say in one line what is still open, leave it for a typed answer and never ask twice. |

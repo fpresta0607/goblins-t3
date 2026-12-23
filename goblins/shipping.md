@@ -3,6 +3,9 @@
 The `goblins-ship` workflow takes one change from brief to live for any project.
 It builds, waits for the GitHub checks, has a fresh chat review the work, asks for the owner's yes where the settings require it, merges exactly the reviewed commit, deploys and checks the live result.
 Right before the merge it reads everything from GitHub again and merges only a reviewed commit with green checks and permission.
+Check for a project go-live hold and apply any [autopilot](away.md#autopilot) limits before starting or continuing a run that can merge or deploy on its own.
+Hold if the run cannot enforce the limits or stop before a blocked step.
+Never turn an autopilot decision into the owner's merge signal.
 Project facts belong in the settings file or the brief, never in the workflow file.
 
 ## Settings
@@ -86,7 +89,8 @@ Any other run waits for the reset and continues the same chat, so start nothing 
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 
 Every ending and every wait for a yes, a decision, usage, files or its turn to merge or deploy sends you one message.
-Take a merge question to the owner as a card and pass on the answer for that commit only.
+Route a merge question through [Away mode](inbox.md#away-mode) while away, otherwise show the owner a card.
+Pass on the owner's answer for that commit only.
 **Change** sends a new ask back to the builder.
 **Hold** ends the run and keeps its branch.
 Decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
