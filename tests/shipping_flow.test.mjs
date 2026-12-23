@@ -936,18 +936,24 @@ for (const timing of ["during review", "after a refused merge"]) {
   });
 }
 
-test("a successful gh exit with an already merged warning cannot authorize a deploy", async () => {
-  const state = world({ shop: { deploy: "Run it." } });
-  const real = state.modules["node:child_process"].execFile;
-  state.modules["node:child_process"].execFile = (program, args, options, done) => {
-    if (args[1] !== "merge") return real(program, args, options, done);
-    Object.assign(state.pull, { state: "MERGED", mergeCommit: { oid: MERGED } });
-    done(null, "", `! Pull request ${REPOSITORY}#7 was already merged\n`);
-  };
-  const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "", problem: "" } } });
-  assert.match(run.result.line, /^Merged, not proven live.*merged elsewhere/);
-  assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
-});
+for (const [name, error, stderr] of [
+  ["a successful gh exit with an already merged warning", null, `! Pull request ${REPOSITORY}#7 was already merged\n`],
+  ["a failed gh exit with blank stderr", new Error("merge failed"), " \r\n"],
+  ["a failed gh exit with no message", new Error(), ""],
+]) {
+  test(`${name} cannot authorize a deploy`, async () => {
+    const state = world({ shop: { deploy: "Run it." } });
+    const real = state.modules["node:child_process"].execFile;
+    state.modules["node:child_process"].execFile = (program, args, options, done) => {
+      if (args[1] !== "merge") return real(program, args, options, done);
+      Object.assign(state.pull, { state: "MERGED", mergeCommit: { oid: MERGED } });
+      done(error, "", stderr);
+    };
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "", problem: "" } } });
+    assert.match(run.result.line, /^Merged, not proven live.*merged elsewhere/);
+    assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
+  });
+}
 
 for (const [name, change] of [
   ["another base", { baseRefName: "release" }],
@@ -1026,6 +1032,13 @@ test("a branch that conflicts at the merge goes back to the builder", async () =
 test("a merge GitHub refuses ends with GitHub's reason", async () => {
   const run = await play(world({ refusals: Array(9).fill({ reason: "a review from the owner is required" }) }), { agents: { build: built, review: passed } });
   assert.match(run.stopped, /a review from the owner is required/);
+});
+
+test("a merge failure with no diagnostic still stops with a reason", async () => {
+  const state = world({ refusals: Array(9).fill({ reason: "" }) });
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.stopped, /not confirmed.*gh failed/);
+  assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
 });
 
 /** GitHub answers nothing more once `isDown` says so. */
@@ -1138,6 +1151,77 @@ test("a different commit with the same first seven characters is not live proof"
 
 test("a release can replace a prerelease at the same version endpoint", async () => {
   const state = world({ shop: { deploy: "Run it." }, answers: ["1.5.0-rc.1", '{"version":"1.5.0"}'] });
+  const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+  assert.match(run.result.line, /^Merged and live/);
+});
+
+for (const [name, answer] of [
+  ["a pending version", { version: "1.4.0", pendingVersion: "1.5.0" }],
+  ["a pending commit", { commit: FIRST, pendingCommit: MERGED }],
+  ["an old build in history", { history: [{ version: "1.5.0", commit: MERGED }] }],
+  ["a list of versions", { version: ["1.5.0"] }],
+  ["a version in the commit field", { commit: "1.5.0" }],
+  ["a commit in the version field", { version: MERGED }],
+  ["a conflicting commit", { version: "1.5.0", commit: FIRST }],
+  ["a conflicting version", { version: "1.4.0", commit: MERGED }],
+  ["an unfinished response", '{"version":"1.5.0"'],
+  ["a status message", "1.5.0 is still pending"],
+]) {
+  test(`${name} cannot prove deployment`, async () => {
+    const answers = ['{"version":"1.4.0"}', typeof answer === "string" ? answer : JSON.stringify(answer)];
+    const state = world({ shop: { deploy: "Run it." }, answers });
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+    assert.match(run.result.line, /^Merged, not proven live/);
+  });
+}
+
+test("a pending version counts only once it becomes the current version", async () => {
+  const answers = [
+    '{"version":"1.4.0","pendingVersion":"1.5.0"}',
+    '{"version":"1.4.0","pendingVersion":"1.5.0"}',
+    '{"version":"1.5.0","pendingVersion":"1.6.0"}',
+  ];
+  const state = world({ shop: { deploy: "Run it." }, answers });
+  const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.equal(state.calls.filter(({ fetched }) => fetched === COMMIT_ADDRESS).length, 3);
+});
+
+test("a pending commit can become the current commit", async () => {
+  const state = world({ answers: [JSON.stringify({ commit: FIRST, pendingCommit: MERGED }), JSON.stringify({ commit: MERGED })] });
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.result.line, /^Merged and live/);
+});
+
+for (const [name, after] of [
+  ["a bare short commit", MERGED.slice(0, 7)],
+  ["a JSON commit string", JSON.stringify(MERGED)],
+  ["a JSON version string", '"1.5.0"'],
+]) {
+  test(`${name} can identify the current build on its own`, async () => {
+    const state = world({ shop: { deploy: "Run it." }, answers: ["1.4.0", after] });
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+    assert.match(run.result.line, /^Merged and live/);
+  });
+}
+
+test("a partial response at the size limit cannot prove the current build", async () => {
+  const state = world({ answers: ["{}", JSON.stringify({ commit: MERGED, padding: "x".repeat(20_000) })] });
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.result.line, /^Merged, not proven live.*20,000/);
+});
+
+for (const previous of ["{}", '{"version":null}', '{"pendingVersion":"1.4.0"}', "temporarily out of service"]) {
+  test(`a version cannot prove a change from an unknown version in ${previous}`, async () => {
+    const state = world({ shop: { deploy: "Run it." }, answers: [previous, '{"version":"1.5.0"}'] });
+    const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+    assert.match(run.result.line, /^Merged, not proven live/);
+  });
+}
+
+test("matching commit and version fields prove the live release together", async () => {
+  const answers = [JSON.stringify({ commit: FIRST, version: "1.4.0" }), JSON.stringify({ commit: MERGED, version: "1.5.0" })];
+  const state = world({ shop: { deploy: "Run it." }, answers });
   const run = await play(state, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
   assert.match(run.result.line, /^Merged and live/);
 });

@@ -37,8 +37,16 @@ A project's block also allows the flow to push that project's work branch, named
 | `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |
 | `deploy` | `"automatic"` when a merge publishes by itself, `"release"` when it waits for a release, or the exact deploy instructions. |
 | `live.page` | Public site to open and photograph at phone and desktop width. |
-| `live.commit` | Public address whose answer names the merged commit or the deployed version. |
+| `live.commit` | Public address returning the current commit or version. |
 
+The address can return one identifier as plain text or a JSON string, or a JSON object with a top-level `commit` or `version` string.
+For example, `{"version":"1.4.0","pendingVersion":"1.5.0"}` still means 1.4.0 is live.
+Use 7 to 40 hexadecimal digits for a commit.
+The version must match the deploy's report exactly and can contain letters, digits, dots, underscores, plus signs and hyphens.
+Use the `version` field if the version looks like a commit.
+A version alone proves a change only if the address showed a different version before the merge.
+When both fields are present, they must agree with the merge and any version the deploy reported.
+Keep the answer within 20,000 characters.
 Without `live`, a run ends as "Merged, not proven live".
 
 ## Install, update or remove

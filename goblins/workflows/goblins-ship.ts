@@ -53,7 +53,7 @@ const short = (commit: string) => commit.slice(0, 7);
 const execute = (program: string, args: string[], env = process.env) =>
   new Promise<string>((resolve, reject) => {
     execFile(program, args, { env, windowsHide: true, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return reject(new Error((stderr || error.message).trim().slice(0, 800)));
+      if (error) return reject(new Error((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
       // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
       if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
       resolve(stdout.trim());
@@ -205,27 +205,54 @@ const passGate = async (project: string, url: string, branch: string, settings: 
     return { state: "refused", reason: `it is not this run's own pull request from ${branch} to ${base} in ${repository}` };
   }
   if (reviewed !== commit || open.length > 0) return { state: "refused", reason: `${short(commit)} has no passed review` };
-  let refusal = "";
+  let refusal: unknown;
   if (before.state === "OPEN" && before.headRefOid === commit) {
     if (before.mergeable === "CONFLICTING") return { state: "behind" };
     if (["failing", "pending"].includes(before.checks)) return { state: "changed" };
     if (approved !== commit && (!mayMerge || before.checks === "none")) return { state: "ask" };
-    refusal = await gh("pr", "merge", url, "--merge", "--match-head-commit", commit).then(() => "", ({ message }) => message);
-    // Kept at once, so a GitHub that is down from here on cannot hide the merge.
-    if (refusal === "") return { state: "taken" };
+    try {
+      await gh("pr", "merge", url, "--merge", "--match-head-commit", commit);
+      return { state: "taken" };
+    } catch (error) {
+      refusal = error;
+    }
   }
   const pull = await readPull(url);
   if (pull.state === "MERGED") return { state: "external", pull };
   if (pull.state === "CLOSED" || pull.headRefOid !== commit) return { state: "changed" };
   if (pull.mergeable === "CONFLICTING" || pull.mergeStateStatus === "BEHIND") return { state: "behind" };
   // GitHub needs a moment to work out a new merge, so a refusal is tried again before it counts.
-  throw new Error(refusal || NOT_MERGED);
+  throw refusal ?? new Error(NOT_MERGED);
 };
 
-const readAddress = async (address: string) => {
+type LiveBuild = { commit?: string; version?: string };
+const readAddress = async (address: string): Promise<LiveBuild> => {
   const answer = await fetch(address, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
   if (!answer.ok) throw new Error(`${address} answered ${answer.status}`);
-  return (await answer.text()).slice(0, 20_000);
+  const body = (await answer.text()).trim();
+  if (body.length > 20_000) throw new Error(`${address} returned more than 20,000 characters.`);
+  let current: unknown = body;
+  if (body.startsWith("{") || body.startsWith('"')) {
+    try {
+      current = JSON.parse(body);
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new Error(`${address} returned invalid JSON.`);
+      throw error;
+    }
+  }
+  const commitPattern = /^[a-f0-9]{7,40}$/i;
+  const versionPattern = /^[\w.+-]+$/;
+  if (typeof current === "string") {
+    if (commitPattern.test(current)) return { commit: current };
+    return versionPattern.test(current) && !["null", "true", "false"].includes(current) ? { version: current } : {};
+  }
+  // Only the current fields count. Other fields can describe pending or previous builds.
+  if (!current || typeof current !== "object") return {};
+  const commit = "commit" in current ? current.commit : undefined;
+  const version = "version" in current ? current.version : undefined;
+  if (commit !== undefined && (typeof commit !== "string" || !commitPattern.test(commit))) return {};
+  if (version !== undefined && (typeof version !== "string" || !versionPattern.test(version))) return {};
+  return { commit, version };
 };
 const readPictures = async (pictures: { path: string; width: number }[]) => {
   for (const { path, width } of pictures) {
@@ -509,7 +536,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 3,
+    version: 4,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -628,7 +655,7 @@ workflow(
     let [accepted, earlier, doubts]: string[][] = [[], [], []];
     let [unchanged, fixedFrom, reviewed, approved, merged] = ["", "", "", "", ""];
     let [rounds, lateChecks] = [0, 0];
-    let addressBefore: string | undefined;
+    let addressBefore: LiveBuild | undefined;
     let confirmed: Pull;
     let isMergedByRun = false;
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
@@ -793,11 +820,11 @@ workflow(
     }
     if (!live.commit && !live.page) return finish("Merged, not proven live", "The settings name no live check.");
     // The merged commit is new by itself. A version proves something only when the address did not name it before.
-    const identifiers = (body: string) => body.split(/[^\w.+-]+/);
-    const namesCommit = (name: string) => isSameCommit(name, merged);
-    const before = addressBefore === undefined ? undefined : identifiers(addressBefore);
-    const canProveCommit = !before?.some(namesCommit);
-    const canProveVersion = isText(version) && before !== undefined && !before.includes(version);
+    const provesDeployment = (current: LiveBuild) => {
+      if (current.version && version && current.version !== version) return false;
+      if (current.commit) return isSameCommit(current.commit, merged) && !isSameCommit(addressBefore?.commit ?? "", merged);
+      return !!addressBefore?.version && addressBefore.version !== version && current.version === version;
+    };
     const folder = join(homedir(), `.${SHIP}`, run.id);
     let problem = "";
     let visitor: Chat | undefined;
@@ -810,8 +837,7 @@ workflow(
           problem = answer.reason;
           continue;
         }
-        const after = identifiers(answer.value);
-        if (!(canProveCommit && after.some(namesCommit)) && !(canProveVersion && after.includes(version))) {
+        if (!provesDeployment(answer.value)) {
           problem = `${live.commit} shows nothing new since the merge.${addressBefore === undefined ? " It could not be read before the merge." : ""}`;
           continue;
         }
