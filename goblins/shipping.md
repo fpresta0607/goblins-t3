@@ -93,7 +93,9 @@ Route a merge question through [Away mode](inbox.md#away-mode) while away, other
 Pass on the owner's answer for that commit only.
 **Change** sends a new ask back to the builder.
 **Hold** ends the run and keeps its branch.
-Decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
+During autopilot, choose only **Fix** or **Stop** for a blocking finding, even one without a failing case.
+Autopilot also requires a fresh independent pass on the exact head before merging or deploying if a manager already overruled a blocker.
+Outside autopilot, decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.

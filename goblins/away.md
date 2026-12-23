@@ -60,11 +60,11 @@ Acknowledge a repeated owner command once without a summary or selector.
 | AFK off | End | The owner explicitly turns AFK off. |
 | I'm back | End | The owner announces a return now, including “I am back” or “back”. |
 | Ping reply alone | Keep | Apply only the verified answer to its question. |
-| Status query | Keep | A request for an update leaves autopilot on. |
 | Ambiguous activity | Keep | Opening the inbox or a vague “OK” proves no return. |
 | Hands-on inbox work during autopilot | End | The owner clearly takes over work in the verified inbox, for example “I'm editing the draft now, follow my changes.” |
 | Already on autopilot | Keep | A repeated start keeps the original time and decisions. |
 | Autopilot request | Autopilot | Start for clear instructions like “autopilot”, “auto pilot”, “AFK autopilot” or “I'm leaving, go on autopilot”, even with a planned return time. |
+| Status query | Keep | A request for an update alone leaves the mode unchanged. |
 | Ordinary owner message | Keep | Answer normally, including a separate approval. |
 | Already away | Keep | For a repeated start reply only with the original local time, for example “AFK has been on since 12:26 PM.” |
 | AFK on | Start | Activate immediately. |
@@ -125,6 +125,7 @@ Screen even preapproved work for these stops.
 | Irreversible action | Ping | Include any database change without a safe rollback. |
 | Missing gate or rollback | Ping | Stop if a required check, approval, rollback or live proof cannot be secured. |
 | Unresolved ambiguity or blocker | Ping | Stop if there is no safe recommendation, authority is unclear or work truly cannot proceed. |
+| Disputed or overridden blocker | Hold | Hold merge and deployment until the exact head passes independent review without overrides. |
 | Already adopted | Keep | Reuse the record and verify completion without repeating a send or action. |
 | Checks or review pending | Wait | Let routine checks finish and fix what can be fixed without a ping. |
 | Merge or go live | Verify | Apply [live checks](#live-checks) before adopting or acting. |

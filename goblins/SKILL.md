@@ -259,12 +259,13 @@ Apply the first matching row to each such decision, and check again after Route 
 | Decision in the draft | Action | Next step |
 | --- | --- | --- |
 | No open decision | End | Send the reply. |
-| Secret, access, sign-in or native approval | Source | Link the original control and follow Away rules for pings. |
+| Secret, access, sign-in or native approval | Source | Link the original control. Apply Away ping rules. |
 | Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
 | Decision that `inbox.md` handles outside this thread | Pass | Follow its row this turn, even if already asked here, and show no card. |
 | Autopilot active | Check | Follow [Autopilot](away.md#autopilot). |
 | Owner away | Defer | Save it under **Waiting** without a card or a typed question. |
-| Return awaiting reconciliation | Defer | Verify which decisions still need the owner first. |
+| Return awaiting reconciliation | Defer | Check what still needs the owner. |
+| Autopilot return summary | End | List open items without asking. |
 | Already on a card, even a closed one, or asked in words because no card was available | Keep | Say in one line what is still open, leave it for a typed answer and never ask twice. |
 | Report and decision in one message | Split | Send the report first, on its own. |
 | No native question available | Text | Give plain options and invite the owner to type their choice in words. |

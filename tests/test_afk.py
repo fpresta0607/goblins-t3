@@ -130,6 +130,7 @@ class AwayModeTests(unittest.TestCase):
         for facts, expected in (
             (("Immediate departure",), "Autopilot"),
             (("Immediate departure", "Planned return time"), "Autopilot"),
+            (("Status query",), "Autopilot"),
             (("AFK", "Planned departure"), "Autopilot"),
             (("Already away",), "Autopilot"),
             (("Already on autopilot",), "Keep"),
@@ -273,6 +274,20 @@ class AwayModeTests(unittest.TestCase):
                     self.action("Autopilot active", fact, section=closing), expected
                 )
 
+    def test_autopilot_return_lists_unresolved_choices_without_asking_again(self):
+        closing = self.entry.split("## Check every reply before ending a turn\n")[1]
+        summary = "Autopilot return summary"
+        mixed = "Report and decision in one message"
+        for control in ("Native question available", "No native question available"):
+            with self.subTest(control=control):
+                self.assertEqual(self.action(summary, mixed, control, section=closing), "End")
+                self.assertEqual(self.action(summary, control, section=closing), "End")
+                self.assertEqual(self.action(mixed, control, section=closing), "Split")
+        self.assertEqual(
+            self.action(summary, "Return awaiting reconciliation", section=closing),
+            "Defer",
+        )
+
     def test_autopilot_requires_exact_head_evidence_and_respects_project_gates(self):
         ready = "Merge or go live"
         for facts, expected in (
@@ -283,6 +298,8 @@ class AwayModeTests(unittest.TestCase):
             (("Irreversible action",), "Ping"),
             (("Changed source, evidence or revision",), "Recheck"),
             (("Checks or review pending",), "Wait"),
+            (("Disputed or overridden blocker",), "Hold"),
+            (("Disputed or overridden blocker", "Already adopted"), "Hold"),
             (("Missing gate or rollback",), "Ping"),
             (("Publishing in a stopped project",), "Hold"),
             (("Autopilot ended",), "Hold"),
@@ -296,6 +313,19 @@ class AwayModeTests(unittest.TestCase):
         shipping = (CORE / "shipping.md").read_text("utf-8")
         self.assertRegex(shipping, r"away\.md#autopilot.*before.*run")
         self.assertRegex(shipping, r"(?i)never.*owner.*signal")
+
+    def test_autopilot_forbids_overriding_a_blocking_review_finding(self):
+        shipping = (CORE / "shipping.md").read_text("utf-8")
+        self.assertRegex(
+            shipping,
+            r"During autopilot.*only \*\*Fix\*\* or \*\*Stop\*\*.*without a failing case",
+        )
+        self.assertRegex(shipping, r"Outside autopilot.*\*\*Accept\*\*")
+        self.assertRegex(shipping, r"Autopilot.*fresh independent pass.*exact head.*overruled")
+        self.assertRegex(
+            self.autopilot,
+            r"Disputed or overridden blocker.*exact head.*independent review.*without overrides",
+        )
 
     def test_failed_live_check_precedes_replay_and_stops_only_that_project(self):
         failure = "Live check failed"
@@ -325,13 +355,15 @@ class AwayModeTests(unittest.TestCase):
 
     def test_only_a_clear_return_or_hands_on_inbox_work_ends_autopilot(self):
         work = "Hands-on inbox work during autopilot"
+        self.assertEqual(self.action("Status query"), "Keep")
         for facts, expected in (
             (("I'm back",), "End"),
             (("I'm back", "Status query"), "End"),
             (("AFK off", "Ordinary owner message"), "End"),
             (("AFK off",), "End"),
             ((work, "Ordinary owner message"), "End"),
-            (("Status query", work), "Keep"),
+            (("Status query",), "Keep"),
+            (("Status query", work), "End"),
             (("Ping reply alone", work), "Keep"),
             (("Ambiguous activity", work), "Keep"),
             (("Agent message", work), "Keep"),
