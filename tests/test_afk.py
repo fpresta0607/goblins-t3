@@ -477,6 +477,20 @@ class AwayModeTests(unittest.TestCase):
             with self.subTest(events=events):
                 self.assertEqual(self.action("Status query", *events), expected)
 
+    def test_simultaneous_return_and_pause_stops_work_before_the_summary(self):
+        pause = (CORE / "away.md").read_text("utf-8").split("### Pause until resume\n")[1]
+        stop = "“Pause”, “pause Goblins”, “pause everything” or “stop work”"
+        away_event = "“I'm back”, AFK on or off"
+        for control in ("I'm back", "AFK off"):
+            with self.subTest(control=control):
+                self.assertEqual(
+                    self.action("Already on autopilot", control, "Full pause"), "Pause"
+                )
+                self.assertEqual(self.action(away_event, stop, section=pause), "Pause")
+                self.assertEqual(self.action("Already paused", control), "End")
+        self.assertRegex(pause, r"owner also returned.*explicit return.*once after.*pause.*holds")
+        self.assertRegex(pause, r"pause confirmation.*return summary")
+
     def test_return_while_paused_ends_away_mode_without_resuming_work(self):
         paused = "Already paused"
         for control in ("AFK off", "I'm back"):
