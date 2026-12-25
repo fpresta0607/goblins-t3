@@ -93,17 +93,34 @@ REBUILDABLE = {
     "playwright-report",
     "test-results",
 }
-# Python tools' caches. They ignore themselves with a `.gitignore` of their own, so
-# Git lists what is inside one by one.
-TOOL_CACHES = {".pytest_cache", ".ruff_cache"}
-# The only files the tools write there. Any other file keeps the work copy.
-TOOL_CACHE_FILE = re.compile(
-    r"(?:.+/)?(?:"
-    r"\.(?:pytest|ruff)_cache/(?:\.gitignore|CACHEDIR\.TAG)"
-    r"|\.pytest_cache/(?:README\.md|v/cache/(?:lastfailed|nodeids|stepwise))"
-    r"|\.ruff_cache/\d+(?:\.\d+){2}/\d+"
-    r")"
-)
+# What pytest and Ruff write into their caches, as a path there and its whole content.
+# Git lists these files one by one, because the caches ignore themselves. Any other file
+# or content is someone's own and keeps the work copy.
+TOOL_CACHES = {
+    ".pytest_cache": {
+        r"\.gitignore": rb"# Created by pytest automatically\.\n\*\n?",
+        r"CACHEDIR\.TAG": rb"Signature: 8a477f597d28d172789f06886806bc55\n"
+        rb"# This file is a cache directory tag created by pytest\.\n"
+        rb"# For information about cache directory tags, see:\n"
+        rb"#\thttps?://(?:www\.)?bford\.info/cachedir/spec\.html\n",
+        r"README\.md": rb"# pytest cache directory #\n\n"
+        rb"This directory contains data from the pytest's cache plugin,\n"
+        rb"which provides the `--lf` and `--ff` options, as well as the `cache` fixture\.\n\n"
+        rb"\*\*Do not\*\* commit this to version control\.\n\n"
+        rb"See \[the docs\]\(https://docs\.pytest\.org/[\w./-]+\) for more information\.\n",
+        r"v/cache/lastfailed": rb'\{(?:\n  "(?:[^"\\\n]|\\.)*": true,?)*\n?\}',
+        r"v/cache/nodeids": rb'\[(?:\n  "(?:[^"\\\n]|\\.)*",?)*\n?\]',
+        r"v/cache/stepwise": rb'\[\]|\{\n  "last_failed": .+,\n  "last_test_count": .+,\n'
+        rb'  "last_cache_date_str": .+\n\}',
+    },
+    ".ruff_cache": {
+        r"\.gitignore": rb"(?:# Automatically created by ruff\.\n)?\*\n?",
+        r"CACHEDIR\.TAG": rb"Signature: 8a477f597d28d172789f06886806bc55\n?",
+        # Binary data that starts with the project's folder, or with its length before it.
+        r"\d+(?:\.\d+){2}/\d{15,20}": rb"(?s:(?:..\0{6}|\xfb..|.)?"
+        rb"(?:/|[A-Za-z]:[\\/]|\\\\)[^\0].*\0.*)",
+    },
+}
 # Ignored files that may hold a secret even inside rebuildable output.
 SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", ".pfx"}
 SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
@@ -1150,6 +1167,16 @@ def _is_secret_name(name):
     )
 
 
+def _is_tool_output(copy, name):
+    """Whether pytest or Ruff wrote this file in its cache, judged by the whole content."""
+    return any(
+        re.fullmatch(rf"(?:.+/)?{re.escape(cache)}/{place}", name)
+        and re.fullmatch(text, (copy / name).read_bytes().replace(b"\r\n", b"\n"))
+        for cache, written in TOOL_CACHES.items()
+        for place, text in written.items()
+    )
+
+
 def _remote_address(repo, remote):
     """The address git really uses, after any url.*.insteadOf rewriting."""
     return _git(repo, "ls-remote", "--get-url", remote).stdout.strip()
@@ -1351,7 +1378,7 @@ def _check_copy(copy, head, tips, programs, live_state):
         if _is_outside_link(copy / name, root):
             continue
         path = copy / name
-        is_in_cache = not TOOL_CACHES.isdisjoint(Path(name).parts)
+        is_in_cache = not TOOL_CACHES.keys().isdisjoint(Path(name).parts)
         if not is_in_cache and path.name not in REBUILDABLE:
             unusual.append(name)
         elif is_in_cache or path.name != "node_modules":
@@ -1364,17 +1391,17 @@ def _check_copy(copy, head, tips, programs, live_state):
                         for found, info in _walk(path)
                         if stat.S_ISREG(info.st_mode)
                     ]
+                unusual += [
+                    file
+                    for file in files
+                    if (
+                        not _is_tool_output(copy, file)
+                        if is_in_cache
+                        else _is_secret_name(Path(file).name)
+                    )
+                ]
             except OSError:
                 return "files could not be checked", [], None
-            unusual += [
-                file
-                for file in files
-                if (
-                    not TOOL_CACHE_FILE.fullmatch(file)
-                    if is_in_cache
-                    else _is_secret_name(Path(file).name)
-                )
-            ]
     if unusual:
         return "unusual ignored files: " + ", ".join(sorted(set(unusual))[:3]), [], None
     # Git removes committed links itself without following them.

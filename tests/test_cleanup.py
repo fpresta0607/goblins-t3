@@ -19,6 +19,30 @@ from goblins import fallback
 HELPER = ROOT / "goblins/fallback.py"
 REMOTE_ADDRESS = fallback._remote_address
 COPIES = ("finished", "unsaved", "local", "program", "chat", "secret", "linked")
+CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55"
+# What the tools really write into their caches.
+WRITTEN_BY_TOOLS = {
+    ".pytest_cache": {
+        ".gitignore": "# Created by pytest automatically.\n*\n",
+        "CACHEDIR.TAG": f"{CACHE_TAG}\n"
+        "# This file is a cache directory tag created by pytest.\n"
+        "# For information about cache directory tags, see:\n"
+        "#\thttps://bford.info/cachedir/spec.html\n",
+        "README.md": "# pytest cache directory #\n\n"
+        "This directory contains data from the pytest's cache plugin,\n"
+        "which provides the `--lf` and `--ff` options, as well as the `cache` fixture.\n\n"
+        "**Do not** commit this to version control.\n\n"
+        "See [the docs](https://docs.pytest.org/en/stable/how-to/cache.html) for more information.\n",
+        "v/cache/lastfailed": '{\n  "test_cart.py::test_total[\\"a\\"]": true\n}',
+        "v/cache/nodeids": '[\n  "test_cart.py::test_tax",\n  "test_cart.py::test_total[\\"a\\"]"\n]',
+        "v/cache/stepwise": "[]",
+    },
+    ".ruff_cache": {
+        ".gitignore": "# Automatically created by ruff.\n*\n",
+        "CACHEDIR.TAG": CACHE_TAG,
+        "0.16.0/10644010851893067547": "/work/shop\0\1",
+    },
+}
 
 
 def git(folder, *arguments):
@@ -413,18 +437,14 @@ class LeftoverTests(unittest.TestCase):
         self.assertIn(".next/.env.local", kept["reason"])
 
     def add_folder_that_ignores_itself(self, copy, name):
-        """A cache with the files its tool writes, or any other folder."""
-        written = {
-            ".pytest_cache": ("CACHEDIR.TAG", "README.md", "v/cache/nodeids"),
-            ".ruff_cache": ("CACHEDIR.TAG", "0.16.0/10644010851893067547"),
-        }
-        files = written.get(Path(name).name, ("v/result",))
-        self.write_files(copy / name, ".gitignore", *files)
+        """A cache as its tool writes it, or any other folder."""
+        other = {".gitignore": "*\n", "v/result": "x\n"}
+        self.write_files(copy / name, WRITTEN_BY_TOOLS.get(Path(name).name, other))
 
-    def write_files(self, folder, *names):
-        for name in names:
+    def write_files(self, folder, contents):
+        for name, content in contents.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text("*\n", encoding="utf-8")
+            (folder / name).write_text(content, encoding="utf-8")
 
     def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
         # The repository ignores neither folder, so Git lists their content one by one.
@@ -443,7 +463,7 @@ class LeftoverTests(unittest.TestCase):
                 with self.subTest(name=name, secret=secret):
                     copy = self.add_copy("secret" + label + secret.replace("/", "-"))
                     self.add_folder_that_ignores_itself(copy, name)
-                    self.write_files(copy / name, secret)
+                    self.write_files(copy / name, {secret: "TOKEN=1\n"})
                     kept = self.remove_one(copy)
                     self.assertEqual(kept["state"], "kept")
                     self.assertIn(f"{name}/{secret}", kept["reason"])
@@ -451,9 +471,19 @@ class LeftoverTests(unittest.TestCase):
     def test_a_file_of_a_person_in_a_tool_cache_keeps_the_copy(self):
         exclude = self.main / ".git/info/exclude"
         exclude.parent.mkdir(exist_ok=True)
+        notes = "Call the bank.\n"
         own_files = {
-            ".pytest_cache": ("notes.md", "service-account.json", "v/cache/notes.md"),
-            ".ruff_cache": ("0.16.0/notes", "2026/12", "passwords.txt"),
+            ".pytest_cache": {
+                "README.md": WRITTEN_BY_TOOLS[".pytest_cache"]["README.md"] + notes,
+                "notes.md": notes,
+                "v/cache/nodeids": notes,
+            },
+            ".ruff_cache": {
+                "0.16.0/10644010851893067547": notes,
+                "2026.12.25/001": notes,
+                # Windows saves some text with a zero byte after every letter.
+                "2026.12.25/20261225174500123": "\0".join(notes),
+            },
         }
         for name, own in own_files.items():
             # Git names the whole folder only if the repository ignores it.
@@ -462,13 +492,38 @@ class LeftoverTests(unittest.TestCase):
                     exclude.write_text(rule, encoding="utf-8")
                     copy = self.add_copy(f"own{name.replace('.', '-')}{len(rule)}")
                     self.add_folder_that_ignores_itself(copy, name)
-                    self.write_files(copy / name, *own)
+                    self.write_files(copy / name, own)
 
                     kept = self.remove_one(copy)
 
                     self.assertEqual(kept["state"], "kept")
                     named = ", ".join(f"{name}/{file}" for file in own)
                     self.assertEqual(kept["reason"], f"unusual ignored files: {named}")
+
+    def test_caches_of_other_tool_versions_are_recognized(self):
+        pytest_files = WRITTEN_BY_TOOLS[".pytest_cache"]
+        for name, content in (
+            (".pytest_cache/.gitignore", "# Created by pytest automatically.\n*"),
+            (
+                ".pytest_cache/CACHEDIR.TAG",
+                pytest_files["CACHEDIR.TAG"].replace("https://", "http://www."),
+            ),
+            (
+                "api/.pytest_cache/README.md",
+                pytest_files["README.md"].replace("stable/how-to", "latest"),
+            ),
+            (
+                ".pytest_cache/v/cache/stepwise",
+                '{\n  "last_failed": null,\n  "last_test_count": 12,\n'
+                '  "last_cache_date_str": "2026-12-25T17:45:00.123456"\n}',
+            ),
+            (".ruff_cache/.gitignore", "*"),
+            (".ruff_cache/0.9.0/10644010851893067547", "\x0f" + "\0" * 7 + "/work/cart-shop\0"),
+            (".ruff_cache/0.14.0/10644010851893067547", "\x0fC:\\work\\cart-app\0"),
+        ):
+            with self.subTest(name=name):
+                self.write_files(self.main, {name: content})
+                self.assertTrue(fallback._is_tool_output(self.main, name))
 
     def test_a_secret_below_node_modules_in_a_tool_cache_keeps_the_copy(self):
         # Git lists a folder in a cache on its own once the cache has a committed file.
