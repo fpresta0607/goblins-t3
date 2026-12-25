@@ -180,6 +180,7 @@ def check_monitor(text):
         "t3_queue",
         "may_move",
         "issue_projects",
+        "not_read",
         "pull_request_read",
         "t3_thread_send",
         "t3_environment_read",
@@ -917,13 +918,13 @@ class PackageTests(unittest.TestCase):
 
     def test_a_waiting_chat_without_a_question_is_an_approval_prompt(self):
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
-        rules = look.split("Apply the first matching row per thread.")[0]
+        rules = look.split("### Live overview\n")[1].split("\n### ")[0]
         self.assertRegex(
             rules,
-            r"(?s)- A running thread with `waitingForInput` true and no pending request"
-            r".*approval prompt waiting there.*[Tt]ell the owner at once.*link",
+            r"(?s)`waitingForInput` true waits for the owner, whatever its status"
+            r".*`pendingRequestCount`.*permission prompt.*[Tt]ell the owner at once.*link",
         )
-        self.assertRegex(rules, r"never answer.*approval for the owner")
+        self.assertRegex(rules, r"never answer either for the owner")
 
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
@@ -2104,7 +2105,7 @@ class PackageTests(unittest.TestCase):
             r"may try an unknown regular entry once.*stop there proves it out until its reset",
             r"every unsettled thread that stopped",
             r"settled ones that stopped in the last day or since Global CEO's previous completed turn",
-            r"Whatever the table says.*not listed.*over a day ago.*only once.*Until the owner answers.*off the work list",
+            r"Whatever the table says.*not listed.*over a day ago.*only once unless the owner asks.*Until the owner answers.*off the work list",
             r"never restart it, except to answer an unanswered owner message and nothing else",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
@@ -2117,7 +2118,7 @@ class PackageTests(unittest.TestCase):
             r"more than 10% left",
             r"within ten minutes, wait for it",
             r"sign-in failure once",
-            r"on each linked machine that holds listed work",
+            r"Here and on each machine in `t3_environment_links`",
             r"report a gap, never a stall or idle",
         ):
             with self.subTest(rule=rule):
@@ -2553,7 +2554,7 @@ class ReleaseTests(unittest.TestCase):
         later = ("fallback.md", "fallback.py", "shipping.md", *install.TRIGGER_FILES)
         names = "|".join(map(re.escape, later)).encode()
         earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.5.0", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.6.0", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -2699,7 +2700,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.5.0 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.6.0 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},

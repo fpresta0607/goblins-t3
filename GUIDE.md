@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.5.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.6.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 The scripts check the ZIP checksum and file list before starting the installer.
@@ -20,7 +20,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.5.0** release folder and Python 3.10 or newer.
+Use the verified **0.6.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -72,6 +72,17 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.6.0** · One look shows everything that needs you
+
+- Ask **“What needs me?”** and one [live look](#one-look-at-everything-open) lists open questions, permission prompts, running and stopped work and open pull requests with their checks.
+- When you ask, and in a briefing, it also reads the last messages of your open chats for questions an agent asked only in words, which T3 does not flag.
+- Whatever it could not read is named, so a failed read never looks like an all-clear.
+- Global CEO, the daily briefing, the checker and **“Where is work stuck?”** all use it.
+  An existing checker or briefing keeps its saved prompt until you approve an update.
+- It only reads, keeps no copy and answers nothing for you.
+- Open pull requests in repositories your GitHub account owns are read only after your yes, which setup asks for once.
+- A check of workflow runs no longer waits for T3's commands to close, so it takes seconds instead of up to a few minutes.
 
 **0.5.0** · Autopilot finishes work you can undo while you are away
 
@@ -301,6 +312,7 @@ Other new chats, changes to existing threads, pins and repeating schedules requi
 | --- | --- |
 | “Ask the Storefront manager for a read-only plan for catalog filters.” | The manager link and delivery status while the manager prepares the plan. |
 | “Find out why Storefront checks failed and plan a cleanup without making changes.” | Global CEO hands off immediately and the manager investigates within that scope. |
+| “What needs me?” | [One look](#one-look-at-everything-open) at open questions, permission prompts, running and stopped work and pull requests, with whatever could not be read. |
 | “What needs my decision?” | Open questions by project, why waiting matters, a recommendation, and a source link. |
 | “What changed since yesterday?” | A read-only briefing across accessible projects and subagents, with blockers, up to three priorities, and gaps in coverage. |
 | “What stopped while I was away?” | Failed managers, paused workflow steps and missed completions, checked against current activity. |
@@ -308,6 +320,24 @@ Other new chats, changes to existing threads, pins and repeating schedules requi
 | “Create a separate private checker thread that runs every 15 minutes on the account I choose.” | One reusable thread that reports missed changes here and, with your permission, gets stopped threads working again. |
 
 Every Global CEO turn ends with one line on what is still running and what comes next, so a wait for reports never looks like a stop.
+
+### One look at everything open
+
+Ask **“What needs me?”** and Goblins reads T3, your workflow runs and GitHub at that moment.
+It lists open questions, permission prompts, running work, work that stopped with nobody on it and open pull requests with their checks, with links to the chats and pull requests.
+It also reads the last messages of your open chats, because T3 does not flag a question an agent asked only in words.
+Whatever it could not read is named, so you never get an all-clear that was not checked.
+It answers no question, approves nothing and keeps no copy.
+The more chats are open, the longer it takes and the more usage it needs.
+
+For this look, Goblins reads open pull requests, titles included, only after you say yes, and only in repositories your signed-in GitHub account owns.
+After an update, say **“Set up Goblins”** to be asked.
+Until you say yes, each look names pull requests as not read and never says “all clear”.
+To include an organization's repositories, name it in your question.
+Pull requests you opened anywhere else are not listed.
+
+T3 cannot show workflow runs of a linked machine from here, so those are always named as not read.
+A run that changes state twice within a few seconds can be missed until the next look.
 
 ### Away mode
 
@@ -548,8 +578,8 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.5.0/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.5.0/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.6.0/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.6.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
@@ -673,7 +703,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.5.0.zip` and `goblins-0.5.0.zip.sha256` from the [0.5.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0).
+To inspect the release before running anything, download `goblins-0.6.0.zip` and `goblins-0.6.0.zip.sha256` from the [0.6.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -730,7 +760,7 @@ Other chats may need the same request.
    Check the thread menu for [guest sharing](https://t3.codes/docs/guest-links) on the inbox and any monitor without creating a link.
    Guests can see messages and activity.
    Confirm inbox privacy once in the setup selector and check any monitor separately.
-   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`, plus the linked machines and issue projects you approve.
+   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`, plus the linked machines, issue projects and yes-or-no choices you approve.
    Managers use that answer until you correct it or evidence of sharing appears.
    Undo setup to remove the matching record.
 4. In Global CEO, ask **“Use Goblins to verify my existing project managers without changing anything.”**
@@ -763,7 +793,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.5.0 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.6.0 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -776,15 +806,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.5.0 is already up to date.`
+A clean repeat prints only `Goblins 0.6.0 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.5.0 folder.
+For rollback to [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.6.0 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
@@ -794,6 +824,7 @@ Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newe
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
 Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which those releases do not have.
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
+Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.

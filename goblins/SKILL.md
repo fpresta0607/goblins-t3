@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, coordinate project thre
 
 # Goblins for T3 Code
 
-Release `0.5.0`.
+Release `0.6.0`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -40,7 +40,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
 - [GitHub](github.md) before pushing a work branch, landing several branches together, preparing a release, taking a new request during one, shipping without the flow or writing to an issue.
 - [Briefings and schedules](schedules.md) only for a briefing, scheduled task or recovery check.
-- [Live threads](fallback.md) before writing or acting on a thread's status, when a thread stops or finishes and at the end of each step to keep sessions small.
+- [Live threads](fallback.md) for “What needs me?”, “What is running?”, before writing or acting on a thread's status, when a thread stops or finishes and at the end of each step to keep sessions small.
 - [Recovery](recovery.md) when a limit, outage or failed sign-in stopped a thread, or an account runs low.
 - [Cleanup](cleanup.md) before deleting a work copy, branch, stash, screenshot, backup or moved files, or calling finished work live.
 

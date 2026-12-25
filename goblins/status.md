@@ -11,7 +11,7 @@ Show manager actions, parallel workers in native Subagents timelines, returned c
 Link the verified threads and PR views, with revisions and times including the time zone.
 Keep the snapshot scoped to this project and label it as a snapshot, with no live pane or automatic refresh.
 
-For “Where is work stuck right now?” look across authorized projects under `fallback.md` without acting.
+For “Where is work stuck right now?” take the [Live overview](fallback.md#live-overview) without acting.
 Timestamp it, note missing evidence and for each bottleneck show the project, state, revision, verified source link, next owner and smallest action, such as an owner decision about scope.
 Check it with `html_preview`, render it once with `html_render` or fall back to text, with no server, dashboard, timer, watch or follow-up job.
 
