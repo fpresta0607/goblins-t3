@@ -412,23 +412,49 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual(kept["state"], "kept")
         self.assertIn(".next/.env.local", kept["reason"])
 
-    def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
-        exclude = self.main / ".git/info/exclude"
-        exclude.parent.mkdir(exist_ok=True)
-        exclude.write_text(".ruff_cache/\n.pytest_cache/\n", encoding="utf-8")
-        for name in (".ruff_cache", ".pytest_cache"):
-            with self.subTest(name=name):
-                copy = self.add_copy("cache" + name.replace(".", "-"))
-                (copy / name / "v").mkdir(parents=True)
-                (copy / name / "v/result").write_text("x\n", encoding="utf-8")
-                self.assertEqual(self.remove_one(copy)["state"], "removed")
+    def add_folder_that_ignores_itself(self, copy, name):
+        (copy / name / "v").mkdir(parents=True)
+        (copy / name / ".gitignore").write_text("*\n", encoding="utf-8")
+        (copy / name / "v/result").write_text("x\n", encoding="utf-8")
 
-                copy = self.add_copy("secret" + name.replace(".", "-"))
-                (copy / name).mkdir()
-                (copy / name / ".env").write_text("TOKEN=1\n", encoding="utf-8")
+    def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
+        # The repository ignores neither folder, so Git lists their content one by one.
+        (self.main / "api").mkdir()
+        (self.main / "api/server.txt").write_text("server\n", encoding="utf-8")
+        git(self.main, "add", "api")
+        git(self.main, "commit", "-q", "-m", "add server")
+        git(self.main, "push", "-q", "origin", "main")
+        for name in (".ruff_cache", "api/.pytest_cache"):
+            label = name.replace(".", "-").replace("/", "-")
+            with self.subTest(name=name):
+                copy = self.add_copy("cache" + label)
+                self.add_folder_that_ignores_itself(copy, name)
+                self.assertEqual(self.remove_one(copy)["state"], "removed")
+            for secret in (".env", "v/server.key"):
+                with self.subTest(name=name, secret=secret):
+                    copy = self.add_copy("secret" + label + secret.replace("/", "-"))
+                    self.add_folder_that_ignores_itself(copy, name)
+                    (copy / name / secret).write_text("TOKEN=1\n", encoding="utf-8")
+                    kept = self.remove_one(copy)
+                    self.assertEqual(kept["state"], "kept")
+                    self.assertIn(f"{name}/{secret}", kept["reason"])
+
+    def test_ignored_files_in_a_folder_people_also_use_keep_the_copy(self):
+        for name in ("build", "dist"):
+            with self.subTest(name=name):
+                copy = self.add_copy("own-" + name)
+                self.add_folder_that_ignores_itself(copy, name)
                 kept = self.remove_one(copy)
                 self.assertEqual(kept["state"], "kept")
-                self.assertIn(f"{name}/.env", kept["reason"])
+                self.assertIn(f"{name}/v", kept["reason"])
+
+    def test_a_cache_the_repository_ignores_does_not_keep_a_copy(self):
+        exclude = self.main / ".git/info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text(".ruff_cache/\n", encoding="utf-8")
+        copy = self.add_copy("ignored-cache")
+        self.add_folder_that_ignores_itself(copy, ".ruff_cache")
+        self.assertEqual(self.remove_one(copy)["state"], "removed")
 
     def test_a_refused_removal_names_a_non_ascii_path_readably(self):
         copy = self.add_copy("caf\u00e9 copy")

@@ -94,6 +94,9 @@ REBUILDABLE = {
     "playwright-report",
     "test-results",
 }
+# Tool caches that ignore themselves with their own `.gitignore`, so Git lists what
+# is inside one by one. Nobody keeps files of their own there.
+SELF_IGNORED = {".pytest_cache", ".ruff_cache"}
 # Ignored files that may hold a secret even inside rebuildable output.
 SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", ".pfx"}
 SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
@@ -1340,9 +1343,13 @@ def _check_copy(copy, head, tips, programs, live_state):
         name = entry.rstrip("/")
         if _is_outside_link(copy / name, root):
             continue
-        if Path(name).name not in REBUILDABLE:
+        path = Path(name)
+        is_in_cache = not SELF_IGNORED.isdisjoint(path.parts)
+        if path.name not in REBUILDABLE and (
+            not is_in_cache or _is_secret_name(path.name)
+        ):
             unusual.append(name)
-        elif Path(name).name != "node_modules" and (copy / name).is_dir():
+        elif path.name != "node_modules" and (copy / name).is_dir():
             # Build output can still hold a secret someone put there.
             try:
                 unusual += [
@@ -1353,7 +1360,7 @@ def _check_copy(copy, head, tips, programs, live_state):
             except OSError:
                 return "files could not be checked", [], None
     if unusual:
-        return "unusual ignored files: " + ", ".join(sorted(unusual)[:3]), [], None
+        return "unusual ignored files: " + ", ".join(sorted(set(unusual))[:3]), [], None
     # Git removes committed links itself without following them.
     tracked = set(staged.stdout.split("\0"))
     tracked = {entry.split("\t", 1)[-1] for entry in tracked if "\t" in entry}
