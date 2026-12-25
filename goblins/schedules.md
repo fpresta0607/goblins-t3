@@ -110,7 +110,7 @@ Report that check as pending until observed.
 > A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
-> From the bundled `fallback.py overview`, report every run under `attention`, because T3 sends no signal when a run pauses, and name each `not_read` source, or the command if it stops, as skipped with the reason.
+> From the bundled `fallback.py overview` there, report every run under `attention`, because T3 sends no signal when a run pauses, and name each `not_read` source not reported before, or the command if it stops, as skipped with the reason.
 > Use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.
 > While the owner is away, keep reporting missed decisions, never calling selectors or asking the owner questions.

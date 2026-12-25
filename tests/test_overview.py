@@ -28,7 +28,7 @@ def row(number, owner="Sample-Owner", checks="passed"):
 
 
 class OverviewTests(WorkflowRunFolder):
-    def overview(self, pulls, owners=(), signed_in=USER, **saved):
+    def overview(self, pulls, owners=(), signed_in=USER, approved=True, **saved):
         """Read the overview with GitHub's answer per owner, or the error it raises."""
 
         def collect(scopes, with_checks):
@@ -38,13 +38,15 @@ class OverviewTests(WorkflowRunFolder):
                 raise found
             return found
 
+        record = self.base / "inbox.json"
+        record.write_text(json.dumps({"read_pull_requests": approved}), "utf-8")
         if saved:
             self.install(self.base / "home/.t3/bin", **saved)
         with (
             mock.patch.object(github_pulls, "signed_in_owner", side_effect=[signed_in]),
             mock.patch.object(github_pulls, "collect_open_pulls", side_effect=collect),
         ):
-            return fallback.overview(list(owners))
+            return fallback.overview(str(record), list(owners))
 
     def test_question_running_work_and_pull_requests_are_all_listed(self):
         result = self.overview(
@@ -121,6 +123,45 @@ class OverviewTests(WorkflowRunFolder):
         result = self.overview({USER: [row(1)]}, owners=["user:Sample-Owner"], runs=[])
 
         self.assertEqual(len(result["pulls"]), 1)
+
+    def test_github_is_not_read_without_the_owners_yes(self):
+        with mock.patch.object(github_pulls, "collect_open_pulls") as collect:
+            result = fallback.overview(str(self.base / "no record.json"), [])
+
+        collect.assert_not_called()
+        self.assertIsNone(result["pulls"])
+        self.assertIn(
+            {
+                "source": "open pull requests of the signed-in account",
+                "why": "the owner has not approved reading them",
+            },
+            result["not_read"],
+        )
+
+    def test_a_question_or_run_that_the_list_missed_never_reads_as_nothing_open(self):
+        for name, saved in {
+            "question": {"questions": [{"runId": "gone", "name": "approve"}]},
+            "runs": {"runs": [run(f"run-{number}", "waiting") for number in range(500)]},
+        }.items():
+            with self.subTest(name=name):
+                folder = self.base / f"home-{name}"
+                self.install(folder / "bin", **saved)
+                with mock.patch.dict("os.environ", {"T3CODE_HOME": str(folder)}):
+                    result = self.overview({USER: []})
+
+                self.assertIsNone(result["runs"])
+                self.assertEqual(
+                    [gap["source"] for gap in result["not_read"]], ["workflow runs"]
+                )
+
+    def test_a_blocked_file_is_named_without_its_path(self):
+        blocked = PermissionError(13, "denied", "private path")
+        with mock.patch.object(fallback, "t3_command", side_effect=blocked):
+            result = self.overview({USER: [row(1)]})
+
+        self.assertEqual(len(result["pulls"]), 1)
+        self.assertEqual(result["not_read"][0]["source"], "workflow runs")
+        self.assertNotIn("private", json.dumps(result))
 
     def test_the_output_says_that_chats_are_still_to_read(self):
         result = self.overview({USER: []}, runs=[])

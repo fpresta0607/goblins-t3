@@ -104,7 +104,8 @@ class GitHubPullTests(unittest.TestCase):
             ("PENDING", "running"),
             ("EXPECTED", "running"),
             (None, "none"),
-            ("NEW_STATE", None),
+            ("NEW_STATE", "unknown"),
+            (7, None),
         ):
             rollup = state and {"state": state}
             head = {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}

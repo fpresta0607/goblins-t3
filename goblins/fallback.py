@@ -942,10 +942,17 @@ def workflow_runs() -> dict:
     """List open workflow runs. T3 says nothing when one pauses."""
     command = t3_command()
     try:
-        runs = []
-        for status in ("paused", "waiting", "running"):
-            runs += _workflow(command, "list", "--status", status, "--limit", "500")
+        found = {}
+        # In the order runs move on, so one that moves during the read is seen again.
+        for status in ("running", "waiting", "paused"):
+            listed = _workflow(command, "list", "--status", status, "--limit", "500")
+            if len(listed) == 500:
+                raise FallbackError("T3 has more open workflow runs than one read shows")
+            found |= {run["runId"]: run for run in listed}
+        runs = list(found.values())
         asked = {question["runId"] for question in _workflow(command, "questions")}
+        if asked - set(found):
+            raise FallbackError("A workflow run asked during the read, so read again")
         children = {(run["parentRunId"], run["parentStep"]) for run in runs}
         looks = [_look_at_run(command, run, asked, children) for run in runs]
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -962,7 +969,7 @@ def workflow_runs() -> dict:
     }
 
 
-def overview(owners: list[str]) -> dict:
+def overview(record: str, owners: list[str]) -> dict:
     """Read workflow runs and open pull requests, naming each source that failed."""
     github = import_module("github_pulls")
     not_read = []
@@ -972,12 +979,20 @@ def overview(owners: list[str]) -> dict:
             return work()
         except (FallbackError, github.PullCoverageError, RuntimeError) as error:
             not_read.append({"source": source, "why": str(error)})
-            return None
+        except OSError:
+            # Its text can hold a private path.
+            not_read.append({"source": source, "why": "a file could not be opened"})
+        return None
+
+    def signed_in_owner():
+        if not _is_opted_in(record, "read_pull_requests"):
+            raise FallbackError("the owner has not approved reading them")
+        return github.signed_in_owner()
 
     with ThreadPoolExecutor() as pool:
         runs = pool.submit(read, "workflow runs", workflow_runs)
         account = "open pull requests of the signed-in account"
-        signed_in = read(account, github.signed_in_owner)
+        signed_in = read(account, signed_in_owner)
         scopes = dict.fromkeys(
             scope.lower() for scope in (signed_in, *owners) if scope is not None
         )
@@ -2753,7 +2768,7 @@ USAGE = (
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
     " | pause RECORD [--schedule ID [--machine ID]]..."
     " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
-    " | runs | overview [user:NAME|org:NAME]..."
+    " | runs | overview RECORD [user:NAME|org:NAME]..."
 )
 
 
@@ -2821,9 +2836,9 @@ def main(arguments: list[str]) -> None:
             case ["runs"]:
                 stopped = "Workflow check stopped"
                 result = workflow_runs()
-            case ["overview", *owners]:
+            case ["overview", record, *owners]:
                 stopped = "Overview stopped"
-                result = overview(owners)
+                result = overview(record, owners)
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["updates", record, *roots] if roots:

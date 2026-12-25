@@ -137,9 +137,9 @@ def _check_state(item):
         case {"commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}:
             return "none"
         case {
-            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": state}}}]}
-        } if state in CHECKS:
-            return CHECKS[state]
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": str(state)}}}]}
+        }:
+            return CHECKS.get(state, "unknown")
     raise PullCoverageError("Invalid GitHub check state")
 
 
