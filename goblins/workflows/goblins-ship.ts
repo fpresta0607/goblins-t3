@@ -139,20 +139,21 @@ const readKeptOff = async (folder: string) => {
   if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
   if (!entries.every((entry) => isText(entry?.instance))) throw wrong("needs instance as text in every entry");
   if (new Set(entries.map(({ instance }) => instance)).size !== entries.length) throw wrong("must list every account once");
-  const drivers = new Map<string, string>(entries.filter(({ driver }) => isText(driver)).map(({ instance, driver }) => [instance, driver]));
-  const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
-  if (![...drivers.values()].every(isExact)) throw wrong("needs every driver written exactly, such as claude or codex");
+  const known = entries.filter(({ driver }) => isText(driver));
+  const isExact = ({ driver }: { driver: string }) => ["claude", "codex"].every((name) => driver === name || !plain(driver).startsWith(name));
+  if (!known.every(isExact)) throw wrong("needs every driver written exactly, such as claude or codex");
+  const drivers = new Map<string, string>(known.map(({ instance, driver }) => [instance, asProvider(driver)]));
   const lastResorts: string[] = entries.filter((entry) => entry.last_resort === true).map(({ instance }) => instance);
   if (rules === undefined) return { drivers, lastResorts, keptOff: [] };
   if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
   if (drivers.size !== entries.length) throw wrong("needs the driver of every account to apply never_move_to");
   for (const [driver, projects] of Object.entries(rules)) {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
-    if (![...drivers.values()].includes(driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
+    if (!known.some((entry) => entry.driver === driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
   }
   const id = (await t3("thread", "list", "--project", folder))[0]?.projectId;
   if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
-  return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
+  return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)).map(asProvider) };
 };
 /** Usage left per account, read once by the skill's own fallback.py. An account it cannot read is unknown. */
 const readRoom = async (): Promise<Record<string, Reading>> => {
@@ -172,7 +173,7 @@ const readAccounts = async (project: string, isStart = false) => {
   const never: string[] = own.never ?? [];
   if (!Array.isArray(never) || !never.every(isText)) throw refuse(`${project} needs never as a list of names`);
   // An account without a driver in the list has its provider at the start of its ID, or nowhere.
-  const providerOf = (id: string) => asProvider(drivers.get(id) ?? PROVIDERS.find((name) => isUnder(name, id)) ?? "");
+  const providerOf = (id: string) => drivers.get(id) ?? asProvider(PROVIDERS.find((name) => isUnder(name, id)) ?? "");
   const isMeant = (name: string, id: string) => isUnder(name, id) || providerOf(id) === asProvider(name);
   const isNever = ({ instanceId }: Account) => {
     const driver = drivers.get(instanceId);

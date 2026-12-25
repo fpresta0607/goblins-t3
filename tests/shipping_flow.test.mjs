@@ -1383,6 +1383,7 @@ for (const [name, script, accounts] of [
   ["that nothing keeps off a provider", { files: approve({ codex: ["project-other"] }) }, ["work", "claudeAgent_one"]],
   ["without an approved list", { files: {} }, ["work"]],
   ["without a rule in a list that names no driver", { files: approve(undefined, [{ instance: "work", model: "other" }]) }, ["work"]],
+  ["kept off a provider the list writes in two ways", { files: approve({ cursor: ["project-shop"] }, [["cursor_one", "Cursor"], ["codex", "codex"], ["cursor_two", "cursor"]].map(([instance, driver]) => ({ instance, driver, model: "any" }))), settings: { ...SETTINGS, accounts: ["cursor_one", "codex", "cursor_two"].map((instanceId) => ({ instanceId, model: "any" })) } }, ["codex"]],
   ["on an account that is not in the list", { files: approve({ claude: ["project-shop"] }, [{ instance: "claudeAgent_one", driver: "claude", model: "large" }, { instance: "spare", driver: "codex", model: "other" }]), settings: { ...SETTINGS, accounts: [{ instanceId: "unlisted", model: "x" }, { instanceId: "spare", model: "other" }] } }, ["spare"]],
   ["with its own never as well", { shop: { never: ["claudeAgent_one"] } }, ["claudeAgent_two"]],
 ]) {
@@ -1471,6 +1472,7 @@ const entry = (instance, driver, more = {}) => ({ instance, model: "any", driver
 for (const [name, accounts, entries, limits, expected] of [
   ["one account", ["a"], [entry("a", "claude")], { a: left(50) }, ["a", "a"]],
   ["two accounts of one provider", ["a", "b"], [entry("a", "claude"), entry("b", "claude")], { a: left(20), b: left(50) }, ["b", "b"]],
+  ["one provider the list writes in two ways", ["a", "b", "c"], [entry("a", "Cursor"), entry("b", "cursor"), entry("c", "codex")], { a: left(90), b: left(80), c: left(20) }, ["a", "c"]],
   ["another provider only as a last resort", ["a", "b"], [entry("a", "claude"), entry("b", "codex", { last_resort: true })], { a: left(20), b: left(100) }, ["a", "a"]],
   ["nothing but last resorts", ["a", "b"], [entry("c", "claude"), entry("a", "claude", { last_resort: true }), entry("b", "codex", { last_resort: true })], { a: UNREAD, b: UNREAD, c: left(50) }, ["a", "b"]],
   ["an account the list does not name", ["x", "a", "b"], [entry("a", "claude"), entry("b", "codex")], undefined, ["a", "b"]],
@@ -1601,6 +1603,7 @@ for (const [name, never, script, account] of [
   ["a provider the list writes in capitals", ["cursor"], { accounts: ["work", "codex"], files: approve(undefined, [entry("work", "Cursor"), entry("codex", "codex")]) }, "codex"],
   ["a provider that none of its accounts use", ["codex"], { accounts: ["claudeAgent", "cursor"] }, "claudeAgent"],
   ["an account it does not list any more", ["codex_old"], {}, "claudeAgent_one"],
+  ["a name that an account continues", ["work"], { accounts: ["work_mail", "codex"] }, "codex"],
 ]) {
   test(`never works with ${name}`, async () => {
     const settings = { ...SETTINGS, accounts: script.accounts?.map(named) ?? SETTINGS.accounts };

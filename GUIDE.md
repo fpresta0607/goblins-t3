@@ -842,7 +842,7 @@ Before going back to 0.3.0 or older, also restore the checker's earlier prompt o
 Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which those releases do not have.
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
-Before going back to 0.6.0 or older, name the provider IDs instead of a driver under `never` in `~/.goblins-ship.json`, because those releases look only for IDs there.
+Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases look only for exact IDs there.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
