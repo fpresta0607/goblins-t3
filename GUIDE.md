@@ -76,12 +76,12 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 **0.6.0** · One look shows everything that needs you
 
 - Ask **“What needs me?”** and one [live look](#one-look-at-everything-open) lists open questions, permission prompts, running and stopped work and open pull requests with their checks.
-- It also finds questions an agent asked only in words, which T3 does not flag.
+- When you ask, and in a briefing, it also reads the last messages of your open chats for questions an agent asked only in words, which T3 does not flag.
 - Whatever it could not read is named, so a failed read never looks like an all-clear.
 - Global CEO, the daily briefing, the checker and **“Where is work stuck?”** all use it.
   An existing checker or briefing keeps its saved prompt until you approve an update.
 - It only reads, keeps no copy and answers nothing for you.
-- Your open pull requests are read only after your yes, which setup asks for once.
+- Open pull requests in repositories your GitHub account owns are read only after your yes, which setup asks for once.
 - A check of workflow runs no longer waits for T3's commands to close, so it takes seconds instead of up to a few minutes.
 
 **0.5.0** · Autopilot finishes work you can undo while you are away
@@ -324,12 +324,18 @@ Every Global CEO turn ends with one line on what is still running and what comes
 ### One look at everything open
 
 Ask **“What needs me?”** and Goblins reads T3, your workflow runs and GitHub at that moment.
-It lists open questions, permission prompts, running work, work that stopped with nobody on it and open pull requests with their checks, each with a link.
+It lists open questions, permission prompts, running work, work that stopped with nobody on it and open pull requests with their checks, with links to the chats and pull requests.
 It also reads the last messages of your open chats, because T3 does not flag a question an agent asked only in words.
 Whatever it could not read is named, so you never get an all-clear that was not checked.
 It answers no question, approves nothing and keeps no copy.
-Reading the open pull requests of your signed-in GitHub account, titles included, is off until you say yes.
+The more chats are open, the longer it takes and the more usage it needs.
+
+For this look, Goblins reads open pull requests, titles included, only after you say yes, and only in repositories your signed-in GitHub account owns.
 After an update, say **“Set up Goblins”** to be asked.
+Until you say yes, each look names pull requests as not read and never says “all clear”.
+To include an organization's repositories, name it in your question.
+Pull requests you opened anywhere else are not listed.
+
 T3 cannot show workflow runs of a linked machine from here, so those are always named as not read.
 A run that changes state twice within a few seconds can be missed until the next look.
 
@@ -754,7 +760,7 @@ Other chats may need the same request.
    Check the thread menu for [guest sharing](https://t3.codes/docs/guest-links) on the inbox and any monitor without creating a link.
    Guests can see messages and activity.
    Confirm inbox privacy once in the setup selector and check any monitor separately.
-   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`, plus the linked machines and issue projects you approve.
+   With permission, setup saves only the local environment and inbox IDs, privacy answer and date in `~/.goblins-inbox.json`, plus the linked machines, issue projects and yes-or-no choices you approve.
    Managers use that answer until you correct it or evidence of sharing appears.
    Undo setup to remove the matching record.
 4. In Global CEO, ask **“Use Goblins to verify my existing project managers without changing anything.”**
@@ -818,7 +824,7 @@ Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newe
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
 Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which those releases do not have.
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
-Before going back to 0.5.0 or older, do the same for a checker or briefing that calls `fallback.py overview`.
+Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.

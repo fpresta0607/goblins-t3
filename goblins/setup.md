@@ -14,7 +14,7 @@ Record only an explicit grant in an approved private location, check scope at us
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
 Ask once whether helpers may push their work branches to GitHub, and the manager may create the project's list of picks as one GitHub issue that helpers comment on, saved as `push_work_branches` there, which stays off until the owner says yes and changes nothing about the [one merge answer](SKILL.md#one-merge-answer).
-Ask once whether the [Live overview](fallback.md#live-overview) may read the signed-in GitHub account's open pull requests, titles included, saved as `read_pull_requests` there, which stays off until the owner says yes.
+Ask once whether the [Live overview](fallback.md#live-overview) may read open pull requests in repositories the signed-in GitHub account owns, titles included, saved as `read_pull_requests` there, which stays off until the owner says yes.
 Offer the two choices that keep [sessions small](#keep-sessions-small).
 Ask once whether Goblins may [watch for updates](#watch-for-updates) each week, saved as `update_watch` there, which stays off until the owner says yes, also after an earlier yes to the skill check, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
