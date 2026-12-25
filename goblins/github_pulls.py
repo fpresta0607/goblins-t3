@@ -13,6 +13,14 @@ PULL_QUERY = """query($q: String!, $after: String) {
     nodes { ... on PullRequest { number title state repository { name owner { login } } } }
   }
 }"""
+CHECKS_FIELD = "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+CHECKS = {
+    "SUCCESS": "passed",
+    "FAILURE": "failed",
+    "ERROR": "failed",
+    "PENDING": "running",
+    "EXPECTED": "running",
+}
 
 
 class PullCoverageError(Exception):
@@ -92,8 +100,11 @@ def _coverage(endpoint, query):
     raise PullCoverageError("Incomplete GitHub search")
 
 
-def _open_pulls(query, total):
-    fields = ("-f", f"query={PULL_QUERY}", "-f", f"q={query} sort:created-asc")
+def _open_pulls(query, total, with_checks):
+    asked = PULL_QUERY
+    if with_checks:
+        asked = asked.replace("title state", f"title state {CHECKS_FIELD}")
+    fields = ("-f", f"query={asked}", "-f", f"q={query} sort:created-asc")
     cursors = set()
     after = []
     for start in range(0, total or 1, 100):
@@ -121,6 +132,17 @@ def _open_pulls(query, total):
                 raise PullCoverageError("Incomplete GitHub search")
 
 
+def _check_state(item):
+    match item:
+        case {"commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}:
+            return "none"
+        case {
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": state}}}]}
+        } if state in CHECKS:
+            return CHECKS[state]
+    raise PullCoverageError("Invalid GitHub check state")
+
+
 def _pull_row(item, login):
     match item:
         case {
@@ -146,8 +168,11 @@ def _pull_row(item, login):
     raise PullCoverageError("Invalid GitHub pull request")
 
 
-def collect_open_pulls(owners: list[str]) -> list[dict]:
-    """Verify search totals within gh's access. GitHub can omit inaccessible repos."""
+def collect_open_pulls(owners: list[str], with_checks: bool = False) -> list[dict]:
+    """Verify search totals within gh's access. GitHub can omit inaccessible repos.
+
+    Reading the checks at each head needs more access, so only on request.
+    """
     if (
         not isinstance(owners, list)
         or not owners
@@ -185,8 +210,10 @@ def collect_open_pulls(owners: list[str]) -> list[dict]:
         if total and sample != {"state": "open"}:
             raise PullCoverageError("Invalid GitHub pull sample")
         repositories = set()
-        for item in _open_pulls(query, total):
+        for item in _open_pulls(query, total, with_checks):
             row = _pull_row(item, login)
+            if with_checks:
+                row["checks"] = _check_state(item)
             repository = row["repository"].lower()
             key = login, repository, row["number"]
             if key in rows:

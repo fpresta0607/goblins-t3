@@ -96,6 +96,32 @@ class GitHubPullTests(unittest.TestCase):
                 github_pulls.signed_in_owner()
             self.assertNotIn("private", str(caught.exception))
 
+    def test_checks_are_read_only_on_request_and_never_guessed(self, request):
+        for state, expected in (
+            ("SUCCESS", "passed"),
+            ("FAILURE", "failed"),
+            ("ERROR", "failed"),
+            ("PENDING", "running"),
+            ("EXPECTED", "running"),
+            (None, "none"),
+            ("NEW_STATE", None),
+        ):
+            rollup = state and {"state": state}
+            head = {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}
+            answers = [repositories(), coverage(1), page([{**pull(1), "commits": head}])]
+            with self.subTest(state=state):
+                request.side_effect = answers
+                if expected:
+                    rows = collect_open_pulls([USER], with_checks=True)
+                    self.assertEqual(rows[0]["checks"], expected)
+                    self.assertIn("statusCheckRollup", str(request.call_args))
+                else:
+                    with self.assertRaisesRegex(PullCoverageError, "check state"):
+                        collect_open_pulls([USER], with_checks=True)
+                request.side_effect = answers
+                self.assertNotIn("checks", collect_open_pulls([USER])[0])
+                self.assertNotIn("statusCheckRollup", str(request.call_args))
+
     def test_rest_confirms_scope_and_graphql_supplies_each_identity(self, request):
         request.side_effect = [
             repositories("sample-team", "Organization"),

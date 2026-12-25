@@ -5,15 +5,13 @@ With an approved list, Global CEO and the checker first run `python -B "<install
 If it shows a `pause`, change nothing and follow [Pause until resume](away.md#pause-until-resume).
 Without a list, `fallback.py paused ~/.goblins-waits.json` shows a pause.
 A manager looking at its own workers instead runs `fallback.py paused ~/.goblins-waits.json`, then `fallback.py limits ~/.goblins-fallback.json`.
-Page `t3_thread_list` with `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["failed", "interrupted"]`, here and on each linked machine that holds listed work.
+Global CEO and the checker then take the [Live overview](#live-overview), and a manager lists only its own workers that way.
 With `view: "activity"`, read threads that hold listed work or that `ready` names, settled or not, every unsettled thread that stopped, settled ones that stopped in the last day or since Global CEO's previous completed turn, and running threads whose account reads `out` or unknown or that were not updated in the last hour.
 
 - A listed item covers its thread, settled or not, and its workers.
   It is **Working** while one of them runs, even after the manager's turn ends.
   A stopped worker's own work has nobody on it, even beside a healthy sibling.
 - A Claude turn that ends with “This turn is paused until” counts as stopped although it shows `running`.
-- A running thread with `waitingForInput` true and no pending request in `t3_pending_request` has an approval prompt waiting there.
-  Tell the owner at once with that chat's link, and never answer an approval for the owner.
 - Work the owner stopped or withdrew permission for is **Waiting** once its thread and every unfinished worker it covers have read the stop.
   Until then report the stop as not in effect.
   Either way nobody returns or continues it, or switches it except to deliver the stop, and never a paused turn without the owner's permission.
@@ -41,6 +39,21 @@ While Global CEO is not working, the checker acts for it and moves a stopped Glo
 It tells waiting managers also while Global CEO works, because that moves nothing.
 Nobody moves the checker.
 For **Switch**, **Continue** and **Return** follow [Recovery](recovery.md), and the scheduled check also reads its busy machine rules.
+
+### Live overview
+
+One read-only look for “What needs me?”, “What is running?” and every briefing, with steps 1 and 2 at the same time.
+
+1. `python -B "<installed skill>/fallback.py" overview` reads this machine's workflow runs and open pull requests with their checks.
+   Add `user:NAME` or `org:NAME` only for owners the owner selected.
+2. Here and on each machine in `t3_environment_links`, page `t3_thread_list` with `allProjects` and `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["running", "waiting"]` and, back to one day ago, `["failed", "interrupted"]`.
+3. `waitingForInput` true waits for the owner, whatever its status.
+   `t3_pending_request` `list` and `read` give the questions, and an empty list means a permission prompt.
+   Tell the owner at once with that chat's link, and never answer either for the owner.
+
+Report by project with links: **Questions** (chats and runs), **Permission prompts**, **Running**, **Stopped** (also runs under `attention`), **Pull requests** and **Not read**.
+**Not read** is every `not_read` source, failed call and unreachable machine, workflow runs on linked machines, and projects whose repository owner is not in `pull_owners`.
+While it lists anything, never say “all clear”.
 
 ### Accounts
 

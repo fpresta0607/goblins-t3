@@ -56,7 +56,9 @@ def step(name, kind, status="running"):
     return {"name": name, "kind": kind, "status": status, "detail": "Private step"}
 
 
-class WorkflowRunTests(unittest.TestCase):
+class WorkflowRunFolder(unittest.TestCase):
+    """A home folder with a stand-in for T3's own command."""
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -91,6 +93,8 @@ class WorkflowRunTests(unittest.TestCase):
         launcher.chmod(0o700)
         return launcher
 
+
+class WorkflowRunTests(WorkflowRunFolder):
     def attention(self, **saved):
         self.install(self.base / "home/.t3/bin", **saved)
         return fallback.workflow_runs()
@@ -114,7 +118,10 @@ class WorkflowRunTests(unittest.TestCase):
         expected = [launchers[name] for name in ("default", "session", "custom")]
         self.assertEqual([Path(path) for path in found], expected)
         # The found path also runs, although PATH does not lead to it.
-        self.assertEqual(fallback.workflow_runs(), {"open_runs": 0, "attention": []})
+        self.assertEqual(
+            fallback.workflow_runs(),
+            {"open_runs": 0, "attention": [], "running": []},
+        )
 
     def test_command_on_path_is_the_last_resort(self):
         self.install(self.base / "home/bin")
@@ -147,6 +154,7 @@ class WorkflowRunTests(unittest.TestCase):
                         "resumes_at": "2030-01-02T05:00:00.000Z",
                     }
                 ],
+                "running": [],
             },
         )
         self.assertNotIn("Private", json.dumps(result))
@@ -258,13 +266,12 @@ class WorkflowRunTests(unittest.TestCase):
 
     def test_the_rules_run_the_helper_and_report_a_skipped_check(self):
         text = (ROOT / "goblins/schedules.md").read_text(encoding="utf-8")
-        briefing, prompt = text.split("### Monitor prompt\n")
+        prompt = text.split("### Monitor prompt\n")[1]
         self.assertNotIn("t3 workflow", text)
-        self.assertRegex(briefing.split("### ")[0], r"`fallback\.py runs`")
         self.assertRegex(
             prompt,
-            r"`fallback\.py runs`.*report every run under `attention`"
-            r".*no signal when a run pauses.*if it stops.*skipped",
+            r"`fallback\.py overview`.*report every run under `attention`"
+            r".*no signal when a run pauses.*`not_read`.*skipped",
         )
 
 

@@ -26,6 +26,8 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
+from functools import partial
+from importlib import import_module
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
@@ -57,6 +59,7 @@ SIZE_PATHS = {
 }
 SIZE_BLOCK = 1 << 20
 SESSION_LIMIT = 150_000
+PULL_URL = "https://github.com/{owner}/{repository}/pull/{number}"
 SESSION_HIGH = 400_000
 # One page the next session reads whole, about 2,500 tokens.
 HANDOFF_LIMIT = 10_000
@@ -903,8 +906,8 @@ def _workflow(command, *arguments):
     return json.loads(output)
 
 
-def _run_attention(command, run, asked, children):
-    """Why an open run needs a look, without its title, details or results."""
+def _look_at_run(command, run, asked, children):
+    """Say why an open run needs a look, if it does, without its title or details."""
     if not _plain(run["runId"], RUN_ID):
         return {"run": None, "why": ["unreadable run ID, so it was not checked"]}
     steps = _workflow(command, "show", run["runId"])["steps"]
@@ -924,7 +927,7 @@ def _run_attention(command, run, asked, children):
     why += ["open question"] * (run["runId"] in asked)
     why += ["waiting without a question"] * is_stuck
     subject = run.get("subject") or {}
-    return why and {
+    return {
         "run": run["runId"],
         "workflow": run["workflow"],
         "thread": (subject.get("address") or {}).get("threadId"),
@@ -936,7 +939,7 @@ def _run_attention(command, run, asked, children):
 
 
 def workflow_runs() -> dict:
-    """List open workflow runs that need a look. T3 says nothing when a run pauses."""
+    """List open workflow runs. T3 says nothing when one pauses."""
     command = t3_command()
     try:
         runs = []
@@ -944,11 +947,63 @@ def workflow_runs() -> dict:
             runs += _workflow(command, "list", "--status", status, "--limit", "500")
         asked = {question["runId"] for question in _workflow(command, "questions")}
         children = {(run["parentRunId"], run["parentStep"]) for run in runs}
-        looks = [_run_attention(command, run, asked, children) for run in runs]
+        looks = [_look_at_run(command, run, asked, children) for run in runs]
     except (AttributeError, KeyError, TypeError, ValueError):
         # Raw output can hold private titles, so never repeat it.
         raise FallbackError("T3's workflow list gave an unexpected answer") from None
-    return {"open_runs": len(runs), "attention": [look for look in looks if look]}
+    return {
+        "open_runs": len(runs),
+        "attention": [look for look in looks if look["why"]],
+        "running": [
+            {key: look[key] for key in ("run", "workflow", "thread", "updated_at")}
+            for look in looks
+            if not look["why"]
+        ],
+    }
+
+
+def overview(owners: list[str]) -> dict:
+    """Read workflow runs and open pull requests, naming each source that failed."""
+    github = import_module("github_pulls")
+    not_read = []
+
+    def read(source, work):
+        try:
+            return work()
+        except (FallbackError, github.PullCoverageError, RuntimeError) as error:
+            not_read.append({"source": source, "why": str(error)})
+            return None
+
+    with ThreadPoolExecutor() as pool:
+        runs = pool.submit(read, "workflow runs", workflow_runs)
+        account = "open pull requests of the signed-in account"
+        signed_in = read(account, github.signed_in_owner)
+        scopes = dict.fromkeys(
+            scope.lower() for scope in (signed_in, *owners) if scope is not None
+        )
+        answers = {
+            scope: pool.submit(
+                read,
+                f"open pull requests of {scope}",
+                partial(github.collect_open_pulls, [scope], with_checks=True),
+            )
+            for scope in scopes
+        }
+    found = {scope: answer.result() for scope, answer in answers.items()}
+    pulls = [
+        {**pull, "url": PULL_URL.format_map(pull)}
+        for listed in found.values()
+        for pull in listed or []
+    ]
+    pull_owners = [scope for scope, listed in found.items() if listed is not None]
+    return {
+        "runs": runs.result(),
+        "pulls": pulls if pull_owners else None,
+        "pull_owners": pull_owners,
+        "not_read": not_read,
+        "still_to_read": "T3's chats, with T3's own tools, under Live overview in "
+        "fallback.md",
+    }
 
 
 def _is_opted_in(record, choice):
@@ -2698,7 +2753,7 @@ USAGE = (
     " | ready RECORD LIST | told RECORD ID | clear RECORD ID"
     " | pause RECORD [--schedule ID [--machine ID]]..."
     " [--thread ID --work TEXT [--machine ID]]... | paused RECORD | resume RECORD"
-    " | runs"
+    " | runs | overview [user:NAME|org:NAME]..."
 )
 
 
@@ -2766,6 +2821,9 @@ def main(arguments: list[str]) -> None:
             case ["runs"]:
                 stopped = "Workflow check stopped"
                 result = workflow_runs()
+            case ["overview", *owners]:
+                stopped = "Overview stopped"
+                result = overview(owners)
             case ["compare", source, destination]:
                 result = compare(source, destination)
             case ["updates", record, *roots] if roots:

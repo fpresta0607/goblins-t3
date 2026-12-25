@@ -180,6 +180,7 @@ def check_monitor(text):
         "t3_queue",
         "may_move",
         "issue_projects",
+        "not_read",
         "pull_request_read",
         "t3_thread_send",
         "t3_environment_read",
@@ -917,13 +918,13 @@ class PackageTests(unittest.TestCase):
 
     def test_a_waiting_chat_without_a_question_is_an_approval_prompt(self):
         look = (PACKAGE / "fallback.md").read_text(encoding="utf-8")
-        rules = look.split("Apply the first matching row per thread.")[0]
+        rules = look.split("### Live overview\n")[1].split("\n### ")[0]
         self.assertRegex(
             rules,
-            r"(?s)- A running thread with `waitingForInput` true and no pending request"
-            r".*approval prompt waiting there.*[Tt]ell the owner at once.*link",
+            r"(?s)`waitingForInput` true waits for the owner, whatever its status"
+            r".*empty list means a permission prompt.*[Tt]ell the owner at once.*link",
         )
-        self.assertRegex(rules, r"never answer.*approval for the owner")
+        self.assertRegex(rules, r"never answer either for the owner")
 
     def test_receiver_checks_for_newer_holds_on_arrival(self):
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
@@ -2117,7 +2118,7 @@ class PackageTests(unittest.TestCase):
             r"more than 10% left",
             r"within ten minutes, wait for it",
             r"sign-in failure once",
-            r"on each linked machine that holds listed work",
+            r"Here and on each machine in `t3_environment_links`",
             r"report a gap, never a stall or idle",
         ):
             with self.subTest(rule=rule):
