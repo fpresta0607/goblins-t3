@@ -181,6 +181,8 @@ class OverviewRuleTests(WorkflowRunFolder):
             r"`allProjects` and `includeSubagents: true`.*`settled: false`.*`settled: true`",
             r"`t3_environment_links`",
             r"`waitingForInput` true.*`t3_pending_request`.*empty list.*permission prompt",
+            r"asked in words or on a closed card.*for the owner.*last three messages"
+            r" of each unsettled chat without `parentThreadId`",
             r"never answer",
             r"\*\*Questions\*\*.*\*\*Permission prompts\*\*.*\*\*Running\*\*"
             r".*\*\*Stopped\*\* unfinished.*\*\*Pull requests\*\*.*\*\*Not read\*\*",
