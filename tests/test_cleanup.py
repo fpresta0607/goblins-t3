@@ -439,6 +439,25 @@ class LeftoverTests(unittest.TestCase):
                     self.assertEqual(kept["state"], "kept")
                     self.assertIn(f"{name}/{secret}", kept["reason"])
 
+    def test_a_secret_below_node_modules_in_a_tool_cache_keeps_the_copy(self):
+        # Git lists a folder in a cache on its own once the cache has a committed file.
+        caches = (".ruff_cache", ".pytest_cache")
+        for name in caches:
+            (self.main / name).mkdir()
+            (self.main / name / ".gitignore").write_text("*\n", encoding="utf-8")
+            git(self.main, "add", "-f", f"{name}/.gitignore")
+        git(self.main, "commit", "-q", "-m", "commit both caches")
+        git(self.main, "push", "-q", "origin", "main")
+        for name in caches:
+            with self.subTest(name=name):
+                copy = self.add_copy("packages" + name.replace(".", "-"))
+                secret = f"{name}/node_modules/server.key"
+                (copy / secret).parent.mkdir()
+                (copy / secret).write_text("KEY\n", encoding="utf-8")
+                kept = self.remove_one(copy)
+                self.assertEqual(kept["state"], "kept")
+                self.assertIn(secret, kept["reason"])
+
     def test_ignored_files_in_a_folder_people_also_use_keep_the_copy(self):
         for name in ("build", "dist"):
             with self.subTest(name=name):

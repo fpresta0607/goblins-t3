@@ -1349,7 +1349,7 @@ def _check_copy(copy, head, tips, programs, live_state):
             not is_in_cache or _is_secret_name(path.name)
         ):
             unusual.append(name)
-        elif path.name != "node_modules" and (copy / name).is_dir():
+        elif (is_in_cache or path.name != "node_modules") and (copy / name).is_dir():
             # Build output can still hold a secret someone put there.
             try:
                 unusual += [
