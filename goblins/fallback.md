@@ -17,7 +17,7 @@ With `view: "activity"`, read threads that hold listed work or that `ready` name
   Either way nobody returns or continues it, or switches it except to deliver the stop, and never a paused turn without the owner's permission.
 - Write **Working** only from this look, never an earlier report.
 - Approved, ready work found only in a manager's checklist counts as listed.
-- Whatever the table says, report a thread that is not listed and stopped over a day ago with unfinished work only once.
+- Whatever the table says, report a thread that is not listed and stopped over a day ago with unfinished work only once unless the owner asks.
   Until the owner answers, keep it off the work list and never restart it, except to answer an unanswered owner message and nothing else.
 - If evidence is missing or conflicts, or a machine that holds listed work is unreachable, change nothing there and report a gap, never a stall or idle.
 
@@ -48,8 +48,9 @@ Read-only, with steps 1 and 2 at the same time.
    Add `user:NAME` or `org:NAME` only for owners the owner selected.
 2. Here and on each machine in `t3_environment_links`, page `t3_project_list`, and `t3_thread_list` with `allProjects` and `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["running", "waiting"]` and, back to a day ago or Global CEO's previous completed turn, `["failed", "interrupted"]`.
 3. `waitingForInput` true waits for the owner, whatever its status.
-   `t3_pending_request` `list` and `read` give the questions, and an empty list means a permission prompt.
-   T3 flags no question asked in words or on a closed card, so for the owner also read the last three messages of each unsettled chat without `parentThreadId`.
+   `t3_pending_request` `list` and `read` give the questions.
+   A higher `pendingRequestCount` in `t3_thread_read` means a permission prompt too, and 0 a secret or sign-in card.
+   T3 flags no question asked in words or on a closed card, so for the owner also read the last three messages of each unsettled chat without `parentThreadId`, with `maxCharsPerItem: 4000`.
    Tell the owner at once with that chat's link, and never answer either for the owner.
 
 Report by project with links: **Questions** (chats and runs), **Permission prompts**, **Running**, **Stopped** unfinished (also runs under `attention`), **Pull requests** and **Not read**.

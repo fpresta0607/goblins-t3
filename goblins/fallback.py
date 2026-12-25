@@ -944,6 +944,8 @@ def _look_at_run(command, run, asked, children):
     why += ["failed step"] * bool(failed)
     why += ["open question"] * (run["runId"] in asked)
     why += ["waiting without a question"] * is_stuck
+    # T3 keeps a retired run open but cannot continue it.
+    why += ["workflow version no longer loaded"] * bool(run.get("retired"))
     subject = run.get("subject") or {}
     return {
         "run": run["runId"],
@@ -961,8 +963,8 @@ def workflow_runs() -> dict:
     command = t3_command()
     try:
         found = {}
-        # In the order runs move on, so one that moves during the read is seen again.
-        for status in ("running", "waiting", "paused"):
+        # Runs move both ways, so the second look finds one that moved back meanwhile.
+        for status in ("running", "waiting", "paused", "running", "waiting"):
             listed = _workflow(command, "list", "--status", status, "--limit", "500")
             if len(listed) == 500:
                 raise FallbackError(

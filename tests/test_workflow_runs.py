@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import permutations, product
 from pathlib import Path
 from unittest import mock
 
@@ -253,6 +254,41 @@ class WorkflowRunTests(WorkflowRunFolder):
                     [(item["run"], item["why"]) for item in result["attention"]],
                     [("one", ["open question"])],
                 )
+
+    def test_a_run_that_moves_either_way_during_the_read_is_never_missed(self):
+        def answers(before, after, moves_after):
+            lists = iter([before] * moves_after)
+
+            def answer(_, action, *rest):
+                if action != "list":
+                    return {"steps": []} if action == "show" else []
+                status = next(lists, after)
+                return [run("one", status)] if rest[1] == status else []
+
+            return answer
+
+        moves = permutations(("running", "waiting", "paused"), 2)
+        for (before, after), moves_after in product(moves, range(1, 5)):
+            with (
+                self.subTest(before=before, after=after, moves_after=moves_after),
+                mock.patch.object(fallback, "t3_command"),
+                mock.patch.object(
+                    fallback, "_workflow", answers(before, after, moves_after)
+                ),
+            ):
+                self.assertEqual(fallback.workflow_runs()["open_runs"], 1)
+
+    def test_a_run_whose_workflow_version_is_gone_never_counts_as_running(self):
+        found = self.attention(
+            runs=[run("one", "running", retired=True), run("two", "running")],
+            steps={key: [step("build", "agent")] for key in ("one", "two")},
+        )
+
+        self.assertEqual(
+            [(item["run"], item["why"]) for item in found["attention"]],
+            [("one", ["workflow version no longer loaded"])],
+        )
+        self.assertEqual([item["run"] for item in found["running"]], ["two"])
 
     def test_waiting_for_an_open_child_run_is_left_to_the_child(self):
         parent = run("parent", "waiting")

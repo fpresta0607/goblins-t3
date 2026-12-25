@@ -7,10 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
-# shipping flow. The live overview added about 1,300 bytes to both.
+# shipping flow. The live overview added about 1,400 bytes to both.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 57_700),
-    "manager": (("SKILL.md", "fallback.md"), 38_800),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 57_800),
+    "manager": (("SKILL.md", "fallback.md"), 38_900),
 }
 
 

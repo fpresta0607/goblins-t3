@@ -922,7 +922,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             rules,
             r"(?s)`waitingForInput` true waits for the owner, whatever its status"
-            r".*empty list means a permission prompt.*[Tt]ell the owner at once.*link",
+            r".*`pendingRequestCount`.*permission prompt.*[Tt]ell the owner at once.*link",
         )
         self.assertRegex(rules, r"never answer either for the owner")
 
@@ -2105,7 +2105,7 @@ class PackageTests(unittest.TestCase):
             r"may try an unknown regular entry once.*stop there proves it out until its reset",
             r"every unsettled thread that stopped",
             r"settled ones that stopped in the last day or since Global CEO's previous completed turn",
-            r"Whatever the table says.*not listed.*over a day ago.*only once.*Until the owner answers.*off the work list",
+            r"Whatever the table says.*not listed.*over a day ago.*only once unless the owner asks.*Until the owner answers.*off the work list",
             r"never restart it, except to answer an unanswered owner message and nothing else",
             r"running threads.*not updated in the last hour",
             r"held thread as \*\*Waiting\*\*",
