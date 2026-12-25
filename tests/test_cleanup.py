@@ -413,9 +413,18 @@ class LeftoverTests(unittest.TestCase):
         self.assertIn(".next/.env.local", kept["reason"])
 
     def add_folder_that_ignores_itself(self, copy, name):
-        (copy / name / "v").mkdir(parents=True)
-        (copy / name / ".gitignore").write_text("*\n", encoding="utf-8")
-        (copy / name / "v/result").write_text("x\n", encoding="utf-8")
+        """A cache with the files its tool writes, or any other folder."""
+        written = {
+            ".pytest_cache": ("CACHEDIR.TAG", "README.md", "v/cache/nodeids"),
+            ".ruff_cache": ("CACHEDIR.TAG", "0.16.0/10644010851893067547"),
+        }
+        files = written.get(Path(name).name, ("v/result",))
+        self.write_files(copy / name, ".gitignore", *files)
+
+    def write_files(self, folder, *names):
+        for name in names:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text("*\n", encoding="utf-8")
 
     def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
         # The repository ignores neither folder, so Git lists their content one by one.
@@ -434,10 +443,32 @@ class LeftoverTests(unittest.TestCase):
                 with self.subTest(name=name, secret=secret):
                     copy = self.add_copy("secret" + label + secret.replace("/", "-"))
                     self.add_folder_that_ignores_itself(copy, name)
-                    (copy / name / secret).write_text("TOKEN=1\n", encoding="utf-8")
+                    self.write_files(copy / name, secret)
                     kept = self.remove_one(copy)
                     self.assertEqual(kept["state"], "kept")
                     self.assertIn(f"{name}/{secret}", kept["reason"])
+
+    def test_a_file_of_a_person_in_a_tool_cache_keeps_the_copy(self):
+        exclude = self.main / ".git/info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        own_files = {
+            ".pytest_cache": ("notes.md", "service-account.json", "v/cache/notes.md"),
+            ".ruff_cache": ("0.16.0/notes", "notes.md", "passwords.txt"),
+        }
+        for name, own in own_files.items():
+            # Git names the whole folder only if the repository ignores it.
+            for rule in ("", f"{name}/\n"):
+                with self.subTest(name=name, rule=rule):
+                    exclude.write_text(rule, encoding="utf-8")
+                    copy = self.add_copy(f"own{name.replace('.', '-')}{len(rule)}")
+                    self.add_folder_that_ignores_itself(copy, name)
+                    self.write_files(copy / name, *own)
+
+                    kept = self.remove_one(copy)
+
+                    self.assertEqual(kept["state"], "kept")
+                    named = ", ".join(f"{name}/{file}" for file in own)
+                    self.assertEqual(kept["reason"], f"unusual ignored files: {named}")
 
     def test_a_secret_below_node_modules_in_a_tool_cache_keeps_the_copy(self):
         # Git lists a folder in a cache on its own once the cache has a committed file.

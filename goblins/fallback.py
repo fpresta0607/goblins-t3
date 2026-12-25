@@ -84,7 +84,6 @@ REBUILDABLE = {
     ".cache",
     ".next",
     ".pytest_cache",
-    ".ruff_cache",
     ".turbo",
     "__pycache__",
     "build",
@@ -94,9 +93,17 @@ REBUILDABLE = {
     "playwright-report",
     "test-results",
 }
-# Tool caches that ignore themselves with their own `.gitignore`, so Git lists what
-# is inside one by one. Nobody keeps files of their own there.
-SELF_IGNORED = {".pytest_cache", ".ruff_cache"}
+# Python tools' caches. They ignore themselves with a `.gitignore` of their own, so
+# Git lists what is inside one by one.
+TOOL_CACHES = {".pytest_cache", ".ruff_cache"}
+# The only files the tools write there. Any other file keeps the work copy.
+TOOL_CACHE_FILE = re.compile(
+    r"(?:.+/)?(?:"
+    r"\.(?:pytest|ruff)_cache/(?:\.gitignore|CACHEDIR\.TAG)"
+    r"|\.pytest_cache/(?:README\.md|v/cache/(?:lastfailed|nodeids|stepwise))"
+    r"|\.ruff_cache/[\d.]+/\d+"
+    r")"
+)
 # Ignored files that may hold a secret even inside rebuildable output.
 SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", ".pfx"}
 SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
@@ -1343,22 +1350,31 @@ def _check_copy(copy, head, tips, programs, live_state):
         name = entry.rstrip("/")
         if _is_outside_link(copy / name, root):
             continue
-        path = Path(name)
-        is_in_cache = not SELF_IGNORED.isdisjoint(path.parts)
-        if path.name not in REBUILDABLE and (
-            not is_in_cache or _is_secret_name(path.name)
-        ):
+        path = copy / name
+        is_in_cache = not TOOL_CACHES.isdisjoint(Path(name).parts)
+        if not is_in_cache and path.name not in REBUILDABLE:
             unusual.append(name)
-        elif (is_in_cache or path.name != "node_modules") and (copy / name).is_dir():
-            # Build output can still hold a secret someone put there.
+        elif is_in_cache or path.name != "node_modules":
+            # Someone may have put a secret into build output, or any file into a cache.
+            files = [name]
             try:
-                unusual += [
-                    path.relative_to(copy).as_posix()
-                    for path, info in _walk(copy / name)
-                    if stat.S_ISREG(info.st_mode) and _is_secret_name(path.name)
-                ]
+                if path.is_dir():
+                    files = [
+                        found.relative_to(copy).as_posix()
+                        for found, info in _walk(path)
+                        if stat.S_ISREG(info.st_mode)
+                    ]
             except OSError:
                 return "files could not be checked", [], None
+            unusual += [
+                file
+                for file in files
+                if (
+                    not TOOL_CACHE_FILE.fullmatch(file)
+                    if is_in_cache
+                    else _is_secret_name(Path(file).name)
+                )
+            ]
     if unusual:
         return "unusual ignored files: " + ", ".join(sorted(set(unusual))[:3]), [], None
     # Git removes committed links itself without following them.
