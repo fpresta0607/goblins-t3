@@ -412,6 +412,24 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual(kept["state"], "kept")
         self.assertIn(".next/.env.local", kept["reason"])
 
+    def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
+        exclude = self.main / ".git/info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text(".ruff_cache/\n.pytest_cache/\n", encoding="utf-8")
+        for name in (".ruff_cache", ".pytest_cache"):
+            with self.subTest(name=name):
+                copy = self.add_copy("cache" + name.replace(".", "-"))
+                (copy / name / "v").mkdir(parents=True)
+                (copy / name / "v/result").write_text("x\n", encoding="utf-8")
+                self.assertEqual(self.remove_one(copy)["state"], "removed")
+
+                copy = self.add_copy("secret" + name.replace(".", "-"))
+                (copy / name).mkdir()
+                (copy / name / ".env").write_text("TOKEN=1\n", encoding="utf-8")
+                kept = self.remove_one(copy)
+                self.assertEqual(kept["state"], "kept")
+                self.assertIn(f"{name}/.env", kept["reason"])
+
     def test_a_refused_removal_names_a_non_ascii_path_readably(self):
         copy = self.add_copy("caf\u00e9 copy")
         (copy / "untracked.txt").write_text("x\n", encoding="utf-8")

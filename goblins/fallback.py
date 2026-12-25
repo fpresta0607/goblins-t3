@@ -84,6 +84,7 @@ REBUILDABLE = {
     ".cache",
     ".next",
     ".pytest_cache",
+    ".ruff_cache",
     ".turbo",
     "__pycache__",
     "build",
