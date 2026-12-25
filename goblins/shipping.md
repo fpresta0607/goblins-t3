@@ -54,10 +54,11 @@ Without `live`, a run ends as "Merged, not proven live".
 
 ### Which account works
 
-At the start of a run the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
+A named `builder` or `reviewer` is used as given.
+Otherwise, at the start of a run, the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
 With only one provider, a fresh thread of the same one checks.
 Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
-A last resort it cannot read is chosen only if the project has no other account.
+A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
 The chats are settled at the end on the first account with room, with its `small` model.
 
@@ -93,7 +94,7 @@ The reviewer's notes and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
-An urgent run takes the next allowed account when one runs out, a last resort after the others.
+An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
 A builder and reviewer that started on different providers never move to one the other has used.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.

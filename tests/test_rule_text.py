@@ -8,10 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
-# accounts about 370 and the last-call rule for a question card about 120.
+# accounts about 460 and the last-call rule for a question card about 120.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_270),
-    "manager": (("SKILL.md", "fallback.md"), 39_300),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_360),
+    "manager": (("SKILL.md", "fallback.md"), 39_390),
 }
 
 
@@ -126,6 +126,16 @@ class RuleTextTests(unittest.TestCase):
                     r" thread of the same one checks\.",
                 )
                 self.assertNotRegex(text, r"new work too|new work that isn't urgent")
+
+    def test_what_only_the_shipping_flow_may_do_is_in_one_place(self):
+        choice = part("shipping.md", "### Which account works")
+        self.assertRegex(choice, r"named `builder` or `reviewer` is used as given")
+        self.assertRegex(
+            choice, r"cannot read is chosen only if the project has no regular account"
+        )
+        for name in ("fallback.md", "setup.md"):
+            with self.subTest(name=name):
+                self.assertIn("(shipping.md#which-account-works)", read(name))
 
     def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")

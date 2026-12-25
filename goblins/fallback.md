@@ -77,12 +77,14 @@ Use these words before messaging, moving or holding a thread.
   If `move` is `urgent`, a running thread moves only for work the owner marked urgent, a client launch or a broken live site, and otherwise waits for its own account.
   Otherwise work moves once its account is out.
   The shipping flow ignores `move`: only runs started as urgent move, others wait for the reset.
+  It also [picks its accounts itself](shipping.md#which-account-works).
   A project listed under `never_move_to` for a provider never starts on or moves to an entry with that `driver`, not even for urgent work, a hold or as a last resort.
   Otherwise a switch may always deliver [a hold](SKILL.md#every-dispatch).
 - **Idle threads.** Never switch one early.
   Before messaging or returning work to a thread, check its account and, if out, switch and send together if the work may move, otherwise hold it.
   Leave the last resort likewise once a regular entry has room.
-- **Off limits.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer, except in an urgent shipping run.
+- **Off limits.** Never use an account outside the list, bought credits or a pay-per-use provider.
+  Only an urgent shipping run replaces a pinned provider or reviewer.
 
 ### Waiting only for usage
 
