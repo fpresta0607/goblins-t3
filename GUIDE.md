@@ -81,11 +81,13 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - Running threads stay on their account [as before](#switch-accounts-when-usage-runs-out).
 - The shipping flow [picks its builder and reviewer](goblins/shipping.md#which-account-works) the same way unless you name them.
   A flow you already installed keeps its old copy until you approve its update.
-- A project's `never` list in the shipping settings takes a driver, such as `codex`, as well as a provider ID.
+- A project's `never` list in the shipping settings takes a provider, such as `codex`, as well as a single account.
+  A run stops if nothing says which provider an account is on, instead of going on.
 - A question card opens alone and last, so nothing waits behind it.
-- Cleanup no longer keeps a finished work copy only because of Python's tool caches, but still keeps one if a cache holds a key or password file.
+- Cleanup no longer keeps a finished work copy only because of Python's tool caches, but still keeps one if a cache holds any file its tool did not write.
 - `install.sh` shows a [preview](#install-or-update) without a terminal, for example in a script.
 - The README names every source of the optional design checklist.
+- Known and unchanged since 0.6.0: `install.sh` started with `bash -c` also takes a “yes” that a program pipes in, not only one typed in a terminal.
 - Not tested yet: a real shipping run that picks its accounts by usage.
 
 **0.6.0** · One look shows everything that needs you
