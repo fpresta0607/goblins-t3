@@ -160,7 +160,8 @@ class OverviewTests(WorkflowRunFolder):
             capture_output=True,
             text=True,
             check=False,
-            timeout=60,
+            # T3's stand-in stays 30 seconds, so a command that waits for it fails.
+            timeout=25,
         )
 
         self.assertEqual((shown.returncode, shown.stderr), (0, ""))
@@ -210,8 +211,9 @@ class OverviewRuleTests(WorkflowRunFolder):
             r'fallback\.py" overview',
             r"`allProjects` and `includeSubagents: true`.*`settled: false`.*`settled: true`",
             r"`t3_environment_links`",
-            r"`waitingForInput` true.*`t3_pending_request`.*questions.*higher"
-            r" `pendingRequestCount`.*permission prompt.*0 a secret or sign-in card",
+            r"`waitingForInput` true.*`t3_pending_request` `list`.*an ID per question"
+            r" card.*`pendingRequestCount`.*above the ID count.*permission prompt"
+            r".*0 a secret or machine-link card",
             r"asked in words or on a closed card.*for the owner.*last three messages"
             r" of each unsettled chat without `parentThreadId`.*`maxCharsPerItem: 4000`",
             r"never answer",

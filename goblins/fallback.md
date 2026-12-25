@@ -42,18 +42,18 @@ For **Switch**, **Continue** and **Return** follow [Recovery](recovery.md), and 
 
 ### Live overview
 
-Read-only, with steps 1 and 2 at the same time.
+Read-only, with steps 1 and 2 together.
 
 1. `python -B "<installed skill>/fallback.py" overview ~/.goblins-inbox.json` reads this machine's workflow runs, and open pull requests with checks.
    Add `user:NAME` or `org:NAME` only for owners the owner selected.
 2. Here and on each machine in `t3_environment_links`, page `t3_project_list`, and `t3_thread_list` with `allProjects` and `includeSubagents: true` for `settled: false`, then for `settled: true` with `statuses: ["running", "waiting"]` and, back to a day ago or Global CEO's previous completed turn, `["failed", "interrupted"]`.
 3. `waitingForInput` true waits for the owner, whatever its status.
-   `t3_pending_request` `list` and `read` give the questions.
-   A higher `pendingRequestCount` in `t3_thread_read` means a permission prompt too, and 0 a secret or sign-in card.
+   `t3_pending_request` `list` gives an ID per question card, `read` its questions.
+   `pendingRequestCount` in `t3_thread_read` above the ID count means a permission prompt, and 0 a secret or machine-link card.
    T3 flags no question asked in words or on a closed card, so for the owner also read the last three messages of each unsettled chat without `parentThreadId`, with `maxCharsPerItem: 4000`.
-   Tell the owner at once with that chat's link, and never answer either for the owner.
+   Tell the owner at once with the chat's link, and never answer either for the owner.
 
-Report by project with links: **Questions** (chats and runs), **Permission prompts**, **Running**, **Stopped** unfinished (also runs under `attention`), **Pull requests** and **Not read**.
+Report by project with links: **Questions** (chats and runs), **Permission prompts**, **Running**, **Stopped** unfinished (also `attention` runs), **Pull requests** and **Not read**.
 **Not read** is every `not_read` source, failed call and unreachable machine, workflow runs on linked machines, and active projects whose repository owner is not in `pull_owners`.
 While it lists anything, never say “all clear”.
 
