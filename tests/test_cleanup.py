@@ -453,7 +453,7 @@ class LeftoverTests(unittest.TestCase):
         exclude.parent.mkdir(exist_ok=True)
         own_files = {
             ".pytest_cache": ("notes.md", "service-account.json", "v/cache/notes.md"),
-            ".ruff_cache": ("0.16.0/notes", "notes.md", "passwords.txt"),
+            ".ruff_cache": ("0.16.0/notes", "2026/12", "passwords.txt"),
         }
         for name, own in own_files.items():
             # Git names the whole folder only if the repository ignores it.

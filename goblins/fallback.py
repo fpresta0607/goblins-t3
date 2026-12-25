@@ -101,7 +101,7 @@ TOOL_CACHE_FILE = re.compile(
     r"(?:.+/)?(?:"
     r"\.(?:pytest|ruff)_cache/(?:\.gitignore|CACHEDIR\.TAG)"
     r"|\.pytest_cache/(?:README\.md|v/cache/(?:lastfailed|nodeids|stepwise))"
-    r"|\.ruff_cache/[\d.]+/\d+"
+    r"|\.ruff_cache/\d+(?:\.\d+){2}/\d+"
     r")"
 )
 # Ignored files that may hold a secret even inside rebuildable output.
