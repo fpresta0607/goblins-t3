@@ -40,7 +40,7 @@ Ignore unrelated mentions of the version, such as a project's dependency list.
 | Unsafe or missing summary | Skip | Omit the notice if the main change cannot be stated safely. |
 | Newer stable release | Mention | Include the version, main change and invitation below in one line of the normal summary once per version. |
 
-For example, “Goblins 0.6.0 shows everything that needs you in one look - say Update Goblins to install it.”
+For example, “Goblins 0.7.0 gives new work to the account with the most room - say Update Goblins to install it.”
 
 ## Optional schedules
 
