@@ -32,9 +32,9 @@ A project's block also allows the flow to push that project's work branch, named
 
 | Setting | Meaning |
 | --- | --- |
-| `accounts` | The accounts in order. The first allowed one builds and reviews. The chats are settled at the end on the first one with room, with its `small` model. |
+| `accounts` | The accounts the flow may use. At the start of a run the one with the most room builds and one of another provider reviews, chosen as in [Order](fallback.md#accounts) and kept for the run. Usage comes from the skill's `fallback.py` in `~/.agents/skills/goblins` or `~/.claude/skills/goblins`, and an account it cannot read counts as unknown. Without `~/.goblins-fallback.json` the first one does both. The chats are settled at the end on the first one with room, with its `small` model. |
 | `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
-| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts`. |
+| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts`, used as given. A run with no other provider for the review does not start unless `reviewer` is named. |
 | `never` | Provider ids the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
 | `base` | Branch to merge into, `main` when left out. |
 | `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |

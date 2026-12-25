@@ -29,7 +29,8 @@ const DROPPED = "The reviewer raised this earlier without a failing case and no 
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
 type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
-type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string };
+type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string; avoid?: string };
+type Reading = { status?: string; left_percent?: number; resets_at?: string | null };
 type Pull = Record<"url" | "state" | "checks" | "headRefOid" | "headRefName" | "baseRefName" | "mergeable" | "mergeStateStatus", string> & {
   isCrossRepository: boolean;
   mergeCommit: { oid: string } | null;
@@ -119,7 +120,7 @@ const readKeptOff = async (folder: string) => {
     if (error.code === "ENOENT") return undefined;
     throw wrong(`cannot be read: ${error.message}`);
   });
-  if (list === undefined) return { drivers: new Map<string, string>(), keptOff: [] };
+  if (list === undefined) return { drivers: new Map<string, string>(), lastResorts: [], keptOff: [] };
   if (typeof list !== "object" || list === null) throw wrong("must be a JSON object");
   const unknown = Object.keys(list).filter((key) => !LIST_NAMES.includes(key));
   if (unknown.length > 0) throw wrong(`has an unknown setting: ${unknown.join(", ")}`);
@@ -127,7 +128,8 @@ const readKeptOff = async (folder: string) => {
   if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
   if (!entries.every((entry) => isText(entry?.instance))) throw wrong("needs instance as text in every entry");
   const drivers = new Map<string, string>(entries.map(({ instance, driver }) => [instance, driver]));
-  if (rules === undefined) return { drivers, keptOff: [] };
+  const lastResorts: string[] = entries.filter((entry) => entry.last_resort === true).map(({ instance }) => instance);
+  if (rules === undefined) return { drivers, lastResorts, keptOff: [] };
   if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
   const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
   if (drivers.size !== entries.length || ![...drivers.values()].every((driver) => isText(driver) && isExact(driver))) {
@@ -139,28 +141,56 @@ const readKeptOff = async (folder: string) => {
   }
   const id = (await t3("thread", "list", "--project", folder))[0]?.projectId;
   if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
-  return { drivers, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
+  return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
 };
-/** Every account this project may use now. Nothing else picks one. */
-const readAccounts = async (project: string) => {
+/** Usage left per account, read by the skill's own fallback.py. An account it cannot read is unknown. */
+const readRoom = async (): Promise<Record<string, Reading>> => {
+  for (const folder of [".agents", ".claude"]) {
+    const reader = join(homedir(), folder, "skills", "goblins", "fallback.py");
+    const python = process.platform === "win32" ? "python" : "python3";
+    const limits = await execute(python, ["-B", reader, "limits", join(homedir(), ".goblins-fallback.json")]).then((said) => JSON.parse(said).limits).catch(() => undefined);
+    if (limits) return limits;
+  }
+  return {};
+};
+/** Every account this project may use now. Nothing else picks one. A free role takes the most room left, and the reviewer another provider. */
+const readAccounts = async (project: string, room: Record<string, Reading> = {}) => {
   const { accounts: listed = [], projects } = await readJson(".goblins-ship.json");
   const own = projects[project];
-  const { drivers, keptOff } = await readKeptOff(own.folder);
+  const { drivers, lastResorts, keptOff } = await readKeptOff(own.folder);
   const isNever = ({ instanceId }: Account) => {
     const driver = drivers.get(instanceId);
     const isKeptOff = keptOff.length > 0 && (driver === undefined || keptOff.includes(driver));
     return isKeptOff || (own.never ?? []).some((name: string) => instanceId === name || instanceId.startsWith(`${name}_`));
   };
   const accounts: Account[] = listed.filter((account: Account) => !isNever(account));
-  const pick = (role: string): Account => {
-    const { small: _, ...account } = own[role] ?? accounts[0] ?? {};
-    if (!account.instanceId || !account.model) throw refuse(`${project} has no account left for the ${role}`);
+  // Known room first, then unknown, then a last resort once every regular one is out. The rest by the first reset.
+  const rank = ({ instanceId }: Account) => {
+    const { status = "unknown", left_percent: left = 0, resets_at: reset } = room[instanceId] ?? {};
+    const isDown = status === "out" || status === "unknown";
+    const order = lastResorts.includes(instanceId) ? (isDown ? 4 : 2) : status === "out" ? 3 : status === "unknown" ? 1 : 0;
+    return [order, -left, Date.parse(reset ?? "") || Infinity];
+  };
+  const ranked = accounts.map((account) => ({ account, by: rank(account) }));
+  ranked.sort((a, b) => a.by.map((value, index) => value - b.by[index]).find((value) => value) ?? 0);
+  // Without a known provider for the other role there is nothing to compare, as without an approved list.
+  const isOther = (one: Account | undefined) => ({ instanceId }: Account) =>
+    !drivers.get(one?.instanceId ?? "") || (drivers.has(instanceId) && drivers.get(instanceId) !== drivers.get(one!.instanceId));
+  const best = (other?: Account) => ranked.map(({ account }) => account).find(isOther(other));
+  const pick = (role: string, chosen?: Account): Account => {
+    const { small: _, ...account } = own[role] ?? chosen ?? {};
+    if (!account.instanceId || !account.model) {
+      throw refuse(role === "reviewer" && accounts.length > 0 ? `${project} has no account of another provider to review the builder's work. Approve one, or name the reviewer here` : `${project} has no account left for the ${role}`);
+    }
     if (isNever(account)) throw refuse(`the ${role} ${account.instanceId} is on a provider ${project} must never use, or on one ~/.goblins-fallback.json does not name`);
     return account;
   };
-  const [builder, reviewer] = [pick("builder"), pick("reviewer")];
+  // A named reviewer is the owner's choice, so the builder then only prefers another provider.
+  const pinned = own.reviewer === undefined ? undefined : pick("reviewer");
+  const builder = pick("builder", best(pinned) ?? best());
+  const reviewer = pinned ?? pick("reviewer", best(builder));
   const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
-  return { builder, reviewer, accounts, settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
+  return { builder, reviewer, accounts, drivers: Object.fromEntries(drivers), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
@@ -536,7 +566,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 4,
+    version: 5,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -549,7 +579,8 @@ workflow(
       if (made.outcome === "failed") return yield* stop(`${name} failed: ${made.reason}`);
       return made.value;
     };
-    const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project)) }), ONCE);
+    // The choice of accounts is made once here and kept for the whole run.
+    const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project, await readRoom())) }), ONCE);
     yield* subject({ threadId: settings.manager });
     const { repository, base, live } = settings;
     const toPublic = (text: string) => (PRIVATE_PATH.test(text) ? "" : text);
@@ -596,7 +627,7 @@ workflow(
           if (allowed.outcome === "failed") stuck = ` It takes no other account: ${allowed.reason}.`;
           let isMoved = false;
           for (const next of allowed.value?.accounts ?? []) {
-            if (isMoved || chat.tried.includes(next.instanceId)) continue;
+            if (isMoved || chat.tried.includes(next.instanceId) || (chat.avoid !== undefined && allowed.value.drivers[next.instanceId] === chat.avoid)) continue;
             chat.tried.push(next.instanceId);
             const options = (next.options ?? []).flatMap(({ id, value }) => ["--option", `${id}=${value}`]);
             const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => t3("thread", "configure", threadId, "--provider", next.instanceId, "--model", next.model, ...options), ONCE);
@@ -616,9 +647,11 @@ workflow(
     };
     // T3 starts a second chat when the first turn of a new one dies. Real work therefore begins
     // only in a chat that already answered, so its retry and T3's own resume stay in that chat.
-    const open = function* (name: string, account: Account, from: string) {
+    const open = function* (name: string, account: Account, from: string, other?: Account) {
       const fresh = { project: settings.folder, workspace: { type: "worktree", baseRef: `origin/${from}`, startFromOrigin: true }, runtimeMode: "full-access", title: `${job.title}: ${name}` };
-      const chat: Chat = { account, tried: [account.instanceId], fresh };
+      // A builder and reviewer on different providers stay on different providers when an urgent chat moves.
+      const [own, theirs] = [account, other].map((one) => one && settings.drivers?.[one.instanceId]);
+      const chat: Chat = { account, tried: [account.instanceId], fresh, avoid: own !== theirs ? theirs : undefined };
       const ready = yield* talk(chat, `${name}-chat`, "Reply with the word ready and do nothing else. Your task comes in the next message.");
       if (ready.outcome === "failed") chat.problem = `The ${name} chat could not start: ${ready.reason}`;
       return chat;
@@ -637,7 +670,7 @@ workflow(
       yield* sleep(`files-wait-${turn}`, "5 minutes");
     }
 
-    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base);
+    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base, settings.reviewer);
     let built = yield* request(builder, "build", buildBrief(job, branch), Built);
     let hasWork = yield* must("pushed", () => hasCommits(repository, base, branch));
     if (!hasWork && built.blocked === "") {
@@ -688,7 +721,7 @@ workflow(
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
       if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
-        reviewer ??= yield* open("review", settings.reviewer, branch);
+        reviewer ??= yield* open("review", settings.reviewer, branch, settings.builder);
         const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
         let found = yield* request(reviewer, `review-${turn}`, brief, Review);
         if (!isSameCommit(found.commit, commit)) {

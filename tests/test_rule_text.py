@@ -7,10 +7,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
-# shipping flow. The live overview added about 1,400 bytes to both.
+# shipping flow. The live overview added about 1,400 bytes to both, and the free choice
+# of accounts about 330.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 57_800),
-    "manager": (("SKILL.md", "fallback.md"), 38_900),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_150),
+    "manager": (("SKILL.md", "fallback.md"), 39_200),
 }
 
 
@@ -97,9 +98,28 @@ class RuleTextTests(unittest.TestCase):
         )
         self.assertRegex(
             accounts,
-            r"`urgent`, only work.*and the rest, new work too, is held for its own"
-            r" account",
+            r"`urgent`, a running thread moves only for work.*and otherwise waits for"
+            r" its own account\.",
         )
+        self.assertNotRegex(accounts, r"new work too")
+
+    def test_new_work_takes_the_most_room_and_its_check_another_provider(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"New work goes to the regular entry with the most room left, an unknown"
+            r" reading after the known ones.*last resort only once every regular entry"
+            r" is out\.\n.*review.*another `driver`.*first reset.*never checks its own",
+        )
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        for name, text in (
+            ("placement.md", read("placement.md")),
+            ("setup.md", part("setup.md", "### Fallback accounts")),
+            ("GUIDE.md", guide.split("## Switch accounts when usage runs out\n")[1]),
+            ("shipping.md", part("shipping.md", "## Settings")),
+        ):
+            with self.subTest(name=name):
+                self.assertRegex(text, r"most room[^\n]*another provider")
+                self.assertNotRegex(text, r"new work too|new work that isn't urgent")
 
     def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
