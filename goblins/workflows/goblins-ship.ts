@@ -20,6 +20,8 @@ const DESKTOP_WIDTH = 1280;
 const RETRY = { times: 5, schedule: Schedule.exponential("10 seconds") };
 const SETTING_NAMES = ["folder", "repository", "manager", "base", "builder", "reviewer", "never", "merge", "deploy", "live"];
 const LIST_NAMES = ["approvedOn", "move", "never_move_to", "entries", "checker"];
+// T3 starts the ID of an account with one of these, here in lower case.
+const PROVIDERS = ["acpregistry", "antigravity", "claude", "claudeagent", "codex", "cursor", "fx", "grok", "kiro", "muse", "opencode", "pi"];
 const OUT_OF_USAGE = /(usage|rate|weekly|session|daily|monthly|hourly|opus|sonnet)[ _-]?limit|hit your .{0,40}limit|current quota|out of (extra )?usage/i;
 const UNPAID = /past due|billing|payment/i;
 // Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
@@ -115,6 +117,8 @@ const readSettings = async (project: string) => {
 };
 
 const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+/** One spelling per provider. T3 calls claude claudeAgent. */
+const asProvider = (name: string) => name.trim().toLowerCase().replace(/^claudeagent$/, "claude");
 /** Two providers, both known. */
 const isApart = (one?: string, other?: string) => one !== undefined && other !== undefined && one !== other;
 /** Reads the owner's approved list: the driver of each account and the drivers this project is kept off. */
@@ -162,11 +166,27 @@ const readAccounts = async (project: string, isStart = false) => {
   const { accounts: listed = [], projects } = await readJson(".goblins-ship.json");
   const own = projects[project];
   const { drivers, lastResorts, keptOff } = await readKeptOff(own.folder);
+  const never: string[] = own.never ?? [];
+  if (!Array.isArray(never) || !never.every(isText)) throw refuse(`${project} needs never as a list of names`);
+  // An account without a driver in the list has its provider at the start of its ID, or nowhere.
+  const providerOf = (id: string) => asProvider(drivers.get(id) ?? PROVIDERS.find((name) => `${id}_`.toLowerCase().startsWith(`${name}_`)) ?? "");
+  const isMeant = (name: string, id: string) => `${id}_`.startsWith(`${name}_`) || providerOf(id) === asProvider(name);
   const isNever = ({ instanceId }: Account) => {
     const driver = drivers.get(instanceId);
     const isKeptOff = keptOff.length > 0 && (driver === undefined || keptOff.includes(driver));
-    return isKeptOff || (own.never ?? []).some((name: string) => driver === name || instanceId === name || instanceId.startsWith(`${name}_`));
+    return isKeptOff || never.some((name) => isMeant(name, instanceId));
   };
+  // A name nobody can apply for certain stops the run.
+  const all: Account[] = [...listed, own.builder, own.reviewer].filter((account) => isText(account?.instanceId));
+  const unsure = all.find((account) => providerOf(account.instanceId) === "" && !isNever(account));
+  const providers = [...PROVIDERS, ...[...drivers.values()].map(asProvider)];
+  for (const name of never) {
+    if (providers.includes(asProvider(name))) {
+      if (unsure) throw refuse(`${project} must never use ${name}, but nothing says which provider ${unsure.instanceId} is on. Give its driver in ~/.goblins-fallback.json`);
+    } else if (providerOf(name) === "" && !all.some(({ instanceId }) => isMeant(name, instanceId))) {
+      throw refuse(`${project} must never use "${name}", which is neither a provider, such as claude or codex, nor one of its accounts`);
+    }
+  }
   const isRegular = ({ instanceId }: Account) => !lastResorts.includes(instanceId);
   const accounts: Account[] = listed.filter((account: Account) => !isNever(account));
   const room = isStart && drivers.size > 0 && !(own.builder && own.reviewer) ? await readRoom() : {};

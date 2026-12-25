@@ -1349,6 +1349,8 @@ for (const [name, change, reason] of [
   ["a live address that is no address", { shop: { live: { page: "shop.example" } } }, /live\.page/],
   ["a misspelt live check", { shop: { live: { pages: page } } }, /pages/],
   ["no account left", { shop: { never: ["codex", "claudeAgent"] } }, /account/],
+  ["a misspelt provider under never", { shop: { never: ["claud"] } }, /never use "claud"/],
+  ["never as a single name", { shop: { never: "codex" } }, /never as a list/],
 ]) {
   test(`settings with ${name} stop the run before anything starts`, async () => {
     const run = await play(world({ shop: change.shop }), { payload: change.payload ?? JOB });
@@ -1589,6 +1591,37 @@ test("never covers every account the list gives that driver, whatever its name",
   const run = await play(world({ settings, files, shop: { never: ["codex"] } }), { agents: { build: built, review: passed } });
   assert.deepEqual(roles(run), ["a", "a"]);
   assert.match((await play(world({ settings, files, shop: { never: ["codex"], reviewer: named("b") } }))).stopped, /reviewer[\s\S]*never use/);
+});
+
+for (const [name, never, script, account] of [
+  ["a provider that no list names", ["claude"], {}, "codex"],
+  ["a provider in capitals", ["Claude"], {}, "codex"],
+  ["a provider by the name T3 uses", ["claudeAgent"], { accounts: ["work", "codex"], files: approve(undefined, [entry("work", "claude"), entry("codex", "codex")]) }, "codex"],
+  ["a provider the list writes in capitals", ["cursor"], { accounts: ["work", "codex"], files: approve(undefined, [entry("work", "Cursor"), entry("codex", "codex")]) }, "codex"],
+  ["a provider that none of its accounts use", ["codex"], { accounts: ["claudeAgent", "cursor"] }, "claudeAgent"],
+  ["an account it does not list any more", ["codex_old"], {}, "claudeAgent_one"],
+]) {
+  test(`never works with ${name}`, async () => {
+    const settings = { ...SETTINGS, accounts: script.accounts?.map(named) ?? SETTINGS.accounts };
+    const run = await play(world({ settings, files: script.files ?? {}, shop: { never } }), { agents: { build: built, review: passed } });
+    assert.deepEqual(roles(run), [account, account]);
+  });
+}
+
+test("never stops the run when nothing says which provider an account is on", async () => {
+  const unnamed = [{ instance: "work", model: "other" }];
+  for (const [accounts, shop] of [[["work", "claudeAgent_one"], {}], [["claudeAgent_one"], { reviewer: named("work") }]]) {
+    for (const files of [{}, approve(undefined, unnamed)]) {
+      const run = await play(world({ settings: { ...SETTINGS, accounts: accounts.map(named) }, files, shop: { never: ["codex"], ...shop } }));
+      assert.match(run.stopped, /never use codex[\s\S]*provider work/);
+      assert.deepEqual(run.said, []);
+    }
+  }
+});
+
+test("never keeps a named reviewer off its provider without a list", async () => {
+  const run = await play(world({ shop: { never: ["claude"], reviewer: named("claudeAgent_one") } }));
+  assert.match(run.stopped, /reviewer claudeAgent_one[\s\S]*never use/);
 });
 
 const note = { project: "shop", run: "run1", title: JOB.title, text: "Waiting for a yes.", question: "", outcome: "" };

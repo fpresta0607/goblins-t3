@@ -35,7 +35,7 @@ A project's block also allows the flow to push that project's work branch, named
 | `accounts` | The accounts the flow may use, [chosen by usage](#which-account-works). |
 | `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
 | `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts` and used as given. An urgent run can still move it. |
-| `never` | Provider ids or drivers the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
+| `never` | Providers, such as `["codex"]`, or single accounts by ID that the project must never use, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. A run stops if nothing says which provider an account is on: give its `driver` in that file. |
 | `base` | Branch to merge into, `main` when left out. |
 | `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |
 | `deploy` | `"automatic"` when a merge publishes by itself, `"release"` when it waits for a release, or the exact deploy instructions. |
