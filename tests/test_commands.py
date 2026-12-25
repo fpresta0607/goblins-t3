@@ -221,7 +221,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
             script_text = "[IO.File]::ReadAllText('mock.ps1')"
             url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
-            if action == "update" or options:
+            if action != "install" or options:
                 invocation = " ".join(
                     (f"& ([scriptblock]::Create({script_text}))", action, *options)
                 )
@@ -263,11 +263,11 @@ try {{
                 return result
         else:
             command = [shutil.which("bash"), "-c", source, "--"]
-            if action == "update" or options:
-                command.extend((action, *options))
             if is_detached_pipe:
-                command = [shutil.which("bash")]
+                command = [shutil.which("bash"), "-s", "--"]
                 answers = source + answers
+            if action != "install" or options:
+                command.extend((action, *options))
         if not missing_python:
             paths = [str(self.base), str(Path(sys.executable).parent)]
             if windows:
@@ -401,15 +401,31 @@ try {{
 
     @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
     def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
-        for extra in ("", "\nyes\n"):
-            with self.subTest(extra=extra):
+        for action, extra in (("install", ""), ("install", "\nyes\n"), ("update", "")):
+            with self.subTest(action=action, extra=extra):
                 result = self.run_bootstrap(
-                    "install", extra, is_detached_pipe=True, success=False
+                    action, extra, is_detached_pipe=True, success=False
                 )
                 self.assertEqual(
                     result.stderr, "Run this command in an interactive terminal.\n"
                 )
                 self.assertEqual(result.stdout, "")
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
+    def test_bootstrap_preview_through_a_pipe_needs_no_terminal(self):
+        self.prepare_offline_download()
+        (self.base / "codex").touch(mode=0o755)
+        for options, skills in (((), 45), (("--with", "goblins-design"), 46)):
+            with self.subTest(options=options):
+                result = self.run_bootstrap(
+                    "preview", "\nyes\n", options=options, is_detached_pipe=True
+                )
+                self.assertEqual(result.stderr, "")
+                self.assertIn(f"({skills} skills, ", result.stdout)
+                self.assertTrue(
+                    result.stdout.endswith("Preview only. No changes made.\n")
+                )
                 self.assertEqual(list(self.home.iterdir()), [])
 
     @unittest.skipUnless(os.name == "nt", "PowerShell bootstrap parser")

@@ -14,6 +14,7 @@ With a verified private inbox, managers send every decision you need to make the
 The [one-line commands](README.md#install) download the 0.6.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
+To look first, end the command with `| bash -s -- preview`, which asks nothing and also runs without a terminal.
 The scripts check the ZIP checksum and file list before starting the installer.
 Look for `Verified the installed files.` or a message that Goblins is already up to date.
 A truncated script cannot start the installer, but an empty response can still leave the shell reporting success.
