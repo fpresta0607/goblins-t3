@@ -183,7 +183,7 @@ class OverviewRuleTests(WorkflowRunFolder):
             r"`waitingForInput` true.*`t3_pending_request`.*empty list.*permission prompt",
             r"never answer",
             r"\*\*Questions\*\*.*\*\*Permission prompts\*\*.*\*\*Running\*\*"
-            r".*\*\*Stopped\*\*.*\*\*Pull requests\*\*.*\*\*Not read\*\*",
+            r".*\*\*Stopped\*\* unfinished.*\*\*Pull requests\*\*.*\*\*Not read\*\*",
             r"never.*all clear",
         ):
             with self.subTest(rule=rule):

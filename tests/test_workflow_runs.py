@@ -18,7 +18,8 @@ LAUNCHER = "t3.cmd" if os.name == "nt" else "t3"
 STAND_IN = """import json, sys
 from pathlib import Path
 
-saved = json.loads(Path(__file__).with_name("runs.json").read_text("utf-8"))
+path = Path(__file__).with_name("runs.json")
+saved = json.loads(path.read_text("utf-8"))
 _, area, action, *rest = sys.argv
 assert area == "workflow" and rest[-1] == "--json", sys.argv
 if saved.get("broken"):
@@ -26,6 +27,10 @@ if saved.get("broken"):
 if action == "list":
     status = rest[rest.index("--status") + 1]
     print(json.dumps([run for run in saved["runs"] if run["status"] == status]))
+    saved["lists"] = saved.get("lists", 0) + 1
+    if saved["lists"] == saved.get("moves_after"):
+        saved["runs"][0]["status"] = "waiting"
+    path.write_text(json.dumps(saved), "utf-8")
 elif action == "show":
     run = next(run for run in saved["runs"] if run["runId"] == rest[0])
     print(json.dumps({"run": run, "steps": saved["steps"].get(rest[0], [])}))
@@ -214,6 +219,27 @@ class WorkflowRunTests(WorkflowRunFolder):
                     [("one", ["open question"])],
                 )
                 self.assertNotIn("Private", json.dumps(result))
+
+    def test_a_run_that_starts_waiting_during_the_read_is_reported_once(self):
+        for lists in (1, 2):
+            with self.subTest(moves_after=lists):
+                folder = self.base / f"home-{lists}"
+                self.install(
+                    folder / "bin",
+                    runs=[run("one", "running")],
+                    steps={"one": [step("approve", "ask")]},
+                    questions=[{"runId": "one", "name": "approve"}],
+                    moves_after=lists,
+                )
+                os.environ["T3CODE_HOME"] = str(folder)
+
+                result = fallback.workflow_runs()
+
+                self.assertEqual(result["open_runs"], 1)
+                self.assertEqual(
+                    [(item["run"], item["why"]) for item in result["attention"]],
+                    [("one", ["open question"])],
+                )
 
     def test_waiting_for_an_open_child_run_is_left_to_the_child(self):
         parent = run("parent", "waiting")
