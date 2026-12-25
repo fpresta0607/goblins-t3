@@ -32,10 +32,10 @@ A project's block also allows the flow to push that project's work branch, named
 
 | Setting | Meaning |
 | --- | --- |
-| `accounts` | The accounts the flow may use. At the start of a run the one with the most room builds and one of another provider reviews, chosen as in [Order](fallback.md#accounts) and kept for the run. Usage comes from the skill's `fallback.py` in `~/.agents/skills/goblins` or `~/.claude/skills/goblins`, and an account it cannot read counts as unknown. Without `~/.goblins-fallback.json` the first one does both. The chats are settled at the end on the first one with room, with its `small` model. |
+| `accounts` | The accounts the flow may use. At the start of a run the one with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts). With only one provider, a fresh thread of the same one checks. An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both. Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown. The chats are settled at the end on the first one with room, with its `small` model. |
 | `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
-| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts`, used as given. A run with no other provider for the review does not start unless `reviewer` is named. |
-| `never` | Provider ids the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
+| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts` and used as given. An urgent run can still move it. |
+| `never` | Provider ids or drivers the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
 | `base` | Branch to merge into, `main` when left out. |
 | `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |
 | `deploy` | `"automatic"` when a merge publishes by itself, `"release"` when it waits for a release, or the exact deploy instructions. |
@@ -84,7 +84,8 @@ The reviewer's notes and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
-An urgent run takes the next allowed account when one runs out.
+An urgent run takes the next allowed account when one runs out, a last resort after the others.
+A builder and reviewer that started on different providers never move to one the other has used.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 

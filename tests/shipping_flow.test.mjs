@@ -211,8 +211,8 @@ function world(script = {}) {
             assert.equal(options.env.ELECTRON_RUN_AS_NODE, "1");
             done(null, t3(args.slice(1)), "");
           } else if (program === "python3") {
-            // The skill's own reader of usage left, found only in its usual folder.
-            if (script.limits === undefined || args[1] !== "/home/.agents/skills/goblins/fallback.py") throw new Error("No such file");
+            // The skill's own reader of usage left.
+            if (script.limits === undefined) throw new Error("The read timed out");
             done(null, JSON.stringify({ limits: script.limits, moves: {} }), "");
           } else done(null, (program === "git" ? git : gh)(args), "");
         } catch (error) {
@@ -224,7 +224,7 @@ function world(script = {}) {
     "node:fs/promises": {
       mkdir: async () => undefined,
       access: async (path) => {
-        if (script.copies?.[path] === undefined) throw new Error("ENOENT");
+        if (script.copies?.[path] === undefined && !(script.readers ?? READERS).includes(path)) throw new Error("ENOENT");
       },
       readFile: async (path) => {
         if (files[path] === undefined) throw Object.assign(new Error(`ENOENT ${path}`), { code: "ENOENT" });
@@ -243,6 +243,7 @@ function world(script = {}) {
   return state;
 }
 
+const READERS = [".agents", ".claude"].map((folder) => `/home/${folder}/skills/goblins/fallback.py`);
 const page = "https://shop.example/";
 const JOB = { project: "shop", title: "Fix the cart total", brief: "The cart total is wrong.", files: ["app/cart.js"] };
 const built = { summary: "The total is right.", tests: "12 passed", blocked: "" };
@@ -1365,8 +1366,6 @@ const approve = (never_move_to, entries = APPROVED) => ({ "/home/.goblins-fallba
 const keptOff = (script = {}) => {
   const settings = structuredClone(SETTINGS);
   settings.accounts = [{ instanceId: "work", model: "other" }, ...settings.accounts.filter(({ instanceId }) => instanceId !== "codex")];
-  // Kept off codex, only one provider is left, so the owner names the reviewer.
-  settings.projects.shop.reviewer = { instanceId: "claudeAgent_two", model: "large" };
   return { settings, files: approve({ codex: ["project-shop"] }), ...script };
 };
 const usedAccounts = (run) => [...new Set(run.said.filter(({ model }) => model).map(({ model }) => model.instanceId))];
@@ -1374,15 +1373,15 @@ const usedAccounts = (run) => [...new Set(run.said.filter(({ model }) => model).
 test("a project the owner keeps off a provider never builds, reviews or goes live on it", async () => {
   const run = await play(world(keptOff({ shop: { live: { page }, deploy: "Run it." } })), { agents: { build: built, review: passed, deploy: { isDone: true, version: "", problem: "" }, live: look(bothPictures) } });
   assert.match(run.result.line, /^Merged and live/);
-  assert.deepEqual(usedAccounts(run), ["claudeAgent_one", "claudeAgent_two"]);
+  assert.deepEqual(usedAccounts(run), ["claudeAgent_one"]);
 });
 
 for (const [name, script, accounts] of [
-  ["given by its ID", { shop: { folder: "project-shop" } }, ["claudeAgent_one", "claudeAgent_two"]],
-  ["that nothing keeps off a provider", { files: approve({ codex: ["project-other"] }) }, ["work", "claudeAgent_two"]],
-  ["without an approved list", { files: {} }, ["work", "claudeAgent_two"]],
-  ["without a rule in a list that names no driver", { files: approve(undefined, [{ instance: "work", model: "other" }]) }, ["work", "claudeAgent_two"]],
-  ["on an account that is not in the list", { files: approve({ claude: ["project-shop"] }, [{ instance: "claudeAgent_one", driver: "claude", model: "large" }, { instance: "spare", driver: "codex", model: "other" }]), settings: { ...SETTINGS, accounts: [{ instanceId: "unlisted", model: "x" }, { instanceId: "spare", model: "other" }] }, shop: { reviewer: { instanceId: "spare", model: "other" } } }, ["spare"]],
+  ["given by its ID", { shop: { folder: "project-shop" } }, ["claudeAgent_one"]],
+  ["that nothing keeps off a provider", { files: approve({ codex: ["project-other"] }) }, ["work", "claudeAgent_one"]],
+  ["without an approved list", { files: {} }, ["work"]],
+  ["without a rule in a list that names no driver", { files: approve(undefined, [{ instance: "work", model: "other" }]) }, ["work"]],
+  ["on an account that is not in the list", { files: approve({ claude: ["project-shop"] }, [{ instance: "claudeAgent_one", driver: "claude", model: "large" }, { instance: "spare", driver: "codex", model: "other" }]), settings: { ...SETTINGS, accounts: [{ instanceId: "unlisted", model: "x" }, { instanceId: "spare", model: "other" }] } }, ["spare"]],
   ["with its own never as well", { shop: { never: ["claudeAgent_one"] } }, ["claudeAgent_two"]],
 ]) {
   test(`a project ${name} uses only ${accounts}`, async () => {
@@ -1443,28 +1442,62 @@ const SOON = "2030-01-01T05:00:00+00:00";
 const LATER = "2030-01-02T05:00:00+00:00";
 const roles = (run) => ["build-chat", "review-chat"].map((step) => run.said.find((call) => call.step === step).model.instanceId);
 
-for (const [name, limits, expected, more = {}] of [
-  ["all have room", { claudeAgent_one: left(40), codex: left(70), claudeAgent_two: left(90), spare: left(100) }, ["claudeAgent_two", "codex"]],
-  ["only one provider has room", { claudeAgent_one: left(0, LATER), codex: left(60), claudeAgent_two: left(0, SOON), spare: left(100) }, ["codex", "claudeAgent_two"], { review: [{ failed: LIMIT }] }],
-  ["the best one is unknown", { claudeAgent_one: left(30), codex: left(50), claudeAgent_two: { status: "unknown", reason: "The limit read failed" }, spare: left(100) }, ["codex", "claudeAgent_one"]],
-  ["only the last resort has room", { claudeAgent_one: left(0, LATER), codex: left(0, SOON), claudeAgent_two: left(0, SOON), spare: left(80) }, ["spare", "claudeAgent_two"], { review: [{ failed: LIMIT }] }],
+const UNREAD = { status: "unknown", reason: "The limit read failed" };
+const named = (instanceId) => ({ instanceId, model: "any" });
+const ALL_LEFT = { claudeAgent_one: left(40), codex: left(70), claudeAgent_two: left(90), spare: left(100) };
+const reads = (state) => state.calls.filter(({ program }) => program === "python3");
+
+for (const [name, limits, expected, isWaiting = false] of [
+  ["all have room", ALL_LEFT, ["claudeAgent_two", "codex"]],
+  ["only one provider has room", { claudeAgent_one: left(0, LATER), codex: left(60), claudeAgent_two: left(0, SOON), spare: left(100) }, ["codex", "claudeAgent_two"], true],
+  ["the best one is unknown", { claudeAgent_one: left(30), codex: left(50), claudeAgent_two: UNREAD, spare: left(100) }, ["codex", "claudeAgent_one"]],
+  ["only the last resort has room", { claudeAgent_one: left(0, LATER), codex: left(0, SOON), claudeAgent_two: left(0, SOON), spare: left(80) }, ["spare", "claudeAgent_two"], true],
+  ["the last resort cannot be read and the rest is out", { claudeAgent_one: left(0, LATER), codex: left(0, LATER), claudeAgent_two: left(0, SOON), spare: UNREAD }, ["claudeAgent_two", "codex"], true],
+  ["one regular account cannot be read and the rest is out", { claudeAgent_one: left(0, LATER), codex: UNREAD, claudeAgent_two: left(0, SOON), spare: left(80) }, ["codex", "claudeAgent_two"], true],
+  ["a used-up account still shows some left", { claudeAgent_one: { ...left(0, LATER), left_percent: 80 }, codex: left(60), claudeAgent_two: left(0, SOON), spare: left(100) }, ["codex", "claudeAgent_two"], true],
   ["nothing can be read", undefined, ["claudeAgent_one", "codex"]],
 ]) {
   test(`when ${name}, the run builds on ${expected[0]} and has ${expected[1]} check it`, async () => {
-    const run = await play(free(limits), { agents: { build: built, "review-chat": [...(more.review ?? []), "ready"], review: passed } });
+    const run = await play(free(limits), { agents: { build: built, "review-chat": [...(isWaiting ? [{ failed: LIMIT }] : []), "ready"], review: passed } });
     assert.match(run.result.line, /^Merged and live/);
     assert.deepEqual(roles(run), expected);
-    assert.equal(run.slept.some(([step]) => step.startsWith("review-chat-usage")), more.review !== undefined);
+    assert.equal(run.slept.some(([step]) => step.startsWith("review-chat-usage")), isWaiting);
   });
 }
 
-test("named accounts are never replaced, and a free role goes to another provider", async () => {
+const entry = (instance, driver, more = {}) => ({ instance, model: "any", driver, ...more });
+for (const [name, accounts, entries, limits, expected] of [
+  ["one account", ["a"], [entry("a", "claude")], { a: left(50) }, ["a", "a"]],
+  ["two accounts of one provider", ["a", "b"], [entry("a", "claude"), entry("b", "claude")], { a: left(20), b: left(50) }, ["b", "b"]],
+  ["another provider only as a last resort", ["a", "b"], [entry("a", "claude"), entry("b", "codex", { last_resort: true })], { a: left(20), b: left(100) }, ["a", "a"]],
+  ["nothing but last resorts", ["a", "b"], [entry("c", "claude"), entry("a", "claude", { last_resort: true }), entry("b", "codex", { last_resort: true })], { a: UNREAD, b: UNREAD, c: left(50) }, ["a", "b"]],
+  ["an account the list does not name", ["x", "a", "b"], [entry("a", "claude"), entry("b", "codex")], undefined, ["a", "b"]],
+  ["an account the list names without a driver", ["x", "a", "b"], [entry("x", undefined), entry("a", "claude"), entry("b", "codex")], undefined, ["a", "b"]],
+  ["no account the list names", ["x", "y"], [entry("a", "claude")], { a: left(50) }, ["x", "x"]],
+]) {
+  test(`a project with ${name} builds on ${expected[0]} and has ${expected[1]} check it in a new chat`, async () => {
+    const settings = { ...SETTINGS, accounts: accounts.map(named) };
+    const run = await play(world({ settings, limits, files: approve(undefined, entries) }), { agents: { build: built, review: passed } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(roles(run), expected);
+    assert.notEqual(run.said.find(({ step }) => step === "build").thread.threadId, run.said.find(({ step }) => step === "review-1").thread.threadId);
+  });
+}
+
+test("the ending settles its chats when only one provider is left", async () => {
+  const settings = { ...SETTINGS, accounts: [named("a"), named("b")] };
+  const state = world({ settings, files: approve(undefined, [entry("a", "claude"), entry("b", "claude")]), shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } });
+  const run = await playEnding(state, { ...cancelled, agents: { "settle-chat": settles(state) } });
+  assert.deepEqual(usedAccounts(run), ["a"]);
+});
+
+test("named accounts start as given, and a free role goes to another provider", async () => {
   const limits = { claudeAgent_one: left(20), codex: left(30), claudeAgent_two: left(90), spare: left(100) };
   for (const [shop, expected] of [
-    [{ builder: { instanceId: "codex", model: "other" }, reviewer: { instanceId: "claudeAgent_one", model: "large" } }, ["codex", "claudeAgent_one"]],
-    [{ builder: { instanceId: "claudeAgent_one", model: "large" }, reviewer: { instanceId: "claudeAgent_two", model: "large" } }, ["claudeAgent_one", "claudeAgent_two"]],
-    [{ builder: { instanceId: "codex", model: "other" } }, ["codex", "claudeAgent_two"]],
-    [{ reviewer: { instanceId: "claudeAgent_two", model: "large" } }, ["codex", "claudeAgent_two"]],
+    [{ builder: named("codex"), reviewer: named("claudeAgent_one") }, ["codex", "claudeAgent_one"]],
+    [{ builder: named("claudeAgent_one"), reviewer: named("claudeAgent_two") }, ["claudeAgent_one", "claudeAgent_two"]],
+    [{ builder: named("codex") }, ["codex", "claudeAgent_two"]],
+    [{ reviewer: named("claudeAgent_two") }, ["codex", "claudeAgent_two"]],
   ]) {
     const run = await play(free(limits, { shop }), { agents: { build: built, review: passed } });
     assert.match(run.result.line, /^Merged and live/);
@@ -1472,17 +1505,90 @@ test("named accounts are never replaced, and a free role goes to another provide
   }
 });
 
-test("a run with no other provider to check the work does not start", async () => {
-  const run = await play(world(keptOff({ without: ["reviewer"] })));
-  assert.match(run.stopped, /another provider[\s\S]*reviewer/);
-  assert.deepEqual(run.said, []);
+for (const [name, codex, expected] of [
+  ["is out", left(0, SOON), "claudeAgent_one"],
+  ["cannot be read", UNREAD, "codex"],
+]) {
+  test(`with a named reviewer and another provider that ${name}, the builder is ${expected}`, async () => {
+    const state = free({ claudeAgent_one: left(50), codex, claudeAgent_two: left(20), spare: left(100) }, { shop: { reviewer: named("claudeAgent_two") } });
+    const run = await play(state, { agents: { build: built, review: passed } });
+    assert.deepEqual(roles(run), [expected, "claudeAgent_two"]);
+  });
+}
+
+const urgent = { ...JOB, urgent: true };
+const three = (names) => world({
+  settings: { ...SETTINGS, accounts: names.map(named) },
+  files: approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("a2", "claude"), entry("b2", "codex")]),
 });
 
 test("an urgent check never moves to the builder's provider", async () => {
-  const state = free({ claudeAgent_one: left(40), codex: left(70), claudeAgent_two: left(90), spare: left(100) });
-  const run = await play(state, { payload: { ...JOB, urgent: true }, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
+  const state = free(ALL_LEFT);
+  const run = await play(state, { payload: urgent, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
   assert.match(run.result.line, /^Merged and live/);
   assert.deepEqual(moves(state), ["spare"]);
+});
+
+test("an urgent builder and reviewer never move to the same provider", async () => {
+  const state = three(["a", "b", "c"]);
+  const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c"]);
+  assert.ok(run.slept.some(([step]) => step.startsWith("review-1-usage")));
+});
+
+test("an urgent builder never moves to a provider the reviewer has left", async () => {
+  const state = three(["a", "b", "c", "b2", "a2"]);
+  const run = await play(state, { payload: urgent, heads: [FIRST, SECOND], agents: { build: built, review: [{ failed: LIMIT }, { ...passed, blocking: [blocker("tax is lost")] }, passed], fix: [{ failed: LIMIT }, { summary: "fixed", rejected: [] }] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c", "a2"]);
+});
+
+test("an urgent move never takes an account whose provider the list does not name", async () => {
+  const state = three(["a", "b", "x"]);
+  const run = await play(state, { payload: urgent, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), []);
+});
+
+test("an urgent run tries regular accounts before a last resort saved first", async () => {
+  const settings = { ...SETTINGS, accounts: ["spare", "a", "b"].map(named) };
+  const state = world({ settings, files: approve(undefined, [entry("a", "claude"), entry("b", "claude"), entry("spare", "claude", { last_resort: true })]) });
+  const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, { failed: LIMIT }, built], review: passed } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["b", "spare"]);
+});
+
+test("a named account can still move in an urgent run", async () => {
+  const state = free(ALL_LEFT, { shop: { builder: named("codex"), reviewer: named("claudeAgent_one") } });
+  const run = await play(state, { payload: urgent, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["claudeAgent_two"]);
+});
+
+for (const [name, script, readers] of [
+  ["from the first reader there is", {}, READERS.slice(0, 1)],
+  ["from the second folder when the first has none", { readers: READERS.slice(1) }, READERS.slice(1)],
+  ["not again after a failed reading", { limits: undefined }, READERS.slice(0, 1)],
+  ["never without a reader", { readers: [] }, []],
+  ["never with both roles named", { shop: { builder: named("codex"), reviewer: named("claudeAgent_one") } }, []],
+  ["never without an approved list", { files: {} }, []],
+]) {
+  test(`usage is read at the start only, ${name}`, async () => {
+    const state = free(ALL_LEFT, script);
+    const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: passed } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(reads(state).map(({ args }) => args[1]), readers);
+    assert.ok(reads(state).every(({ options }) => options.timeout <= 60_000));
+  });
+}
+
+test("never covers every account the list gives that driver, whatever its name", async () => {
+  const settings = { ...SETTINGS, accounts: [named("b"), named("a")] };
+  const files = approve(undefined, [entry("a", "claude"), entry("b", "codex")]);
+  const run = await play(world({ settings, files, shop: { never: ["codex"] } }), { agents: { build: built, review: passed } });
+  assert.deepEqual(roles(run), ["a", "a"]);
+  assert.match((await play(world({ settings, files, shop: { never: ["codex"], reviewer: named("b") } }))).stopped, /reviewer[\s\S]*never use/);
 });
 
 const note = { project: "shop", run: "run1", title: JOB.title, text: "Waiting for a yes.", question: "", outcome: "" };
@@ -1915,7 +2021,7 @@ test("a project T3 does not know refuses the start when the list keeps projects 
 for (const folder of ["project-unknown", "apps/shop"]) {
   test(`the folder "${folder}" refuses the start when the list keeps projects off a provider`, async () => {
     assert.match(String(await begin(world({ files: approve({ codex: ["project-shop"] }), shop: { folder } }))), /T3 project/);
-    assert.deepEqual(await begin(world({ files: approve(undefined, FREE), shop: { folder } })), JOB);
+    assert.deepEqual(await begin(world({ files: approve(undefined), shop: { folder } })), JOB);
   });
 }
 

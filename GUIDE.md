@@ -1352,7 +1352,8 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   Nothing is held, paused or moved because of a predicted run-out time.
   Below 5% left, by a real reading, no database change and no release starts, though a merge may.
   Running threads move when the account is empty, or only for urgent work if you choose that in setup.
-  New work starts on the account with the most room left, and its review on another provider, which waits for a reset rather than let the same provider check its own work.
+  New work starts on the account with the most room left, and its review on another provider if the project has one, waiting for the reset there if needed.
+  With only one provider, a fresh thread of the same one checks.
   In the shipping flow only runs started as urgent move, and others wait for the reset.
   A project you keep off a provider never starts or moves there, not even to deliver a stop, and Goblins tells you at once if a stop has to wait.
   With no usable account left, work waits and continues once a reading shows more than 10% left again.

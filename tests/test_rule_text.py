@@ -10,8 +10,8 @@ RULES = ROOT / "goblins"
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
 # accounts about 330 and the last-call rule for a question card about 120.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_250),
-    "manager": (("SKILL.md", "fallback.md"), 39_300),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_230),
+    "manager": (("SKILL.md", "fallback.md"), 39_250),
 }
 
 
@@ -108,7 +108,8 @@ class RuleTextTests(unittest.TestCase):
             part("fallback.md", "### Accounts"),
             r"New work goes to the regular entry with the most room left, an unknown"
             r" reading after the known ones.*last resort only once every regular entry"
-            r" is out\.\n.*review.*another `driver`.*first reset.*never checks its own",
+            r" is out\.\n.*review.*another `driver`, waiting for the first reset there if"
+            r" needed, and with only one a fresh thread of the same one checks\.",
         )
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         for name, text in (
@@ -118,7 +119,12 @@ class RuleTextTests(unittest.TestCase):
             ("shipping.md", part("shipping.md", "## Settings")),
         ):
             with self.subTest(name=name):
-                self.assertRegex(text, r"most room[^\n]*another provider")
+                self.assertRegex(
+                    text,
+                    r"most room[^\n]*another provider[^\n]*if the project has one, waiting"
+                    r" for the reset there if needed[^\n]*\s+With only one provider, a fresh"
+                    r" thread of the same one checks\.",
+                )
                 self.assertNotRegex(text, r"new work too|new work that isn't urgent")
 
     def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):

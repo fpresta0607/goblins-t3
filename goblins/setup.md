@@ -335,7 +335,8 @@ Ask once per owner for the ordered accounts that can stand in for each other, on
 On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
 Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
 Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where a running thread moves only for work marked urgent, a client launch or a broken live site and otherwise waits for its own account's reset.
-Either way new work starts on the account with the most room, and its review on another provider.
+Either way new work starts on the account with the most room, and its review on another provider if the project has one, waiting for the reset there if needed.
+With only one provider, a fresh thread of the same one checks.
 Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches, holds and the shipping flow.
 Without a list, a stopped thread stays on hold.
 
