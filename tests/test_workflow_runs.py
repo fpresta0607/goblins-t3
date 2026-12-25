@@ -15,11 +15,22 @@ sys.path.insert(0, str(ROOT))
 from goblins import fallback
 
 LAUNCHER = "t3.cmd" if os.name == "nt" else "t3"
-STAND_IN = """import json, sys
+STAND_IN = """import json, sys, time
 from pathlib import Path
 
 path = Path(__file__).with_name("runs.json")
 saved = json.loads(path.read_text("utf-8"))
+
+
+def stay(when):
+    # At most half a minute, or until the test removes its folder.
+    for _ in range(300 * (saved.get("stays") == when)):
+        if not path.exists():
+            break
+        time.sleep(0.1)
+
+
+stay("before its answer")
 _, area, action, *rest = sys.argv
 assert area == "workflow" and rest[-1] == "--json", sys.argv
 if saved.get("broken"):
@@ -38,6 +49,8 @@ elif action == "questions":
     print(json.dumps(saved["questions"]))
 else:
     sys.exit("changed something")
+sys.stdout.flush()
+stay("after its answer")
 """
 
 
@@ -265,6 +278,22 @@ class WorkflowRunTests(WorkflowRunFolder):
             shown.stderr,
             r"\AWorkflow check stopped: T3 could not read its workflow runs\n\Z",
         )
+
+    def test_an_answer_counts_although_t3s_command_does_not_exit(self):
+        with mock.patch.object(fallback, "TIMEOUT", 10):
+            result = self.attention(
+                runs=[run("one", "paused")], stays="after its answer"
+            )
+
+        self.assertEqual(result["attention"][0]["why"], ["paused"])
+
+    def test_a_command_that_never_answers_is_stopped(self):
+        with (
+            mock.patch.object(fallback, "TIMEOUT", 1),
+            mock.patch.object(fallback, "EXIT_WAIT", 1),
+            self.assertRaisesRegex(fallback.FallbackError, "T3 could not read"),
+        ):
+            self.attention(stays="before its answer")
 
     def test_an_odd_run_id_is_named_but_never_passed_on_and_hides_no_other_run(self):
         odd = ("one & calc", "--help", "a" * 200, 7, None)

@@ -852,19 +852,23 @@ def resume(record: str) -> dict:
         return {"changed": is_paused, "pause": None}
 
 
+def _start(command):
+    return subprocess.Popen(
+        command,
+        cwd=tempfile.gettempdir(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    )
+
+
 def _output(command):
     """What a program prints, or None if it is missing, fails or hangs."""
     try:
-        with subprocess.Popen(
-            command,
-            cwd=tempfile.gettempdir(),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
-        ) as process:
+        with _start(command) as process:
             try:
                 output, _ = process.communicate(timeout=TIMEOUT)
             except subprocess.TimeoutExpired:
@@ -899,11 +903,25 @@ def t3_command() -> str:
     )
 
 
+def _let_end(process):
+    try:
+        process.wait(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _stop(process)
+
+
 def _workflow(command, *arguments):
-    output = _output([command, "workflow", *arguments, "--json"])
-    if output is None:
+    """Read T3's one line of JSON. Its command can take a minute more to exit."""
+    line = ""
+    with suppress(OSError):
+        process = _start([command, "workflow", *arguments, "--json"])
+        threading.Thread(target=_let_end, args=(process,), daemon=True).start()
+        process.stdin.close()
+        with process.stdout:
+            line = process.stdout.readline()
+    if not line.endswith("\n"):
         raise FallbackError("T3 could not read its workflow runs")
-    return json.loads(output)
+    return json.loads(line)
 
 
 def _look_at_run(command, run, asked, children):
@@ -947,7 +965,9 @@ def workflow_runs() -> dict:
         for status in ("running", "waiting", "paused"):
             listed = _workflow(command, "list", "--status", status, "--limit", "500")
             if len(listed) == 500:
-                raise FallbackError("T3 has more open workflow runs than one read shows")
+                raise FallbackError(
+                    "T3 has more open workflow runs than one read shows"
+                )
             found |= {run["runId"]: run for run in listed}
         runs = list(found.values())
         asked = {question["runId"] for question in _workflow(command, "questions")}
