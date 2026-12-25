@@ -1596,6 +1596,7 @@ test("never covers every account the list gives that driver, whatever its name",
 for (const [name, never, script, account] of [
   ["a provider that no list names", ["claude"], {}, "codex"],
   ["a provider in capitals", ["Claude"], {}, "codex"],
+  ["an account in capitals", ["CLAUDEAGENT_ONE "], {}, "codex"],
   ["a provider by the name T3 uses", ["claudeAgent"], { accounts: ["work", "codex"], files: approve(undefined, [entry("work", "claude"), entry("codex", "codex")]) }, "codex"],
   ["a provider the list writes in capitals", ["cursor"], { accounts: ["work", "codex"], files: approve(undefined, [entry("work", "Cursor"), entry("codex", "codex")]) }, "codex"],
   ["a provider that none of its accounts use", ["codex"], { accounts: ["claudeAgent", "cursor"] }, "claudeAgent"],
