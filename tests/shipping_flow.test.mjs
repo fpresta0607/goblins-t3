@@ -2004,6 +2004,9 @@ for (const [name, list, reason] of [
   ["a rule in capitals and an account without a driver", JSON.stringify({ entries: [{ instance: "work", driver: "codex" }, { instance: "spare" }], never_move_to: { Codex: ["project-shop"] } }), /driver/],
   ["an account listed twice", JSON.stringify({ entries: [{ instance: "work", driver: "codex" }, { instance: "work", driver: "claude" }], never_move_to: { codex: ["project-shop"] } }), /once/],
   ["a driver in T3's own spelling", JSON.stringify({ entries: [{ instance: "one", driver: "claudeAgent" }], never_move_to: {} }), /claude/],
+  ["a driver in T3's own spelling and no rule", JSON.stringify({ entries: [{ instance: "one", driver: "claudeAgent" }] }), /claude/],
+  ["a driver in capitals and no rule", JSON.stringify({ entries: [{ instance: "work", driver: "Codex" }] }), /codex/],
+  ["an account listed twice and no rule", JSON.stringify({ entries: [{ instance: "work" }, { instance: "work" }] }), /once/],
 ]) {
   test(`an approved list with ${name} refuses the start`, async () => {
     const state = world({ files: { "/home/.goblins-fallback.json": list } });

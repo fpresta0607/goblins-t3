@@ -372,7 +372,7 @@ After every save, match each instance and model, including the checker's, to `or
 If T3 does not list one, ask the owner and do not rely on the list.
 Then run the [limits check](fallback.md#look-at-live-threads) and have the owner compare it with T3's **Usage > Limits** before relying on the list.
 `unknown` is not success: recheck a Claude or Codex entry, and say which limits stay unreadable.
-An unreadable last resort never starts, so offer to make it a regular entry or choose another.
+An unreadable last resort never starts, except in a shipping run of a project with no other account, so offer to make it a regular entry or choose another.
 
 With a list, `fallback.py` also keeps `~/.goblins-waits.json`, the record of [work that waits only for usage](fallback.md#waiting-only-for-usage), so never edit it by hand.
 Offer an existing checker the current [monitor prompt](schedules.md#monitor-prompt), which tells waiting managers first.

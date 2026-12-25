@@ -8,10 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
-# accounts about 330 and the last-call rule for a question card about 120.
+# accounts about 370 and the last-call rule for a question card about 120.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_230),
-    "manager": (("SKILL.md", "fallback.md"), 39_250),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_270),
+    "manager": (("SKILL.md", "fallback.md"), 39_300),
 }
 
 

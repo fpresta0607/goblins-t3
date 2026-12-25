@@ -82,7 +82,7 @@ Use these words before messaging, moving or holding a thread.
 - **Idle threads.** Never switch one early.
   Before messaging or returning work to a thread, check its account and, if out, switch and send together if the work may move, otherwise hold it.
   Leave the last resort likewise once a regular entry has room.
-- **Off limits.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer.
+- **Off limits.** Never use an account outside the list, bought credits or a pay-per-use provider, or replace a pinned provider or reviewer, except in an urgent shipping run.
 
 ### Waiting only for usage
 

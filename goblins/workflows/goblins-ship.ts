@@ -131,14 +131,14 @@ const readKeptOff = async (folder: string) => {
   const { entries, never_move_to: rules } = list;
   if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
   if (!entries.every((entry) => isText(entry?.instance))) throw wrong("needs instance as text in every entry");
+  if (new Set(entries.map(({ instance }) => instance)).size !== entries.length) throw wrong("must list every account once");
   const drivers = new Map<string, string>(entries.filter(({ driver }) => isText(driver)).map(({ instance, driver }) => [instance, driver]));
+  const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
+  if (![...drivers.values()].every(isExact)) throw wrong("needs every driver written exactly, such as claude or codex");
   const lastResorts: string[] = entries.filter((entry) => entry.last_resort === true).map(({ instance }) => instance);
   if (rules === undefined) return { drivers, lastResorts, keptOff: [] };
   if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
-  const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
-  if (drivers.size !== entries.length || ![...drivers.values()].every(isExact)) {
-    throw wrong("must list every account once, with its driver written exactly, such as claude or codex");
-  }
+  if (drivers.size !== entries.length) throw wrong("needs the driver of every account to apply never_move_to");
   for (const [driver, projects] of Object.entries(rules)) {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
     if (![...drivers.values()].includes(driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);

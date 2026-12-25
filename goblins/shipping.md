@@ -32,7 +32,7 @@ A project's block also allows the flow to push that project's work branch, named
 
 | Setting | Meaning |
 | --- | --- |
-| `accounts` | The accounts the flow may use. At the start of a run the one with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts). With only one provider, a fresh thread of the same one checks. An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both. Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown. The chats are settled at the end on the first one with room, with its `small` model. |
+| `accounts` | The accounts the flow may use, [chosen by usage](#which-account-works). |
 | `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
 | `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts` and used as given. An urgent run can still move it. |
 | `never` | Provider ids or drivers the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
@@ -51,6 +51,15 @@ A version alone proves a change only if the address showed a different version b
 When both fields are present, they must agree with the merge and any version the deploy reported.
 Keep the answer within 20,000 characters.
 Without `live`, a run ends as "Merged, not proven live".
+
+### Which account works
+
+At the start of a run the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
+With only one provider, a fresh thread of the same one checks.
+Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
+A last resort it cannot read is chosen only if the project has no other account.
+An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
+The chats are settled at the end on the first account with room, with its `small` model.
 
 ## Install, update or remove
 
