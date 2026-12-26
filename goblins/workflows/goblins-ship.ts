@@ -169,8 +169,8 @@ const readRoom = async (): Promise<Record<string, Reading>> => {
   }
   return {};
 };
-/** Every account this project may use now. Nothing else picks one. Usage is read only for a free role at the start of a run. */
-const readAccounts = async (project: string, isStart = false) => {
+/** Every account this project may use now. Nothing else picks one. Usage is read only to choose one: at the start of a run, and for the review once somebody built. */
+const readAccounts = async (project: string, isChoice = false, builtOn?: string[]) => {
   const { accounts: listed = [], projects } = await readJson(".goblins-ship.json");
   const own = projects[project];
   const { drivers, lastResorts, keptOff } = await readKeptOff(own.folder);
@@ -196,7 +196,7 @@ const readAccounts = async (project: string, isStart = false) => {
   }
   const isRegular = ({ instanceId }: Account) => !lastResorts.includes(instanceId);
   const accounts: Account[] = listed.filter((account: Account) => !isNever(account));
-  const room = isStart && drivers.size > 0 && !(own.builder && own.reviewer) ? await readRoom() : {};
+  const room = isChoice && drivers.size > 0 && !(own.reviewer && (own.builder || builtOn)) ? await readRoom() : {};
   const status = ({ instanceId }: Account) => room[instanceId]?.status ?? "unknown";
   const isOut = (account: Account) => status(account) === "out";
 
@@ -222,11 +222,13 @@ const readAccounts = async (project: string, isStart = false) => {
     if (isNever(account)) throw refuse(`the ${role} ${account.instanceId} is on a provider ${project} must never use, or on one ~/.goblins-fallback.json does not name`);
     return account;
   };
-  const isOther = (one: Account) => (account: Account) => isApart(providerOf(one.instanceId) || undefined, drivers.get(account.instanceId));
-  // The review waits for another provider. A builder does not, because a named reviewer is the owner's choice.
+  const isOther = (providers: string[]) => (account: Account) => providers.every((theirs) => isApart(theirs || undefined, drivers.get(account.instanceId)));
   const named = own.reviewer && pick("reviewer");
-  const builder = pick("builder", (named && free.filter(isOther(named)).find((account) => !isOut(account))) ?? free[0]);
-  const reviewer = named ?? pick("reviewer", free.find(isOther(builder)) ?? free[0]);
+  const builder = pick("builder", (named && free.filter(isOther([providerOf(named.instanceId)])).find((account) => !isOut(account))) ?? free[0]);
+  // Another provider with room, then any with room. Only when none has any does the review wait for another provider.
+  const withRoom = free.filter((account) => status(account) === "available");
+  const isFresh = isOther(builtOn ?? [providerOf(builder.instanceId)]);
+  const reviewer = named ?? pick("reviewer", withRoom.find(isFresh) ?? withRoom[0] ?? free.find(isFresh) ?? free[0]);
   const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
   // A move tries the regular accounts first.
   const ordered = [...accounts.filter(isRegular), ...accounts.filter((account) => !isRegular(account))];
@@ -648,7 +650,7 @@ workflow(
       if (made.outcome === "failed") return yield* stop(`${name} failed: ${made.reason}`);
       return made.value;
     };
-    // The choice of accounts is made once here and kept for the whole run.
+    // The builder's account is chosen here. The reviewer's is chosen again when the review opens, and until then the builder stays off its provider.
     const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project, true)) }), ONCE);
     yield* subject({ threadId: settings.manager });
     const { repository, base, live } = settings;
@@ -672,6 +674,16 @@ workflow(
       return yield* within(pool, { limit: 1 }, body);
     };
 
+    /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. */
+    const recheck = function* (chat: Chat, name: string) {
+      const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread));
+      if (permission.outcome === "done" && permission.value.account.instanceId !== chat.account.instanceId) {
+        chat.account = permission.value.account;
+        chat.tried.push(chat.account.instanceId);
+        chat.worked.own.push(permission.value.driver);
+      }
+      return permission;
+    };
     /** One request in a chat. It outlasts a spent account and never starts the work a second time. */
     const talk = function* (chat: Chat, name: string, brief: string, returns?: object) {
       if (chat.problem !== undefined) return { outcome: "failed", reason: chat.problem };
@@ -680,14 +692,8 @@ workflow(
       let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
-        // The owner can keep the project off a provider while the run works or waits, or move the chat.
-        const permission = yield* code(`${now}-account`, () => checkAccount(job.project, chat.account, chat.thread));
+        const permission = yield* recheck(chat, now);
         if (permission.outcome === "failed") return permission;
-        if (permission.value.account.instanceId !== chat.account.instanceId) {
-          chat.account = permission.value.account;
-          chat.tried.push(chat.account.instanceId);
-          chat.worked.own.push(permission.value.driver);
-        }
         const reply = yield* agent.try(now, {
           ...(chat.thread === undefined ? { ...chat.fresh, model: chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
@@ -750,9 +756,9 @@ workflow(
     }
 
     // Roles that start on different providers stay apart: neither moves to one the other has worked on in this run.
+    const stayApart = (own: string[], other: string[]): Worked => ({ own, other: own.every((ours) => other.every((theirs) => isApart(ours, theirs))) ? other : undefined });
     const [builds, reviews] = [settings.builder, settings.reviewer].map(({ instanceId }) => [settings.drivers[instanceId]]);
-    const mustStayApart = isApart(builds[0], reviews[0]);
-    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base, { own: builds, other: mustStayApart ? reviews : undefined });
+    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base, stayApart(builds, reviews));
     let built = yield* request(builder, "build", buildBrief(job, branch), Built);
     let hasWork = yield* must("pushed", () => hasCommits(repository, base, branch));
     if (!hasWork && built.blocked === "") {
@@ -805,7 +811,13 @@ workflow(
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
       if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
-        reviewer ??= yield* open("review", settings.reviewer, branch, { own: reviews, other: mustStayApart ? builds : undefined });
+        if (reviewer === undefined) {
+          yield* recheck(builder, "built");
+          const now: Settings = yield* must("reviewer", () => readAccounts(job.project, true, builds));
+          const checks = [now.drivers[now.reviewer.instanceId]];
+          builder.worked = stayApart(builds, checks);
+          reviewer = yield* open("review", now.reviewer, branch, stayApart(checks, builds));
+        }
         const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
         let found = yield* request(reviewer, `review-${turn}`, brief, Review);
         if (!isSameCommit(found.commit, commit)) {
@@ -929,7 +941,7 @@ workflow(
     let version = "";
     if (settings.deploy !== "automatic") {
       if (!isMergedByRun) return finish("Merged, not proven live", "It was merged elsewhere, so the deploy instructions were not carried out.");
-      const chat: Chat = yield* open("deploy", settings.builder, base);
+      const chat: Chat = yield* open("deploy", builder.account, base);
       const reply = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
       if (reply.outcome === "failed") return finish("Merged, not proven live", `The deploy did not finish: ${reply.reason}`);
       if (!reply.value.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${reply.value.problem}`);
@@ -962,7 +974,7 @@ workflow(
       }
       yield* code(`pictures-folder-${count}`, () => mkdir(folder, { recursive: true }));
       const [phone, desktop] = ["phone", "desktop"].map((width) => join(folder, `look-${count}-${width}.png`));
-      visitor ??= yield* open("live", settings.reviewer, base);
+      visitor ??= yield* open("live", reviewer!.account, base);
       const look = yield* talk(visitor, `live-${count}`, lookBrief(live.page!, job, phone, desktop), Look);
       if (look.outcome === "failed") {
         problem = look.reason;

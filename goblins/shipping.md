@@ -55,9 +55,11 @@ Without `live`, a run ends as "Merged, not proven live".
 ### Which account works
 
 A named `builder` or `reviewer` is used as given.
-Otherwise, at the start of a run, the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
-With only one provider, a fresh thread of the same one checks.
-Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
+Otherwise the account with the most room at the start of a run builds, chosen as in [Order](fallback.md#accounts).
+The reviewer's account is chosen when the review opens, with the usage of that moment, because a build can take hours.
+An account with room of a provider the builder has not worked on comes first, then the one with the most room, also of the same provider.
+Only when none has room does the review go to another provider and wait for the reset there if needed.
+Usage is read once for each choice, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
 Before each message to one of its chats, the run reads the rules and the chat's account again and stops if the project may not use that account or they cannot be read.
@@ -99,7 +101,7 @@ The reviewer's notes and the test results come to you only.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
 An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
-A builder and reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
+A builder and a reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 

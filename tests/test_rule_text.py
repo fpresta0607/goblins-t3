@@ -116,7 +116,6 @@ class RuleTextTests(unittest.TestCase):
             ("placement.md", read("placement.md")),
             ("setup.md", part("setup.md", "### Fallback accounts")),
             ("GUIDE.md", guide.split("## Switch accounts when usage runs out\n")[1]),
-            ("shipping.md", part("shipping.md", "## Settings")),
         ):
             with self.subTest(name=name):
                 self.assertRegex(
@@ -126,6 +125,14 @@ class RuleTextTests(unittest.TestCase):
                     r" thread of the same one checks\.",
                 )
                 self.assertNotRegex(text, r"new work too|new work that isn't urgent")
+
+    def test_the_shipping_flow_prefers_another_provider_but_never_waits_beside_room(self):
+        self.assertRegex(
+            part("shipping.md", "### Which account works"),
+            r"chosen when the review opens[^\n]*usage of that moment[^\n]*\n[^\n]*with"
+            r" room of a provider the builder has not worked on comes first[^\n]*also of"
+            r" the same provider\.\nOnly when none has room[^\n]*wait for the reset",
+        )
 
     def test_what_only_the_shipping_flow_may_do_is_in_one_place(self):
         choice = part("shipping.md", "### Which account works")
