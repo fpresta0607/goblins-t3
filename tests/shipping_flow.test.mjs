@@ -251,7 +251,7 @@ const passed = { commit: "", blocking: [], later: [] };
 const blocker = (problem, file = "app/cart.js", failingCase = "two items show one price") => ({ file, problem, failingCase });
 
 /** Plays one workflow of the file in that world until it ends or waits for an unscripted answer. */
-async function play(state, { workflow: name = "goblins-ship", payload = JOB, agents = {}, answers = {}, checks = ["passing"], heads = [FIRST], runId = "run1", standing = [], steps = {}, maxSleeps = 400 } = {}) {
+async function play(state, { workflow: name = "goblins-ship", payload = JOB, agents = {}, answers = {}, checks = ["passing"], heads = [FIRST], runId = "run1", standing = [], steps = {}, maxSleeps = 400, asleep = () => undefined } = {}) {
   const names = [];
   const slept = [];
   const started = [];
@@ -293,6 +293,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         once(step);
         slept.push([step, length]);
         if (slept.length > maxSleeps) throw { [STOP]: "slept too often" };
+        asleep(step);
       }),
     ask: (step, question) =>
       effect(async () => {
@@ -1420,12 +1421,57 @@ test("an urgent run never moves to a provider the owner keeps the project off", 
 test("an urgent run waits and says why when the approved list breaks on the way", async () => {
   const state = world(keptOff());
   const spent = { get failed() { state.files["/home/.goblins-fallback.json"] = "{"; return LIMIT; } };
-  const run = await play(state, { payload: { ...JOB, urgent: true }, agents: { build: [spent, built], review: passed } });
+  const repair = () => Object.assign(state.files, keptOff().files);
+  const run = await play(state, { payload: { ...JOB, urgent: true }, agents: { build: [spent, built], review: passed }, asleep: repair });
   assert.match(run.result.line, /^Merged and live/);
   assert.deepEqual(moves(state), []);
   assert.ok(run.slept.some(([step]) => step.startsWith("build-usage")));
   assert.match(told(run)[0].text, /no other account[\s\S]*goblins-fallback\.json/);
 });
+
+const LIST = "/home/.goblins-fallback.json";
+const withShop = (change) => {
+  const { settings } = keptOff();
+  change(settings);
+  return { "/home/.goblins-ship.json": JSON.stringify(settings) };
+};
+for (const [name, files, reason] of [
+  ["the approved list keeps the project off its provider", approve({ claude: ["project-shop"] }), /claudeAgent_one/],
+  ["the project's own never names its provider", withShop(({ projects }) => { projects.shop.never = ["claude"]; }), /claudeAgent_one/],
+  ["nobody approves its account any more", withShop((settings) => { settings.accounts.length = 1; }), /claudeAgent_one/],
+  ["the approved list cannot be read", { [LIST]: "{" }, /goblins-fallback\.json/],
+]) {
+  test(`a review does not start once ${name}`, async () => {
+    const state = world(keptOff({ files: approve(undefined) }));
+    const run = await play(state, { agents: { build: { ...built, saves: () => files }, review: passed } });
+    assert.match(run.stopped, reason);
+    assert.deepEqual(usedAccounts(run), ["work"]);
+    assert.equal(state.pull.state, "OPEN");
+  });
+
+  test(`a chat hears nothing more once ${name}`, async () => {
+    const state = world(keptOff({ files: approve(undefined) }));
+    const run = await play(state, { agents: { build: built, review: [{ failed: LIMIT }, passed] }, asleep: () => Object.assign(state.files, files) });
+    assert.match(run.stopped, reason);
+    assert.deepEqual(run.said.map(({ step }) => step), ["build-chat", "build", "review-chat", "review-1"]);
+    assert.equal(state.pull.state, "OPEN");
+  });
+}
+
+for (const [role, rule, steps] of [
+  ["reviewer", "claude", ["build-chat", "build"]],
+  ["builder", "codex", ["build-chat", "build", "review-chat", "review-1"]],
+]) {
+  test(`a named ${role} gets nothing more once the owner keeps the project off its provider`, async () => {
+    const shop = { builder: { instanceId: "work", model: "other" }, reviewer: { instanceId: "claudeAgent_one", model: "large" } };
+    const state = world(keptOff({ files: approve(undefined), shop }));
+    const saves = () => approve({ [rule]: ["project-shop"] });
+    const agents = { build: { ...built, ...(role === "reviewer" && { saves }) }, review: { ...passed, blocking: [blocker("The tax is missing.")], saves } };
+    const run = await play(state, { agents });
+    assert.match(run.stopped, new RegExp(`${role}[\\s\\S]*never use`));
+    assert.deepEqual(run.said.map(({ step }) => step), steps);
+  });
+}
 
 test("chats wait for a broken approved list, and the ending says why", async () => {
   const state = world(keptOff({ files: { "/home/.goblins-fallback.json": "{" }, shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } }));

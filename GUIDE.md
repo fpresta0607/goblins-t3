@@ -82,7 +82,7 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - The shipping flow [picks its builder and reviewer](goblins/shipping.md#which-account-works) the same way unless you name them.
   A flow you already installed keeps its old copy until you approve its update.
 - A project's `never` list in the shipping settings takes a provider, such as `codex`, as well as a single account.
-  A run stops if nothing says which provider an account is on, instead of going on.
+  A run stops if nothing says which provider an account is on, instead of going on, and also if you take away an account it still needs.
 - A question card opens alone and last, so nothing waits behind it.
 - Cleanup no longer keeps a finished work copy only because of Python's tool caches, but still keeps one if a cache holds any file its tool did not write.
   Unlike in 0.6.0, text typed into a data file that pytest or Ruff wrote no longer keeps the copy.
@@ -1389,7 +1389,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   Other providers and limits it does not recognise show as unknown, and an unknown reading alone never resumes paused work or uses the last resort.
 - **Settings to check.** In T3, choose an approved **Fallback model** for new threads and turn on automatic resume after usage limits.
   Agents cannot read either setting.
-  A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits.
+  A [pinned workflow reviewer](https://github.com/pingdotgg/t3code/blob/v0.1.16/apps/server/src/workflows/WorkflowAgentThreads.ts#L214-L236) keeps its provider and waits, except in an urgent shipping run, which can move it.
 
 Moving a paused Claude turn, and phone alerts for checker messages, are based on T3's code and have not been tried live.
 

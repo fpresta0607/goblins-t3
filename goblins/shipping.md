@@ -60,6 +60,7 @@ With only one provider, a fresh thread of the same one checks.
 Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
+Before each message to a chat, the run reads the rules again and stops if the project may no longer use that account or they cannot be read.
 The chats are settled at the end on the first account with room, with its `small` model.
 
 ## Install, update or remove

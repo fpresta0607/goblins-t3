@@ -231,6 +231,12 @@ const readAccounts = async (project: string, isStart = false) => {
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
+/** Fails unless the project may still use this account. */
+const checkAccount = async (project: string, { instanceId }: Account) => {
+  const { accounts, builder, reviewer } = await readAccounts(project);
+  if (![...accounts, builder, reviewer].some((account) => account.instanceId === instanceId)) throw new Error(`${project} may no longer use ${instanceId}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run`);
+};
+
 const hasCommits = (repository: string, base: string, branch: string) =>
   gh("api", `repos/${repository}/compare/${base}...${branch}`, "--jq", ".ahead_by").then(Number, (error) => {
     if (/404|Not Found/.test(error.message)) return 0;
@@ -649,6 +655,9 @@ workflow(
       let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
+        // The owner can keep the project off a provider while the run works or waits.
+        const permission = yield* code(`${now}-account`, () => checkAccount(job.project, chat.account));
+        if (permission.outcome === "failed") return permission;
         const reply = yield* agent.try(now, {
           ...(chat.thread === undefined ? { ...chat.fresh, model: chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
