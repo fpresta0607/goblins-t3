@@ -1,7 +1,9 @@
 """Install, update, roll back and remove the shipping files in disposable homes."""
 
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +23,7 @@ SHIPPING = ("shipping.md", FLOW)
 # The files that arrived in the same release.
 TRIGGERS = install.TRIGGER_FILES
 REVIEW = "review.md"
+VERSION = release.NAME.removeprefix("goblins-")
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
 
@@ -136,6 +139,175 @@ class ShippingPackageTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), old)
                 self.run_install("--uninstall", "--apply")
                 shutil.rmtree(previous)
+
+    def make_older(self, version="0.7.0"):
+        older = self.make_previous(version, (REVIEW,))
+        self.use_older_installer(older, ("REVIEW",))
+        return older
+
+    def link_directory(self, alias, target):
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(alias))
+        else:
+            alias.symlink_to(target, target_is_directory=True)
+
+    def read_way_back(self, result, older="0.7.0"):
+        """Check that both versions are named, and return the options to copy."""
+        self.assertIn(
+            f"Goblins {VERSION} is installed, newer than the {older} of this installer.",
+            result.stderr,
+        )
+        command = re.search(
+            rf"in the folder of Goblins {VERSION}: python -B install\.py (.+)\n",
+            result.stderr,
+        )
+        return shlex.split(command[1].replace("\\", "/"))
+
+    def test_an_older_installer_names_both_versions_for_every_action(self):
+        older = self.make_older()
+        self.run_install(*BOTH, "--apply")
+        before = self.snapshot()
+        for action in (
+            ("install",),
+            ("update",),
+            ("update", "--preview"),
+            BOTH,
+            (*BOTH, "--apply"),
+            (*BOTH, "--verify"),
+            ("--uninstall",),
+            ("--uninstall", "--apply"),
+        ):
+            with self.subTest(action=action):
+                self.read_way_back(
+                    self.run_install(*action, source=older, success=False)
+                )
+                self.assertEqual(self.snapshot(), before)
+
+    def test_the_way_back_to_the_older_installer_works_as_it_is_written(self):
+        older = self.make_older()
+        for agents in (("codex",), ("claude-code",), ("codex", "claude-code")):
+            for bundle in ("core", "essentials", "all"):
+                with self.subTest(agents=agents, bundle=bundle):
+                    flags = ("--agent", *agents, "--bundle", bundle)
+                    self.run_install(*flags, "--apply", source=older)
+                    old = self.snapshot()
+                    self.run_install("update")
+                    options = self.read_way_back(
+                        self.run_install("update", source=older, success=False)
+                    )
+                    self.assertEqual(
+                        options, [*flags, "--rollback", older.as_posix(), "--apply"]
+                    )
+                    self.run_install(*options)
+                    self.assertEqual(self.snapshot(), old)
+                    self.run_install(*flags, "--verify", source=older)
+                    self.run_install("--uninstall", "--apply")
+
+    def test_the_newer_version_is_named_before_any_doubt_about_the_receipt(self):
+        older = self.make_older()
+        self.run_install(*BOTH, "--apply")
+        receipt = self.home / install.RECEIPT
+        saved = json.loads(receipt.read_bytes())
+        key = ".agents/skills/goblins/SKILL.md"
+        entry = {**saved["files"][key], "later": True}
+        for name, content in {
+            "field": json.dumps({**saved, "later": []}),
+            "entry": json.dumps({**saved, "files": {**saved["files"], key: entry}}),
+            "folder": json.dumps({**saved, "folders": [*saved["folders"], "later"]}),
+            "cut off": json.dumps(saved)[:500],
+            "empty": "",
+            "no object": "[]",
+        }.items():
+            with self.subTest(name=name):
+                receipt.write_text(content, encoding="utf-8")
+                before = self.snapshot()
+                for action in (("update",), ("--uninstall", "--apply")):
+                    self.read_way_back(
+                        self.run_install(*action, source=older, success=False)
+                    )
+                self.assertEqual(self.snapshot(), before)
+
+    def test_only_a_newer_version_is_called_newer(self):
+        self.run_install(*BOTH, "--apply")
+        receipt = self.home / install.RECEIPT
+        receipt.write_text("[]", encoding="utf-8")
+        skill = self.folders[0] / "SKILL.md"
+        current = skill.read_bytes()
+        (self.folders[1] / "SKILL.md").unlink()
+        for name, version in (
+            ("equal", VERSION),
+            ("older", "0.2.10"),
+            ("unreadable", "next"),
+        ):
+            with self.subTest(name=name):
+                skill.write_bytes(current.replace(VERSION.encode(), version.encode()))
+                before = self.snapshot()
+                result = self.run_install("update", success=False)
+                self.assertIn("Unexpected setup receipt.", result.stderr)
+                self.assertNotIn("newer", result.stderr)
+                self.assertEqual(self.snapshot(), before)
+        skill.write_bytes(current.replace(VERSION.encode(), b"0.10.0"))
+        self.assertIn(
+            f"Goblins 0.10.0 is installed, newer than the {VERSION} of this installer.",
+            self.run_install("update", success=False).stderr,
+        )
+
+    def test_a_home_with_two_versions_names_the_newer_one_and_only_its_agent(self):
+        older = self.make_older()
+        self.run_install(*BOTH, "--apply", source=older)
+        old = self.snapshot()
+        self.run_install("update", "--agent", "claude-code")
+        for action in (("update",), ("update", "--agent", "codex")):
+            options = self.read_way_back(
+                self.run_install(*action, source=older, success=False)
+            )
+            self.assertEqual(options[:4], ["--agent", "claude-code", "--bundle", "core"])
+        self.run_install(*options)
+        self.assertEqual(self.snapshot(), old)
+
+    def test_a_shared_installation_names_both_agents_and_its_way_back_works(self):
+        older = self.make_older()
+        for provider in (".agents", ".claude"):
+            (self.home / provider).mkdir()
+        (self.home / ".agents/skills").mkdir()
+        self.link_directory(self.home / ".claude/skills", self.home / ".agents/skills")
+        self.run_install(*BOTH, "--apply")
+        options = self.read_way_back(
+            self.run_install("update", source=older, success=False)
+        )
+        self.assertEqual(options[:3], ["--agent", "codex", "claude-code"])
+        self.run_install(*options)
+        self.run_install(*BOTH, "--verify", source=older)
+
+    def test_no_installed_file_is_read_through_a_link(self):
+        older = self.make_older()
+        self.run_install(*BOTH, "--apply")
+        (self.home / install.RECEIPT).write_text("[]", encoding="utf-8")
+        skill = self.folders[0] / "SKILL.md"
+        with self.subTest(name="hardlink"):
+            skill.with_name("copy.md").hardlink_to(skill)
+            result = self.run_install("update", source=older, success=False)
+            self.assertIn("Unexpected setup receipt.", result.stderr)
+            skill.with_name("copy.md").unlink()
+        with self.subTest(name="redirected folder"):
+            moved = self.folders[0].rename(self.base / "elsewhere")
+            self.link_directory(self.folders[0], moved)
+            result = self.run_install("update", source=older, success=False)
+            self.assertIn("Unexpected setup receipt.", result.stderr)
+
+    def test_a_newer_copy_without_a_receipt_is_named_without_a_way_back(self):
+        older = self.make_older()
+        shutil.copytree(self.package / "goblins", self.folders[0])
+        before = self.snapshot()
+        result = self.run_install("update", source=older, success=False)
+        self.assertIn(
+            f"Goblins {VERSION} is installed, newer than the 0.7.0 of this installer.",
+            result.stderr,
+        )
+        self.assertNotIn("--rollback", result.stderr)
+        self.assertEqual(self.snapshot(), before)
 
     def test_a_release_with_the_review_rules_never_passes_without_them(self):
         previous = self.make_previous("0.7.1", (REVIEW,))

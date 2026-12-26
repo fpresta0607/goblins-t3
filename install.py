@@ -429,6 +429,17 @@ def release_version(skill):
     return tuple(map(int, match[1].split(b"."))) if match else ()
 
 
+def dotted(version):
+    return ".".join(map(str, version))
+
+
+def describe_newer(installed, own):
+    return (
+        f"Goblins {dotted(installed)} is installed, newer than the {dotted(own)} of this installer. "
+        f"Use the package of {dotted(installed)} to go on."
+    )
+
+
 def previous_core(skill):
     version = release_version(skill)
     if (0, 2, 0) <= version < (0, 2, 4):
@@ -915,9 +926,8 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 and not args.rollback
                 and release_version(installed) > version
             ):
-                raise ValueError(
-                    "A newer Goblins version is installed. Use that release or --rollback."
-                )
+                # Without a receipt nothing was recorded that a rollback could undo.
+                raise ValueError(describe_newer(release_version(installed), version))
             if (
                 key in records
                 and name.startswith("goblins/")
@@ -1017,7 +1027,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
     if preserved:
         noun = "file" if len(preserved) == 1 else "files"
         print(f"Kept {len(preserved)} custom companion {noun}.")
-    label = "Goblins " + ".".join(map(str, version))
+    label = "Goblins " + dotted(version)
     if not changed:
         print(f"{label} is already up to date.")
     else:
@@ -1267,6 +1277,49 @@ def remove_legacy_rule(home, key, entry, records):
     apply_changes(home, {path: (before, after)}, aliases=paths)
 
 
+def check_newer_release(home, saved, custom_claude):
+    """Name a newer release before anything fails on a receipt only that release can read."""
+    try:
+        own = release_version((ROOT / "goblins/SKILL.md").read_bytes())
+        shared = shared_skill_directories(home, ("goblins",))
+        core = shared.get("") or shared.get("goblins")
+        if core and custom_claude:
+            return
+        installed = {}
+        for agent in PROVIDERS:
+            path = home / PROVIDERS[core[0] if core else agent][0] / "goblins/SKILL.md"
+            if not (agent == "claude-code" and custom_claude) and checked_path(
+                home, path
+            ):
+                installed[agent] = release_version(path.read_bytes())
+    except (OSError, ValueError):
+        # The checks below name a link, another place or a file nobody can read.
+        return
+    # A damaged receipt can still name its files.
+    text = saved.decode(errors="replace")
+    recorded = [
+        agent for agent in installed if f"{PROVIDERS[agent][0]}/goblins/" in text
+    ]
+    newer = [agent for agent in recorded or installed if installed[agent] > own]
+    if not own or not newer:
+        return
+    bundle = "core"
+    for group, name in ((ESSENTIALS, "essentials"), (EXTRAS, "all")):
+        if any(
+            f"/skills/{skill}/SKILL.md" in text
+            for skills in group.values()
+            for skill in skills
+        ):
+            bundle = name
+    version = max(installed[agent] for agent in newer)
+    raise ValueError(
+        f"{describe_newer(version, own)}\n"
+        f"To go back to {dotted(own)}, run this in the folder of Goblins {dotted(version)}: "
+        f'python -B install.py --agent {" ".join(newer)} --bundle {bundle} --rollback "{ROOT}" --apply\n'
+        f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
+    )
+
+
 def install(home, args):
     receipt = home / RECEIPT
     try:
@@ -1276,6 +1329,14 @@ def install(home, args):
     except OSError:
         raise SetupFailure("Could not check the setup receipt.") from None
     saved = receipt.read_bytes() if info else None
+    override = os.environ.get("CLAUDE_CONFIG_DIR")
+    custom_claude = Path(override) if override else None
+    if custom_claude and not custom_claude.is_absolute():
+        raise ValueError("Set CLAUDE_CONFIG_DIR to an absolute path and try again.")
+    if custom_claude == home / ".claude":
+        custom_claude = None
+    if saved is not None and not args.rollback:
+        check_newer_release(home, saved, custom_claude)
     state = json.loads(saved) if saved is not None else {"files": {}, "folders": []}
     if (
         not isinstance(state, dict)
@@ -1293,12 +1354,6 @@ def install(home, args):
     permitted = {
         f"{folder}/{file}" for folder, _ in PROVIDERS.values() for file in known
     }
-    override = os.environ.get("CLAUDE_CONFIG_DIR")
-    custom_claude = Path(override) if override else None
-    if custom_claude and not custom_claude.is_absolute():
-        raise ValueError("Set CLAUDE_CONFIG_DIR to an absolute path and try again.")
-    if custom_claude == home / ".claude":
-        custom_claude = None
     check_roots = not args.uninstall or bool(
         state["files"].keys() - LEGACY_INSTRUCTIONS
     )
