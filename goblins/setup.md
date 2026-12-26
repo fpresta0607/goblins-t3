@@ -168,7 +168,9 @@ Confirm a matching installer prompt only when the approved preview explicitly co
 Stop on an unexpected prompt or if the exact bytes, provider selection or bundle cannot be held fixed.
 Repeat the preview for no changes and verify installed versions, files, receipt, preserved companions and discovery separately.
 Report skips and failures, reconcile partial effects before retrying and never replay approval.
-For rollback preview `python -B install.py --agent <original providers> --bundle <original bundle> --rollback <verified old folder>` from the new package.
+For rollback preview `python -B install.py --rollback <verified old folder>` from the new package.
+It takes back every recorded agent with its own bundle and leaves a copy alone that is older than that folder.
+For one agent alone add `--agent <agent> --bundle <original bundle>`.
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
