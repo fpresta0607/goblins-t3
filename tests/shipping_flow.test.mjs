@@ -15,6 +15,7 @@ const code = stripTypeScriptTypes(source).replace(
 
 const STOP = Symbol("stop");
 const UNANSWERED = Symbol("unanswered");
+const INTERRUPTED = Symbol("interrupted");
 const REPOSITORY = "owner/example-shop";
 const PULL_URL = `https://github.com/${REPOSITORY}/pull/7`;
 const FIRST = "a".repeat(40);
@@ -264,19 +265,29 @@ const useNumbers = (value, brief) => {
 };
 
 /** Plays one workflow of the file in that world until it ends or waits for an unscripted answer. */
-async function play(state, { workflow: name = "goblins-ship", payload = JOB, agents = {}, answers = {}, checks = ["passing"], heads = [FIRST], runId = "run1", standing = [], steps = {}, maxSleeps = 400, asleep = () => undefined } = {}) {
+async function play(state, { workflow: name = "goblins-ship", payload = JOB, agents = {}, answers = {}, checks = ["passing"], heads = [FIRST], runId = "run1", standing = [], steps = {}, maxSleeps = 400, asleep = () => undefined, journal = new Map(), stopAfter = Infinity } = {}) {
   const names = [];
   const slept = [];
   const started = [];
   const asked = {};
   const said = [];
   const recorded = [];
-  const pushes = [...heads];
+  const pushes = journal.size > 0 ? state.pushes : (state.pushes = [...heads]);
   const definitions = [];
   const once = (step) => {
     assert.ok(!names.includes(step), `two steps are named ${step}`);
     names.push(step);
   };
+  /** Like T3, gives back the stored result of a step that is over. The server can stop between any two steps. */
+  const journaled = (step, work) =>
+    effect(async () => {
+      once(step);
+      if (journal.has(step)) return JSON.parse(journal.get(step));
+      if (journal.size >= stopAfter) throw { [INTERRUPTED]: step };
+      const result = await work();
+      journal.set(step, JSON.stringify(result) ?? "null");
+      return result;
+    });
   const attempt = async (options, body) => {
     const tries = 1 + (options.retry?.times ?? 0);
     for (let count = 1; ; count++) {
@@ -302,15 +313,13 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
       }),
     stop: (reason) => effect(async () => { throw { [STOP]: reason }; }),
     sleep: (step, length) =>
-      effect(async () => {
-        once(step);
+      journaled(step, async () => {
         slept.push([step, length]);
         if (slept.length > maxSleeps) throw { [STOP]: "slept too often" };
         asleep(step);
       }),
     ask: (step, question) =>
-      effect(async () => {
-        once(step);
+      journaled(step, async () => {
         checkOptions("ask", question);
         asked[step] = question;
         const answer = answers[step.replace(/-.*/, "")]?.shift();
@@ -321,8 +330,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
       }),
     pullRequests: {
       wait: (step, target, options) =>
-        effect(async () => {
-          once(step);
+        journaled(step, async () => {
           checkOptions("wait", options);
           const now = standing.shift();
           if (now === "timeout") return none;
@@ -358,8 +366,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   };
   T3.step = Object.assign(() => assert.fail("a plain step pauses the run in silence"), {
     try: (step, options, body) =>
-      effect(async () => {
-        once(step);
+      journaled(step, async () => {
         checkOptions("step", options);
         if (steps[step] !== undefined) return steps[step];
         const result = await attempt(options, body);
@@ -369,8 +376,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   });
   T3.agent = Object.assign(() => assert.fail("a plain agent pauses the run in silence"), {
     try: (step, options) =>
-      effect(async () => {
-        once(step);
+      journaled(step, async () => {
         checkOptions("agent", options);
         said.push({ step, ...options });
         state.calls.push({ agent: step });
@@ -383,6 +389,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         const list = agents[step] ?? agents[kind];
         let reply = Array.isArray(list) ? list.shift() : list;
         if (reply === undefined && isNew) reply = "ready";
+        if (reply === undefined && kind === "proof") reply = { commit: "", results: [] };
         if (reply === undefined) throw new Error(`no script for the agent step ${step}`);
         if (reply.failed) return { outcome: "failed", reason: reply.failed, thread };
         if (/^(build|fix)/.test(kind) && !isNew && reply.pushes !== false && pushes.length) state.pull.headRefOid = pushes.shift();
@@ -410,6 +417,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
     await end("completed");
     return { ...outcome, result };
   } catch (error) {
+    if (error?.[INTERRUPTED]) return { ...outcome, isInterrupted: true };
     if (error?.[UNANSWERED]) return { ...outcome, waiting: error[UNANSWERED], end };
     if (error?.[STOP] === undefined) throw error;
     await end("stopped", error[STOP]);
@@ -756,12 +764,13 @@ test("a held message about a wait is dropped once its run has ended", async () =
   assert.doesNotMatch(going.sent[0].text, /Answer with/);
 });
 
-test("both review briefs ask for the two screen reviews of a new or changed screen", async () => {
+test("the screen reviewer and every recheck do the two screen reviews of a changed screen", async () => {
   const run = await play(world(), {
     heads: [FIRST, SECOND],
-    agents: { build: built, review: [{ ...passed, blocking: [blocker("the total is cut off")] }, passed], fix: { summary: "fixed", rejected: [] } },
+    agents: { build: { ...built, isScreen: true }, screen: passed, review: [{ ...passed, blocking: [blocker("the total is cut off")] }, passed], fix: { summary: "fixed", rejected: [] } },
   });
-  for (const name of ["review-1", "review-2"]) {
+  assert.doesNotMatch(briefOf(run, "review-1"), /turtleneck/);
+  for (const name of ["screen-1", "review-2"]) {
     const brief = briefOf(run, name);
     assert.match(brief, /390 and 1280 pixels wide[\s\S]*`turtleneck`[\s\S]*`turtleneck-ui`/);
     assert.match(brief, /whole[^.]*page[^.]*real data lengths[^.]*empty and failure states/);
@@ -920,6 +929,248 @@ test("a rejection with a number nobody gave still reaches the manager with its r
   const run = await play(world(), { agents: { build: built, review: [two, { ...passed, answers: [says(1, "open"), says(2, "open")] }], fix: { summary: "No.", rejected: [{ number: 99, reason: "tax is added at checkout" }], pushes: false } } });
   assert.equal(run.waiting, "ruling-2");
   assert.match(told(run).at(-1).text, /tax is lost[\s\S]*the menu is gone[\s\S]*tax is added at checkout/);
+});
+
+const risky = { ...JOB, size: "risky" };
+const NO_CASES = { cases: [], choices: [] };
+const works = (run) => run.said.map(({ step }) => step).filter((step) => !step.endsWith("-chat"));
+const accountOf = (run, step) => run.said.find((call) => call.step === `${step}-chat`).model.instanceId;
+const hole = blocker("two orders at once lose one", "app/order.js", "send two orders in the same second");
+const slip = blocker("an empty cart crashes", "app/cart.js", "open the cart without an item");
+
+test("a risky run has its plan checked twice before the build and its commit by a breaker", async () => {
+  const state = free(ALL_LEFT);
+  const agents = { plan: [{ cases: ["A cart in another currency"], choices: [] }, { cases: ["A cart with a voucher"], choices: [] }], build: built, review: passed, break: passed };
+  const run = await play(state, { payload: risky, agents });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(works(run), ["plan-1", "plan-2", "build", "review-1", "break-1"]);
+  assert.deepEqual(["plan-1", "plan-2", "build", "review", "break"].map((step) => accountOf(run, step)), ["codex", "claudeAgent_two", "claudeAgent_two", "codex", "claudeAgent_two"]);
+  assert.equal(new Set(run.said.map(({ thread, step }) => thread?.threadId ?? `chat-${step}`)).size, 5);
+  assert.match(briefOf(run, "plan-1"), /The cart total is wrong[\s\S]*app\/cart\.js[\s\S]*Change nothing/);
+  assert.match(briefOf(run, "build"), /A cart in another currency[\s\S]*A cart with a voucher/);
+  assert.match(briefOf(run, "break-1"), /attacks, failed calls, retries, two at once, and empty and huge input/);
+  for (const step of ["plan-2", "review-1", "break-1"]) assert.doesNotMatch(briefOf(run, step), /currency|voucher/);
+});
+
+for (const size of ["small", "normal", undefined]) {
+  test(`a run of the size ${size} has only a builder and a reviewer`, async () => {
+    const run = await play(world(), { payload: { ...JOB, size }, agents: { build: built, review: passed } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(works(run), ["build", "review-1"]);
+  });
+}
+
+const open = () => ({ plan: [{ cases: [], choices: ["Round up or down?"] }, NO_CASES], build: built, review: passed, break: passed });
+
+test("an open choice waits for the manager before any code, and the answer reaches builder and reviewers", async () => {
+  const waiting = await play(world(), { payload: risky, agents: open() });
+  assert.equal(waiting.waiting, "choice");
+  assert.deepEqual(works(waiting), ["plan-1", "plan-2"]);
+  const [message] = told(waiting);
+  assert.equal(message.question, "choice");
+  assert.match(message.text, /Round up or down\?[\s\S]*Go on[\s\S]*Stop/);
+  assert.equal(waiting.asked.choice.choices.find(({ value }) => value === "Go on").requireReason, true);
+  const state = world({ chats: manager() });
+  await play(state, { workflow: "goblins-ship-tell", payload: message });
+  assert.match(state.sent[0].text, /workflow signal[\s\S]*"reason"[\s\S]*--wait choice/);
+  const run = await play(world(), { payload: risky, agents: open(), answers: { choice: [{ choice: "Go on", reason: "Always round up." }] } });
+  assert.match(run.result.line, /^Merged and live/);
+  for (const step of ["build", "review-1", "break-1"]) assert.match(briefOf(run, step), /Round up or down\?[\s\S]*Always round up/);
+});
+
+test("a stop at an open choice ends the run before any code", async () => {
+  const run = await play(world(), { payload: risky, agents: open(), answers: { choice: [{ choice: "Stop" }] } });
+  assert.match(run.stopped, /Round up or down/);
+  assert.deepEqual(works(run), ["plan-1", "plan-2"]);
+});
+
+for (const step of ["plan-1-chat", "plan-2"]) {
+  test(`a plan checker that fails at ${step} ends the run as not reviewed, before any code`, async () => {
+    const run = await play(world(), { payload: risky, agents: { plan: [NO_CASES], [step]: { failed: "no worktree" }, build: built } });
+    assert.match(run.stopped, /^Not reviewed: the plan checker[\s\S]*no worktree/);
+    assert.ok(!run.names.some((name) => name.startsWith("build")));
+  });
+}
+
+for (const [name, agents, reason] of [
+  ["cannot start", { "break-chat": { failed: "no worktree" } }, /no worktree/],
+  ["breaks off", { break: { failed: "the turn died" } }, /the turn died/],
+  ["looks at another commit twice", { break: { ...passed, commit: SECOND }, "break-commit": { ...passed, commit: SECOND } }, /did not check aaaaaaa/],
+]) {
+  test(`a breaker that ${name} is not reviewed, and the points so far are named`, async () => {
+    const state = world();
+    const run = await play(state, { payload: risky, agents: { plan: NO_CASES, build: built, review: { ...passed, blocking: [slip] }, ...agents } });
+    assert.match(run.stopped, /^Not reviewed: the breaker/);
+    assert.match(run.stopped, reason);
+    assert.match(run.stopped, /1 \(reviewer\)[^\n]*an empty cart crashes/);
+    assert.deepEqual(merges(state), []);
+  });
+}
+
+test("nobody sees another's points before the first fix", async () => {
+  const run = await play(world(), { payload: risky, heads: [FIRST, SECOND], agents: { plan: NO_CASES, build: { ...built, isScreen: true }, review: [{ ...passed, blocking: [slip] }, passed], break: { ...passed, blocking: [hole] }, screen: passed, fix: fixed } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(works(run), ["plan-1", "plan-2", "build", "review-1", "break-1", "screen-1", "fix-1", "review-2"]);
+  for (const step of ["break-1", "screen-1"]) assert.doesNotMatch(briefOf(run, step), /empty cart crashes|two orders at once/);
+  for (const step of ["fix-1", "review-2"]) assert.match(briefOf(run, step), /1 \(reviewer\)[^\n]*empty cart[^\n]*\n- 2 \(breaker\)[^\n]*two orders/);
+});
+
+for (const [verdict, rejected] of [["solved", [{ number: 2, reason: "nobody orders twice" }]], ["wrong", [{ number: 2, reason: "nobody orders twice" }]], ["wrong", []]]) {
+  test(`a breaker's point the reviewer calls ${verdict} goes to the manager when the builder ${rejected.length ? "rejected" : "fixed"} it`, async () => {
+    const agents = () => ({
+      plan: NO_CASES, build: built, break: { ...passed, blocking: [hole] }, fix: { summary: "One.", rejected },
+      review: [{ ...passed, blocking: [slip] }, { ...passed, answers: [says(1, "solved"), says(2, verdict, "the queue is safe")] }],
+      proof: { commit: "", results: [{ number: 2, isRepeated: true, seen: "One order is missing." }] },
+    });
+    const state = world();
+    const run = await play(state, { payload: risky, heads: [FIRST, SECOND], agents: agents() });
+    assert.equal(run.waiting, "ruling-2");
+    assert.deepEqual(merges(state), []);
+    const { text } = told(run).at(-1);
+    assert.match(text, /does not share[\s\S]*2 \(breaker\)[^\n]*two orders at once[\s\S]*the queue is safe[\s\S]*repeated it[\s\S]*One order is missing/);
+    assert.equal(/nobody orders twice/.test(text), rejected.length > 0);
+    assert.doesNotMatch(text, /empty cart/);
+    const decided = await play(world({ without: ["merge"] }), { payload: risky, heads: [FIRST, SECOND], agents: agents(), answers: { ruling: [{ choice: "Accept" }] } });
+    assert.match(decided.waiting, /^yes-/);
+    assert.match(told(decided).at(-1).text, /overruled[\s\S]*2 \(breaker\)[^\n]*two orders at once/);
+  });
+}
+
+test("a breaker's point that the manager lets stand is fixed and rechecked", async () => {
+  const state = world();
+  const run = await play(state, {
+    payload: risky,
+    heads: [FIRST, SECOND, THIRD],
+    agents: { plan: NO_CASES, build: built, break: { ...passed, blocking: [hole] }, fix: fixed, review: [passed, { ...passed, answers: [says(1, "wrong")] }, { ...passed, answers: [says(1, "solved")] }] },
+    answers: { ruling: [{ choice: "Fix" }] },
+  });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.match(briefOf(run, "fix-2"), /1 \(breaker\)[^\n]*two orders/);
+  assert.deepEqual(merges(state).map(({ args }) => args.at(-1)), [THIRD]);
+});
+
+test("a breaker's point the reviewer does not mention stays open", async () => {
+  const run = await play(world(), { payload: risky, heads: [FIRST, SECOND, THIRD], agents: { plan: NO_CASES, build: built, break: { ...passed, blocking: [hole] }, fix: fixed, review: [passed, { ...passed, answers: [] }, passed] } });
+  assert.match(briefOf(run, "fix-2"), /1 \(breaker\)[^\n]*two orders/);
+});
+
+test("a fix that passes 1,000 lines brings in a breaker, but no plan checker", async () => {
+  const state = world();
+  const grown = { ...fixed, saves: () => { state.pull.additions = 1001; return {}; } };
+  const run = await play(state, { heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [slip] }, passed], fix: grown, break: passed } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(works(run), ["build", "review-1", "fix-1", "review-2", "break-2"]);
+  assert.doesNotMatch(briefOf(run, "break-2"), /empty cart/);
+});
+
+const screens = () => ({ build: built, review: [{ ...passed, blocking: [slip] }, passed], fix: fixed, screen: passed });
+for (const [name, agents, step] of [
+  ["the builder", { build: { ...built, isScreen: true } }, "screen-1"],
+  ["the reviewer", { review: [{ ...passed, isScreen: true, blocking: [slip] }, passed] }, "screen-1"],
+  ["a fix", { fix: { ...fixed, isScreen: true } }, "screen-2"],
+  ["a recheck", { review: [{ ...passed, blocking: [slip] }, { ...passed, isScreen: true }] }, "screen-2"],
+]) {
+  test(`a yes from ${name} brings in one screen reviewer on the reviewer's account`, async () => {
+    const run = await play(free(ALL_LEFT), { heads: [FIRST, SECOND], agents: { ...screens(), ...agents } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(works(run).filter((one) => one.startsWith("screen")), [step]);
+    assert.equal(accountOf(run, "screen"), accountOf(run, "review"));
+  });
+}
+
+test("a changed ask is looked at again by every role the run needs", async () => {
+  const agents = { plan: NO_CASES, build: { ...built, isScreen: true }, review: passed, break: passed, screen: passed, fix: fixed };
+  const run = await play(world({ without: ["merge"] }), { payload: risky, heads: [FIRST, SECOND], agents, answers: { yes: [{ choice: "Change", reason: "Show the tax too" }] } });
+  assert.equal(run.waiting, "yes-2-bbbbbbb");
+  assert.deepEqual(works(run).slice(-3), ["review-2", "break-2", "screen-2"]);
+  for (const step of ["review-2", "break-2", "screen-2"]) assert.match(briefOf(run, step), /(Read the whole difference|every screen)[\s\S]*Show the tax too/);
+  assert.equal(run.said.filter(({ step }) => step === "break-chat").length, 1);
+});
+
+test("a risky run that is stopped after each of its steps goes on to the same end and starts no chat twice", async () => {
+  const begin = () => {
+    const script = { limits: { ...ALL_LEFT }, files: approve(undefined, FREE), without: ["merge"], shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] };
+    const options = {
+      payload: risky,
+      heads: [FIRST, SECOND, THIRD],
+      agents: {
+        plan: [{ cases: ["An empty cart"], choices: ["Round up or down?"] }, NO_CASES],
+        build: { ...built, isScreen: true },
+        review: [{ ...passed, blocking: [slip] }, { ...passed, answers: [says(1, "solved"), says(2, "wrong")] }, { ...passed, answers: [says(2, "solved")] }],
+        break: { ...passed, blocking: [hole] },
+        screen: passed,
+        fix: fixed,
+        deploy: { isDone: true, version: "1.5.0", problem: "" },
+      },
+      answers: { choice: [{ choice: "Go on", reason: "Up." }], ruling: [{ choice: "Fix" }], yes: [{ choice: "Merge" }] },
+    };
+    return { script, options, state: world(script) };
+  };
+  const whole = begin();
+  const expected = await play(whole.state, whole.options);
+  assert.match(expected.result.line, /^Merged and live/);
+
+  const { script, options, state } = begin();
+  const journal = new Map();
+  const said = [];
+  let run;
+  let stops = 0;
+  for (let stopAfter = 1; run === undefined || run.isInterrupted; stopAfter++) {
+    run = await play(state, { ...options, journal, stopAfter });
+    said.push(...run.said);
+    if (run.isInterrupted) stops++;
+    // Another account has the most room after each stop, so a choice made again would be another one.
+    const isOdd = stopAfter % 2 === 1;
+    script.limits.claudeAgent_one = left(isOdd ? 95 : 0, SOON);
+    script.limits.claudeAgent_two = left(isOdd ? 0 : 95, SOON);
+  }
+  assert.ok(stops > 40);
+  assert.equal(run.result.line, expected.result.line);
+  assert.deepEqual(run.names, expected.names);
+  assert.deepEqual(said.map(({ step }) => step), expected.said.map(({ step }) => step));
+  assert.equal(merges(state).length, 1);
+  assert.equal(accountOf({ said }, "break"), accountOf({ said }, "build"));
+  assert.equal(accountOf({ said }, "screen"), accountOf({ said }, "review"));
+});
+
+test("a role whose account became forbidden never starts", async () => {
+  const state = free(ALL_LEFT);
+  const review = { ...passed, saves: () => approve({ claude: ["project-shop"] }, FREE) };
+  const run = await play(state, { payload: risky, agents: { plan: NO_CASES, build: built, review, break: passed } });
+  assert.match(run.stopped, /^Not reviewed: the breaker[\s\S]*claudeAgent_two/);
+  assert.ok(!run.said.some(({ step }) => step.startsWith("break")));
+});
+
+test("the owner's question names each role with its provider", async () => {
+  const state = free(ALL_LEFT, { without: ["merge"] });
+  const run = await play(state, { payload: risky, agents: { plan: NO_CASES, build: built, review: passed, break: passed } });
+  assert.match(told(run).at(-1).text, /Builder: claude\. Plan checker: codex\. Plan checker: claude\. Reviewer: codex\. Breaker: claude\./);
+});
+
+test("a disputed point with a failing case is repeated by a fresh chat before the manager decides", async () => {
+  const proof = { commit: "", results: [{ number: 1, isRepeated: false, seen: "The tax is there." }] };
+  const run = await play(free(ALL_LEFT), { agents: { ...dispute(), proof } });
+  assert.equal(run.waiting, "ruling-2");
+  assert.deepEqual(works(run).slice(-1), ["proof-2"]);
+  assert.equal(accountOf(run, "proof"), accountOf(run, "build"));
+  assert.notEqual(run.said.at(-1).thread.threadId, run.said.find(({ step }) => step === "build").thread.threadId);
+  assert.match(briefOf(run, "proof-2"), /1 \(reviewer\)[^\n]*tax is lost/);
+  assert.match(told(run).at(-1).text, /could not repeat it[\s\S]*The tax is there/);
+});
+
+test("the manager still decides when nobody could repeat the steps, and hears that", async () => {
+  const run = await play(world(), { agents: { ...dispute(), "proof-chat": { failed: "no worktree" } } });
+  assert.equal(run.waiting, "ruling-2");
+  assert.match(told(run).at(-1).text, /Nobody repeated it[\s\S]*no worktree/);
+});
+
+test("no proof checker comes for a doubt or a conflict", async () => {
+  const doubt = await play(world(), { agents: { build: built, review: { ...passed, blocking: doubts } } });
+  const conflict = await play(world({ pull: { mergeable: "CONFLICTING" } }), { agents: { build: built, fix: { summary: "No.", rejected: ["there is no conflict"], pushes: false } } });
+  for (const run of [doubt, conflict]) {
+    assert.match(run.waiting, /^ruling-/);
+    assert.ok(!run.names.some((step) => step.startsWith("proof")));
+  }
 });
 
 test("a review of another commit is asked again and never merged", async () => {
