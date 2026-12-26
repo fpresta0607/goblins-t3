@@ -86,8 +86,6 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - If you keep a project off a provider and its manager's chat is there, messages of a run wait until you move that chat.
   They also wait while the approved list cannot be read.
 - A question card opens alone and last, so nothing waits behind it.
-- Cleanup no longer keeps a finished work copy only because of Python's tool caches, but still keeps one if a cache holds any file its tool did not write.
-  Unlike in 0.6.0, text typed into a data file that pytest or Ruff wrote no longer keeps the copy.
 - `install.sh` shows a [preview](#install-or-update) without a terminal, for example in a script.
 - The README names every source of the optional design checklist.
 - Known and unchanged since 0.6.0: `install.sh` started with `bash -c` also takes a “yes” that a program pipes in, not only one typed in a terminal.
