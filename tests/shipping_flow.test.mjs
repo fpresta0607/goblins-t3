@@ -3547,6 +3547,33 @@ test("a deploy that did not finish names its problem once", async () => {
   assert.equal(line.split("The cache was not cleared.").length, 2);
 });
 
+/** As T3 records a turn: its answer itself, and nothing for one that failed. */
+const deploying = (name, answer = null) => ({ name, kind: "agent", status: answer ? "completed" : "failed", attempts: 1, threadId: null, result: answer });
+const waitingForLive = { name: "live-wait-2", kind: "sleep", status: "cancelled", attempts: 1, threadId: null };
+for (const [name, outcome, text, deploys, line] of [
+  ["a cancelled run", "cancelled", "", [deploying("deploy", warned)]],
+  ["a failed run", "failed", "T3 lost it", [deploying("deploy", warned)]],
+  ["a run out of time", "timed out", "", [deploying("deploy", warned)]],
+  ["a cancelled run whose deploy had to go on after a limit", "cancelled", "", [deploying("deploy"), deploying("deploy-again-2", warned)]],
+  ["a cancelled run whose reason names it", "cancelled", `Stop: ${warned.problem}`, [deploying("deploy", warned)]],
+  ["a completed run whose line names it", "completed", "", [deploying("deploy", warned)], `Merged and live: Fix the cart total. The deploy named a problem: ${warned.problem}`],
+]) {
+  test(`${name} tells the problem its deploy named, once`, async () => {
+    const state = world({ chats: manager(), shown: ended(outcome, line ? { line } : null, [deploying("deploy-chat", "ready"), ...deploys, waitingForLive]) });
+    await playEnding(state, { payload: { ...note, text, outcome } });
+    assert.equal(state.sent[0].text.split(warned.problem).length, 2);
+    assert.equal(state.sent[0].text.split("The deploy named a problem").length, text.includes(warned.problem) ? 1 : 2);
+  });
+}
+
+for (const [name, steps] of [["did not deploy", []], ["deployed without a problem", [deploying("deploy", { ...warned, problem: " " })]]]) {
+  test(`a cancelled run that ${name} speaks of no problem`, async () => {
+    const state = world({ chats: manager(), shown: ended("cancelled", null, [...steps, waitingForLive]) });
+    await playEnding(state, { payload: { ...note, text: "", outcome: "cancelled" } });
+    assert.doesNotMatch(state.sent[0].text, /problem/);
+  });
+}
+
 test("a deploy without a problem names none", async () => {
   const { line } = (await play(world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }), { agents: { build: built, review: passed, deploy: { ...warned, problem: " " } } })).result;
   assert.doesNotMatch(line, /problem/);

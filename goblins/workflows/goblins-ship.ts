@@ -555,6 +555,7 @@ const writeRecord = async (note: Note) => {
   const line = { run: note.run, date: shown.endedAt.slice(0, 10), change, size, builder, reviews, rounds, minutes, result: shown.result?.state ?? note.outcome };
   await appendFile(path, `${before === "" || before.endsWith("\n") ? "" : "\n"}${JSON.stringify(line)}\n`);
 };
+const describeWarning = (problem: string) => (isText(problem) ? `The deploy named a problem: ${problem}` : "");
 const describeEnding = async (note: Note, ending: string, problem: string) => {
   const { run: shown, steps } = await readRun(note.run);
   if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
@@ -563,6 +564,9 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const url = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value;
   const saved = readSaved(steps);
+  // A run that ended before its result line says nothing about the deploy. After a usage limit a later step holds the answer.
+  const deployed = steps.filter(({ name }: { name: string }) => /^deploy(-again-\d+)?$/.test(name)).pop()?.result;
+  const warning = describeWarning(deployed?.problem);
   const pull = url && (await readPull(url).catch(() => ({ state: "" })));
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
@@ -576,6 +580,7 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const parts = lists.filter(([, items]) => items.length > 0).map(([heading, items]) => `${heading}\n${lines(items)}`);
   const team = saved === undefined ? "" : nameTeam(saved.builder, saved.reviews);
   if (team !== "") parts.unshift(team);
+  if (warning !== "" && !reason.includes(deployed.problem)) parts.unshift(warning);
   if (pull?.state === "") parts.unshift(`GitHub could not be asked whether ${url} is merged.`);
   if (open.length + unread.length > 0) parts.push(`Settling is tried again every hour, and the files of the run stay reserved until then. To free them now: t3 workflow cancel ${ending}`);
   return [note.outcome === "completed" ? reason : `${how}: ${note.title}. ${reason}`, ...parts].join("\n\n");
@@ -1018,7 +1023,7 @@ workflow(
     let [isMergedByRun, isChanged, isScreen] = [false, false, built.isScreen];
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
       state,
-      line: `${state}: ${job.title}. ${detail}${warning} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
+      line: `${state}: ${job.title}. ${detail}${warning && ` ${warning}`} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
       doubts: [...new Set(doubts)],
       tests: [built.tests],
@@ -1264,7 +1269,7 @@ workflow(
       // Someone may deploy again after these words, so they never say more than the chat did.
       if (deployed === undefined) return finish("Merged, not proven live", `The deploy gave no result: ${reason}`);
       if (!deployed.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${[deployed.problem, reason].filter(Boolean).join(" Then ")}`);
-      if (isText(deployed.problem)) warning = ` The deploy named a problem: ${deployed.problem}`;
+      warning = describeWarning(deployed.problem);
       const when = live.commit || live.page ? "before the live check" : "right after it";
       if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended ${when}: ${reason}.`);
       version = deployed.version;
