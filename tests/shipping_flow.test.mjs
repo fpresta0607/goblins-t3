@@ -2728,6 +2728,23 @@ test("a small change that grows never moves its reviewer back from a forbidden a
   assert.deepEqual(moves(state), []);
 });
 
+test("a small change that grows never moves its reviewer back when a person moves it between two tries", async () => {
+  const state = withEffort({ shop: { never: ["codex"] } });
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  let isMovedYet = false;
+  child.execFile = (program, args, options, done) => {
+    if (args[2] !== "configure" || isMovedYet) return execFile(program, args, options, done);
+    isMovedYet = true;
+    state.chats["chat-review-chat"].providerInstanceId = "codex";
+    done(new Error("HTTP 502"), "", "HTTP 502");
+  };
+  const grown = { ...fixed, saves: () => { state.pull.additions = 1001; return {}; } };
+  const run = await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
+  assert.match(run.stopped, /^Not reviewed: the reviewer could not work: the chat was moved from \S+ to codex during the run/);
+  assert.deepEqual(moves(state), []);
+});
+
 const movedTo = (state, chat, ...accounts) => () => { if (accounts.length > 0) state.chats[chat].providerInstanceId = accounts.shift(); };
 const spent = (...then) => [{ failed: LIMIT }, { failed: LIMIT }, ...then];
 
@@ -3326,6 +3343,126 @@ test("GitHub's answer counts only once its program ended", async () => {
   rewrite(state, ({ args }, [, said]) => (args[1] === "view" ? [new Error("HTTP 502"), said, "HTTP 502"] : undefined));
   const run = await play(state, { agents: { build: built, review: passed } });
   assert.match(run.stopped, /head-1 failed: HTTP 502/);
+});
+
+const FLOODED = () => Object.assign(new Error("stdout maxBuffer length exceeded"), { killed: true, code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
+const FAILED = { "an error": () => new Error("HTTP 502"), "the time limit": TIME_LIMIT };
+/** An urgent run whose builder on a runs out of usage and may take c, then a2. `failures` say how the moves fail, one after the other, and where the chat stands then. */
+const moving = (failures = [], accounts = ["a", "b", "c", "a2"]) => {
+  const state = three(accounts);
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  const outcome = failures.values();
+  child.execFile = (program, args, options, done) => {
+    const { value: failure } = args[2] === "configure" ? outcome.next() : {};
+    if (failure === undefined) return execFile(program, args, options, done);
+    const [chat, before] = [state.chats[args[3]], state.chats[args[3]].providerInstanceId];
+    execFile(program, args, options, () => {
+      chat.providerInstanceId = failure.place ?? before;
+      done(failure.error, "", failure.says ?? "");
+    });
+  };
+  return state;
+};
+const goOn = () => ({ payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: passed } });
+/** Moves the builder's chat by hand right when this step begins. */
+const byHand = (state, step, place) => ({ get [step]() { state.chats["chat-build-chat"].providerInstanceId = place; return undefined; } });
+
+for (const place of ["c", "a2", "b"]) {
+  test(`an urgent run never moves a chat that a person just moved to ${place}`, async () => {
+    const state = moving();
+    const run = await play(state, { ...goOn(), steps: byHand(state, "build-accounts", place) });
+    assert.match(run.stopped, new RegExp(`the chat was moved from a to ${place} during the run`));
+    assert.deepEqual(moves(state), []);
+  });
+
+  for (const [how, error] of Object.entries(FAILED)) {
+    const isOwn = place === "c" && how === "the time limit";
+    test(`a chat that stands on ${place} after a move to c that ended with ${how} ${isOwn ? "goes on there" : "ends the run"}`, async () => {
+      const state = moving([{ error: error(), place }]);
+      const run = await play(state, goOn());
+      if (isOwn) assert.match(run.result.line, /^Merged and live/);
+      else assert.match(run.stopped, new RegExp(`the chat was moved from a to ${place} during the run`));
+      assert.deepEqual(moves(state), ["c"]);
+      assert.equal(merges(state).length, isOwn ? 1 : 0);
+    });
+  }
+}
+
+for (const [how, error] of Object.entries(FAILED)) {
+  test(`after a move that ended with ${how} and moved nothing the next account is tried`, async () => {
+    const state = moving([{ error: error() }]);
+    const run = await play(state, goOn());
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(moves(state), ["c", "a2"]);
+    assert.deepEqual(run.slept.filter(([step]) => step.startsWith("build")), []);
+  });
+}
+
+test("an urgent run knows its own move that T3 did not confirm in time, also without another account left", async () => {
+  const state = moving([{ error: TIME_LIMIT(), place: "c" }], ["a", "b", "c"]);
+  const run = await play(state, goOn());
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c"]);
+  assert.deepEqual(run.slept.filter(([step]) => step.startsWith("build")), []);
+});
+
+test("an urgent run remembers the provider of a move that T3 did not confirm in time", async () => {
+  const state = moving([{ error: TIME_LIMIT(), place: "c" }], ["a", "b", "c", "c2"]);
+  state.files["/home/.goblins-fallback.json"] = approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("c2", "other")])["/home/.goblins-fallback.json"];
+  const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c"]);
+});
+
+for (const [name, failure] of [["too much output", { error: FLOODED() }], ["an error that speaks of a time limit", { error: new Error("timed out"), says: "The server timed out" }]]) {
+  test(`a move that ended with ${name} is not taken for the run's own`, async () => {
+    const state = moving([{ ...failure, place: "c" }]);
+    const run = await play(state, goOn());
+    assert.match(run.stopped, /the chat was moved from a to c during the run/);
+    assert.deepEqual(moves(state), ["c"]);
+  });
+}
+
+test("a move that lands only after the look ends the run", async () => {
+  const state = moving([{ error: TIME_LIMIT() }]);
+  const run = await play(state, { ...goOn(), steps: byHand(state, "build-move-1-a2", "c") });
+  assert.match(run.stopped, /the chat was moved from a to c during the run/);
+  assert.deepEqual(moves(state), ["c"]);
+});
+
+for (const [name, isLost] of [["once", false], ["for good", true]]) {
+  for (const [when, failures] of [["before a move", []], ["after the time limit of a move", [{ error: TIME_LIMIT(), place: "c" }]]]) {
+    test(`a look ${when} that fails ${name} ${isLost ? "ends the run" : "is tried again"}`, async () => {
+      const state = moving(failures);
+      let isNear = false;
+      let looks = 0;
+      const steps = { get [failures.length === 0 ? "build-move-1-c" : "build-move-1-c-late"]() { isNear = true; return undefined; } };
+      rewrite(state, ({ args }) => (isNear && args[2] === "show" && (isLost || looks++ === 0) ? [new Error("no answer"), "", "T3 did not answer"] : undefined));
+      const run = await play(state, { ...goOn(), steps });
+      if (isLost) assert.match(run.stopped, /^build ended early: T3 did not answer/);
+      else assert.match(run.result.line, /^Merged and live/);
+      assert.deepEqual(moves(state), failures.length === 0 && isLost ? [] : ["c"]);
+    });
+  }
+}
+
+test("an urgent run that starts again looks again before it moves a chat", async () => {
+  let count = 0;
+  for (let stopAfter = 1; ; stopAfter++) {
+    const state = moving();
+    const journal = new Map();
+    const options = goOn();
+    if (!(await play(state, { ...options, journal, stopAfter })).isInterrupted) break;
+    const before = moves(state).length;
+    if (state.chats["chat-build-chat"] === undefined || before > 0) continue;
+    state.chats["chat-build-chat"].providerInstanceId = "b";
+    const run = await play(state, { ...options, journal });
+    assert.match(run.stopped, /the chat was moved from a to b during the run/);
+    assert.deepEqual(moves(state), []);
+    count++;
+  }
+  assert.ok(count > 5);
 });
 
 test("the file names no project, person, path or account", () => {

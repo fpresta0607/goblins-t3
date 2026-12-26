@@ -84,6 +84,8 @@ const shorten = (items: string[]) => {
 };
 const short = (commit: string) => commit.slice(0, 7);
 
+/** A program was stopped at the time limit, so nobody knows what it still did. */
+class TimeLimit extends Error {}
 /** Half an answer is no JSON. Only a part that ends with a bracket is worth the look. */
 const isWhole = (said: string, part: string) => {
   if (!/[}\]]\s*$/.test(part)) return false;
@@ -97,7 +99,11 @@ const isWhole = (said: string, part: string) => {
 const execute = (program: string, args: string[], env = process.env, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
     const running = execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return reject(new Error((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
+      if (error) {
+        // Node stops a program at the time limit and when it says too much, and only the second has a code of its own.
+        const Kind = error.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? TimeLimit : Error;
+        return reject(new Kind((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
+      }
       // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
       if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
       resolve(stdout.trim());
@@ -291,11 +297,10 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
+const describeMove = ({ instanceId }: Account, now: string) => (now === instanceId ? "" : `the chat was moved from ${instanceId} to ${now} during the run`);
 /** Says that a chat is no longer where the run put it, because a person can move it by hand. The run never follows it. */
-const findMove = async ({ instanceId }: Account, thread?: { threadId: string }) => {
-  const now = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
-  return now === instanceId ? "" : `the chat was moved from ${instanceId} to ${now} during the run`;
-};
+const findMove = async (account: Account, thread?: { threadId: string }) =>
+  thread === undefined ? "" : describeMove(account, (await readThread(thread.threadId)).providerInstanceId);
 /** Says why the next message to a chat may not go out. Its place is read last, so nothing slow comes between the two. */
 const findRefusal = async (project: string, account: Account, thread?: { threadId: string }) => {
   const { accounts, builder, reviewer } = await readAccounts(project);
@@ -437,6 +442,14 @@ const configure = (thread: string, { instanceId, model, options = [] }: Account)
   t3("thread", "configure", thread, "--provider", instanceId, "--model", model, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`]));
 const readRun = (run: string) => t3("workflow", "show", run);
 const readThread = async (thread: string) => (await t3("thread", "show", thread, "--messages", "0")).thread;
+/** Moves a chat that is still where the run left it: "moved", "refused" by T3, or "late" after the time limit. Any other answer says where a person moved it. */
+const moveChat = async (thread: { threadId: string }, from: Account, to: Account) =>
+  (await findMove(from, thread)) || configure(thread.threadId, to).then(() => "moved", (error) => (error instanceof TimeLimit ? "late" : "refused"));
+/** Looks once what became of a late move. */
+const findLateMove = async ({ threadId }: { threadId: string }, from: Account, to: Account) => {
+  const now = (await readThread(threadId)).providerInstanceId;
+  return now === to.instanceId ? "moved" : describeMove(from, now) || "refused";
+};
 /** A question that is not listed yet, or is only the name of a wait, closes when the run ends. */
 const isQuestionClosed = async (run: string, question: string) => {
   const { run: shown, steps } = await readRun(run);
@@ -852,7 +865,6 @@ workflow(
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
         let stuck = "";
         if (job.urgent && chat.thread !== undefined) {
-          const { threadId } = chat.thread;
           const allowed = yield* code(`${now}-accounts`, () => readAccounts(job.project), ONCE);
           if (allowed.outcome === "failed") stuck = ` It takes no other account: ${allowed.reason}.`;
           let isMoved = false;
@@ -861,9 +873,12 @@ workflow(
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
             if (chat.worked.other !== undefined && !chat.worked.other.every((theirs) => isApart(theirs, driver))) continue;
             chat.tried.push(next.instanceId);
-            const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => configure(threadId, chat.isLow ? lower(next) : next), ONCE);
-            isMoved = moved.outcome === "done";
-            if (!isMoved) continue;
+            const move = `${name}-move-${turn}-${next.instanceId}`;
+            let { value, reason = value } = yield* code(move, () => moveChat(chat.thread!, chat.account, chat.isLow ? lower(next) : next));
+            if (value === "late") ({ value, reason = value } = yield* code(`${move}-late`, () => findLateMove(chat.thread!, chat.account, next)));
+            if (value === "refused") continue;
+            if (value !== "moved") return { outcome: "failed", reason, isRefused: true };
+            isMoved = true;
             chat.account = next;
             chat.worked.own.push(driver);
           }
@@ -1044,8 +1059,9 @@ workflow(
         if (reviewer?.isLow && isRisky) {
           reviewer.isLow = false;
           const refused = yield* recheck(`effort-${turn}`, () => findRefusal(job.project, reviewer.account, reviewer.thread));
-          const raised = refused ?? (yield* code(`effort-${turn}`, () => configure(reviewer.thread!.threadId, reviewer.account)));
-          if (raised.outcome === "failed") return yield* stopUnreviewed("reviewer", `could not work: ${raised.reason}`);
+          const raise = async () => (await findMove(reviewer.account, reviewer.thread)) || (await configure(reviewer.thread!.threadId, reviewer.account), "");
+          const { value, reason = value } = refused ?? (yield* code(`effort-${turn}`, raise));
+          if (reason !== "") return yield* stopUnreviewed("reviewer", `could not work: ${reason}`);
         }
         if (reviewed !== commit) {
           for (const one of points.filter(({ state }) => state === "accepted")) Object.assign(one, { state: "open", isEarlier: true });
