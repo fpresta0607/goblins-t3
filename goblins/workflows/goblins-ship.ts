@@ -512,7 +512,7 @@ Load the tool first if it is not in your list. Then call it once more without a 
 const pauseOf = (turn: number) => (turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
-  { version: 2, payload: Note },
+  { version: 3, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
     yield* title(`Tell the manager: ${note.title}`);
     if (note.outcome !== "") {
@@ -726,7 +726,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 5,
+    version: 6,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
