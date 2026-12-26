@@ -17,6 +17,8 @@ const MAX_LATE_CHECKS = 90;
 const MAX_SETTLE_TURNS = 400;
 /** About an hour of tries. A run that starts again has no stable clock. */
 const QUIET_TRIES = 20;
+/** T3 cuts a longer title of a run. */
+const MAX_TITLE = 200;
 const WORKED_MS = 5 * 60_000;
 const LIVE_LOOKS = ["2 minutes", "5 minutes", "15 minutes", "30 minutes"];
 const PHONE_WIDTH = 390;
@@ -642,7 +644,9 @@ const tell: ReturnType<typeof workflow> = workflow(
     const show = function* (why: string) {
       if (why === shown) return;
       shown = why;
-      yield* title(why === "" ? plainTitle : `Not delivered yet: ${note.title}. ${why}`);
+      const describeWait = (name: string) => `Not delivered yet: ${name}. ${why}`;
+      const room = MAX_TITLE - describeWait("").length;
+      yield* title(why === "" ? plainTitle : describeWait(note.title.length > room ? `${note.title.slice(0, room - 1)}…` : note.title));
     };
     let before = "";
     let isOver = false;

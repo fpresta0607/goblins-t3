@@ -3599,13 +3599,14 @@ for (const [until, shown] of [[19, 0], [20, 1]]) {
   });
 }
 
-for (const [name, script, reason] of [
+const HELD = [
   ["the manager's chat has an open question", { chats: manager({ pendingRequestCount: 1 }) }, /The manager's chat has an open question\. Answer it there\.$/],
   ["the manager's chat is on a kept-off provider", keptOff({ chats: manager({ providerInstanceId: "work" }) }), /The manager's chat is on codex, which the project is kept off\. Move it to another provider\.$/],
   ["nobody knows the provider of the manager's chat", keptOff({ chats: manager({ providerInstanceId: "home" }) }), /Nothing says which provider the manager's chat is on\. Move it to an account named in ~\/\.goblins-fallback\.json\.$/],
   ["the manager's chat is gone", { chats: {}, missing: "Thread manager-chat is no longer available." }, /The manager's chat is gone\. Name another one as manager in ~\/\.goblins-ship\.json\.$/],
   ["the settings are broken", { files: { "/home/.goblins-ship.json": "{" }, chats: manager() }, /The last try failed\. `t3 workflow show run1` says why\.$/],
-]) {
+];
+for (const [name, script, reason] of HELD) {
   test(`the title says after twenty tries that ${name}`, async () => {
     const { state, run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; });
     assert.deepEqual(state.sent, []);
@@ -3613,6 +3614,25 @@ for (const [name, script, reason] of [
     assert.match(run.titles[1], waitsAs(""));
     assert.match(run.titles[1], reason);
     assert.doesNotMatch(run.titles[1], /Waiting for a yes/);
+  });
+}
+
+for (const [name, script, reason] of HELD) {
+  test(`a very long title leaves room to say that ${name}`, async () => {
+    const { run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; }, { payload: { ...note, title: "Fix the cart total ".repeat(30) } });
+    assert.equal(run.titles[1].length, 200);
+    assert.match(run.titles[1], /^Not delivered yet: Fix the cart total [^\n]*…\. /);
+    assert.match(run.titles[1], reason);
+  });
+}
+
+for (const [length, isWhole] of [[69, true], [70, false]]) {
+  test(`with the longest reason a title of ${length} characters is ${isWhole ? "shown whole" : "shortened"}`, async () => {
+    const [, script] = HELD.find(([name]) => name === "nobody knows the provider of the manager's chat");
+    const { run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; }, { payload: { ...note, title: "x".repeat(length) } });
+    assert.equal(run.titles[1].length, 200);
+    assert.equal(run.titles[1].includes("x".repeat(length)), isWhole);
+    assert.equal(run.titles[1].includes("…"), !isWhole);
   });
 }
 
