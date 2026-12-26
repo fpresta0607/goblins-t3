@@ -27,6 +27,8 @@ const UNPAID = /past due|billing|payment/i;
 // Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
 const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\w)-[\w-]*(\/\w|[a-z]:[\\/])|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
 const NOT_MERGED = "it is not merged yet";
+const NOT_STARTED = "not started";
+const NO_PROJECT = "NO_PROJECT";
 const DROPPED = "The reviewer raised this earlier without a failing case and no longer lists it";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
@@ -153,8 +155,8 @@ const readKeptOff = async (folder: string) => {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
     if (!known.some((entry) => entry.driver === driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
   }
-  const id = (await t3("thread", "list", "--project", folder))[0]?.projectId;
-  if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
+  const id = isText(folder) && (await t3("thread", "list", "--project", folder))[0]?.projectId;
+  if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw Object.assign(new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`), { code: NO_PROJECT });
   return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)).map(asProvider) };
 };
 /** Usage left per account, read once by the skill's own fallback.py. An account it cannot read is unknown. */
@@ -386,15 +388,20 @@ const hasWorked = async (run: string, name: string) => {
 };
 
 /** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
-const deliver = async (note: Note, text: string) => {
+const deliver = async (note: Note, before: string, text: string) => {
   const manager = await readManager(note.project);
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
   const { pendingRequestCount, providerInstanceId } = await readThread(manager);
   if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
-  const { drivers, keptOff } = await readKeptOff(folder);
-  if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
-  return (await t3("thread", "send", manager, text)).delivery === "answered" ? "answered" : "sent";
+  const rules = await readKeptOff(folder).catch((error) => {
+    if (note.run === NOT_STARTED && error.code === NO_PROJECT) return undefined;
+    throw error;
+  });
+  if (rules && rules.keptOff.length > 0 && ["", ...rules.keptOff].includes(findProvider(rules.drivers, providerInstanceId))) return "kept off";
+  // Without the project nobody knows which providers it is kept off, so nothing about the request goes out.
+  const said = rules ? text : `A run did not start: the entry \`${note.project}\` in ~/.goblins-ship.json has a folder that is no T3 project.`;
+  return (await t3("thread", "send", manager, `${before}[${SHIP} run ${note.run}, project ${note.project}]\n${said}`)).delivery === "answered" ? "answered" : "sent";
 };
 
 const readWorkCopy = async (path: string) => {
@@ -497,13 +504,13 @@ const tell: ReturnType<typeof workflow> = workflow(
     if (note.question.startsWith("@pool:")) yield* sleep("queue", "2 minutes");
     const isAsked = /^(yes|ruling)-/.test(note.question);
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
-    let text = `[${SHIP} run ${note.run}, project ${note.project}]\n${note.text}${isAsked ? how : ""}`;
+    let before = "";
     for (let turn = 1; ; turn++) {
       if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
-      const sent = yield* code(`send-${turn}`, () => deliver(note, text), ONCE);
+      const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${note.text}${isAsked ? how : ""}`), ONCE);
       if (sent.value === "sent" || sent.value === "closed") break;
       if (sent.value === "answered") {
-        text = `The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n${text}`;
+        before = "The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n";
       } else yield* sleep(`send-wait-${turn}`, turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
     }
     if (note.pull === undefined) return;
@@ -600,7 +607,7 @@ Return isLive (true only when you saw the change itself in both), address (the p
 /** Tells the manager, if the broken settings still name one, and returns the problem. */
 const findStartProblem = ({ project, title: name }: typeof Job.Type) =>
   readSettings(project).then(() => readAccounts(project)).then(() => "", async ({ message }: Error) => {
-    const note: Note = { project, run: "not started", title: name, text: `It did not start: ${name}. ${message}`, question: "", outcome: "" };
+    const note: Note = { project, run: NOT_STARTED, title: name, text: `It did not start: ${name}. ${message}`, question: "", outcome: "" };
     await readManager(project).then(() => t3("workflow", "start", tell.name, "--key", `refused/${randomUUID()}`, "--input", JSON.stringify(note))).catch(() => undefined);
     return message;
   });

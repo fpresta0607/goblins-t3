@@ -1764,6 +1764,35 @@ test("a message is never sent to the inbox, even if the settings change later", 
   assert.equal(run.slept.length, 4);
 });
 
+const NOT_STARTED = { ...note, run: "not started", text: "It did not start: Fix the cart total. shop needs folder" };
+for (const [name, folder] of [["mistyped", "/work/exmaple-shop"], ["missing", undefined]]) {
+  test(`a start refused for a ${name} folder still reaches the manager, without the title or the reason`, async () => {
+    const rules = { files: approve({ codex: ["project-shop"] }), chats: manager({ providerInstanceId: "work" }), shop: { folder } };
+    const state = world(keptOff({ ...rules, deliveries: ["answered", "started"] }));
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: NOT_STARTED });
+    assert.deepEqual(run.slept, []);
+    assert.equal(state.sent.length, 2);
+    for (const { text } of state.sent) {
+      assert.match(text, /`shop` in ~\/\.goblins-ship\.json has a folder that is no T3 project/);
+      assert.doesNotMatch(text, /cart total|needs folder/i);
+    }
+    assert.match(state.sent[1].text, /not the owner's answer/);
+  });
+}
+
+test("a message of a running run waits while its folder is no T3 project", async () => {
+  const state = world(keptOff({ chats: manager(), shop: { folder: "/work/exmaple-shop" } }));
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: note, maxSleeps: 3 });
+  assert.equal(run.slept.length, 4);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a refused start is told in full while T3 knows the folder", async () => {
+  const state = world(keptOff({ chats: manager() }));
+  await play(state, { workflow: "goblins-ship-tell", payload: NOT_STARTED });
+  assert.match(state.sent[0].text, /did not start: Fix the cart total/);
+});
+
 test("a request for a yes is dropped once the question is closed", async () => {
   const steps = [{ name: "yes-1-aaaaaaa", kind: "ask", status: "completed" }];
   const state = world({ chats: manager(), shown: { run1: { run: { endedAt: null }, steps } } });
