@@ -41,7 +41,7 @@ Report what it lists as “built, not live”, never as done, and keep every one
 | What | Kept | Then |
 | --- | --- | --- |
 | Work copy | Until its result is delivered and merged or rejected | Its manager removes it when settling, as above. |
-| Build output, test browsers and scratch | Until the worker's final report | The worker removes its own before reporting. |
+| Build output, test browsers and scratch | Until the worker's final report | The worker removes its own before reporting, with the `.pytest_cache`, `.ruff_cache` and `.mypy_cache` its own tools made in its own work copy during this task. One that was there before, or where it is not sure, stays and is named in its result. |
 | Proof and screenshots | Until the decision plus 7 days | Remove only proof you made that no open review points at. |
 | Raw files of a project with its own storage | Move them there | Delete the local copy only after `fallback.py compare <local folder> <storage folder>` reports every file the same, which it refuses for two names of one folder. |
 

@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, coordinate project thre
 
 # Goblins for T3 Code
 
-Release `0.7.0`.
+Release `0.8.0`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -34,6 +34,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, watching for updates, connections, provider discovery, settings and undo.
   After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
+- [Review](review.md) before building, reviewing or merging a change.
 - [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, every Global CEO turn and before routing owner decisions or reports.
 - [Away and pause](away.md) for departures, returns, autopilot, pause or resume.
@@ -191,7 +192,7 @@ End the final report with one cleanup line: what was freed, what was skipped and
 ## Review a screen before the owner sees it
 
 Every new or changed screen takes these steps, without being asked.
-Both reviews finish before the merge, also in the shipping flow, whose own fresh reviewer does them.
+Both reviews finish before the merge, also in the shipping flow, whose own screen reviewer does them.
 A design the owner has not chosen yet goes on a card before the build or run starts.
 Read the project's design rules first, including `DESIGN.md` if present, and ask before creating a design file.
 

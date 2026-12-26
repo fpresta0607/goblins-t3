@@ -1,7 +1,7 @@
 # Shipping
 
 The `goblins-ship` workflow takes one change from brief to live for any project.
-It builds, waits for the GitHub checks, has a fresh chat review the work, asks for the owner's yes where the settings require it, merges exactly the reviewed commit, deploys and checks the live result.
+It builds, waits for the GitHub checks, has the fresh chats review the work that [Review](review.md) asks for, asks for the owner's yes where the settings require it, merges exactly the reviewed commit, deploys and checks the live result.
 Right before the merge it reads everything from GitHub again and merges only a reviewed commit with green checks and permission.
 Check for a project go-live hold and apply any [autopilot](away.md#autopilot) limits before starting or continuing a run that can merge or deploy on its own.
 Hold if the run cannot enforce the limits or stop before a blocked step.
@@ -55,14 +55,44 @@ Without `live`, a run ends as "Merged, not proven live".
 ### Which account works
 
 A named `builder` or `reviewer` is used as given.
-Otherwise, at the start of a run, the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
-With only one provider, a fresh thread of the same one checks.
-Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
+Otherwise the account with the most room at the start of a run builds, chosen as in [Order](fallback.md#accounts).
+The reviewer's account is chosen when the review opens, with the usage of that moment, because a build can take hours.
+An account with room of a provider the builder has not worked on comes first, then the one with the most room, also of the same provider.
+Only when none has room does the review go to another provider and wait for the reset there if needed.
+Usage is read once for each choice, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
-Before each message to a builder or reviewer, the run reads the rules again and stops if the project may no longer use that account or they cannot be read.
+The question for the merge says when builder and reviewer worked on one provider.
+Never move a chat of a run by hand, also not to an account the project may use, because that ends the run.
+Before each message the run reads the rules again and then looks where the chat is, and after each turn, also one that broke off, it looks there once more.
+It ends if the project may no longer use the account, if the chat was moved or if one of the two cannot be read.
+A deploy that was done by then is named as done.
+The command it uses shows where a chat is now, not on which account a turn ran, so nobody notices a chat that was moved and moved back between two looks.
+The look before a message can be half a minute old on a busy machine, and a move or a new rule after it counts only from the next look.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
 The chats are settled at the end on the first allowed account with room, with its `small` model.
+
+### Who checks a run
+
+Each role is a chat of its own, and they work one after the other, never at the same time.
+None sees another's points before the first fix.
+
+| Role | When | Account |
+| --- | --- | --- |
+| Plan checkers | Two, before any code, only in a run that starts as risky | The reviewer's and the builder's |
+| Reviewer | Every run, and later the recheck of every point and every changed line | As above |
+| Breaker | A risky run, also one that became risky by its size | The builder's |
+| Screen reviewer | The builder or the reviewer says that a person sees the change on a screen | The reviewer's |
+| Proof checker | A disputed point with a failing case is about to come to you | The builder's |
+
+What the plan checkers find missing goes into the builder's brief.
+A choice only the owner can make comes to you as a question before the build.
+Answer **Go on** with the answer to each choice as the reason, or **Stop**, and ask the owner first where the choice is the owner's.
+The proof checker repeats the steps, and the question about the point tells you what it saw or that nobody repeated them.
+If a plan checker, reviewer, breaker or screen reviewer cannot work or checked another commit twice, the run stops as “Not reviewed” with the points found so far.
+After **Change** every needed role reviews again.
+The question for the merge and the ending name each role with its provider.
+At the end the flow adds one line about the run to `~/.goblins-reviews.jsonl`, described under [Record](review.md#record), and tells you if it could not.
 
 ## Install, update or remove
 
@@ -84,21 +114,28 @@ Add `--json` for output you read yourself.
 | --- | --- |
 | Start | `t3 workflow start goblins-ship --key <new key> --input '{"project":"example-shop","title":"<public title>","brief":"<ask and checks>","files":["app/cart"]}'` |
 | Read | `t3 workflow show <run>` |
-| Answer | `t3 workflow signal '{"choice":"Merge"}' --run <run> --wait <question>` |
+| Answer | `t3 workflow signal '{"choice":"Merge"}' --run <run> --wait <question>`, with `"reason":"<words>"` beside the choice for **Change** and **Go on** |
 | Cancel | `t3 workflow cancel <run> --reason "<why>"` |
 
 Broken settings refuse the start with the reason, and the manager gets it as a message when the file still names one.
+If T3 finds no project with a chat for the project's `folder`, that message names only the entry to repair.
 Only the title and the builder's first summary become public with the pull request.
 One with a private path is left out whole, and such a title becomes "Update".
 The flow cannot recognize a client's name, so keep names out of the title and the brief.
 An open security point belongs in the brief, never in the title.
-The reviewer's notes and the test results come to you only.
+The notes of the reviewers and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
 An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
-A builder and reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
+A builder and a reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
+Add `"size":"small"`, `"normal"` or `"risky"` as [Review](review.md) describes, and any other word refuses the start.
+Without it a run is normal.
+An installed copy of the flow that does not contain the word `risky` is older, ignores the size without a word and has only one reviewer.
+Then update it first, or bring in the missing roles by hand.
+In a small run the reviewer works with low effort if its account names an effort.
+Before each review the flow counts the changed lines on GitHub, and more than 1,000 make the run risky from then on.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 
 Every ending and every wait for a yes, a decision, usage, files or its turn to merge or deploy sends you one message.
@@ -108,9 +145,14 @@ Pass on the owner's answer for that commit only.
 **Hold** ends the run and keeps its branch.
 During autopilot, choose only **Fix** or **Stop** for a blocking finding, even one without a failing case.
 Autopilot also requires a fresh independent pass on the exact head before merging or deploying if a manager already overruled a blocker.
-Outside autopilot, decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
+Each point has a number and the role that found it.
+The builder rejects a point by its number with the reason, and one the reviewer does not mention in a recheck stays open.
+A point of the breaker or the screen reviewer that the reviewer calls wrong, or calls solved although the builder rejected it, comes to you.
+Outside autopilot, decide a disagreement between them yourself with **Fix**, **Accept** or **Stop**.
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
+A question about open points or the merge is sent only once GitHub says that its pull request is open, and closes by itself when that is merged or closed elsewhere.
+It waits for that without a limit, also when your chat is gone, so look at a run that stays silent.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
 The reviewer's other notes come to you too and stop nothing.

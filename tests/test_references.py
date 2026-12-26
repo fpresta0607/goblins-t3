@@ -23,6 +23,7 @@ REFERENCES = (
     "fallback.md",
     "shipping.md",
     *install.TRIGGER_FILES,
+    "review.md",
 )
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 

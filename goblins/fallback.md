@@ -26,6 +26,7 @@ Apply the first matching row per thread.
 | What the look shows | Action | Next step |
 | --- | --- | --- |
 | Work is paused until the owner says resume | Leave | Change nothing. |
+| Chat of a shipping run that has not ended, its ID starts with `workflow:` | Leave | The run waits, switches and settles it by itself. |
 | Stopped by a limit with unfinished work | Switch | If it [may move](#accounts), move it to the next approved account and continue once, in the same step, otherwise hold it. |
 | Stopped by a service or sign-in failure with unfinished work or an unanswered owner message | Continue | Continue it once on its own account. |
 | Waited only for an account's usage, and that account has room | Tell | Tell the owning manager once to continue, also when its thread reads `completed` or is settled, as below. |
@@ -72,11 +73,12 @@ Use these words before messaging, moving or holding a thread.
 - **Order.** Running work stays on its own account if it has room, otherwise uses the first other entry not out, or holds.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
   New work goes to the regular entry with the most room left, an unknown reading after the known ones, and to a last resort only once every regular entry is out.
-  Its review goes the same way to another `driver`, waiting for the first reset there if needed, and with only one a fresh thread of the same one checks.
+  [Review](review.md) says where its check goes.
 - **What may move.** Read `moves` in the `ready` or `limits` output before any switch or new worker.
   If `move` is `urgent`, a running thread moves only for work the owner marked urgent, a client launch or a broken live site, and otherwise waits for its own account.
   Otherwise work moves once its account is out.
   The shipping flow ignores `move`: only runs started as urgent move, others wait for the reset.
+  Never move its chats, because that ends the run, and for a hold [cancel the run](shipping.md#run-it).
   It also [picks its accounts itself](shipping.md#which-account-works).
   A project listed under `never_move_to` for a provider never starts on or moves to an entry with that `driver`, not even for urgent work, a hold or as a last resort.
   Otherwise a switch may always deliver [a hold](SKILL.md#every-dispatch).
