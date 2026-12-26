@@ -14,6 +14,8 @@ const code = stripTypeScriptTypes(source).replace(
   (_line, names, name) => `const ${names} = MODULES[${JSON.stringify(name)}];`,
 );
 
+const load = new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code);
+
 const STOP = Symbol("stop");
 const UNANSWERED = Symbol("unanswered");
 const INTERRUPTED = Symbol("interrupted");
@@ -415,10 +417,10 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
       journaled(step, async () => {
         checkOptions("agent", options);
         said.push({ step, ...options });
-        state.calls.push({ agent: step });
         assert.ok(options.timeout, `${step} has no time limit`);
         const isNew = options.thread === undefined;
         const thread = options.thread ?? { threadId: `chat-${step}` };
+        state.calls.push({ agent: step, chat: thread.threadId });
         state.chats[thread.threadId] ??= { providerInstanceId: options.model.instanceId };
         if (!isNew) for (const key of ["project", "model", "title", "workspace", "runtimeMode"]) assert.equal(options[key], undefined);
         const kind = step.replace(/-again-\d+$/, "").replace(/-\d+(?=-|$)/g, "");
@@ -446,7 +448,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   };
   const process = { execPath: "/t3/program", argv: ["/t3/program", "/t3/bin.mjs"], env: { KEEP: "yes" } };
   const modules = { ...state.modules, "node:child_process": { execFile: runProgram(state) } };
-  new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code)(T3, Effect, Schema, Option, Schedule, modules, process, state.fetch);
+  load(T3, Effect, Schema, Option, Schedule, modules, process, state.fetch);
   const definition = definitions.find((one) => one.name === name);
   const outcome = { names, slept, started, asked, said, recorded, definitions };
   const end = async (how, reason) => {
@@ -3464,6 +3466,114 @@ test("an urgent run that starts again looks again before it moves a chat", async
   }
   assert.ok(count > 5);
 });
+
+// The attack: before and after every single call of a run, one of its chats is moved by hand or its account is forbidden.
+const SHOP_SETTINGS = "/home/.goblins-ship.json";
+const FOUND = { ...passed, blocking: [blocker("tax is lost")] };
+const spentOnce = (then) => [{ failed: LIMIT }, then];
+/** The script, the options and the attacked chats of each run. */
+const SCENARIOS = {
+  plain: () => [{}, { agents: { build: built, review: passed } }, ["build", "review"]],
+  fix: () => [{}, { heads: [FIRST, SECOND], agents: { build: built, review: [FOUND, passed], fix: fixed } }, ["build", "review"]],
+  risky: () => [{}, { payload: risky, agents: { plan: NO_CASES, build: built, review: passed, break: passed } }, ["plan-1", "plan-2", "build", "review", "break"]],
+  proof: () => [{}, { agents: dispute(), answers: { ruling: [{ choice: "Accept" }] } }, ["build", "review", "proof"]],
+  release: () => [{ shop: { deploy: "Run it.", live: { page } }, answers: ["1.4.0", "1.5.0"] }, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" }, live: look(bothPictures) } }, ["deploy", "live"]],
+  waits: () => [{}, { agents: { build: spentOnce(built), review: spentOnce(passed) } }, ["build", "review"]],
+  urgent: () => [{}, { payload: urgent, agents: { build: spentOnce(built), review: spentOnce(passed) } }, ["build", "review"]],
+  grows: () => [{ settings: { ...SETTINGS, accounts: SETTINGS.accounts.map((account) => ({ ...account, options: EFFORT })) } }, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [FOUND, passed], fix: { ...fixed, saves: () => ({}) }, break: passed } }, ["review", "break"]],
+};
+/** What a person does to a chat: moves it to the first of these accounts that it is not on, or without one forbids its own. An allowed account changes something only for a run that moves chats itself. */
+const DISTURBANCES = [
+  ["moved to a forbidden account", { never: ["claudeAgent_two"], places: ["claudeAgent_two"] }, Object.keys(SCENARIOS)],
+  ["kept off its account", { never: [], places: [] }, Object.keys(SCENARIOS)],
+  ["moved to an allowed account", { never: [], places: ["codex", "claudeAgent_two"] }, ["urgent"]],
+];
+
+/** Plays a scenario and disturbs `target` once, right before or after call number `at`. Returns the rules the flow broke. */
+const attack = async (scenario, { never, places }, target, at, isAfter) => {
+  const [script, options] = SCENARIOS[scenario]();
+  const state = world({ ...script, shop: { builder: named("claudeAgent_one"), reviewer: named("codex"), never, ...script.shop }, files: approve({ codex: ["project-other"] }) });
+  if (scenario === "grows") options.agents.fix.saves = () => { state.pull.additions = 1001; return {}; };
+  const [child, disk] = ["node:child_process", "node:fs/promises"].map((name) => state.modules[name]);
+  const [{ execFile }, { readFile }] = [child, disk];
+  const broken = new Set();
+  let [count, account, isAway, isNamed] = [0, "", false, false];
+  /** The calls that were answered since the disturbance, and since the last turn of any chat. */
+  let [since, sinceTurn] = [[], []];
+  const disturb = () => {
+    const chat = state.chats[target];
+    if (chat === undefined) return;
+    account = chat.providerInstanceId;
+    if (places.length === 0) {
+      const all = JSON.parse(state.files[SHOP_SETTINGS]);
+      all.projects.shop.never.push(account);
+      state.files[SHOP_SETTINGS] = JSON.stringify(all);
+    } else {
+      chat.providerInstanceId = places.find((place) => place !== account);
+      isAway = true;
+    }
+    since = [];
+  };
+  const during = (name, answer) => {
+    const isHere = ++count === at;
+    if (isHere && !isAfter) disturb();
+    since.push(name);
+    sinceTurn.push(name);
+    if (isAway && name === `show ${target}`) isNamed = true;
+    if (isAway && name === `configure ${target}`) {
+      if (since.length > 1) broken.add(`moved ${target} on after a person had moved it, since then: ${since}`);
+      isAway = false;
+    }
+    if (isNamed && name === "gh merge") broken.add("merged after T3 had named the other account");
+    const said = answer();
+    if (isHere && isAfter) disturb();
+    return said;
+  };
+  child.execFile = (program, args, more, done) => {
+    const name = isT3({ program }) ? `${args[2]} ${args[3]}` : `${program} ${args[1]}`;
+    let said;
+    during(name, () => execFile(program, args, more, (...answer) => { said = answer; }));
+    done(...said);
+  };
+  disk.readFile = (path, ...more) => during(`read ${path}`, () => readFile(path, ...more));
+  const { push } = state.calls;
+  state.calls.push = function (call) {
+    if (call.agent !== undefined && isNamed) broken.add(`message ${call.agent} after T3 had named the other account`);
+    if (call.chat === target && (isAway || (places.length === 0 && state.chats[target]?.providerInstanceId === account))) {
+      // Nothing can stand between the look before a message and the message. That look reads the settings first and the place of the chat last.
+      const start = sinceTurn.lastIndexOf(`read ${SHOP_SETTINGS}`);
+      const isLook = start !== -1 && sinceTurn.slice(start).every((name) => /^(show|list|read) /.test(name));
+      if (!isLook || since.length >= (isAway ? 1 : sinceTurn.length - start)) broken.add(`message ${call.agent} to a chat that was disturbed before: ${since}`);
+    }
+    if (call.agent !== undefined) sinceTurn = [];
+    return push.call(this, call);
+  };
+  const run = await play(state, options);
+  const line = run.stopped ?? run.result?.line ?? "";
+  if (isNamed && !/the chat was moved from \S+ to \S+ during the run/.test(line)) broken.add(`ended without a word about the moved chat: ${line}`);
+  return { broken: [...broken], count, isDisturbed: account !== "", line };
+};
+
+for (const [what, disturbance, scenarios] of DISTURBANCES) {
+  for (const scenario of scenarios) {
+    test(`no call of the run "${scenario}" lets it go on in a chat that was just ${what}`, async () => {
+      const targets = SCENARIOS[scenario]()[2].map((role) => `chat-${role}-chat`);
+      const calm = await attack(scenario, disturbance, targets[0], Infinity, false);
+      assert.match(calm.line, /^Merged and live/);
+      for (const target of targets) {
+        let disturbed = 0;
+        for (let at = 1; at <= calm.count; at++) {
+          for (const isAfter of [false, true]) {
+            const { broken, isDisturbed } = await attack(scenario, disturbance, target, at, isAfter);
+            assert.deepEqual(broken, [], `${target}, ${isAfter ? "after" : "before"} call ${at}`);
+            if (isDisturbed) disturbed++;
+          }
+        }
+        assert.ok(disturbed > 0, `${target} was never disturbed`);
+      }
+    });
+  }
+}
 
 test("the file names no project, person, path or account", () => {
   assert.ok(!/\b[a-z]:\\|\/users\/|\/home\/|github\.com\/\w|@[a-z]+\.[a-z]/i.test(source));
