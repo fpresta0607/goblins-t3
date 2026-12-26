@@ -86,7 +86,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
 - Every point a checker finds has a number and stays open until it is solved or the manager decides.
   If builder and reviewer disagree, a fresh agent first repeats the steps.
 - Each change leaves one line in `~/.goblins-reviews.jsonl`, only on your machine: who checked, what they found and how much of it was right.
-- Before each message the flow looks at the account a chat is really on, also after somebody moved it by hand.
+- A run's chats stay on the accounts the run chose, so moving one by hand ends the run and keeps its branch.
+  The 15-minute check and managers leave them alone until the run has ended.
 - A question of a run closes by itself when its pull request was merged or closed on GitHub.
 - A start refused because of a wrong project folder now reaches the manager.
 - Helpers delete the caches their own test tools made, so finished work copies stay less often.

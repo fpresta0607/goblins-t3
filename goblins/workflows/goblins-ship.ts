@@ -273,16 +273,16 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
-/** The account a chat is really on, because a person can move it by hand. */
-const readPlace = async (given: Account, thread?: { threadId: string }): Promise<string> => (thread === undefined ? given.instanceId : (await readThread(thread.threadId)).providerInstanceId);
-/** Returns the account with this ID, or why the project may not use it. A refusal is an answer, so it is never tried again. */
-const checkAccount = async (project: string, given: Account, now: string, isAfterTurn = false) => {
-  // A turn on the given account counts, also if the rules changed or broke meanwhile. The next message reads them again.
-  if (isAfterTurn && now === given.instanceId) return { account: given };
-  const { accounts, builder, reviewer, drivers } = await readAccounts(project);
-  const account = [...accounts, builder, reviewer].find(({ instanceId }) => instanceId === now);
-  if (account === undefined) return { refusal: now === given.instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use` };
-  return { account, driver: drivers[now] };
+/** Says that a chat is no longer where the run put it, because a person can move it by hand. The run never follows it. */
+const findMove = async ({ instanceId }: Account, thread?: { threadId: string }) => {
+  const now = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
+  return now === instanceId ? "" : `the chat was moved from ${instanceId} to ${now} during the run`;
+};
+/** Says why the next message to a chat may not go out. Its place is read last, so nothing slow comes between the two. */
+const findRefusal = async (project: string, account: Account, thread?: { threadId: string }) => {
+  const { accounts, builder, reviewer } = await readAccounts(project);
+  if (![...accounts, builder, reviewer].some(({ instanceId }) => instanceId === account.instanceId)) return `${project} may no longer use ${account.instanceId}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run`;
+  return findMove(account, thread);
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
@@ -565,7 +565,7 @@ const tell: ReturnType<typeof workflow> = workflow(
         for (const [index, model] of settlers.entries()) {
           const thread = chats.get(model.instanceId);
           // The try before took up to 15 minutes, so the rules may have changed.
-          if ((index > 0 || thread !== undefined) && (yield* code(`account-${turn}-${index + 1}`, async () => checkAccount(note.project, model, await readPlace(model, thread)), ONCE)).value?.account === undefined) continue;
+          if ((index > 0 || thread !== undefined) && (yield* code(`account-${turn}-${index + 1}`, () => findRefusal(note.project, model, thread), ONCE)).value !== "") continue;
           const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
           const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
           if (settled.thread?.threadId) chats.set(model.instanceId, settled.thread);
@@ -805,19 +805,10 @@ workflow(
       return yield* within(pool, { limit: 1 }, body);
     };
 
-    /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. Without a yes here the run ends, also where it would outlast another failure. */
-    const recheck = function* (chat: Chat, name: string, isAfterTurn = false) {
-      // The place is saved first, so nothing that fails after it can forget a move.
-      const place = yield* code(`${name}-place`, () => readPlace(chat.account, chat.thread));
-      const permission = place.outcome === "failed" ? place : yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, place.value, isAfterTurn));
-      const { account, driver, refusal } = permission.value ?? {};
-      if (account === undefined) return { outcome: "failed", reason: refusal ?? permission.reason, isRefused: true };
-      if (account.instanceId !== chat.account.instanceId) {
-        chat.account = account;
-        chat.tried.push(account.instanceId);
-        chat.worked.own.push(driver);
-      }
-      return permission;
+    /** Looks whether a chat may go on. Without a clear yes the run ends, also where it would outlast another failure. */
+    const recheck = function* (name: string, find: () => Promise<string>) {
+      const { value, reason = value } = yield* code(`${name}-account`, find);
+      return value === "" ? undefined : { outcome: "failed", reason, isRefused: true };
     };
     /** One request in a chat. It outlasts a spent account and never starts the work a second time. */
     const talk = function* (chat: Chat, name: string, brief: string, returns?: object) {
@@ -827,8 +818,8 @@ workflow(
       let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
-        const permission = yield* recheck(chat, now);
-        if (permission.outcome === "failed") return permission;
+        const refused = yield* recheck(now, () => findRefusal(job.project, chat.account, chat.thread));
+        if (refused !== undefined) return refused;
         const reply = yield* agent.try(now, {
           ...(chat.thread === undefined ? { ...chat.fresh, model: chat.isLow ? lower(chat.account) : chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
@@ -837,8 +828,8 @@ workflow(
         });
         if (reply.thread?.threadId) chat.thread = reply.thread;
         // T3 tries a turn that broke off again, and then on the account a person moved the chat to.
-        const after = yield* recheck(chat, `${now}-done`, true);
-        if (after.outcome === "failed") return { ...after, value: reply.value, reason: reply.outcome === "done" ? after.reason : `${reply.reason}. Also, ${after.reason}` };
+        const away = yield* recheck(`${now}-done`, () => findMove(chat.account, chat.thread));
+        if (away !== undefined) return { ...away, value: reply.value, reason: reply.outcome === "done" ? away.reason : `${reply.reason}. Also, ${away.reason}` };
         if (reply.outcome === "done" || !OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
         let stuck = "";
@@ -1034,8 +1025,8 @@ workflow(
         const reviewer = checkers.get("reviewer");
         if (reviewer?.isLow && isRisky) {
           reviewer.isLow = false;
-          let raised = yield* recheck(reviewer, `effort-${turn}`);
-          if (raised.outcome === "done") raised = yield* code(`effort-${turn}`, () => configure(reviewer.thread!.threadId, reviewer.account));
+          const refused = yield* recheck(`effort-${turn}`, () => findRefusal(job.project, reviewer.account, reviewer.thread));
+          const raised = refused ?? (yield* code(`effort-${turn}`, () => configure(reviewer.thread!.threadId, reviewer.account)));
           if (raised.outcome === "failed") return yield* stopUnreviewed("reviewer", `could not work: ${raised.reason}`);
         }
         if (reviewed !== commit) {

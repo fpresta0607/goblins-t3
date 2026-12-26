@@ -2197,9 +2197,14 @@ test("the reviewer is chosen by the usage left when the review opens", async () 
 });
 
 test("the reviewer avoids each provider the builder worked on", async () => {
-  const state = three(["a", "b", "c"]);
-  const run = await play(state, { agents: { build: { ...built, saves: () => { state.chats["chat-build-chat"].providerInstanceId = "b"; return {}; } }, review: passed } });
-  assert.deepEqual(roles(run), ["a", "c"]);
+  for (const most of ["a", "b"]) {
+    const files = approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other")]);
+    const script = { settings: { ...SETTINGS, accounts: ["a", "b", "c"].map(named) }, shop: { builder: named("a") }, limits: { b: left(20), c: left(30) }, files };
+    const state = world(script);
+    const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, { ...built, saves: () => { script.limits = { [most]: left(90), c: left(30) }; return {}; } }], review: passed } });
+    assert.deepEqual(moves(state), ["b"]);
+    assert.deepEqual(roles(run), ["a", "c"]);
+  }
 });
 
 const entry = (instance, driver, more = {}) => ({ instance, model: "any", driver, ...more });
@@ -2699,7 +2704,7 @@ test("a small change that grows never moves its reviewer back from a forbidden a
   const state = withEffort({ shop: { never: ["codex"] } });
   const grown = { ...fixed, saves: () => { state.pull.additions = 1001; state.chats["chat-review-chat"].providerInstanceId = "codex"; return {}; } };
   const run = await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
-  assert.match(run.stopped, /^Not reviewed: the reviewer[^\n]*the chat was moved to codex/);
+  assert.match(run.stopped, /^Not reviewed: the reviewer[^\n]*the chat was moved from \S+ to codex during the run/);
   assert.deepEqual(moves(state), []);
 });
 
@@ -2710,52 +2715,21 @@ for (const [role, agents] of [
   ["build", () => ({ build: spent(built), review: passed })],
   ["review", () => ({ build: built, review: spent(passed) })],
 ]) {
-  for (const moves of [["codex"], ["claudeAgent_two", "codex"]]) {
-    test(`a ${role} chat moved ${moves.length === 1 ? "once" : "twice"} by hand hears nothing on a forbidden account`, async () => {
+  for (const [kind, account] of [["a forbidden", "codex"], ["an allowed", "claudeAgent_two"]]) {
+    test(`a ${role} chat moved by hand to ${kind} account hears nothing there`, async () => {
       const state = world({ shop: { never: ["codex"] } });
-      const run = await play(state, { agents: agents(), asleep: movedTo(state, `chat-${role}-chat`, ...moves) });
-      assert.match(run.stopped, /the chat was moved to codex/);
-      assert.equal(run.said.filter(({ step }) => !step.endsWith("-chat")).at(-1).step, `${role}${role === "review" ? "-1" : ""}${moves.length === 1 ? "" : "-again-2"}`);
+      const run = await play(state, { agents: agents(), asleep: movedTo(state, `chat-${role}-chat`, account) });
+      assert.match(run.stopped, new RegExp(`the chat was moved from \\S+ to ${account} during the run`));
+      assert.equal(run.said.filter(({ step }) => !step.endsWith("-chat")).at(-1).step, `${role}${role === "review" ? "-1" : ""}`);
       assert.equal(state.pull.state, "OPEN");
     });
   }
 }
 
-test("a chat moved by hand to an allowed account goes on there and is remembered", async () => {
-  const state = free(ALL_LEFT, { shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
-  const run = await play(state, {
-    payload: urgent,
-    heads: [FIRST, SECOND],
-    agents: {
-      build: { ...built, saves: () => { state.chats["chat-build-chat"].providerInstanceId = "claudeAgent_two"; return {}; } },
-      review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed],
-      fix: [{ failed: LIMIT }, fixed],
-    },
-  });
-  assert.match(run.result.line, /^Merged and live/);
-  assert.deepEqual(moves(state), []);
-  assert.ok(run.slept.some(([step]) => step.startsWith("fix-1-usage")));
-});
-
-test("a check never moves to a provider the builder was moved to by hand", async () => {
-  const state = three(["a", "b", "c", "b2"]);
-  const run = await play(state, {
-    payload: urgent,
-    heads: [FIRST, SECOND],
-    agents: {
-      build: { ...built, saves: () => { state.chats["chat-build-chat"].providerInstanceId = "c"; return {}; } },
-      review: [{ ...passed, blocking: [blocker("tax is lost")] }, { failed: LIMIT }, passed],
-      fix: fixed,
-    },
-  });
-  assert.match(run.result.line, /^Merged and live/);
-  assert.deepEqual(moves(state), ["b2"]);
-});
-
-for (const [name, account, isSame] of [["the builder's", "claudeAgent_two", true], ["another", "codex", false]]) {
-  test(`the owner's question ${isSame ? "says" : "does not say"} that both roles ended on one provider after a move to ${name}`, async () => {
-    const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
-    const run = await play(state, { agents: { build: built, review: spent(passed) }, asleep: movedTo(state, "chat-review-chat", account) });
+for (const [account, isSame] of [["claudeAgent_two", true], ["codex", false]]) {
+  test(`the owner's question ${isSame ? "says" : "does not say"} that both roles worked on one provider when ${account} reviewed`, async () => {
+    const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named(account) } });
+    const run = await play(state, { agents: { build: built, review: passed } });
     assert.match(run.waiting, /^yes-/);
     for (const text of [told(run).at(-1).text, run.asked[run.waiting].data.review]) {
       assert.match(text, /Builder: claude\. Reviewer: (claude|codex)\./);
@@ -2764,7 +2738,7 @@ for (const [name, account, isSame] of [["the builder's", "claudeAgent_two", true
   });
 }
 
-test("a builder moved by hand while nothing runs has not worked there", async () => {
+test("a chat moved by hand after its last turn stops nothing", async () => {
   const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
   const run = await play(state, { checks: ["pending", "passing"], agents: { build: built, review: passed }, asleep: movedTo(state, "chat-build-chat", "codex") });
   const { review } = run.asked[run.waiting].data;
@@ -2772,21 +2746,9 @@ test("a builder moved by hand while nothing runs has not worked there", async ()
   assert.doesNotMatch(review, /same provider/);
 });
 
-for (const [role, chat, account, agents] of [
-  ["builder", "chat-build-chat", "codex", (moved) => ({ build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: { ...fixed, ...moved } })],
-  ["reviewer", "chat-review-chat", "claudeAgent_two", (moved) => ({ build: built, review: { ...passed, ...moved } })],
-]) {
-  test(`the owner's question says that both roles ended on one provider after the ${role} was moved while it worked`, async () => {
-    const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
-    const moved = { saves: () => { state.chats[chat].providerInstanceId = account; return {}; } };
-    const run = await play(state, { heads: [FIRST, SECOND], agents: agents(moved) });
-    assert.match(run.asked[run.waiting].data.review, /same provider/);
-  });
-}
-
 for (const [role, step, agents, reason] of [
-  ["builder", "build", (moved) => ({ build: { ...built, ...moved } }), /^build ended early: the chat was moved to claudeAgent_two, which shop may not use/],
-  ["reviewer", "review", (moved) => ({ build: built, review: { ...passed, ...moved } }), /^Not reviewed: the reviewer could not work: the chat was moved to claudeAgent_two, which shop may not use/],
+  ["builder", "build", (moved) => ({ build: { ...built, ...moved } }), /^build ended early: the chat was moved from \S+ to claudeAgent_two during the run/],
+  ["reviewer", "review", (moved) => ({ build: built, review: { ...passed, ...moved } }), /^Not reviewed: the reviewer could not work: the chat was moved from \S+ to claudeAgent_two during the run/],
 ]) {
   test(`a ${role} moved to a forbidden account while it worked ends the run, also after its last turn`, async () => {
     const state = world({ shop: { builder: named("claudeAgent_one"), reviewer: named("codex"), never: ["claudeAgent_two"] } });
@@ -2814,11 +2776,11 @@ const forbidden = { builder: named("claudeAgent_one"), reviewer: named("codex"),
 test("a chat that finished on a forbidden account ends the run although it is moved back at once", async () => {
   const state = world({ shop: forbidden });
   const run = await play(state, { agents: { build: built, review: { ...passed, ...movedAndBack(state, "chat-review-chat", "claudeAgent_two") } } });
-  assert.match(run.stopped, /^Not reviewed: the reviewer could not work: the chat was moved to claudeAgent_two, which shop may not use/);
+  assert.match(run.stopped, /^Not reviewed: the reviewer could not work: the chat was moved from \S+ to claudeAgent_two during the run/);
   assert.equal(merges(state).length, 0);
 });
 
-const isMoved = /the chat was moved to claudeAgent_two, which shop may not use/;
+const isMoved = /the chat was moved from \S+ to claudeAgent_two during the run/;
 const silent = { outcome: "failed", reason: "T3 did not answer" };
 
 for (const [when, step, steps, reason] of [
@@ -2840,7 +2802,7 @@ test("a live checker moved to a forbidden account ends the looks although it is 
   const state = world({ shop: { ...forbidden, live: { page } } });
   const { saves } = movedAndBack(state, "chat-live-chat", "claudeAgent_two");
   const run = await play(state, { agents: { build: built, review: passed, live: look((brief) => ({ ...saves(), ...bothPictures(brief) })) } });
-  assert.match(run.result.line, /^Merged, not proven live: .*The live check could not work: the chat was moved to claudeAgent_two, which shop may not use/);
+  assert.match(run.result.line, /^Merged, not proven live: .*The live check could not work: the chat was moved from \S+ to claudeAgent_two during the run/);
   assert.equal(run.said.filter(({ step }) => /^live-\d/.test(step)).length, 1);
 });
 
@@ -2852,10 +2814,10 @@ const TURNS = {
   deploy: (more) => [{ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "", ...more } } }],
   live: ({ saves, ...more }) => [{ shop: { live: { page } } }, { agents: { build: built, review: passed, live: { ...look((brief) => ({ ...saves(), ...bothPictures(brief) })), ...more } } }],
 };
-const playMoved = async (role, more, change = () => undefined) => {
+const playMoved = async (role, more, change = () => undefined, never = forbidden.never) => {
   let move;
   const [script, options] = TURNS[role]({ ...more, saves: () => move.saves() });
-  const state = world({ ...script, shop: { ...forbidden, ...script.shop }, files: approve({ codex: ["project-other"] }) });
+  const state = world({ ...script, shop: { ...forbidden, ...script.shop, never }, files: approve({ codex: ["project-other"] }) });
   move = movedAndBack(state, `chat-${role}-chat`, "claudeAgent_two");
   change(state);
   return { state, run: await play(state, options) };
@@ -2891,10 +2853,40 @@ for (const [role, what] of [...Object.keys(TURNS).map((role) => [role, "list"]),
 }
 
 for (const role of Object.keys(TURNS)) {
+  test(`a ${role} chat that worked on another account ends the run also when the project may use it`, async () => {
+    checkMoved(role, await playMoved(role, {}, undefined, []));
+  });
+}
+
+for (const role of Object.keys(TURNS)) {
+  for (const failures of [0, 1, 5]) {
+    test(`a ${role} chat moved while the rules are read hears nothing there, with ${failures} failed tries before`, async () => {
+      const heard = [];
+      const [script, options] = TURNS[role]({ saves: () => { heard.push(role); return {}; } });
+      const state = world({ ...script, shop: { ...forbidden, ...script.shop }, files: approve({ codex: ["project-other"] }) });
+      const child = state.modules["node:child_process"];
+      const { execFile } = child;
+      let count = 0;
+      child.execFile = (program, args, options, done) => {
+        const chat = state.chats[`chat-${role}-chat`];
+        if (args[2] === "list" && chat !== undefined) {
+          chat.providerInstanceId = "claudeAgent_two";
+          if (count++ < failures) return done(new Error("no answer"), "", "no answer");
+        }
+        return execFile(program, args, options, done);
+      };
+      checkMoved(role, { state, run: await play(state, options) });
+      assert.ok(count > failures);
+      assert.deepEqual(heard, []);
+    });
+  }
+}
+
+for (const role of Object.keys(TURNS)) {
   test(`a ${role} turn that broke off on a forbidden account ends the run and says both`, async () => {
     const played = await playMoved(role, { failed: "the turn was cut short" });
     checkMoved(role, played);
-    assert.match(played.run.stopped ?? played.run.result.line, /the turn was cut short\. Also, the chat was moved to claudeAgent_two/);
+    assert.match(played.run.stopped ?? played.run.result.line, /the turn was cut short\. Also, the chat was moved from \S+ to claudeAgent_two/);
     assert.match(played.run.said.at(-1).step, new RegExp(`^${role}(-\\d)?$`));
   });
 }
@@ -2944,20 +2936,6 @@ for (const [name, steps, reason] of [["its chat was moved to a forbidden account
     });
   }
 }
-
-test("the owner's question names one provider for both also when T3 does not answer right after the move", async () => {
-  const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
-  const real = state.modules["node:child_process"].execFile;
-  let isDown = false;
-  state.modules["node:child_process"].execFile = (program, args, options, done) => {
-    if (!isDown || !args.includes("chat-review-chat")) return real(program, args, options, done);
-    isDown = false;
-    return done(new Error("T3 did not answer"), "", "T3 did not answer");
-  };
-  const moved = { saves: () => { state.chats["chat-review-chat"].providerInstanceId = "claudeAgent_two"; isDown = true; return {}; } };
-  const run = await play(state, { agents: { build: built, review: { ...passed, ...moved } } });
-  assert.match(run.asked[run.waiting].data.review, /same provider/);
-});
 
 test("a settling chat moved by hand to a forbidden account hears nothing more", async () => {
   const state = world({ shop: { never: ["codex"] }, shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } });

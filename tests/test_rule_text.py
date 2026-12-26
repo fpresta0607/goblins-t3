@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
-# accounts about 460 and the last-call rule for a question card about 120.
+# accounts about 460, the last-call rule for a question card about 120 and leaving a
+# shipping run's chats alone about 240.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_360),
-    "manager": (("SKILL.md", "fallback.md"), 39_390),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_600),
+    "manager": (("SKILL.md", "fallback.md"), 39_630),
 }
 
 
@@ -157,6 +158,31 @@ class RuleTextTests(unittest.TestCase):
                     r"shipping flow[^.\n]*only runs started as urgent[^.\n]*others wait"
                     r" for the reset",
                 )
+
+    def test_nobody_else_touches_a_chat_of_an_open_shipping_run(self):
+        table = part("fallback.md", "## Look at live threads").split("\n### ")[0]
+        actions = re.findall(r"(?m)^\| (.+?) \| (\w+) \| .+ \|$", table)[1:]
+        self.assertEqual(
+            actions[:2],
+            [
+                ("Work is paused until the owner says resume", "Leave"),
+                (
+                    "Chat of a shipping run that has not ended, its ID starts with"
+                    " `workflow:`",
+                    "Leave",
+                ),
+            ],
+        )
+        self.assertIn("Switch", [action for _, action in actions[2:]])
+        self.assertIn(
+            "Never move its chats, because that ends the run, and for a hold [cancel the"
+            " run](shipping.md#run-it).",
+            part("fallback.md", "### Accounts"),
+        )
+        self.assertRegex(
+            part("shipping.md", "### Which account works"),
+            r"Never move a chat of a run by hand[^\n]*may use, because that ends the run",
+        )
 
     def test_a_project_never_lands_on_a_provider_it_may_not_use(self):
         self.assertRegex(
