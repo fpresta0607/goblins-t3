@@ -113,6 +113,7 @@ Autopilot also requires a fresh independent pass on the exact head before mergin
 Outside autopilot, decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
+A question about open points or the merge closes by itself when its pull request is merged or closed elsewhere.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
 The reviewer's other notes come to you too and stop nothing.

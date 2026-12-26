@@ -464,6 +464,7 @@ ${lines(chats)}
 
 Load the tool first if it is not in your list. Then call it once more without a threadId to settle this chat too. Open, answer and change nothing else.`;
 
+const pauseOf = (turn: number) => (turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
   { version: 2, payload: Note },
@@ -505,21 +506,27 @@ const tell: ReturnType<typeof workflow> = workflow(
     const isAsked = /^(yes|ruling)-/.test(note.question);
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
     let before = "";
-    for (let turn = 1; ; turn++) {
+    let isOver = false;
+    for (let turn = 1; !isOver; turn++) {
       if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${note.text}${isAsked ? how : ""}`), ONCE);
       if (sent.value === "sent" || sent.value === "closed") break;
       if (sent.value === "answered") {
         before = "The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n";
-      } else yield* sleep(`send-wait-${turn}`, turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
+      } else if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
+      else isOver = Option.isSome(yield* pullRequests.wait(`send-wait-${turn}`, note.pull, { until: "closed", timeout: pauseOf(turn) }));
     }
     if (note.pull === undefined) return;
-    for (let turn = 1; ; turn++) {
+    for (let turn = 1; !isOver; turn++) {
       if ((yield* code(`answered-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;
-      const closed = yield* pullRequests.wait(`closed-${turn}`, note.pull, { until: "closed", timeout: "6 hours" });
-      if (Option.isSome(closed)) break;
+      isOver = Option.isSome(yield* pullRequests.wait(`closed-${turn}`, note.pull, { until: "closed", timeout: "6 hours" }));
     }
-    yield* step.try("withdraw", { returns: Schema.Json, retry: RETRY }, withdraw({ run: note.run, name: note.question, reason: "The pull request was merged or closed elsewhere." }));
+    // A withdrawal before the question is open does nothing, so it is repeated until the question is closed.
+    for (let turn = 1; ; turn++) {
+      yield* step.try(`withdraw-${turn}`, { returns: Schema.Json, retry: RETRY }, withdraw({ run: note.run, name: note.question, reason: "The pull request was merged or closed elsewhere." }));
+      if ((yield* code(`withdrawn-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;
+      yield* sleep(`withdraw-wait-${turn}`, pauseOf(turn));
+    }
   }),
 );
 
@@ -829,7 +836,7 @@ workflow(
         doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
         yield* recordDoubts(question);
         const points = `Open points:\n${lines(disputed.map(describe))}${isRejected ? `\n\nThe builder says:\n${lines(rejected)}` : ""}`;
-        yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question);
+        yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question, { pull: { project: settings.folder, url } });
         const answer = yield* ask(question, {
           title: `${why}: ${job.title}`,
           choices: [choice("Fix", "This stands. The builder fixes it."), choice("Accept", "The code is right as it is. A conflict or a failed check must still clear."), choice("Stop", "End this run and keep its branch.")],

@@ -1028,6 +1028,55 @@ test("nothing watches the pull request any more when the question was answered",
   assert.ok(!state.calls.some(({ withdrawn }) => withdrawn));
 });
 
+const withdrawals = (state) => state.calls.filter(({ withdrawn }) => withdrawn).map(({ withdrawn }) => withdrawn.name);
+const pulled = { project: "/work/example-shop", url: PULL_URL };
+
+test("both questions name the pull request whose merge or close ends them", async () => {
+  const run = await play(world({ without: ["merge"] }), { agents: { build: built, review: { ...passed, blocking: doubts.slice(0, 1) } }, answers: { ruling: [{ choice: "Accept" }] } });
+  assert.deepEqual(told(run).filter(({ question }) => question).map(({ question, pull }) => [question, pull]), [["ruling-1", pulled], ["yes-1-aaaaaaa", pulled]]);
+});
+
+for (const name of ["ruling-1", "yes-1-aaaaaaa"]) {
+  const payload = { ...question, question: name };
+
+  test(`a merge withdraws ${name} while its message is held, and nothing is sent any more`, async () => {
+    const state = world({ chats: { "manager-chat": { waits: [1, 1, 0] } } });
+    await play(state, { workflow: "goblins-ship-tell", standing: ["timeout"], payload, maxSleeps: 0 });
+    assert.deepEqual(state.sent, []);
+    assert.deepEqual(withdrawals(state), [name]);
+  });
+
+  test(`a withdrawal of ${name} before it is open is repeated until it is closed`, async () => {
+    const state = world({ chats: { "manager-chat": {} } });
+    const at = (status) => ({ run: { endedAt: null }, steps: status ? [{ name, status }] : [] });
+    // Read before the message, before the watch and after each withdrawal.
+    const reads = [at(), at(), at(), at(), at("running")];
+    Object.defineProperty(state.shown, "run1", { get: () => reads.shift() ?? at("completed") });
+    const run = await play(state, { workflow: "goblins-ship-tell", payload });
+    assert.equal(run.stopped, undefined);
+    assert.deepEqual(withdrawals(state), Array(4).fill(name));
+    assert.equal(state.sent.length, 1);
+  });
+}
+
+test("a withdrawal stops once the run has ended", async () => {
+  const state = world({ chats: { "manager-chat": {} } });
+  const reads = Array(2).fill({ run: { endedAt: null }, steps: [] });
+  Object.defineProperty(state.shown, "run1", { get: () => reads.shift() ?? { run: { endedAt: "2030-01-01" }, steps: [] } });
+  await play(state, { workflow: "goblins-ship-tell", payload: question });
+  assert.deepEqual(withdrawals(state), ["yes-1-aaaaaaa"]);
+});
+
+test("a break at GitHub or T3 changes nothing, and the next round looks again", async () => {
+  const state = world({ chats: { "manager-chat": {} } });
+  const steps = { "answered-1": { outcome: "failed", reason: "HTTP 502" }, "answered-2": { outcome: "failed", reason: "HTTP 502" }, "withdraw-1": { outcome: "failed", reason: "HTTP 502" } };
+  Object.defineProperty(state.shown, "run1", { get: () => ({ run: { endedAt: null }, steps: withdrawals(state).length > 0 ? [{ name: question.question, status: "completed" }] : [] }) });
+  const run = await play(state, { workflow: "goblins-ship-tell", standing: ["timeout", "timeout"], steps, payload: question });
+  assert.equal(run.stopped, undefined);
+  assert.deepEqual(withdrawals(state), ["yes-1-aaaaaaa"]);
+  assert.equal(state.sent.length, 1);
+});
+
 test("a branch that conflicts at the merge goes back to the builder", async () => {
   const state = world({ refusals: [{ pull: { mergeable: "CONFLICTING" } }] });
   const run = await play(state, {
