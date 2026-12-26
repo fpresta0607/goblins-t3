@@ -3556,7 +3556,7 @@ test("a deploy that did not finish names its problem once", async () => {
 
 /** As T3 records a turn: its answer itself, and nothing for one that failed. */
 const deploying = (name, answer = null) => ({ name, kind: "agent", status: answer ? "completed" : "failed", attempts: 1, threadId: null, result: answer });
-const wordy = { ...warned, problem: `${warned.problem} ${"x".repeat(8_000)}` };
+const wordy = { ...warned, problem: `${warned.problem} "Later", it said. ${"x".repeat(8_000)}` };
 const waitingForLive = { name: "live-wait-2", kind: "sleep", status: "cancelled", attempts: 1, threadId: null };
 for (const [name, outcome, text, deploys, line] of [
   ["a cancelled run", "cancelled", "", [deploying("deploy", warned)]],
