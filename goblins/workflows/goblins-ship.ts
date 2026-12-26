@@ -577,12 +577,16 @@ const tell: ReturnType<typeof workflow> = workflow(
   }),
 );
 
+const CACHE_RULE = `delete the folders .pytest_cache, .ruff_cache and .mypy_cache that your own tools made in your own work copy during this task. One that was there before, or where you are not sure, stays: name it in your result.`;
+const CHECK_RULES = `Change nothing, push nothing and comment nowhere, with one exception: before you return your result, ${CACHE_RULE}
+Never print a key, password or customer detail.`;
 const WORK_RULES = `Rules:
 - Work only in your own work copy. Read the repository's own instructions first. They win where they are stricter.
 - Never print, read or commit a key, password or customer detail. A missing setting is a reason you return, not something to work around.
 - Everything you push can become public: no private names, paths or accounts.
 - Commit subjects are "type(scope): subject" with no AI author or attribution. Never force-push, open a pull request, merge or deploy.
-- Run long checks in the foreground in parts of 10 minutes or less. Return your result only when nothing you started still runs.`;
+- Run long checks in the foreground in parts of 10 minutes or less. Return your result only when nothing you started still runs.
+- Before you return it, ${CACHE_RULE}`;
 
 const openRule = (run: string) => `First, and again whenever this chat goes on, run \`workflow show ${run} --json\` with the program whose path is in the environment variable T3CODE_CLI_PATH. Go on only while \`run.endedAt\` there is null. Otherwise this work is over: end your turn and do nothing else.\n\n`;
 
@@ -599,7 +603,7 @@ const planBrief = (job: typeof Job.Type) => `Nothing is built yet. Check this re
 
 ${describeAsk(job)}
 
-Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.
+${CHECK_RULES}
 Return cases (concrete cases the request misses or gets wrong, one line each) and choices (only what nobody but the owner can decide, each as a question with its options). Leave a list empty when there is nothing.`;
 
 const buildBrief = (job: typeof Job.Type, branch: string, cases: string[]) => `${job.title}
@@ -650,7 +654,7 @@ ${role === "reviewer" ? REVIEW_RESULT : `Return ${FINDING_RESULT}.`}`;
 const FINDING_RESULT = `commit (the full commit you checked, from \`git rev-parse HEAD\`), blocking (new findings only: file, empty when a part is missing, problem and failingCase) and later`;
 const REVIEW_RESULT = `Return answers (one for each numbered point above, or an empty list without any), isScreen (whether a person sees the change on a screen), ${FINDING_RESULT}.`;
 const FINDING_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. A security doubt goes into blocking too, with an empty failingCase if you have none, and the project's manager decides on it before the merge. Anything else, matters of taste included, goes into later as one line each.
-Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.`;
+${CHECK_RULES}`;
 
 const answerRule = (known: Point[], rejected: readonly Rejection[]) => {
   const [before, now] = [known.filter(({ isEarlier }) => isEarlier), known.filter(({ isEarlier }) => !isEarlier)];
@@ -678,7 +682,7 @@ const proofBrief = (url: string, commit: string, cases: Point[]) => `Repeat the 
 ${list(cases)}
 
 Do exactly what each failing case says and look at what really happens. Use only this work copy and made-up data. Judge nothing else.
-Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.
+${CHECK_RULES}
 Return commit (the full commit you checked, from \`git rev-parse HEAD\`) and results (for each number: isRepeated, true only when you saw the wrong result yourself, and seen, one sentence on what happened).`;
 
 const deployBrief = (instructions: string, commit: string) => `Deploy commit ${commit}. Carry out exactly these instructions and nothing more:

@@ -1161,6 +1161,18 @@ test("a disputed point with a failing case is repeated by a fresh chat before th
   assert.match(told(run).at(-1).text, /could not repeat it[\s\S]*The tax is there/);
 });
 
+test("every builder and checker clears only the caches its own tools made in its own work copy", async () => {
+  const agents = { ...dispute(), plan: NO_CASES, build: { ...built, isScreen: true }, break: passed, screen: passed };
+  const run = await play(world(), { payload: risky, heads: [FIRST, SECOND], agents });
+  const steps = works(run);
+  for (const role of ["plan-1", "plan-2", "build", "review-1", "break-1", "screen-1", "fix-1", "review-2", "proof-2"]) assert.ok(steps.includes(role), role);
+  for (const step of steps) {
+    const brief = briefOf(run, step);
+    assert.match(brief, /delete the folders \.pytest_cache, \.ruff_cache and \.mypy_cache that your own tools made in your own work copy during this task\. One that was there before, or where you are not sure, stays: name it in your result\./, step);
+    if (!/^(build|fix)/.test(step)) assert.match(brief, /Change nothing, push nothing and comment nowhere, with one exception: /, step);
+  }
+});
+
 test("the manager still decides when nobody could repeat the steps, and hears that", async () => {
   const run = await play(world(), { agents: { ...dispute(), "proof-chat": { failed: "no worktree" } } });
   assert.equal(run.waiting, "ruling-2");

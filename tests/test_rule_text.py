@@ -185,6 +185,15 @@ class RuleTextTests(unittest.TestCase):
             r" room.*tell the owner at once that it has not taken effect",
         )
 
+    def test_a_worker_clears_only_the_caches_its_own_tools_made(self):
+        self.assertRegex(
+            part("cleanup.md", "### What stays and for how long"),
+            r"The worker removes its own before reporting, with the `\.pytest_cache`,"
+            r" `\.ruff_cache` and `\.mypy_cache` its own tools made in its own work copy"
+            r" during this task\. One that was there before, or where it is not sure,"
+            r" stays and is named in its result\.",
+        )
+
     def test_a_dated_check_gets_its_own_schedule(self):
         report = read("SKILL.md").split("## Report from a project manager\n")[1]
         self.assertRegex(
