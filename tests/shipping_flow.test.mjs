@@ -3566,6 +3566,16 @@ for (const [name, outcome, text, deploys, line] of [
   });
 }
 
+test("an ending is made from one read of its run, so no later read can lose the deploy's problem", async () => {
+  const state = world({ chats: manager(), shown: ended("cancelled", null, [deploying("deploy", warned), waitingForLive]) });
+  let looks = 0;
+  const steps = { get ending() { looks = 1; return undefined; } };
+  rewrite(state, ({ args }) => (args.includes("workflow") && args.includes("show") && args.includes("run1") && looks > 0 && looks++ > 1 ? [new Error("no answer"), "", "T3 did not answer"] : undefined));
+  await playEnding(state, { ...cancelled, steps });
+  assert.equal(looks, 2);
+  assert.equal(state.sent[0].text.split(warned.problem).length, 2);
+});
+
 for (const [name, steps] of [["did not deploy", []], ["deployed without a problem", [deploying("deploy", { ...warned, problem: " " })]]]) {
   test(`a cancelled run that ${name} speaks of no problem`, async () => {
     const state = world({ chats: manager(), shown: ended("cancelled", null, [...steps, waitingForLive]) });

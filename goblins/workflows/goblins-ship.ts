@@ -510,14 +510,14 @@ const readWorkCopy = async (path: string) => {
   }
 };
 /** The chats of these runs that could still start again, and the work copies they used. */
-const readChats = async (...of: string[]) => {
+const readChats = async (...runs: Awaited<ReturnType<typeof readRun>>[]) => {
   const ids = new Set<string>();
-  for (const run of of) {
-    for (const { kind, name, threadId, attempts } of (await readRun(run)).steps) {
+  for (const { run, steps } of runs) {
+    for (const { kind, name, threadId, attempts } of steps) {
       if (kind !== "agent" || !threadId) continue;
       ids.add(threadId);
       // T3 lists only the second chat of a step whose first one died.
-      if (attempts > 1 && name.endsWith("-chat")) ids.add(`workflow:${createHash("sha256").update(`${run}/${name}/0`).digest("hex")}`);
+      if (attempts > 1 && name.endsWith("-chat")) ids.add(`workflow:${createHash("sha256").update(`${run.runId}/${name}/0`).digest("hex")}`);
     }
   }
   const chats = { open: [] as string[], unread: [] as string[], gone: [] as string[], copies: [] as string[] };
@@ -559,9 +559,10 @@ const writeRecord = async (note: Note) => {
 };
 const describeWarning = (problem: string) => (isText(problem) ? `The deploy named a problem: ${problem}` : "");
 const describeEnding = async (note: Note, ending: string, problem: string) => {
-  const { run: shown, steps } = await readRun(note.run);
+  const ended = await readRun(note.run);
+  const { run: shown, steps } = ended;
   if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
-  const { open, unread, gone, copies } = await readChats(note.run);
+  const { open, unread, gone, copies } = await readChats(ended);
   const last = steps.filter(({ name }: { name: string }) => name !== "onEnd").pop()?.name ?? "the start";
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const url = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value;
@@ -607,7 +608,7 @@ const tell: ReturnType<typeof workflow> = workflow(
       const unwritten = written.outcome === "failed" ? `\n\nIts line in ~/.goblins-reviews.jsonl could not be written: ${written.reason}` : "";
       const chats = new Map<string, { threadId: string }>();
       for (let turn = 1; turn <= MAX_SETTLE_TURNS; turn++) {
-        const found = yield* code(`chats-${turn}`, () => readChats(note.run, own.id));
+        const found = yield* code(`chats-${turn}`, async () => readChats(await readRun(note.run), await readRun(own.id)));
         const { open, unread } = found.value ?? { open: [], unread: [found.reason] };
         const settings = open.length > 0 ? yield* code(`account-${turn}`, async () => ({ ...(await readSettings(note.project)), ...(await readAccounts(note.project)) }), ONCE) : {};
         const { folder, settlers = [] } = settings.value ?? {};
