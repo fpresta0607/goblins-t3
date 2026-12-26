@@ -95,7 +95,7 @@ The reviewer's notes and the test results come to you only.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
 An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
-A builder and reviewer that started on different providers never move to one the other has used.
+A builder and reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 

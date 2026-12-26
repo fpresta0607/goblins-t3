@@ -1533,6 +1533,14 @@ test("an urgent check never moves to the builder's provider", async () => {
   assert.deepEqual(moves(state), ["spare"]);
 });
 
+test("an urgent check never moves to the builder's provider without an approved list either", async () => {
+  const accounts = ["claudeAgent_one", "codex", "claudeAgent_two", "codex_two"].map(named);
+  const state = world({ settings: { ...SETTINGS, accounts }, shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
+  const run = await play(state, { payload: urgent, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["codex_two"]);
+});
+
 test("an urgent builder and reviewer never move to the same provider", async () => {
   const state = three(["a", "b", "c"]);
   const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: [{ failed: LIMIT }, passed] } });

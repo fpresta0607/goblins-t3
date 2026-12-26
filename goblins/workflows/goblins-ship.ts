@@ -227,7 +227,8 @@ const readAccounts = async (project: string, isStart = false) => {
   const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
   // A move tries the regular accounts first.
   const ordered = [...accounts.filter(isRegular), ...accounts.filter((account) => !isRegular(account))];
-  return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(drivers), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
+  const worksOn = all.map(({ instanceId }) => [instanceId, providerOf(instanceId) || undefined]);
+  return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
