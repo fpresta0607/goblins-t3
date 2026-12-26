@@ -232,10 +232,14 @@ const readAccounts = async (project: string, isStart = false) => {
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
-/** Fails unless the project may still use this account. */
-const checkAccount = async (project: string, { instanceId }: Account) => {
-  const { accounts, builder, reviewer } = await readAccounts(project);
-  if (![...accounts, builder, reviewer].some((account) => account.instanceId === instanceId)) throw new Error(`${project} may no longer use ${instanceId}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run`);
+/** Returns the account this chat is really on, because a person can move it by hand. Fails unless the project may use it. */
+const checkAccount = async (project: string, { instanceId }: Account, thread?: { threadId: string }) => {
+  const { accounts, builder, reviewer, drivers } = await readAccounts(project);
+  const now: string = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
+  const found: (Account & { small?: string }) | undefined = [...accounts, builder, reviewer].find((account) => account.instanceId === now);
+  if (found === undefined) throw new Error(now === instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
+  const { small: _, ...account } = found;
+  return { account, driver: drivers[now] };
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
@@ -470,9 +474,9 @@ const tell: ReturnType<typeof workflow> = workflow(
         const { folder, settlers = [] } = settings.value ?? {};
         let problem = settings.reason ?? "";
         for (const [index, model] of settlers.entries()) {
-          // The try before took up to 15 minutes, so the rules may have changed.
-          if (index > 0 && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model), ONCE)).outcome === "failed") continue;
           const thread = chats.get(model.instanceId);
+          // The try before took up to 15 minutes, so the rules may have changed.
+          if ((index > 0 || thread !== undefined) && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model, thread), ONCE)).outcome === "failed") continue;
           const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
           const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
           if (settled.thread?.threadId) chats.set(model.instanceId, settled.thread);
@@ -662,9 +666,14 @@ workflow(
       let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
-        // The owner can keep the project off a provider while the run works or waits.
-        const permission = yield* code(`${now}-account`, () => checkAccount(job.project, chat.account));
+        // The owner can keep the project off a provider while the run works or waits, or move the chat.
+        const permission = yield* code(`${now}-account`, () => checkAccount(job.project, chat.account, chat.thread));
         if (permission.outcome === "failed") return permission;
+        if (permission.value.account.instanceId !== chat.account.instanceId) {
+          chat.account = permission.value.account;
+          chat.tried.push(chat.account.instanceId);
+          chat.worked.own.push(permission.value.driver);
+        }
         const reply = yield* agent.try(now, {
           ...(chat.thread === undefined ? { ...chat.fresh, model: chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
@@ -758,6 +767,8 @@ workflow(
     });
     /** Only a step outlives a stop or a cancel, so the ending reads the list from there. */
     const recordDoubts = (name: string) => code(`doubts-${name}`, async () => [...new Set(doubts)], ONCE);
+    const nameProvider = ({ worked }: Chat) => worked.own.at(-1) ?? "an unknown provider";
+    const nameTeam = (checker: Chat) => `Builder: ${nameProvider(builder)}. Reviewer: ${nameProvider(checker)}.${builder.worked.own.includes(checker.worked.own.at(-1)!) ? " Both are on the same provider." : ""}`;
     const openPoints = () => known.filter((one) => !accepted.includes(describe(one)));
     const isForManager = (one: Blocker) => !isProven(one) || earlier.includes(describe(one));
     turns: for (let turn = 1; ; turn++) {
@@ -836,7 +847,7 @@ workflow(
           const question = `yes-${turn}-${short(commit)}`;
           const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
           const verdict = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
-          const review = doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`;
+          const review = `${doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`}\n${nameTeam(reviewer!)}`;
           const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\nTests: ${built.tests}\n${review}\n${checks}\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
           const answer = yield* ask(question, {

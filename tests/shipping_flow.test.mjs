@@ -191,7 +191,10 @@ function world(script = {}) {
       state.sent.push({ to: id, text: args[3] });
       return JSON.stringify({ delivery: script.deliveries?.shift() ?? "started" });
     }
-    if (action === "configure") return "{}";
+    if (action === "configure") {
+      if (state.chats[id]) state.chats[id].providerInstanceId = args[args.indexOf("--provider") + 1];
+      return "{}";
+    }
     if (action === "list") return JSON.stringify(["/work/example-shop", "project-shop", "apps/shop"].includes(args[3]) ? (script.threads ?? [{ threadId: "manager-chat", projectId: "project-shop" }]) : []);
     throw new Error(`no script for t3 ${args.join(" ")}`);
   };
@@ -364,6 +367,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         assert.ok(options.timeout, `${step} has no time limit`);
         const isNew = options.thread === undefined;
         const thread = options.thread ?? { threadId: `chat-${step}` };
+        state.chats[thread.threadId] ??= { providerInstanceId: options.model.instanceId };
         if (!isNew) for (const key of ["project", "model", "title", "workspace", "runtimeMode"]) assert.equal(options[key], undefined);
         const kind = step.replace(/-again-\d+$/, "").replace(/-\d+(?=-|$)/g, "");
         const list = agents[step] ?? agents[kind];
@@ -1900,6 +1904,73 @@ for (const [name, problem, isHeld] of [["cannot be read now", "timed out", true]
     assert.deepEqual(run.said, []);
   });
 }
+
+const movedTo = (state, chat, ...accounts) => () => { if (accounts.length > 0) state.chats[chat].providerInstanceId = accounts.shift(); };
+const spent = (...then) => [{ failed: LIMIT }, { failed: LIMIT }, ...then];
+
+for (const [role, agents] of [
+  ["build", () => ({ build: spent(built), review: passed })],
+  ["review", () => ({ build: built, review: spent(passed) })],
+]) {
+  for (const moves of [["codex"], ["claudeAgent_two", "codex"]]) {
+    test(`a ${role} chat moved ${moves.length === 1 ? "once" : "twice"} by hand hears nothing on a forbidden account`, async () => {
+      const state = world({ shop: { never: ["codex"] } });
+      const run = await play(state, { agents: agents(), asleep: movedTo(state, `chat-${role}-chat`, ...moves) });
+      assert.match(run.stopped, /the chat was moved to codex/);
+      assert.equal(run.said.filter(({ step }) => !step.endsWith("-chat")).at(-1).step, `${role}${role === "review" ? "-1" : ""}${moves.length === 1 ? "" : "-again-2"}`);
+      assert.equal(state.pull.state, "OPEN");
+    });
+  }
+}
+
+test("a chat moved by hand to an allowed account goes on there and is remembered", async () => {
+  const state = free(ALL_LEFT, { shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
+  const run = await play(state, {
+    payload: urgent,
+    heads: [FIRST, SECOND],
+    agents: {
+      build: { ...built, saves: () => { state.chats["chat-build-chat"].providerInstanceId = "claudeAgent_two"; return {}; } },
+      review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed],
+      fix: [{ failed: LIMIT }, fixed],
+    },
+  });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), []);
+  assert.ok(run.slept.some(([step]) => step.startsWith("fix-1-usage")));
+});
+
+test("a check never moves to a provider the builder was moved to by hand", async () => {
+  const state = three(["a", "b", "c", "b2"]);
+  const run = await play(state, {
+    payload: urgent,
+    heads: [FIRST, SECOND],
+    agents: {
+      build: { ...built, saves: () => { state.chats["chat-build-chat"].providerInstanceId = "c"; return {}; } },
+      review: [{ ...passed, blocking: [blocker("tax is lost")] }, { failed: LIMIT }, passed],
+      fix: fixed,
+    },
+  });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["b2"]);
+});
+
+for (const [name, account, isSame] of [["the builder's", "claudeAgent_two", true], ["another", "codex", false]]) {
+  test(`the owner's question ${isSame ? "says" : "does not say"} that both roles ended on one provider after a move to ${name}`, async () => {
+    const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
+    const run = await play(state, { agents: { build: built, review: spent(passed) }, asleep: movedTo(state, "chat-review-chat", account) });
+    assert.match(run.waiting, /^yes-/);
+    for (const text of [told(run).at(-1).text, run.asked[run.waiting].data.review]) {
+      assert.match(text, /Builder: claude\. Reviewer: (claude|codex)\./);
+      assert.equal(/same provider/.test(text), isSame);
+    }
+  });
+}
+
+test("a settling chat moved by hand to a forbidden account hears nothing more", async () => {
+  const state = world({ shop: { never: ["codex"] }, shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } });
+  const run = await playEnding(state, { ...cancelled, maxSleeps: 3, asleep: () => { state.chats["chat-settle-1-1-chat"].providerInstanceId = "codex"; }, agents: { "settle-chat": { failed: LIMIT }, settle: { failed: LIMIT } } });
+  assert.deepEqual(run.said.filter(({ thread }) => thread?.threadId === "chat-settle-1-1-chat"), []);
+});
 
 for (const [name, isDown, text] of [
   ["says merged first", false, /\]\nMerged as eeeeeee, then cancelled: Fix the cart total[\s\S]*live-wait-1/],

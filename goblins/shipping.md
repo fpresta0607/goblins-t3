@@ -60,7 +60,8 @@ With only one provider, a fresh thread of the same one checks.
 Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
-Before each message to a builder or reviewer, the run reads the rules again and stops if the project may no longer use that account or they cannot be read.
+Before each message to one of its chats, the run reads the rules and the chat's account again and stops if the project may not use that account or they cannot be read.
+So a chat moved by hand goes on where it is allowed, and the question for the merge says when builder and reviewer are on one provider.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
 The chats are settled at the end on the first allowed account with room, with its `small` model.
 
