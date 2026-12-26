@@ -202,6 +202,30 @@ class AwayModeTests(unittest.TestCase):
         self.assertRegex(self.autopilot, r"Already adopted.*verify completion")
         self.assertRegex(self.inbox, r"keep.*autopilot.*until.*return")
 
+    def test_a_decision_a_linked_worker_cannot_recheck_waits_for_the_owner(self):
+        self.assertRegex(
+            self.autopilot,
+            r"worker on a linked machine cannot recheck at its source waits for the"
+            r" owner's own yes, and nobody sends it there before\.\n"
+            r"Only that part waits:[^\n]*confirmation at the start names[^\n]*known by then[^\n]*later"
+            r"[^\n]*under \*\*Waiting\*\* as well\.",
+        )
+        placement = (CORE / "placement.md").read_text("utf-8")
+        linked = placement.split("### Prepare for linked work\n")[1].split("\n### ")[0]
+        self.assertRegex(
+            linked,
+            r"During autopilot.*linked worker cannot recheck at its source.*until the"
+            r" owner's own yes[^\n]*\(away\.md#autopilot\)\.\n"
+            r"Only that part waits, and what the linked machine can check itself goes on\.",
+        )
+        # The rule for whoever carries a decision out stays as strict as before.
+        self.assertRegex(
+            self.autopilot,
+            r"recipient must recheck the original grant, current level and all decision"
+            r" evidence before acting[^\n]*\nIf the decision can no longer be verified,"
+            r" stop and ping once\.",
+        )
+
     def test_autopilot_uses_the_same_source_and_yields_to_a_later_correction(self):
         self.assertIn("(inbox.md#reports-and-owner-decisions)", self.autopilot)
         returns = self.inbox.split("### Reports and owner decisions\n")[1]

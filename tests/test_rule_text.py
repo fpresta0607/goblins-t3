@@ -281,6 +281,39 @@ class RuleTextTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(roles, rule)
 
+    def test_the_shipping_rules_say_when_a_run_looks_where_its_chats_are(self):
+        choice = part("shipping.md", "### Which account works")
+        run = part("shipping.md", "## Run it")
+        for rule in (
+            r"Before each message.*looks where the chat is",
+            r"looks there right before each move of its own",
+            r"move of its own that T3 confirmed too late.*looks once more.*goes on",
+            r"The look is seconds old when the message or the move goes out",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(choice, rule)
+        self.assertNotIn("half a minute", choice)
+        self.assertRegex(run, r"never moves a chat that a person moved first")
+
+    def test_the_shipping_rules_say_where_a_waiting_message_shows(self):
+        run = part("shipping.md", "## Run it")
+        flow = (RULES / "workflows/goblins-ship.ts").read_text(encoding="utf-8")
+        self.assertIn("`Not delivered yet:", flow)
+        self.assertRegex(
+            run, r"`goblins-ship-tell`.*“Not delivered yet”.*about an hour.*why"
+        )
+        self.assertRegex(run, r"question about a pull request.*without a limit")
+
+    def test_the_shipping_rules_ask_a_check_for_the_whole_commit(self):
+        roles = part("shipping.md", "### Who checks a run")
+        self.assertRegex(roles, r"names all 40 characters of the commit")
+        self.assertRegex(roles, r"other or shorter one.*asked once more")
+
+    def test_the_shipping_rules_name_what_an_early_ending_tells(self):
+        run = part("shipping.md", "## Run it")
+        self.assertRegex(run, r"builder ended early.*branch.*pushed")
+        self.assertRegex(run, r"problem the deploy named.*ending")
+
     def test_a_size_is_never_given_to_an_older_flow_that_ignores_it(self):
         flow = (RULES / "workflows/goblins-ship.ts").read_text(encoding="utf-8")
         self.assertIn('"risky"', flow)

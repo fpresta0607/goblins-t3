@@ -15,6 +15,10 @@ const MAX_FIX_ROUNDS = 3;
 const MAX_USAGE_WAITS = 70;
 const MAX_LATE_CHECKS = 90;
 const MAX_SETTLE_TURNS = 400;
+/** About an hour of tries. A run that starts again has no stable clock. */
+const QUIET_TRIES = 20;
+/** T3 cuts a longer title of a run. */
+const MAX_TITLE = 200;
 const WORKED_MS = 5 * 60_000;
 const LIVE_LOOKS = ["2 minutes", "5 minutes", "15 minutes", "30 minutes"];
 const PHONE_WIDTH = 390;
@@ -84,13 +88,37 @@ const shorten = (items: string[]) => {
 };
 const short = (commit: string) => commit.slice(0, 7);
 
+/** A program was stopped at the time limit, so nobody knows what it still did. */
+class TimeLimit extends Error {}
+/** Half an answer is no JSON. Only a part that ends with a bracket is worth the look. */
+const isWhole = (said: string, part: string) => {
+  if (!/[}\]]\s*$/.test(part)) return false;
+  try {
+    JSON.parse(said);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const execute = (program: string, args: string[], env = process.env, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
-    execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return reject(new Error((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
+    const running = execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error) {
+        // Node stops a program at the time limit and when it says too much, and only the second has a code of its own.
+        const Kind = error.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? TimeLimit : Error;
+        return reject(new Kind((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
+      }
       // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
       if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
       resolve(stdout.trim());
+    });
+    if (program !== process.execPath) return;
+    // T3's own program can run on for half a minute after its answer. This rests on a habit of T3: a command that fails
+    // prints nothing on its normal output and the reason on the error output, where one that succeeds can leave a note too.
+    let said = "";
+    running.stdout.on("data", (part: string) => {
+      said += part;
+      if (isWhole(said, part)) resolve(said);
     });
   });
 const gh = (...args: string[]) => execute("gh", args);
@@ -273,11 +301,10 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
+const describeMove = ({ instanceId }: Account, now: string) => (now === instanceId ? "" : `the chat was moved from ${instanceId} to ${now} during the run`);
 /** Says that a chat is no longer where the run put it, because a person can move it by hand. The run never follows it. */
-const findMove = async ({ instanceId }: Account, thread?: { threadId: string }) => {
-  const now = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
-  return now === instanceId ? "" : `the chat was moved from ${instanceId} to ${now} during the run`;
-};
+const findMove = async (account: Account, thread?: { threadId: string }) =>
+  thread === undefined ? "" : describeMove(account, (await readThread(thread.threadId)).providerInstanceId);
 /** Says why the next message to a chat may not go out. Its place is read last, so nothing slow comes between the two. */
 const findRefusal = async (project: string, account: Account, thread?: { threadId: string }) => {
   const { accounts, builder, reviewer } = await readAccounts(project);
@@ -419,6 +446,15 @@ const configure = (thread: string, { instanceId, model, options = [] }: Account)
   t3("thread", "configure", thread, "--provider", instanceId, "--model", model, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`]));
 const readRun = (run: string) => t3("workflow", "show", run);
 const readThread = async (thread: string) => (await t3("thread", "show", thread, "--messages", "0")).thread;
+/** Moves a chat that is still where the run left it: "moved", "refused" by T3, or "late" after the time limit. Any other answer says where a person moved it. */
+const moveChat = async (thread: { threadId: string }, from: Account, to: Account) =>
+  (await findMove(from, thread)) || configure(thread.threadId, to).then(() => "moved", (error) => (error instanceof TimeLimit ? "late" : "refused"));
+/** Looks once what became of a late move. */
+const findLateMove = async ({ threadId }: { threadId: string }, from: Account, to: Account) => {
+  const now = (await readThread(threadId)).providerInstanceId;
+  return now === to.instanceId ? "moved" : describeMove(from, now) || "refused";
+};
+const isGone = ({ message }: Error) => /no longer available/.test(message);
 /** A question that is not listed yet, or is only the name of a wait, closes when the run ends. */
 const isQuestionClosed = async (run: string, question: string) => {
   const { run: shown, steps } = await readRun(run);
@@ -432,24 +468,33 @@ const hasWorked = async (run: string, name: string) => {
   return Date.parse(endedAt) - Date.parse(startedAt) >= WORKED_MS;
 };
 
-/** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
+/**
+ * Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off.
+ * Says "sent", "answered", "closed" or "over", or in our own words why the message waits, because everybody can read them in the title.
+ */
 const deliver = async (note: Note, before: string, text: string) => {
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
   // A review takes hours, so the pull request may be merged or closed before its question goes out. Any answer but open holds it back.
-  const state = note.pull === undefined ? "OPEN" : JSON.parse(await gh("pr", "view", note.pull.url, "--json", "state")).state;
-  if (state !== "OPEN") return ["MERGED", "CLOSED"].includes(state) ? "over" : "held";
+  const state = note.pull === undefined ? "OPEN" : await gh("pr", "view", note.pull.url, "--json", "state").then((said) => JSON.parse(said).state, () => "");
+  if (["MERGED", "CLOSED"].includes(state)) return "over";
+  if (state !== "OPEN") return "GitHub did not say whether the pull request is open. Check that `gh` is signed in.";
   const manager = await readManager(note.project);
-  const { pendingRequestCount, providerInstanceId } = await readThread(manager);
-  if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
-  let said = text;
-  if (note.run === NOT_STARTED && (await findProject(folder)) === undefined) {
-    // Nobody knows then which providers the project is kept off, so nothing about the request goes out.
-    said = `A run did not start: T3 finds no project with a chat for the \`folder\` of the entry \`${note.project}\` in ~/.goblins-ship.json.`;
-  } else {
-    const { drivers, keptOff } = await readKeptOff(folder);
-    if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
-  }
+  // Nobody knows for a project T3 does not know which providers it is kept off, so nothing about the request goes out.
+  const isUnknown = note.run === NOT_STARTED && (await findProject(folder)) === undefined;
+  const said = isUnknown ? `A run did not start: T3 finds no project with a chat for the \`folder\` of the entry \`${note.project}\` in ~/.goblins-ship.json.` : text;
+  const { drivers, keptOff } = isUnknown ? { drivers: new Map(), keptOff: [] } : await readKeptOff(folder);
+  // The chat is read last, so nothing slow comes between its place and the message.
+  const chat = await readThread(manager).catch((error) => {
+    if (isGone(error)) return undefined;
+    throw error;
+  });
+  if (chat === undefined) return "The manager's chat is gone. Name another one as manager in ~/.goblins-ship.json.";
+  if (chat.pendingRequestCount > 0) return "The manager's chat has an open question. Answer it there.";
+  const provider = findProvider(drivers, chat.providerInstanceId);
+  if (keptOff.length > 0 && provider === "") return "Nothing says which provider the manager's chat is on. Move it to an account named in ~/.goblins-fallback.json.";
+  // The reason stands in a title of 200 characters, so a very long name must not push it out.
+  if (keptOff.includes(provider)) return `The manager's chat is on ${provider.slice(0, 40)}, which the project is kept off. Move it to another provider.`;
   return (await t3("thread", "send", manager, `${before}[${SHIP} run ${note.run}, project ${note.project}]\n${said}`)).delivery === "answered" ? "answered" : "sent";
 };
 
@@ -466,19 +511,19 @@ const readWorkCopy = async (path: string) => {
   }
 };
 /** The chats of these runs that could still start again, and the work copies they used. */
-const readChats = async (...of: string[]) => {
+const readChats = async (...runs: Awaited<ReturnType<typeof readRun>>[]) => {
   const ids = new Set<string>();
-  for (const run of of) {
-    for (const { kind, name, threadId, attempts } of (await readRun(run)).steps) {
+  for (const { run, steps } of runs) {
+    for (const { kind, name, threadId, attempts } of steps) {
       if (kind !== "agent" || !threadId) continue;
       ids.add(threadId);
       // T3 lists only the second chat of a step whose first one died.
-      if (attempts > 1 && name.endsWith("-chat")) ids.add(`workflow:${createHash("sha256").update(`${run}/${name}/0`).digest("hex")}`);
+      if (attempts > 1 && name.endsWith("-chat")) ids.add(`workflow:${createHash("sha256").update(`${run.runId}/${name}/0`).digest("hex")}`);
     }
   }
   const chats = { open: [] as string[], unread: [] as string[], gone: [] as string[], copies: [] as string[] };
   for (const id of ids) {
-    const chat = await readThread(id).catch(({ message }: Error) => ({ isGone: /no longer available/.test(message), isUnread: true }));
+    const chat = await readThread(id).catch((error) => ({ isGone: isGone(error), isUnread: true }));
     if (chat.isUnread) (chat.isGone ? chats.gone : chats.unread).push(id);
     else if (!chat.settled && !chat.archived) chats.open.push(id);
     if (chat.worktreePath && !chats.copies.includes(chat.worktreePath)) chats.copies.push(chat.worktreePath);
@@ -513,14 +558,21 @@ const writeRecord = async (note: Note) => {
   const line = { run: note.run, date: shown.endedAt.slice(0, 10), change, size, builder, reviews, rounds, minutes, result: shown.result?.state ?? note.outcome };
   await appendFile(path, `${before === "" || before.endsWith("\n") ? "" : "\n"}${JSON.stringify(line)}\n`);
 };
+const describeWarning = (problem: string) => (isText(problem) ? `The deploy named a problem: ${problem}` : "");
 const describeEnding = async (note: Note, ending: string, problem: string) => {
-  const { run: shown, steps } = await readRun(note.run);
+  const ended = await readRun(note.run);
+  const { run: shown, steps } = ended;
   if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
-  const { open, unread, gone, copies } = await readChats(note.run);
+  const { open, unread, gone, copies } = await readChats(ended);
   const last = steps.filter(({ name }: { name: string }) => name !== "onEnd").pop()?.name ?? "the start";
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const url = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value;
   const saved = readSaved(steps);
+  // A run that ended before its result line says nothing about the deploy. After a usage limit a later step holds the answer.
+  const deployed = steps.filter(({ name }: { name: string }) => /^deploy(-again-\d+)?$/.test(name)).pop()?.result;
+  // T3 cuts a very long answer into text, and the start of the problem is still in there.
+  const named = typeof deployed === "string" ? deployed.split('"problem":"').pop()!.slice(0, 1_000) : deployed?.problem;
+  const warning = describeWarning(named);
   const pull = url && (await readPull(url).catch(() => ({ state: "" })));
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
@@ -534,6 +586,7 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const parts = lists.filter(([, items]) => items.length > 0).map(([heading, items]) => `${heading}\n${lines(items)}`);
   const team = saved === undefined ? "" : nameTeam(saved.builder, saved.reviews);
   if (team !== "") parts.unshift(team);
+  if (warning !== "" && note.outcome !== "completed" && !reason.includes(named)) parts.unshift(warning);
   if (pull?.state === "") parts.unshift(`GitHub could not be asked whether ${url} is merged.`);
   if (open.length + unread.length > 0) parts.push(`Settling is tried again every hour, and the files of the run stay reserved until then. To free them now: t3 workflow cancel ${ending}`);
   return [note.outcome === "completed" ? reason : `${how}: ${note.title}. ${reason}`, ...parts].join("\n\n");
@@ -546,9 +599,10 @@ Load the tool first if it is not in your list. Then call it once more without a 
 const pauseOf = (turn: number) => (turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
-  { version: 3, payload: Note },
+  { version: 4, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
-    yield* title(`Tell the manager: ${note.title}`);
+    const plainTitle = `Tell the manager: ${note.title}`;
+    yield* title(plainTitle);
     if (note.outcome !== "") {
       // The message is a run of its own, so a busy manager never holds up the settling or the files.
       const report = (name: string, text: string) =>
@@ -557,7 +611,7 @@ const tell: ReturnType<typeof workflow> = workflow(
       const unwritten = written.outcome === "failed" ? `\n\nIts line in ~/.goblins-reviews.jsonl could not be written: ${written.reason}` : "";
       const chats = new Map<string, { threadId: string }>();
       for (let turn = 1; turn <= MAX_SETTLE_TURNS; turn++) {
-        const found = yield* code(`chats-${turn}`, () => readChats(note.run, own.id));
+        const found = yield* code(`chats-${turn}`, async () => readChats(await readRun(note.run), await readRun(own.id)));
         const { open, unread } = found.value ?? { open: [], unread: [found.reason] };
         const settings = open.length > 0 ? yield* code(`account-${turn}`, async () => ({ ...(await readSettings(note.project)), ...(await readAccounts(note.project)) }), ONCE) : {};
         const { folder, settlers = [] } = settings.value ?? {};
@@ -589,19 +643,37 @@ const tell: ReturnType<typeof workflow> = workflow(
     const text = note.text.replaceAll("\0", "\\0");
     const said = text.length <= MAX_TEXT ? text : `${text.slice(0, 10_000)}\n\n[Shortened here, because it was too long to send.]\n\n${text.slice(-5_000)}`;
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
+    let shown = "";
+    /** Says in the title why the message still waits, or takes that back. */
+    const show = function* (why: string) {
+      if (why === shown) return;
+      shown = why;
+      const describeWait = (name: string) => `Not delivered yet: ${name}. ${why}`;
+      const room = MAX_TITLE - describeWait("").length;
+      yield* title(why === "" ? plainTitle : describeWait(note.title.length > room ? `${note.title.slice(0, room - 1)}…` : note.title));
+    };
     let before = "";
     let isOver = false;
     for (let turn = 1; !isOver; turn++) {
-      if (turn > 500 && note.pull === undefined) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      if (turn > 500 && note.pull === undefined) {
+        yield* show("");
+        return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      }
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${said}${isAsked ? how : ""}`), ONCE);
-      if (sent.value === "sent" || sent.value === "closed") break;
-      if (sent.value === "over") {
-        isOver = true;
-      } else if (sent.value === "answered") {
+      isOver = sent.value === "over";
+      if (isOver || sent.value === "sent" || sent.value === "closed") break;
+      if (sent.value === "answered") {
+        yield* show("");
         before = "The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n";
-      } else if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
+        continue;
+      }
+      // Once T3 took the message, only its correction waits.
+      if (turn >= QUIET_TRIES && before === "") yield* show(sent.value ?? `The last try failed. \`t3 workflow show ${own.id}\` says why.`);
+      if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
       else isOver = Option.isSome(yield* pullRequests.wait(`send-wait-${turn}`, note.pull, { until: "closed", timeout: pauseOf(turn) }));
     }
+    // At once, because a run can watch its pull request for hours after the message went out.
+    yield* show("");
     if (note.pull === undefined) return;
     for (let turn = 1; !isOver; turn++) {
       if ((yield* code(`answered-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;
@@ -763,12 +835,13 @@ const StartedJob = Schema.middlewareEncoding((encoding: Iterable<unknown>) =>
 
 const choice = (value: string, description: string) => ({ value, description });
 const isAt = (address: string, site: string) => URL.canParse(address) && new URL(address).origin === new URL(site).origin;
+/** A public site may show a short commit. Someone who checks one names all of it. */
 const isSameCommit = (said: string, commit: string) => said.length >= 7 && commit.startsWith(said.toLowerCase());
 
 workflow(
   SHIP,
   {
-    version: 6,
+    version: 7,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -834,7 +907,6 @@ workflow(
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
         let stuck = "";
         if (job.urgent && chat.thread !== undefined) {
-          const { threadId } = chat.thread;
           const allowed = yield* code(`${now}-accounts`, () => readAccounts(job.project), ONCE);
           if (allowed.outcome === "failed") stuck = ` It takes no other account: ${allowed.reason}.`;
           let isMoved = false;
@@ -843,9 +915,11 @@ workflow(
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
             if (chat.worked.other !== undefined && !chat.worked.other.every((theirs) => isApart(theirs, driver))) continue;
             chat.tried.push(next.instanceId);
-            const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => configure(threadId, chat.isLow ? lower(next) : next), ONCE);
-            isMoved = moved.outcome === "done";
-            if (!isMoved) continue;
+            let { value, reason = value } = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => moveChat(chat.thread!, chat.account, chat.isLow ? lower(next) : next));
+            if (value === "late") ({ value, reason = value } = yield* code(`${name}-late-${turn}-${next.instanceId}`, () => findLateMove(chat.thread!, chat.account, next)));
+            if (value === "refused") continue;
+            if (value !== "moved") return { outcome: "failed", reason, isRefused: true };
+            isMoved = true;
             chat.account = next;
             chat.worked.own.push(driver);
           }
@@ -871,7 +945,7 @@ workflow(
     };
     const request = function* (chat: Chat, name: string, brief: string, returns: object) {
       const reply = yield* talk(chat, name, brief, returns);
-      if (reply.outcome === "failed") return yield* stop(`${name} ended early: ${reply.reason}`);
+      if (reply.outcome === "failed") return yield* stop(`${name} ended early: ${reply.reason}\nAnything it pushed is on ${branch}.`);
       return reply.value;
     };
 
@@ -952,10 +1026,11 @@ workflow(
     let [rounds, lateChecks] = [0, 0];
     let addressBefore: LiveBuild | undefined;
     let confirmed: Pull;
+    let warning = "";
     let [isMergedByRun, isChanged, isScreen] = [false, false, built.isScreen];
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
       state,
-      line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
+      line: `${state}: ${job.title}. ${detail}${warning && ` ${warning}`} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
       doubts: [...new Set(doubts)],
       tests: [built.tests],
@@ -992,12 +1067,13 @@ workflow(
     };
     /** What one role says about a commit. It counts only for exactly that commit. */
     const examine = function* (chat: Chat, name: string, brief: string, returns: object, commit: string) {
+      const isChecked = (said: string) => said.toLowerCase() === commit;
       let reply = yield* talk(chat, name, brief, returns);
-      if (reply.outcome === "done" && !isSameCommit(reply.value.commit, commit)) {
-        reply = yield* talk(chat, `${name}-commit`, `You checked ${reply.value.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, returns);
+      if (reply.outcome === "done" && !isChecked(reply.value.commit)) {
+        reply = yield* talk(chat, `${name}-commit`, `Your result names the commit "${reply.value.commit}", but the commit to check is ${commit}. Check that one and return your result for it, with all 40 characters of its commit.`, returns);
       }
       if (reply.outcome === "failed") return { problem: `could not work: ${reply.reason}`, isRefused: reply.isRefused };
-      return isSameCommit(reply.value.commit, commit) ? { value: reply.value, problem: "" } : { problem: `did not check ${short(commit)}, the newest commit of ${url}` };
+      return isChecked(reply.value.commit) ? { value: reply.value, problem: "" } : { problem: `did not check ${short(commit)}, the newest commit of ${url}` };
     };
     turns: for (let turn = 1; ; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
@@ -1026,8 +1102,9 @@ workflow(
         if (reviewer?.isLow && isRisky) {
           reviewer.isLow = false;
           const refused = yield* recheck(`effort-${turn}`, () => findRefusal(job.project, reviewer.account, reviewer.thread));
-          const raised = refused ?? (yield* code(`effort-${turn}`, () => configure(reviewer.thread!.threadId, reviewer.account)));
-          if (raised.outcome === "failed") return yield* stopUnreviewed("reviewer", `could not work: ${raised.reason}`);
+          const raise = async () => (await findMove(reviewer.account, reviewer.thread)) || (await configure(reviewer.thread!.threadId, reviewer.account), "");
+          const { value, reason = value } = refused ?? (yield* code(`effort-${turn}`, raise));
+          if (reason !== "") return yield* stopUnreviewed("reviewer", `could not work: ${reason}`);
         }
         if (reviewed !== commit) {
           for (const one of points.filter(({ state }) => state === "accepted")) Object.assign(one, { state: "open", isEarlier: true });
@@ -1199,7 +1276,9 @@ workflow(
       // Someone may deploy again after these words, so they never say more than the chat did.
       if (deployed === undefined) return finish("Merged, not proven live", `The deploy gave no result: ${reason}`);
       if (!deployed.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${[deployed.problem, reason].filter(Boolean).join(" Then ")}`);
-      if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended before the live check: ${reason}`);
+      warning = describeWarning(deployed.problem);
+      const when = live.commit || live.page ? "before the live check" : "right after it";
+      if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended ${when}: ${reason}.`);
       version = deployed.version;
     }
     if (!live.commit && !live.page) return finish("Merged, not proven live", "The settings name no live check.");

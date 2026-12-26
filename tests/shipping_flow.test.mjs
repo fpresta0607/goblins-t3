@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { posix } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../goblins/workflows/goblins-ship.ts", import.meta.url), "utf8");
@@ -12,6 +13,8 @@ const code = stripTypeScriptTypes(source).replace(
   /^import (\{[^}]*\}) from "([^"]+)";$/gm,
   (_line, names, name) => `const ${names} = MODULES[${JSON.stringify(name)}];`,
 );
+
+const load = new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code);
 
 const STOP = Symbol("stop");
 const UNANSWERED = Symbol("unanswered");
@@ -132,6 +135,24 @@ const asShown = ({ steps, ...shown }) => ({
   }),
 });
 
+const soon = () => new Promise(setImmediate);
+/** Runs a stand-in the way Node runs a program. The output comes as a stream in two parts, cut inside a letter if one has two bytes, and the end comes after it. `state.ending` can hold that end back. */
+const runProgram = (state) => (program, args, options, done) => {
+  const stdout = new PassThrough().setEncoding("utf8");
+  state.modules["node:child_process"].execFile(program, args, options, async (error, said, stderr) => {
+    const bytes = Buffer.from(said);
+    const letter = bytes.findIndex((byte) => byte > 127);
+    const cut = letter === -1 ? bytes.length >> 1 : letter + 1;
+    for (const part of [bytes.subarray(0, cut), bytes.subarray(cut)]) {
+      stdout.write(part);
+      await soon();
+    }
+    await state.ending?.({ program, args });
+    done(error, said, stderr);
+  });
+  return { stdout };
+};
+
 /** One made-up computer: its files, GitHub, T3 and chats, and what every run did there. */
 function world(script = {}) {
   const calls = [];
@@ -192,7 +213,7 @@ function world(script = {}) {
     if (group === "workflow") return JSON.stringify(asShown(state.shown[id] ?? { run: { runId: id, status: "waiting", endedAt: null }, steps: [] }));
     if (action === "show") {
       const chat = state.chats[id];
-      if (chat === undefined) throw new Error("No such thread");
+      if (chat === undefined) throw new Error(script.missing ?? "No such thread");
       const { waits, ...thread } = chat;
       if (waits?.length) thread.pendingRequestCount = waits.shift();
       return JSON.stringify({ thread: { settled: false, pendingRequestCount: 0, worktreePath: null, providerInstanceId: "claudeAgent_one", ...thread } });
@@ -289,6 +310,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   const asked = {};
   const said = [];
   const recorded = [];
+  const titles = [];
   const pushes = journal.size > 0 ? state.pushes : (state.pushes = [...heads]);
   const definitions = [];
   const once = (step) => {
@@ -318,7 +340,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
     }
   };
   const T3 = {
-    title: () => effect(async () => undefined),
+    title: (text) => effect(async () => void titles.push(text)),
     tags: () => effect(async () => undefined),
     subject: () => effect(async () => undefined),
     within: (pool, limit, body) =>
@@ -396,10 +418,10 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
       journaled(step, async () => {
         checkOptions("agent", options);
         said.push({ step, ...options });
-        state.calls.push({ agent: step });
         assert.ok(options.timeout, `${step} has no time limit`);
         const isNew = options.thread === undefined;
         const thread = options.thread ?? { threadId: `chat-${step}` };
+        state.calls.push({ agent: step, chat: thread.threadId });
         state.chats[thread.threadId] ??= { providerInstanceId: options.model.instanceId };
         if (!isNew) for (const key of ["project", "model", "title", "workspace", "runtimeMode"]) assert.equal(options[key], undefined);
         const kind = step.replace(/-again-\d+$/, "").replace(/-\d+(?=-|$)/g, "");
@@ -426,9 +448,10 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
     return definition;
   };
   const process = { execPath: "/t3/program", argv: ["/t3/program", "/t3/bin.mjs"], env: { KEEP: "yes" } };
-  new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code)(T3, Effect, Schema, Option, Schedule, state.modules, process, state.fetch);
+  const modules = { ...state.modules, "node:child_process": { execFile: runProgram(state) } };
+  load(T3, Effect, Schema, Option, Schedule, modules, process, state.fetch);
   const definition = definitions.find((one) => one.name === name);
-  const outcome = { names, slept, started, asked, said, recorded, definitions };
+  const outcome = { names, titles, slept, started, asked, said, recorded, definitions };
   const end = async (how, reason) => {
     if (definition.options.onEnd) await drive(definition.options.onEnd(payload, { id: runId, outcome: how, ...(reason === undefined ? {} : { reason }) }));
   };
@@ -2276,7 +2299,7 @@ for (const [name, account, expected] of [
 const urgent = { ...JOB, urgent: true };
 const three = (names) => world({
   settings: { ...SETTINGS, accounts: names.map(named) },
-  files: approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("a2", "claude"), entry("b2", "codex")]),
+  files: approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("a2", "claude"), entry("b2", "codex"), entry("c-late", "claude")]),
 });
 
 test("an urgent check never moves to the builder's provider", async () => {
@@ -2705,6 +2728,23 @@ test("a small change that grows never moves its reviewer back from a forbidden a
   const grown = { ...fixed, saves: () => { state.pull.additions = 1001; state.chats["chat-review-chat"].providerInstanceId = "codex"; return {}; } };
   const run = await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
   assert.match(run.stopped, /^Not reviewed: the reviewer[^\n]*the chat was moved from \S+ to codex during the run/);
+  assert.deepEqual(moves(state), []);
+});
+
+test("a small change that grows never moves its reviewer back when a person moves it between two tries", async () => {
+  const state = withEffort({ shop: { never: ["codex"] } });
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  let isMovedYet = false;
+  child.execFile = (program, args, options, done) => {
+    if (args[2] !== "configure" || isMovedYet) return execFile(program, args, options, done);
+    isMovedYet = true;
+    state.chats["chat-review-chat"].providerInstanceId = "codex";
+    done(new Error("HTTP 502"), "", "HTTP 502");
+  };
+  const grown = { ...fixed, saves: () => { state.pull.additions = 1001; return {}; } };
+  const run = await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
+  assert.match(run.stopped, /^Not reviewed: the reviewer could not work: the chat was moved from \S+ to codex during the run/);
   assert.deepEqual(moves(state), []);
 });
 
@@ -3249,6 +3289,549 @@ test("a message still reaches the manager when another setting is broken", async
   await play(state, { workflow: "goblins-ship-tell", payload: { project: "shop", run: "run1", title: JOB.title, text: "why", question: "", outcome: "" } });
   assert.equal(state.sent.length, 1);
 });
+
+const TIME_LIMIT = () => Object.assign(new Error("Command failed"), { killed: true, code: null, signal: "SIGTERM" });
+/** Lets `change` rewrite what a program says. It gets the arguments and the answer, and returns the answer to give. */
+const rewrite = (state, change) => {
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  child.execFile = (program, args, options, done) => execFile(program, args, options, (...answer) => done(...(change({ program, args }, answer) ?? answer)));
+};
+const isT3 = ({ program }) => program === "/t3/program";
+
+test("a run goes on with T3's answer before the program ends, and an error after it changes nothing", async () => {
+  const state = world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] });
+  let [running, most] = [0, 0];
+  state.ending = async (call) => {
+    if (!isT3(call)) return;
+    most = Math.max(most, ++running);
+    for (let turn = 0; turn < 50; turn++) await soon();
+    running--;
+  };
+  rewrite(state, (call, [, said]) => (isT3(call) ? [new Error("the server went away"), said, "the server went away"] : undefined));
+  const run = await play(state, { payload: { ...JOB, urgent: true }, agents: { build: [{ failed: LIMIT }, built], review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.ok(most > 1);
+  assert.equal(moves(state).length, 1);
+});
+
+test("a message that T3 confirmed is sent once although its program is stopped at the time limit", async () => {
+  const state = world({ chats: manager() });
+  rewrite(state, ({ args }, [, said]) => (args[2] === "send" ? [TIME_LIMIT(), said, ""] : undefined));
+  await play(state, { workflow: "goblins-ship-tell", payload: note });
+  assert.equal(state.sent.length, 1);
+});
+
+for (const [name, said] of [["half an answer", '{"thread":{"settled":true}'], ["no answer", ""], ["a note that is no object or list", '"started"']]) {
+  test(`${name} from T3 before the time limit counts as none`, async () => {
+    const state = world({ chats: manager() });
+    let looks = 0;
+    rewrite(state, ({ args }) => (args[2] === "show" && ++looks === 1 ? [TIME_LIMIT(), said, ""] : undefined));
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: note });
+    assert.deepEqual(run.slept, [["send-wait-1", "1 minute"]]);
+    assert.equal(state.sent.length, 1);
+  });
+}
+
+test("an answer of some megabytes arrives whole, also with a letter that is cut in two", async () => {
+  const steps = Array.from({ length: 400 }, (_, index) => ({ name: `step-${index}`, kind: "step", status: "completed", result: { value: "ü".repeat(3500) } }));
+  const state = world({ chats: manager(), shown: ended("completed", { line: "Merged and live: Tür für Käufer." }, steps) });
+  rewrite(state, (call, [, said]) => (isT3(call) ? [new Error("the server went away"), said, ""] : undefined));
+  await playEnding(state, { payload: { ...note, text: "", outcome: "completed" } });
+  assert.match(state.sent[0].text, /Merged and live: Tür für Käufer\./);
+});
+
+test("GitHub's answer counts only once its program ended", async () => {
+  const state = world();
+  rewrite(state, ({ args }, [, said]) => (args[1] === "view" ? [new Error("HTTP 502"), said, "HTTP 502"] : undefined));
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.stopped, /head-1 failed: HTTP 502/);
+});
+
+const FLOODED = () => Object.assign(new Error("stdout maxBuffer length exceeded"), { killed: true, code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
+const FAILED = { "an error": () => new Error("HTTP 502"), "the time limit": TIME_LIMIT };
+/** An urgent run whose builder on a runs out of usage and may take c, then a2. `failures` say how the moves fail, one after the other, and where the chat stands then. */
+const moving = (failures = [], accounts = ["a", "b", "c", "a2"]) => {
+  const state = three(accounts);
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  const outcome = failures.values();
+  child.execFile = (program, args, options, done) => {
+    const { value: failure } = args[2] === "configure" ? outcome.next() : {};
+    if (failure === undefined) return execFile(program, args, options, done);
+    const [chat, before] = [state.chats[args[3]], state.chats[args[3]].providerInstanceId];
+    execFile(program, args, options, () => {
+      chat.providerInstanceId = failure.place ?? before;
+      done(failure.error, "", failure.says ?? "");
+    });
+  };
+  return state;
+};
+const goOn = () => ({ payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: passed } });
+/** Moves the builder's chat by hand right when this step begins. */
+const byHand = (state, step, place) => ({ get [step]() { state.chats["chat-build-chat"].providerInstanceId = place; return undefined; } });
+
+for (const place of ["c", "a2", "b"]) {
+  test(`an urgent run never moves a chat that a person just moved to ${place}`, async () => {
+    const state = moving();
+    const run = await play(state, { ...goOn(), steps: byHand(state, "build-accounts", place) });
+    assert.match(run.stopped, new RegExp(`the chat was moved from a to ${place} during the run`));
+    assert.deepEqual(moves(state), []);
+  });
+
+  for (const [how, error] of Object.entries(FAILED)) {
+    const isOwn = place === "c" && how === "the time limit";
+    test(`a chat that stands on ${place} after a move to c that ended with ${how} ${isOwn ? "goes on there" : "ends the run"}`, async () => {
+      const state = moving([{ error: error(), place }]);
+      const run = await play(state, goOn());
+      if (isOwn) assert.match(run.result.line, /^Merged and live/);
+      else assert.match(run.stopped, new RegExp(`the chat was moved from a to ${place} during the run`));
+      assert.deepEqual(moves(state), ["c"]);
+      assert.equal(merges(state).length, isOwn ? 1 : 0);
+    });
+  }
+}
+
+for (const [how, error] of Object.entries(FAILED)) {
+  test(`after a move that ended with ${how} and moved nothing the next account is tried`, async () => {
+    const state = moving([{ error: error() }]);
+    const run = await play(state, goOn());
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(moves(state), ["c", "a2"]);
+    assert.deepEqual(run.slept.filter(([step]) => step.startsWith("build")), []);
+  });
+}
+
+test("after a move that ended with the time limit an account named like the look at it is tried", async () => {
+  const state = moving([{ error: TIME_LIMIT() }], ["a", "b", "c", "c-late"]);
+  const run = await play(state, goOn());
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c", "c-late"]);
+});
+
+test("an urgent run knows its own move that T3 did not confirm in time, also without another account left", async () => {
+  const state = moving([{ error: TIME_LIMIT(), place: "c" }], ["a", "b", "c"]);
+  const run = await play(state, goOn());
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c"]);
+  assert.deepEqual(run.slept.filter(([step]) => step.startsWith("build")), []);
+});
+
+test("an urgent run remembers the provider of a move that T3 did not confirm in time", async () => {
+  const state = moving([{ error: TIME_LIMIT(), place: "c" }], ["a", "b", "c", "c2"]);
+  state.files["/home/.goblins-fallback.json"] = approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("c2", "other")])["/home/.goblins-fallback.json"];
+  const run = await play(state, { payload: urgent, agents: { build: [{ failed: LIMIT }, built], review: [{ failed: LIMIT }, passed] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c"]);
+});
+
+for (const [name, failure] of [["too much output", { error: FLOODED() }], ["an error that speaks of a time limit", { error: new Error("timed out"), says: "The server timed out" }]]) {
+  test(`a move that ended with ${name} is not taken for the run's own`, async () => {
+    const state = moving([{ ...failure, place: "c" }]);
+    const run = await play(state, goOn());
+    assert.match(run.stopped, /the chat was moved from a to c during the run/);
+    assert.deepEqual(moves(state), ["c"]);
+  });
+}
+
+test("a move that lands only after the look ends the run", async () => {
+  const state = moving([{ error: TIME_LIMIT() }]);
+  const run = await play(state, { ...goOn(), steps: byHand(state, "build-move-1-a2", "c") });
+  assert.match(run.stopped, /the chat was moved from a to c during the run/);
+  assert.deepEqual(moves(state), ["c"]);
+});
+
+for (const [name, isLost] of [["once", false], ["for good", true]]) {
+  for (const [when, failures] of [["before a move", []], ["after the time limit of a move", [{ error: TIME_LIMIT(), place: "c" }]]]) {
+    test(`a look ${when} that fails ${name} ${isLost ? "ends the run" : "is tried again"}`, async () => {
+      const state = moving(failures);
+      let isNear = false;
+      let looks = 0;
+      const steps = { get [failures.length === 0 ? "build-move-1-c" : "build-late-1-c"]() { isNear = true; return undefined; } };
+      rewrite(state, ({ args }) => (isNear && args[2] === "show" && (isLost || looks++ === 0) ? [new Error("no answer"), "", "T3 did not answer"] : undefined));
+      const run = await play(state, { ...goOn(), steps });
+      if (isLost) assert.match(run.stopped, /^build ended early: T3 did not answer/);
+      else assert.match(run.result.line, /^Merged and live/);
+      assert.deepEqual(moves(state), failures.length === 0 && isLost ? [] : ["c"]);
+    });
+  }
+}
+
+test("an urgent run that starts again looks again before it moves a chat", async () => {
+  let count = 0;
+  for (let stopAfter = 1; ; stopAfter++) {
+    const state = moving();
+    const journal = new Map();
+    const options = goOn();
+    if (!(await play(state, { ...options, journal, stopAfter })).isInterrupted) break;
+    const before = moves(state).length;
+    if (state.chats["chat-build-chat"] === undefined || before > 0) continue;
+    state.chats["chat-build-chat"].providerInstanceId = "b";
+    const run = await play(state, { ...options, journal });
+    assert.match(run.stopped, /the chat was moved from a to b during the run/);
+    assert.deepEqual(moves(state), []);
+    count++;
+  }
+  assert.ok(count > 5);
+});
+
+for (const [name, agents, step, reason] of [
+  ["reviewer", (commit) => ({ build: built, review: { ...passed, commit }, "review-commit": passed }), "review-1", /did not check aaaaaaa/],
+  ["breaker", (commit) => ({ plan: NO_CASES, build: built, review: passed, break: { ...passed, commit }, "break-commit": passed }), "break-1", /did not check aaaaaaa/],
+  ["screen reviewer", (commit) => ({ build: { ...built, isScreen: true }, review: passed, screen: { ...passed, commit }, "screen-commit": passed }), "screen-1", /did not check aaaaaaa/],
+]) {
+  const payload = name === "breaker" ? risky : JOB;
+  for (const commit of [FIRST.slice(0, 7), FIRST.slice(0, 39), `${FIRST}a`]) {
+    test(`a ${name} that names ${commit.length} characters of the commit is asked once more for all 40`, async () => {
+      const run = await play(world(), { payload, agents: agents(commit) });
+      assert.match(run.result.line, /^Merged and live/);
+      const brief = briefOf(run, `${step}-commit`);
+      assert.match(brief, new RegExp(`"${commit}"[\\s\\S]*${FIRST}[\\s\\S]*all 40 characters`));
+      const state = world();
+      const again = await play(state, { payload, agents: { ...agents(commit), [`${step.replace("-1", "")}-commit`]: { ...passed, commit } } });
+      assert.match(again.stopped, new RegExp(`^Not reviewed: the ${name} did not check aaaaaaa`));
+      assert.deepEqual(merges(state), []);
+    });
+  }
+
+  test(`a ${name} may name the whole commit in capital letters`, async () => {
+    const run = await play(world(), { payload, agents: agents(FIRST.toUpperCase()) });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.ok(!run.names.includes(`${step}-commit`));
+  });
+}
+
+test("a proof checker that names a short commit twice leaves the point unproven, and the manager decides", async () => {
+  const proof = { commit: FIRST.slice(0, 7), results: [{ number: 1, isRepeated: true, seen: "One is lost." }] };
+  const run = await play(world(), { agents: { ...dispute(), proof, "proof-commit": proof } });
+  assert.equal(run.waiting, "ruling-2");
+  assert.match(briefOf(run, "proof-2-commit"), /all 40 characters/);
+  assert.match(told(run).at(-1).text, /Nobody repeated it[\s\S]*did not check aaaaaaa/);
+  assert.doesNotMatch(told(run).at(-1).text, /One is lost/);
+});
+
+for (const [step, agents] of [
+  ["build", { build: { failed: "the turn died" } }],
+  ["build", { "build-chat": { failed: "no worktree" } }],
+  ["build-nudge", { build: { ...built, pushes: false }, "build-nudge": { failed: "the turn died" } }],
+  ["fix-1", { build: built, review: { ...passed, blocking: [blocker("tax is lost")] }, fix: { failed: "the turn died" } }],
+]) {
+  test(`a builder that ended early at ${agents["build-chat"] ? "its start" : step} says where its work would be`, async () => {
+    const run = await play(world(), { agents });
+    assert.match(run.stopped, new RegExp(`^${step} ended early: [\\s\\S]*(the turn died|no worktree)\\nAnything it pushed is on work/fix-the-cart-total-run1\\.$`));
+  });
+}
+
+const warned = { isDone: true, version: "1.5.0", problem: "The cache was not cleared." };
+for (const [name, script, more, state] of [
+  ["that is live", { answers: ["1.4.0", "1.5.0"] }, {}, "Merged and live"],
+  ["that is live on its page", { shop: { live: { page } } }, { live: look(bothPictures) }, "Merged and live"],
+  ["without a live check", { without: ["live"] }, {}, "Merged, not proven live"],
+  ["that the live check does not see", { answers: ["1.4.0"] }, {}, "Merged, not proven live"],
+  ["whose live check cannot start", { shop: { live: { page } } }, { "live-chat": { failed: "no worktree" } }, "Merged, not proven live"],
+]) {
+  test(`a deploy ${name} still names its problem, once`, async () => {
+    const { line } = (await play(world({ ...script, shop: { deploy: "Run it.", ...script.shop } }), { agents: { build: built, review: passed, deploy: warned, ...more } })).result;
+    assert.ok(line.startsWith(`${state}: `));
+    assert.equal(line.split("The cache was not cleared.").length, 2);
+  });
+}
+
+for (const [name, live] of [["with", { commit: COMMIT_ADDRESS }], ["without", {}]]) {
+  test(`a done deploy whose chat was moved names its problem and speaks of the live check only ${name === "with" ? "with" : "if there is"} one`, async () => {
+    const state = world({ shop: { ...forbidden, deploy: "Run it.", live } });
+    const { line } = (await play(state, { agents: { build: built, review: passed, deploy: { ...warned, ...movedAndBack(state, "chat-deploy-chat", "claudeAgent_two") } } })).result;
+    assert.match(line, /^Merged, not proven live: [\s\S]*The deploy says it is done as 1\.5\.0/);
+    assert.match(line, isMoved);
+    assert.equal(line.split("The cache was not cleared.").length, 2);
+    assert.equal(/before the live check/.test(line), name === "with");
+  });
+}
+
+test("a deploy that did not finish names its problem once", async () => {
+  const { line } = (await play(world({ shop: { deploy: "Run it." } }), { agents: { build: built, review: passed, deploy: { ...warned, isDone: false } } })).result;
+  assert.match(line, /did not finish/);
+  assert.equal(line.split("The cache was not cleared.").length, 2);
+});
+
+/** As T3 records a turn: its answer itself, and nothing for one that failed. */
+const deploying = (name, answer = null) => ({ name, kind: "agent", status: answer ? "completed" : "failed", attempts: 1, threadId: null, result: answer });
+const wordy = { ...warned, problem: `${warned.problem} "Later", it said. ${"x".repeat(8_000)}` };
+const waitingForLive = { name: "live-wait-2", kind: "sleep", status: "cancelled", attempts: 1, threadId: null };
+for (const [name, outcome, text, deploys, line] of [
+  ["a cancelled run", "cancelled", "", [deploying("deploy", warned)]],
+  ["a failed run", "failed", "T3 lost it", [deploying("deploy", warned)]],
+  ["a run out of time", "timed out", "", [deploying("deploy", warned)]],
+  ["a cancelled run whose deploy had to go on after a limit", "cancelled", "", [deploying("deploy"), deploying("deploy-again-2", warned)]],
+  ["a cancelled run whose reason names it", "cancelled", `Stop: ${warned.problem}`, [deploying("deploy", warned)]],
+  ["a completed run whose line names it", "completed", "", [deploying("deploy", warned)], `Merged and live: Fix the cart total. The deploy named a problem: ${warned.problem}`],
+  ["a cancelled run whose deploy said more than T3 gives back", "cancelled", "", [deploying("deploy", wordy)]],
+  ["a completed run whose deploy said more than T3 gives back", "completed", "", [deploying("deploy", wordy)], `Merged and live: Fix the cart total. The deploy named a problem: ${wordy.problem}`],
+]) {
+  test(`${name} tells the problem its deploy named, once`, async () => {
+    const state = world({ chats: manager(), shown: ended(outcome, line ? { line } : null, [deploying("deploy-chat", "ready"), ...deploys, waitingForLive]) });
+    await playEnding(state, { payload: { ...note, text, outcome } });
+    assert.equal(state.sent[0].text.split(warned.problem).length, 2);
+    assert.equal(state.sent[0].text.split("The deploy named a problem").length, text.includes(warned.problem) ? 1 : 2);
+  });
+}
+
+test("an ending is made from one read of its run, so no later read can lose the deploy's problem", async () => {
+  const state = world({ chats: manager(), shown: ended("cancelled", null, [deploying("deploy", warned), waitingForLive]) });
+  let looks = 0;
+  const steps = { get ending() { looks = 1; return undefined; } };
+  rewrite(state, ({ args }) => (args.includes("workflow") && args.includes("show") && args.includes("run1") && looks > 0 && looks++ > 1 ? [new Error("no answer"), "", "T3 did not answer"] : undefined));
+  await playEnding(state, { ...cancelled, steps });
+  assert.equal(looks, 2);
+  assert.equal(state.sent[0].text.split(warned.problem).length, 2);
+});
+
+for (const [name, steps] of [["did not deploy", []], ["deployed without a problem", [deploying("deploy", { ...warned, problem: " " })]]]) {
+  test(`a cancelled run that ${name} speaks of no problem`, async () => {
+    const state = world({ chats: manager(), shown: ended("cancelled", null, [...steps, waitingForLive]) });
+    await playEnding(state, { payload: { ...note, text: "", outcome: "cancelled" } });
+    assert.doesNotMatch(state.sent[0].text, /problem/);
+  });
+}
+
+test("a deploy without a problem names none", async () => {
+  const { line } = (await play(world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }), { agents: { build: built, review: passed, deploy: { ...warned, problem: " " } } })).result;
+  assert.doesNotMatch(line, /problem/);
+});
+
+const TELLS = `Tell the manager: ${JOB.title}`;
+const waitsAs = (reason) => new RegExp(`^Not delivered yet: ${JOB.title}\\. ${reason}`);
+/** Plays a message whose manager stands as `chat` says until the wait after try number `until`, where `repair` changes the world. */
+const playHeld = (script, until, repair, options = {}) => {
+  const state = world(script);
+  const asleep = (step) => (step === `send-wait-${until}` ? repair(state) : undefined);
+  return play(state, { workflow: "goblins-ship-tell", payload: note, asleep, maxSleeps: 600, ...options }).then((run) => ({ state, run }));
+};
+const isFree = (state) => { state.chats["manager-chat"] = { providerInstanceId: "claudeAgent_one" }; };
+
+for (const [until, shown] of [[19, 0], [20, 1]]) {
+  test(`a message whose try number ${until + 1} arrives was ${shown === 0 ? "never" : "once"} called not delivered`, async () => {
+    const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, until, isFree);
+    assert.equal(state.sent.length, 1);
+    assert.equal(run.slept.length, until);
+    assert.equal(run.titles.filter((text) => /^Not delivered/.test(text)).length, shown);
+    assert.equal(run.titles.at(-1), TELLS);
+  });
+}
+
+const LONG_NAME = "p".repeat(95);
+const HELD = [
+  ["the manager's chat has an open question", { chats: manager({ pendingRequestCount: 1 }) }, /The manager's chat has an open question\. Answer it there\.$/],
+  ["the manager's chat is on a kept-off provider", keptOff({ chats: manager({ providerInstanceId: "work" }) }), /The manager's chat is on codex, which the project is kept off\. Move it to another provider\.$/],
+  ["the manager's chat is on a kept-off provider with a very long name", { ...keptOff({ chats: manager({ providerInstanceId: "work" }) }), files: approve({ [LONG_NAME]: ["project-shop"] }, APPROVED.map((one) => (one.instance === "work" ? { ...one, driver: LONG_NAME } : one))) }, /The manager's chat is on p{40}, which the project is kept off\. Move it to another provider\.$/],
+  ["nobody knows the provider of the manager's chat", keptOff({ chats: manager({ providerInstanceId: "home" }) }), /Nothing says which provider the manager's chat is on\. Move it to an account named in ~\/\.goblins-fallback\.json\.$/],
+  ["the manager's chat is gone", { chats: {}, missing: "Thread manager-chat is no longer available." }, /The manager's chat is gone\. Name another one as manager in ~\/\.goblins-ship\.json\.$/],
+  ["the settings are broken", { files: { "/home/.goblins-ship.json": "{" }, chats: manager() }, /The last try failed\. `t3 workflow show run1` says why\.$/],
+];
+for (const [name, script, reason] of HELD) {
+  test(`the title says after twenty tries that ${name}`, async () => {
+    const { state, run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; });
+    assert.deepEqual(state.sent, []);
+    assert.equal(run.titles.length, 2);
+    assert.match(run.titles[1], waitsAs(""));
+    assert.match(run.titles[1], reason);
+    assert.doesNotMatch(run.titles[1], /Waiting for a yes/);
+  });
+}
+
+for (const [name, script, reason] of HELD) {
+  test(`a very long title leaves room to say that ${name}`, async () => {
+    const { run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; }, { payload: { ...note, title: "Fix the cart total ".repeat(30) } });
+    assert.equal(run.titles[1].length, 200);
+    assert.match(run.titles[1], /^Not delivered yet: Fix the cart total [^\n]*…\. /);
+    assert.match(run.titles[1], reason);
+  });
+}
+
+for (const [length, isWhole] of [[69, true], [70, false]]) {
+  test(`with the longest reason a title of ${length} characters is ${isWhole ? "shown whole" : "shortened"}`, async () => {
+    const [, script] = HELD.find(([name]) => name === "nobody knows the provider of the manager's chat");
+    const { run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; }, { payload: { ...note, title: "x".repeat(length) } });
+    assert.equal(run.titles[1].length, 200);
+    assert.equal(run.titles[1].includes("x".repeat(length)), isWhole);
+    assert.equal(run.titles[1].includes("…"), !isWhole);
+  });
+}
+
+test("the title says that GitHub did not answer, and goes as soon as the message went out", async () => {
+  const state = world({ chats: manager() });
+  let looks = 0;
+  breakGitHub(state, () => ++looks <= 24);
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: question, standing: Array(24).fill("timeout"), stopAfter: 49 });
+  assert.ok(run.isInterrupted);
+  assert.equal(state.sent.length, 1);
+  assert.deepEqual(run.titles, [TELLS, `Not delivered yet: ${JOB.title}. GitHub did not say whether the pull request is open. Check that \`gh\` is signed in.`, TELLS]);
+});
+
+test("the title changes only with the reason", async () => {
+  const script = keptOff({ chats: manager({ pendingRequestCount: 1 }) });
+  const { run } = await playHeld(script, 25, (state) => { state.chats["manager-chat"] = { providerInstanceId: "work" }; }, { maxSleeps: 40 });
+  assert.deepEqual(run.titles.map((text) => text.replace(/^.*?\. /, "").slice(0, 32)), [TELLS.slice(0, 32), "The manager's chat has an open q", "The manager's chat is on codex, "]);
+});
+
+for (const [name, standing, pull] of [["while the message waits", Array(24).fill("timeout"), {}], ["before a try", Array(30).fill("timeout"), { state: "CLOSED" }]]) {
+  test(`a pull request closed ${name} takes the title back`, async () => {
+    const state = world({ chats: manager({ pendingRequestCount: 1 }) });
+    const steps = { get "send-25"() { Object.assign(state.pull, pull); return undefined; } };
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: question, standing, steps, maxSleeps: 0 });
+    assert.deepEqual(state.sent, []);
+    assert.equal(run.titles.length, 3);
+    assert.equal(run.titles.at(-1), TELLS);
+    assert.deepEqual(withdrawals(state), [question.question]);
+  });
+}
+
+test("a question answered while its message waits takes the title back", async () => {
+  const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 22, (now) => { now.shown.run1 = { run: { endedAt: "2030-01-01" }, steps: [] }; }, { payload: { ...note, question: "files" } });
+  assert.deepEqual(state.sent, []);
+  assert.deepEqual([run.titles.length, run.titles.at(-1)], [3, TELLS]);
+});
+
+test("a report that never arrived is tried 500 times, and its ending says so instead of the title", async () => {
+  const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 0);
+  assert.equal(run.names.filter((step) => /^send-\d/.test(step)).length, 500);
+  assert.match(run.stopped, /could not be reached for over two weeks/);
+  assert.deepEqual([run.titles.length, run.titles.at(-1)], [3, TELLS]);
+  const late = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 499, isFree);
+  assert.equal(late.run.stopped, undefined);
+  assert.deepEqual([late.state.sent.length, late.run.titles.at(-1)], [1, TELLS]);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a message T3 took as an answer is never called not delivered, also while its correction waits", async () => {
+  const script = { chats: manager({ waits: [...Array(22).fill(1), 0, ...Array(5).fill(1), 0] }), deliveries: ["answered", "started"] };
+  const { state, run } = await playHeld(script, 0);
+  assert.equal(state.sent.length, 2);
+  assert.deepEqual(run.titles.map((text) => /^Not delivered/.test(text)), [false, true, false]);
+});
+
+test("a message is not sent to a manager who moves to a kept-off provider while the project is looked up", async () => {
+  const state = world(keptOff({ chats: manager() }));
+  rewrite(state, ({ args }) => { if (args[2] === "list") state.chats["manager-chat"].providerInstanceId = "work"; });
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: note, maxSleeps: 3 });
+  assert.deepEqual(state.sent, []);
+  assert.equal(run.slept.length, 4);
+});
+
+test("nothing comes between the look at the manager's chat and the message", async () => {
+  const state = world(keptOff({ chats: manager() }));
+  await play(state, { workflow: "goblins-ship-tell", payload: question });
+  const names = state.calls.flatMap((call) => (isT3(call) ? [call.args[2]] : call.program ?? []));
+  assert.deepEqual(names.slice(0, 5), ["show", "gh", "list", "show", "send"]);
+});
+
+// The attack: before and after every single call of a run, one of its chats is moved by hand or its account is forbidden.
+const SHOP_SETTINGS = "/home/.goblins-ship.json";
+const FOUND = { ...passed, blocking: [blocker("tax is lost")] };
+const spentOnce = (then) => [{ failed: LIMIT }, then];
+/** The script, the options and the attacked chats of each run. */
+const SCENARIOS = {
+  plain: () => [{}, { agents: { build: built, review: passed } }, ["build", "review"]],
+  fix: () => [{}, { heads: [FIRST, SECOND], agents: { build: built, review: [FOUND, passed], fix: fixed } }, ["build", "review"]],
+  risky: () => [{}, { payload: risky, agents: { plan: NO_CASES, build: built, review: passed, break: passed } }, ["plan-1", "plan-2", "build", "review", "break"]],
+  proof: () => [{}, { agents: dispute(), answers: { ruling: [{ choice: "Accept" }] } }, ["build", "review", "proof"]],
+  release: () => [{ shop: { deploy: "Run it.", live: { page } }, answers: ["1.4.0", "1.5.0"] }, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" }, live: look(bothPictures) } }, ["deploy", "live"]],
+  waits: () => [{}, { agents: { build: spentOnce(built), review: spentOnce(passed) } }, ["build", "review"]],
+  urgent: () => [{}, { payload: urgent, agents: { build: spentOnce(built), review: spentOnce(passed) } }, ["build", "review"]],
+  grows: () => [{ settings: { ...SETTINGS, accounts: SETTINGS.accounts.map((account) => ({ ...account, options: EFFORT })) } }, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [FOUND, passed], fix: { ...fixed, saves: () => ({}) }, break: passed } }, ["review", "break"]],
+};
+/** What a person does to a chat: moves it to the first of these accounts that it is not on, or without one forbids its own. An allowed account changes something only for a run that moves chats itself. */
+const DISTURBANCES = [
+  ["moved to a forbidden account", { never: ["claudeAgent_two"], places: ["claudeAgent_two"] }, Object.keys(SCENARIOS)],
+  ["kept off its account", { never: [], places: [] }, Object.keys(SCENARIOS)],
+  ["moved to an allowed account", { never: [], places: ["codex", "claudeAgent_two"] }, ["urgent"]],
+];
+
+/** Plays a scenario and disturbs `target` once, right before or after call number `at`. Returns the rules the flow broke. */
+const attack = async (scenario, { never, places }, target, at, isAfter) => {
+  const [script, options] = SCENARIOS[scenario]();
+  const state = world({ ...script, shop: { builder: named("claudeAgent_one"), reviewer: named("codex"), never, ...script.shop }, files: approve({ codex: ["project-other"] }) });
+  if (scenario === "grows") options.agents.fix.saves = () => { state.pull.additions = 1001; return {}; };
+  const [child, disk] = ["node:child_process", "node:fs/promises"].map((name) => state.modules[name]);
+  const [{ execFile }, { readFile }] = [child, disk];
+  const broken = new Set();
+  let [count, account, isAway, isNamed] = [0, "", false, false];
+  /** The calls that were answered since the disturbance, and since the last turn of any chat. */
+  let [since, sinceTurn] = [[], []];
+  const disturb = () => {
+    const chat = state.chats[target];
+    if (chat === undefined) return;
+    account = chat.providerInstanceId;
+    if (places.length === 0) {
+      const all = JSON.parse(state.files[SHOP_SETTINGS]);
+      all.projects.shop.never.push(account);
+      state.files[SHOP_SETTINGS] = JSON.stringify(all);
+    } else {
+      chat.providerInstanceId = places.find((place) => place !== account);
+      isAway = true;
+    }
+    since = [];
+  };
+  const during = (name, answer) => {
+    const isHere = ++count === at;
+    if (isHere && !isAfter) disturb();
+    since.push(name);
+    sinceTurn.push(name);
+    if (isAway && name === `show ${target}`) isNamed = true;
+    if (isAway && name === `configure ${target}`) {
+      if (since.length > 1) broken.add(`moved ${target} on after a person had moved it, since then: ${since}`);
+      isAway = false;
+    }
+    if (isNamed && name === "gh merge") broken.add("merged after T3 had named the other account");
+    const said = answer();
+    if (isHere && isAfter) disturb();
+    return said;
+  };
+  child.execFile = (program, args, more, done) => {
+    const name = isT3({ program }) ? `${args[2]} ${args[3]}` : `${program} ${args[1]}`;
+    let said;
+    during(name, () => execFile(program, args, more, (...answer) => { said = answer; }));
+    done(...said);
+  };
+  disk.readFile = (path, ...more) => during(`read ${path}`, () => readFile(path, ...more));
+  const { push } = state.calls;
+  state.calls.push = function (call) {
+    if (call.agent !== undefined && isNamed) broken.add(`message ${call.agent} after T3 had named the other account`);
+    if (call.chat === target && (isAway || (places.length === 0 && state.chats[target]?.providerInstanceId === account))) {
+      // Nothing can stand between the look before a message and the message. That look reads the settings first and the place of the chat last.
+      const start = sinceTurn.lastIndexOf(`read ${SHOP_SETTINGS}`);
+      const isLook = start !== -1 && sinceTurn.slice(start).every((name) => /^(show|list|read) /.test(name));
+      if (!isLook || since.length >= (isAway ? 1 : sinceTurn.length - start)) broken.add(`message ${call.agent} to a chat that was disturbed before: ${since}`);
+    }
+    if (call.agent !== undefined) sinceTurn = [];
+    return push.call(this, call);
+  };
+  const run = await play(state, options);
+  const line = run.stopped ?? run.result?.line ?? "";
+  if (isNamed && !/the chat was moved from \S+ to \S+ during the run/.test(line)) broken.add(`ended without a word about the moved chat: ${line}`);
+  return { broken: [...broken], count, isDisturbed: account !== "", line };
+};
+
+for (const [what, disturbance, scenarios] of DISTURBANCES) {
+  for (const scenario of scenarios) {
+    test(`no call of the run "${scenario}" lets it go on in a chat that was just ${what}`, async () => {
+      const targets = SCENARIOS[scenario]()[2].map((role) => `chat-${role}-chat`);
+      const calm = await attack(scenario, disturbance, targets[0], Infinity, false);
+      assert.match(calm.line, /^Merged and live/);
+      for (const target of targets) {
+        let disturbed = 0;
+        for (let at = 1; at <= calm.count; at++) {
+          for (const isAfter of [false, true]) {
+            const { broken, isDisturbed } = await attack(scenario, disturbance, target, at, isAfter);
+            assert.deepEqual(broken, [], `${target}, ${isAfter ? "after" : "before"} call ${at}`);
+            if (isDisturbed) disturbed++;
+          }
+        }
+        assert.ok(disturbed > 0, `${target} was never disturbed`);
+      }
+    });
+  }
+}
 
 test("the file names no project, person, path or account", () => {
   assert.ok(!/\b[a-z]:\\|\/users\/|\/home\/|github\.com\/\w|@[a-z]+\.[a-z]/i.test(source));

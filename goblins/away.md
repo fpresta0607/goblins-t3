@@ -139,6 +139,8 @@ Respond only to an exact match that preserves that distinction.
 Otherwise queue once at the verified origin, or hold and ping if neither path is safe.
 The recipient must recheck the original grant, current level and all decision evidence before acting, including after a queue delay.
 If the decision can no longer be verified, stop and ping once.
+A part whose decision a worker on a linked machine cannot recheck at its source waits for the owner's own yes, and nobody sends it there before.
+Only that part waits: the confirmation at the start names those known by then, and a later one stands under **Waiting** as well.
 A later owner correction immediately supersedes the autopilot choice through the hold path.
 Check what already happened and report any remaining effect.
 Count queued as sent and close only on source proof.
