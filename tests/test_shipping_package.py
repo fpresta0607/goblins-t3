@@ -220,17 +220,52 @@ class ShippingPackageTests(unittest.TestCase):
             "field": json.dumps({**saved, "later": []}),
             "entry": json.dumps({**saved, "files": {**saved["files"], key: entry}}),
             "folder": json.dumps({**saved, "folders": [*saved["folders"], "later"]}),
-            "cut off": json.dumps(saved)[:500],
-            "empty": "",
-            "no object": "[]",
+            "encoding": json.dumps(saved).encode("utf-16"),
         }.items():
             with self.subTest(name=name):
-                receipt.write_text(content, encoding="utf-8")
+                receipt.write_bytes(
+                    content if isinstance(content, bytes) else content.encode()
+                )
                 before = self.snapshot()
                 for action in (("update",), ("--uninstall", "--apply")):
                     self.read_way_back(
                         self.run_install(*action, source=older, success=False)
                     )
+                self.assertEqual(self.snapshot(), before)
+
+    def test_a_damaged_receipt_hides_no_newer_copy_and_promises_no_way_back(self):
+        older = self.make_older()
+        for agent, bundle in (("codex", "all"), ("claude-code", "core")):
+            self.run_install(
+                "--agent", agent, "--bundle", bundle, "--apply", source=older
+            )
+        self.run_install("update", "--agent", "claude-code")
+        receipt = self.home / install.RECEIPT
+        saved = receipt.read_text(encoding="utf-8")
+        cut = saved[: saved.index(".claude/skills/goblins/")]
+        self.assertIn(".agents/skills/goblins/", cut)
+        for name, content in {
+            "names only the older agent": cut,
+            "cut at the end": saved.rstrip()[:-1],
+            "empty": "",
+            "no object": "[]",
+            "no files": json.dumps({"folders": []}),
+            "files are no object": json.dumps({"files": [], "folders": []}),
+            "no text": b"\xff\xfe{}",
+        }.items():
+            with self.subTest(name=name):
+                receipt.write_bytes(
+                    content if isinstance(content, bytes) else content.encode()
+                )
+                before = self.snapshot()
+                for action in (("update",), ("--uninstall", "--apply")):
+                    result = self.run_install(*action, source=older, success=False)
+                    self.assertIn(
+                        f"Goblins {VERSION} is installed, newer than the 0.7.0 of this"
+                        " installer.",
+                        result.stderr,
+                    )
+                    self.assertNotIn("--rollback", result.stderr)
                 self.assertEqual(self.snapshot(), before)
 
     def test_only_a_newer_version_is_called_newer(self):

@@ -1295,14 +1295,27 @@ def check_newer_release(home, saved, custom_claude):
     except (OSError, ValueError):
         # The checks below name a link, another place or a file nobody can read.
         return
-    # A damaged receipt can still name its files.
-    text = saved.decode(errors="replace")
+    # A newer release may have added to a whole record. A damaged one counts for nothing.
+    try:
+        state = json.loads(saved)
+        is_whole = isinstance(state["files"], dict) and isinstance(
+            state["folders"], list
+        )
+    except (ValueError, TypeError, KeyError):
+        is_whole = False
+    text = json.dumps(state["files"]) if is_whole else ""
     recorded = [
-        agent for agent in installed if f"{PROVIDERS[agent][0]}/goblins/" in text
+        agent
+        for agent in installed
+        if f'"{PROVIDERS[agent][0]}/goblins/SKILL.md"' in text
     ]
     newer = [agent for agent in recorded or installed if installed[agent] > own]
     if not own or not newer:
         return
+    version = max(installed[agent] for agent in newer)
+    if not recorded:
+        # The newer installer stops at the same damage, so no way back is promised.
+        raise ValueError(describe_newer(version, own))
     scopes = {}
     for agent in newer:
         folders = [PROVIDERS[each][0] for each in (newer if core else (agent,))]
@@ -1316,7 +1329,6 @@ def check_newer_release(home, saved, custom_claude):
             ):
                 bundle = name
         scopes.setdefault(bundle, []).append(agent)
-    version = max(installed[agent] for agent in newer)
     commands = "\nThen run this there: ".join(
         f'python -B install.py --agent {" ".join(agents)} --bundle {bundle} --rollback "{ROOT}" --apply'
         for bundle, agents in scopes.items()
