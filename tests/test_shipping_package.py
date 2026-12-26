@@ -205,6 +205,43 @@ class ShippingPackageTests(unittest.TestCase):
                     self.run_install(*flags, "--verify", source=older)
                     self.run_install("--uninstall", "--apply")
 
+    def test_the_way_back_works_when_it_is_copied_into_a_shell(self):
+        environment = {
+            **os.environ,
+            "HOME": str(self.home),
+            "USERPROFILE": str(self.home),
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+        }
+        environment.pop("CLAUDE_CONFIG_DIR", None)
+        cases = (("bash", "O'Brien"), ("bash", "older-$HOME`s"))
+        if os.name == "nt":
+            powershell = "powershell -NoProfile -Command -"
+            cases = (
+                ("cmd /d /q", "older release"),
+                (powershell, "O'Brien"),
+                (powershell, "older-$HOME`s"),
+            )
+        older = self.make_older()
+        for shell, name in cases:
+            with self.subTest(shell=shell, name=name):
+                older = older.rename(self.base / name)
+                self.run_install(*BOTH, "--apply", source=older)
+                self.run_install("update")
+                result = self.run_install("update", source=older, success=False)
+                [command] = re.findall(r": (python -B .+)\n", result.stderr)
+                subprocess.run(
+                    shell.split(),
+                    cwd=self.package,
+                    env=environment,
+                    input=f"{command}\n",
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                self.run_install(*BOTH, "--verify", source=older)
+                self.run_install("--uninstall", "--apply", source=older)
+
     def test_the_newer_version_is_named_before_any_doubt_about_the_receipt(self):
         older = self.make_older()
         self.run_install(*BOTH, "--apply")
