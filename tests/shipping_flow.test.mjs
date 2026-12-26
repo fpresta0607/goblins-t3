@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { posix } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../goblins/workflows/goblins-ship.ts", import.meta.url), "utf8");
@@ -131,6 +132,24 @@ const asShown = ({ steps, ...shown }) => ({
     return text.length > 8000 ? { ...one, result: `${text.slice(0, 8000)}…` } : one;
   }),
 });
+
+const soon = () => new Promise(setImmediate);
+/** Runs a stand-in the way Node runs a program. The output comes as a stream in two parts, cut inside a letter if one has two bytes, and the end comes after it. `state.ending` can hold that end back. */
+const runProgram = (state) => (program, args, options, done) => {
+  const stdout = new PassThrough().setEncoding("utf8");
+  state.modules["node:child_process"].execFile(program, args, options, async (error, said, stderr) => {
+    const bytes = Buffer.from(said);
+    const letter = bytes.findIndex((byte) => byte > 127);
+    const cut = letter === -1 ? bytes.length >> 1 : letter + 1;
+    for (const part of [bytes.subarray(0, cut), bytes.subarray(cut)]) {
+      stdout.write(part);
+      await soon();
+    }
+    await state.ending?.({ program, args });
+    done(error, said, stderr);
+  });
+  return { stdout };
+};
 
 /** One made-up computer: its files, GitHub, T3 and chats, and what every run did there. */
 function world(script = {}) {
@@ -426,7 +445,8 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
     return definition;
   };
   const process = { execPath: "/t3/program", argv: ["/t3/program", "/t3/bin.mjs"], env: { KEEP: "yes" } };
-  new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code)(T3, Effect, Schema, Option, Schedule, state.modules, process, state.fetch);
+  const modules = { ...state.modules, "node:child_process": { execFile: runProgram(state) } };
+  new Function("T3", "Effect", "Schema", "Option", "Schedule", "MODULES", "process", "fetch", code)(T3, Effect, Schema, Option, Schedule, modules, process, state.fetch);
   const definition = definitions.find((one) => one.name === name);
   const outcome = { names, slept, started, asked, said, recorded, definitions };
   const end = async (how, reason) => {
@@ -3248,6 +3268,64 @@ test("a message still reaches the manager when another setting is broken", async
   const state = world({ shop: { nevr: ["codex"] }, chats: { "manager-chat": {} } });
   await play(state, { workflow: "goblins-ship-tell", payload: { project: "shop", run: "run1", title: JOB.title, text: "why", question: "", outcome: "" } });
   assert.equal(state.sent.length, 1);
+});
+
+const TIME_LIMIT = () => Object.assign(new Error("Command failed"), { killed: true, code: null, signal: "SIGTERM" });
+/** Lets `change` rewrite what a program says. It gets the arguments and the answer, and returns the answer to give. */
+const rewrite = (state, change) => {
+  const child = state.modules["node:child_process"];
+  const { execFile } = child;
+  child.execFile = (program, args, options, done) => execFile(program, args, options, (...answer) => done(...(change({ program, args }, answer) ?? answer)));
+};
+const isT3 = ({ program }) => program === "/t3/program";
+
+test("a run goes on with T3's answer before the program ends, and an error after it changes nothing", async () => {
+  const state = world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] });
+  let [running, most] = [0, 0];
+  state.ending = async (call) => {
+    if (!isT3(call)) return;
+    most = Math.max(most, ++running);
+    for (let turn = 0; turn < 50; turn++) await soon();
+    running--;
+  };
+  rewrite(state, (call, [, said]) => (isT3(call) ? [new Error("the server went away"), said, "the server went away"] : undefined));
+  const run = await play(state, { payload: { ...JOB, urgent: true }, agents: { build: [{ failed: LIMIT }, built], review: passed, deploy: { isDone: true, version: "1.5.0", problem: "" } } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.ok(most > 1);
+  assert.equal(moves(state).length, 1);
+});
+
+test("a message that T3 confirmed is sent once although its program is stopped at the time limit", async () => {
+  const state = world({ chats: manager() });
+  rewrite(state, ({ args }, [, said]) => (args[2] === "send" ? [TIME_LIMIT(), said, ""] : undefined));
+  await play(state, { workflow: "goblins-ship-tell", payload: note });
+  assert.equal(state.sent.length, 1);
+});
+
+for (const [name, said] of [["half an answer", '{"thread":{"settled":true}'], ["no answer", ""], ["a note that is no object or list", '"started"']]) {
+  test(`${name} from T3 before the time limit counts as none`, async () => {
+    const state = world({ chats: manager() });
+    let looks = 0;
+    rewrite(state, ({ args }) => (args[2] === "show" && ++looks === 1 ? [TIME_LIMIT(), said, ""] : undefined));
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: note });
+    assert.deepEqual(run.slept, [["send-wait-1", "1 minute"]]);
+    assert.equal(state.sent.length, 1);
+  });
+}
+
+test("an answer of some megabytes arrives whole, also with a letter that is cut in two", async () => {
+  const steps = Array.from({ length: 400 }, (_, index) => ({ name: `step-${index}`, kind: "step", status: "completed", result: { value: "ü".repeat(3500) } }));
+  const state = world({ chats: manager(), shown: ended("completed", { line: "Merged and live: Tür für Käufer." }, steps) });
+  rewrite(state, (call, [, said]) => (isT3(call) ? [new Error("the server went away"), said, ""] : undefined));
+  await playEnding(state, { payload: { ...note, text: "", outcome: "completed" } });
+  assert.match(state.sent[0].text, /Merged and live: Tür für Käufer\./);
+});
+
+test("GitHub's answer counts only once its program ended", async () => {
+  const state = world();
+  rewrite(state, ({ args }, [, said]) => (args[1] === "view" ? [new Error("HTTP 502"), said, "HTTP 502"] : undefined));
+  const run = await play(state, { agents: { build: built, review: passed } });
+  assert.match(run.stopped, /head-1 failed: HTTP 502/);
 });
 
 test("the file names no project, person, path or account", () => {

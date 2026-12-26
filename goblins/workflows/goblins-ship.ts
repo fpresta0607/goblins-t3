@@ -84,13 +84,31 @@ const shorten = (items: string[]) => {
 };
 const short = (commit: string) => commit.slice(0, 7);
 
+/** Half an answer is no JSON. Only a part that ends with a bracket is worth the look. */
+const isWhole = (said: string, part: string) => {
+  if (!/[}\]]\s*$/.test(part)) return false;
+  try {
+    JSON.parse(said);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const execute = (program: string, args: string[], env = process.env, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
-    execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const running = execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) return reject(new Error((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
       // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
       if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
       resolve(stdout.trim());
+    });
+    if (program !== process.execPath) return;
+    // T3's own program can run on for half a minute after its answer. This rests on a habit of T3: a command that fails
+    // prints nothing on its normal output and the reason on the error output, where one that succeeds can leave a note too.
+    let said = "";
+    running.stdout.on("data", (part: string) => {
+      said += part;
+      if (isWhole(said, part)) resolve(said);
     });
   });
 const gh = (...args: string[]) => execute("gh", args);
@@ -546,7 +564,7 @@ Load the tool first if it is not in your list. Then call it once more without a 
 const pauseOf = (turn: number) => (turn <= 15 ? "1 minute" : turn <= 100 ? "10 minutes" : "1 hour");
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
-  { version: 3, payload: Note },
+  { version: 4, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
     yield* title(`Tell the manager: ${note.title}`);
     if (note.outcome !== "") {
@@ -768,7 +786,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 6,
+    version: 7,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
