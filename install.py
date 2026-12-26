@@ -825,7 +825,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 )
                 if (
                     file != AFK_FILE
-                    and not args.verify
+                    and (not args.verify or is_implicit)
                     and (
                         name in unmanaged_links
                         or (is_implicit and file != DESIGN_FILE)
@@ -1295,49 +1295,28 @@ def check_newer_release(home, saved, custom_claude):
     except (OSError, ValueError):
         # The checks below name a link, another place or a file nobody can read.
         return
+    folders = {agent: f"{PROVIDERS[agent][0]}/goblins" for agent in installed}
     # A newer release may have added to a whole record. A damaged one counts for nothing.
     try:
         state = json.loads(saved)
-        is_whole = isinstance(state["files"], dict) and isinstance(
-            state["folders"], list
-        )
-    except (ValueError, TypeError, KeyError):
-        is_whole = False
-    text = json.dumps(state["files"]) if is_whole else ""
-    recorded = [
-        agent
-        for agent in installed
-        if f'"{PROVIDERS[agent][0]}/goblins/SKILL.md"' in text
-    ]
-    newer = [agent for agent in recorded or installed if installed[agent] > own]
-    if not own or not newer:
+        files, known = state["files"].keys(), list(state["folders"])
+    except (ValueError, TypeError, KeyError, AttributeError):
+        files, known = (), ()
+    recorded = [agent for agent in installed if f"{folders[agent]}/SKILL.md" in files]
+    if any(folders[agent] in known for agent in installed if agent not in recorded):
+        recorded = []
+    newest = max((installed[agent] for agent in recorded or installed), default=())
+    if not own or newest <= own:
         return
-    version = max(installed[agent] for agent in newer)
-    if not recorded:
-        # The newer installer stops at the same damage, so no way back is promised.
-        raise ValueError(describe_newer(version, own))
-    scopes = {}
-    for agent in newer:
-        folders = [PROVIDERS[each][0] for each in (newer if core else (agent,))]
-        bundle = "core"
-        for group, name in ((ESSENTIALS, "essentials"), (EXTRAS, "all")):
-            if any(
-                f'"{folder}/{skill}/SKILL.md"' in text
-                for folder in folders
-                for skills in group.values()
-                for skill in skills
-            ):
-                bundle = name
-        scopes.setdefault(bundle, []).append(agent)
-    commands = "\nThen run this there: ".join(
-        f'python -B install.py --agent {" ".join(agents)} --bundle {bundle} --rollback "{ROOT}" --apply'
-        for bundle, agents in scopes.items()
-    )
-    raise ValueError(
-        f"{describe_newer(version, own)}\n"
-        f"To go back to {dotted(own)}, run this in the folder of Goblins {dotted(version)}: {commands}\n"
-        f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
-    )
+    message = describe_newer(newest, own)
+    # The newer installer stops at the same damage, so then no way back is promised.
+    if recorded:
+        message += (
+            f"\nTo go back to {dotted(own)}, run this in the folder of Goblins {dotted(newest)}: "
+            f'python -B install.py --rollback "{ROOT}" --apply\n'
+            f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
+        )
+    raise ValueError(message)
 
 
 def install(home, args):
@@ -1591,8 +1570,14 @@ def main():
         help="Undo all recorded changes on this machine",
     )
     args = parser.parse_args()
-    if args.rollback and (args.command or args.uninstall):
-        parser.error("Use --rollback with --agent and the original bundle selection.")
+    if args.rollback and (
+        args.command
+        or args.uninstall
+        or (not args.agent and (args.bundle or args.design))
+    ):
+        parser.error(
+            "Use --rollback alone for everything recorded, or with --agent and the original bundle."
+        )
     if args.command:
         if args.apply or args.verify or args.uninstall:
             parser.error("Use install or update without mode flags.")
@@ -1603,9 +1588,9 @@ def main():
             parser.error(
                 "Removal uses the recorded installation. Omit provider and setup options."
             )
-    elif not args.agent:
+    elif not args.agent and not args.rollback:
         parser.error("Select at least one provider with --agent.")
-    if not args.command:
+    if args.agent and not args.command:
         args.bundle = args.bundle or "essentials"
     home = Path.home().resolve()
     try:
