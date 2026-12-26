@@ -740,6 +740,16 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
         version = release_version(current["SKILL.md"])
         if args.command and not version:
             raise ValueError("Check the release version in goblins/SKILL.md.")
+        if args.rollback and not args.bundle:
+            # Everything recorded goes back, but a copy older than that release stays.
+            for agent in list(bundles):
+                skill = home / PROVIDERS[agent][0] / "goblins/SKILL.md"
+                if () < release_version(skill.read_bytes()) < version:
+                    del bundles[agent]
+            if not bundles:
+                raise ValueError(
+                    f"Every recorded copy is older than Goblins {dotted(version)}, so nothing goes back."
+                )
         sources = {f"goblins/{name}": value for name, value in current.items()}
         selected = {}
         for agent, bundle in bundles.items():

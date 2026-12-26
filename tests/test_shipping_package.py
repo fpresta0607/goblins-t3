@@ -354,6 +354,22 @@ class ShippingPackageTests(unittest.TestCase):
                 self.run_install("update", "--agent", "claude-code")
                 self.check_way_back(older, old, action)
 
+    def test_the_way_back_leaves_an_agent_alone_that_is_older_than_its_goal(self):
+        goal = self.make_previous("0.7.9", ()).rename(self.base / "goal")
+        older = self.make_older()
+        for agent, source in (("codex", older), ("claude-code", goal)):
+            self.run_install(
+                "--agent", agent, "--bundle", "core", "--apply", source=source
+            )
+        old = self.snapshot()
+        self.run_install("update", "--agent", "claude-code")
+        options = self.read_way_back(
+            self.run_install("update", source=goal, success=False), "0.7.9"
+        )
+        self.run_install(*options)
+        self.assertEqual(self.snapshot(), old)
+        self.run_install(*options[:-1], "--verify")
+
     def test_the_way_back_gives_two_agents_their_own_bundles(self):
         older = self.install_older(codex="all")
         old = self.snapshot()
@@ -447,6 +463,18 @@ class ShippingPackageTests(unittest.TestCase):
                     "Use --rollback alone for everything recorded, or with --agent and"
                     " the original bundle.",
                     self.run_install(*options, success=False, code=2).stderr,
+                )
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_rollback_to_a_release_newer_than_every_copy_says_so(self):
+        goal = self.make_previous("0.7.9", ()).rename(self.base / "goal")
+        self.run_install(*BOTH, "--apply", source=self.make_older())
+        before = self.snapshot()
+        for mode in ((), ("--verify",), ("--apply",)):
+            with self.subTest(mode=mode):
+                self.assertIn(
+                    "Every recorded copy is older than Goblins 0.7.9, so nothing goes back.",
+                    self.run_install("--rollback", goal, *mode, success=False).stderr,
                 )
         self.assertEqual(self.snapshot(), before)
 
