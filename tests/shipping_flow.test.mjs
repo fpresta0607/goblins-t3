@@ -2299,7 +2299,7 @@ for (const [name, account, expected] of [
 const urgent = { ...JOB, urgent: true };
 const three = (names) => world({
   settings: { ...SETTINGS, accounts: names.map(named) },
-  files: approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("a2", "claude"), entry("b2", "codex")]),
+  files: approve(undefined, [entry("a", "claude"), entry("b", "codex"), entry("c", "other"), entry("a2", "claude"), entry("b2", "codex"), entry("c-late", "claude")]),
 });
 
 test("an urgent check never moves to the builder's provider", async () => {
@@ -3402,6 +3402,13 @@ for (const [how, error] of Object.entries(FAILED)) {
   });
 }
 
+test("after a move that ended with the time limit an account named like the look at it is tried", async () => {
+  const state = moving([{ error: TIME_LIMIT() }], ["a", "b", "c", "c-late"]);
+  const run = await play(state, goOn());
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(moves(state), ["c", "c-late"]);
+});
+
 test("an urgent run knows its own move that T3 did not confirm in time, also without another account left", async () => {
   const state = moving([{ error: TIME_LIMIT(), place: "c" }], ["a", "b", "c"]);
   const run = await play(state, goOn());
@@ -3440,7 +3447,7 @@ for (const [name, isLost] of [["once", false], ["for good", true]]) {
       const state = moving(failures);
       let isNear = false;
       let looks = 0;
-      const steps = { get [failures.length === 0 ? "build-move-1-c" : "build-move-1-c-late"]() { isNear = true; return undefined; } };
+      const steps = { get [failures.length === 0 ? "build-move-1-c" : "build-late-1-c"]() { isNear = true; return undefined; } };
       rewrite(state, ({ args }) => (isNear && args[2] === "show" && (isLost || looks++ === 0) ? [new Error("no answer"), "", "T3 did not answer"] : undefined));
       const run = await play(state, { ...goOn(), steps });
       if (isLost) assert.match(run.stopped, /^build ended early: T3 did not answer/);

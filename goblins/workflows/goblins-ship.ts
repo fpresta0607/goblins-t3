@@ -913,9 +913,8 @@ workflow(
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
             if (chat.worked.other !== undefined && !chat.worked.other.every((theirs) => isApart(theirs, driver))) continue;
             chat.tried.push(next.instanceId);
-            const move = `${name}-move-${turn}-${next.instanceId}`;
-            let { value, reason = value } = yield* code(move, () => moveChat(chat.thread!, chat.account, chat.isLow ? lower(next) : next));
-            if (value === "late") ({ value, reason = value } = yield* code(`${move}-late`, () => findLateMove(chat.thread!, chat.account, next)));
+            let { value, reason = value } = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => moveChat(chat.thread!, chat.account, chat.isLow ? lower(next) : next));
+            if (value === "late") ({ value, reason = value } = yield* code(`${name}-late-${turn}-${next.instanceId}`, () => findLateMove(chat.thread!, chat.account, next)));
             if (value === "refused") continue;
             if (value !== "moved") return { outcome: "failed", reason, isRefused: true };
             isMoved = true;
