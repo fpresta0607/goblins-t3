@@ -255,6 +255,8 @@ class ShippingPackageTests(unittest.TestCase):
             "no files": json.dumps({"folders": []}),
             "files are no object": json.dumps({"files": [], "folders": []}),
             "no text": b"\xff\xfe{}",
+            "folders are a text": json.dumps({**state, "folders": "bad"}),
+            "folders are an object": json.dumps({**state, "folders": {}}),
             "folder without its files": json.dumps(
                 {**state, "files": of_codex}, indent=2
             ),

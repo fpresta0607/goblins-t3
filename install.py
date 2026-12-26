@@ -1309,11 +1309,13 @@ def check_newer_release(home, saved, custom_claude):
     # A newer release may have added to a whole record. A damaged one counts for nothing.
     try:
         state = json.loads(saved)
-        files, known = state["files"].keys(), list(state["folders"])
+        files, known = state["files"].keys(), state["folders"]
     except (ValueError, TypeError, KeyError, AttributeError):
-        files, known = (), ()
+        files, known = (), None
     recorded = [agent for agent in installed if f"{folders[agent]}/SKILL.md" in files]
-    if any(folders[agent] in known for agent in installed if agent not in recorded):
+    if not isinstance(known, list) or any(
+        folders[agent] in known for agent in installed if agent not in recorded
+    ):
         recorded = []
     newest = max((installed[agent] for agent in recorded or installed), default=())
     if not own or newest <= own:
