@@ -1574,6 +1574,20 @@ for (const [name, codex, expected] of [
   });
 }
 
+for (const [name, account, expected] of [
+  ["only its ID says the provider of", "claudeAgent_one", "codex"],
+  ["nothing says the provider of", "home", "claudeAgent_two"],
+]) {
+  test(`with a named builder the list does not know and ${name}, ${expected} reviews`, async () => {
+    const files = approve(undefined, [entry("claudeAgent_two", "claude"), entry("codex", "codex")]);
+    const limits = { claudeAgent_two: left(90), codex: left(50) };
+    const state = world({ settings: { ...SETTINGS, accounts: ["claudeAgent_two", "codex"].map(named) }, files, limits, shop: { builder: named(account) } });
+    const run = await play(state, { agents: { build: built, review: passed } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(roles(run), [account, expected]);
+  });
+}
+
 const urgent = { ...JOB, urgent: true };
 const three = (names) => world({
   settings: { ...SETTINGS, accounts: names.map(named) },

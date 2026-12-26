@@ -220,7 +220,7 @@ const readAccounts = async (project: string, isStart = false) => {
     if (isNever(account)) throw refuse(`the ${role} ${account.instanceId} is on a provider ${project} must never use, or on one ~/.goblins-fallback.json does not name`);
     return account;
   };
-  const isOther = (one: Account) => (account: Account) => isApart(drivers.get(one.instanceId), drivers.get(account.instanceId));
+  const isOther = (one: Account) => (account: Account) => isApart(providerOf(one.instanceId) || undefined, drivers.get(account.instanceId));
   // The review waits for another provider. A builder does not, because a named reviewer is the owner's choice.
   const named = own.reviewer && pick("reviewer");
   const builder = pick("builder", (named && free.filter(isOther(named)).find((account) => !isOut(account))) ?? free[0]);
