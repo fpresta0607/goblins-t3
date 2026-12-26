@@ -213,8 +213,11 @@ class ShippingPackageTests(unittest.TestCase):
             "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
         }
         environment.pop("CLAUDE_CONFIG_DIR", None)
+        # The guide names python3 for systems without a plain python.
+        python = "python3"
         cases = (("bash", "O'Brien"), ("bash", "older-$HOME`s"))
         if os.name == "nt":
+            python = "python"
             powershell = "powershell -NoProfile -Command -"
             cases = (
                 ("cmd /d /q", "older release"),
@@ -228,12 +231,12 @@ class ShippingPackageTests(unittest.TestCase):
                 self.run_install(*BOTH, "--apply", source=older)
                 self.run_install("update")
                 result = self.run_install("update", source=older, success=False)
-                [command] = re.findall(r": (python -B .+)\n", result.stderr)
+                [command] = re.findall(r": python( -B .+)\n", result.stderr)
                 subprocess.run(
                     shell.split(),
                     cwd=self.package,
                     env=environment,
-                    input=f"{command}\n",
+                    input=f"{python}{command}\n",
                     capture_output=True,
                     text=True,
                     timeout=60,
