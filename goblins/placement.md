@@ -72,6 +72,9 @@ Read-only setup never runs a probe.
 
 ### Prepare for linked work
 
+During autopilot, hold a part whose decision the linked worker cannot recheck at its source until the owner's own yes, as in [Autopilot](away.md#autopilot).
+Only that part waits, and what the linked machine can check itself goes on.
+
 Apply the first matching row separately to each setup action.
 One explicitly authorized minimal worker test can run without prior proof or project readiness.
 Use an existing, explicitly approved non-sensitive project on that machine.
