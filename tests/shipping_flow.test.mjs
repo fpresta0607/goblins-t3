@@ -1409,6 +1409,14 @@ test("chats are never settled on a provider the owner keeps the project off", as
   assert.deepEqual(usedAccounts(run), ["claudeAgent_one", "claudeAgent_two"]);
 });
 
+test("chats are not settled on an account the owner takes away while another one tries", async () => {
+  const state = world(keptOff({ files: approve(undefined), shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } }));
+  const spent = { get failed() { Object.assign(state.files, approve({ claude: ["project-shop"] })); return LIMIT; } };
+  const run = await playEnding(state, { ...cancelled, agents: { "settle-chat": spent, settle: settles(state) } });
+  assert.deepEqual(usedAccounts(run), ["work"]);
+  assert.ok(state.chats["chat-review"].settled);
+});
+
 const moves = (state) => state.calls.filter(({ args }) => args?.[2] === "configure").map(({ args }) => args[args.indexOf("--provider") + 1]);
 
 test("an urgent run never moves to a provider the owner keeps the project off", async () => {

@@ -450,7 +450,7 @@ Load the tool first if it is not in your list. Then call it once more without a 
 
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
-  { version: 1, payload: Note },
+  { version: 2, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
     yield* title(`Tell the manager: ${note.title}`);
     if (note.outcome !== "") {
@@ -465,6 +465,8 @@ const tell: ReturnType<typeof workflow> = workflow(
         const { folder, settlers = [] } = settings.value ?? {};
         let problem = settings.reason ?? "";
         for (const [index, model] of settlers.entries()) {
+          // The try before took up to 15 minutes, so the rules may have changed.
+          if (index > 0 && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model), ONCE)).outcome === "failed") continue;
           const thread = chats.get(model.instanceId);
           const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
           const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
