@@ -253,6 +253,16 @@ const built = { summary: "The total is right.", tests: "12 passed", blocked: "" 
 const passed = { commit: "", blocking: [], later: [] };
 const blocker = (problem, file = "app/cart.js", failingCase = "two items show one price") => ({ file, problem, failingCase });
 
+/** Most tests name a point by its words. This gives the numbers of the brief, and calls a point solved that a recheck no longer lists. */
+const useNumbers = (value, brief) => {
+  const listed = [...brief.matchAll(/^- (\d+) \([a-z ]+\): (.*)$/gm)].map(([, number, text]) => ({ number: Number(number), text }));
+  if (value.rejected?.some((one) => typeof one === "string")) value.rejected = value.rejected.map((reason, index) => ({ number: listed[index].number, reason }));
+  if (value.blocking === undefined || value.answers !== undefined) return;
+  const isListed = (text) => value.blocking.some(({ problem }) => text.includes(problem));
+  value.answers = listed.map(({ number, text }) => ({ number, verdict: isListed(text) ? "open" : "solved", reason: "" }));
+  value.blocking = value.blocking.filter(({ problem }) => !listed.some(({ text }) => text.includes(problem)));
+};
+
 /** Plays one workflow of the file in that world until it ends or waits for an unscripted answer. */
 async function play(state, { workflow: name = "goblins-ship", payload = JOB, agents = {}, answers = {}, checks = ["passing"], heads = [FIRST], runId = "run1", standing = [], steps = {}, maxSleeps = 400, asleep = () => undefined } = {}) {
   const names = [];
@@ -379,6 +389,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         if (reply.saves) Object.assign(state.files, reply.saves(options.brief));
         const { pushes: _pushes, saves: _saves, ...value } = typeof reply === "string" ? { reply } : reply;
         if (value.commit === "") value.commit = state.pull.headRefOid;
+        useNumbers(value, options.brief);
         return { outcome: "done", value: typeof reply === "string" ? reply : value, thread };
       }),
   });
@@ -849,6 +860,66 @@ test("a ruling to fix sends the builder back with it", async () => {
   const run = await play(world(), { heads: [FIRST, SECOND], agents, answers: { ruling: [{ choice: "Fix" }] } });
   assert.match(run.result.line, /^Merged and live/);
   assert.match(briefOf(run, "fix-2"), /manager decided/);
+});
+
+const says = (number, verdict, reason = "") => ({ number, verdict, reason });
+const two = { ...passed, blocking: [blocker("tax is lost"), blocker("the menu is gone", "app/menu.js")] };
+const partly = { summary: "One of them.", rejected: [{ number: 2, reason: "the menu moved to the side" }] };
+
+test("each point has a number and a role in every brief", async () => {
+  const run = await play(world(), { heads: [FIRST, SECOND], agents: { build: built, review: [two, passed], fix: fixed } });
+  for (const step of ["fix-1", "review-2"]) assert.match(briefOf(run, step), /- 1 \(reviewer\): app\/cart\.js: tax is lost[^\n]*\n- 2 \(reviewer\): app\/menu\.js: the menu is gone/);
+  assert.match(briefOf(run, "review-2"), /A number you do not mention stays open/);
+});
+
+test("a point the builder rejects and the reviewer keeps is the only one the manager is asked about", async () => {
+  const agents = () => ({ build: built, review: [two, { ...passed, answers: [says(1, "solved"), says(2, "open")] }], fix: partly });
+  const run = await play(world(), { heads: [FIRST, SECOND], agents: agents() });
+  assert.equal(run.waiting, "ruling-2");
+  assert.match(briefOf(run, "review-2"), /2: the menu moved to the side/);
+  assert.match(told(run).at(-1).text, /Builder and reviewer disagree[\s\S]*the menu is gone[\s\S]*the menu moved to the side/);
+  assert.doesNotMatch(told(run).at(-1).text, /tax is lost/);
+  const state = world();
+  const accepted = await play(state, { heads: [FIRST, SECOND], agents: agents(), answers: { ruling: [{ choice: "Accept" }] } });
+  assert.match(accepted.result.line, /^Merged and live/);
+  assert.deepEqual(merges(state).map(({ args }) => args.at(-1)), [SECOND]);
+});
+
+test("a point the reviewer does not mention stays open and goes back to the builder", async () => {
+  const state = world();
+  const run = await play(state, { heads: [FIRST, SECOND, THIRD], agents: { build: built, review: [two, { ...passed, answers: [says(1, "solved")] }, passed], fix: fixed } });
+  assert.match(briefOf(run, "fix-2"), /- 2 \(reviewer\): app\/menu\.js/);
+  assert.doesNotMatch(briefOf(run, "fix-2"), /tax is lost/);
+  assert.deepEqual(merges(state).map(({ args }) => args.at(-1)), [THIRD]);
+});
+
+test("two answers to one number leave it open", async () => {
+  const run = await play(world(), { heads: [FIRST, SECOND, THIRD], agents: { build: built, review: [two, { ...passed, answers: [says(1, "solved"), says(2, "solved"), says(2, "open")] }, passed], fix: fixed } });
+  assert.match(briefOf(run, "fix-2"), /the menu is gone/);
+});
+
+for (const verdict of ["solved", "wrong"]) {
+  test(`the reviewer can call its own rejected point ${verdict}`, async () => {
+    const run = await play(world(), { heads: [FIRST, SECOND], agents: { build: built, review: [two, { ...passed, answers: [says(1, "solved"), says(2, verdict)] }], fix: partly } });
+    assert.match(run.result.line, /^Merged and live/);
+  });
+}
+
+test("a rejected point is decided before a new one is fixed, and both are fixed together", async () => {
+  const second = { ...passed, blocking: [blocker("the footer is gone")], answers: [says(1, "solved"), says(2, "open")] };
+  const run = await play(world(), {
+    heads: [FIRST, SECOND, THIRD],
+    agents: { build: built, review: [two, second, passed], fix: [partly, fixed] },
+    answers: { ruling: [{ choice: "Fix", reason: "Keep the menu." }] },
+  });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.match(briefOf(run, "fix-2"), /- 3 \(reviewer\)[^\n]*the footer is gone[^\n]*\n- 2 \(reviewer\)[\s\S]*manager decided[\s\S]*Keep the menu/);
+});
+
+test("a rejection with a number nobody gave still reaches the manager with its reason", async () => {
+  const run = await play(world(), { agents: { build: built, review: [two, { ...passed, answers: [says(1, "open"), says(2, "open")] }], fix: { summary: "No.", rejected: [{ number: 99, reason: "tax is added at checkout" }], pushes: false } } });
+  assert.equal(run.waiting, "ruling-2");
+  assert.match(told(run).at(-1).text, /tax is lost[\s\S]*the menu is gone[\s\S]*tax is added at checkout/);
 });
 
 test("a review of another commit is asked again and never merged", async () => {

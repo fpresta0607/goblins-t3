@@ -31,7 +31,7 @@ const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\
 const NOT_MERGED = "it is not merged yet";
 const NOT_STARTED = "not started";
 const NO_PROJECT = "NO_PROJECT";
-const DROPPED = "The reviewer raised this earlier without a failing case and no longer lists it";
+const DROPPED = "A reviewer raised this earlier without a failing case and no longer lists it";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
 type Listed = Account & { small?: string };
@@ -48,13 +48,19 @@ type Pull = Record<"additions" | "deletions", number> & Record<"url" | "state" |
 const Text = Schema.String;
 const Job = Schema.Struct({ project: Text, title: Text, brief: Text, files: Schema.Array(Text), branch: Schema.optional(Text), urgent: Schema.optional(Schema.Boolean), size: Schema.optional(Schema.Json) });
 const Built = Schema.Struct({ summary: Text, tests: Text, blocked: Text });
-const Fixed = Schema.Struct({ summary: Text, rejected: Schema.Array(Text) });
+const Rejection = Schema.Struct({ number: Schema.Number, reason: Text });
+const Fixed = Schema.Struct({ summary: Text, rejected: Schema.Array(Rejection) });
 const Blocker = Schema.Struct({ file: Text, problem: Text, failingCase: Text });
-const Review = Schema.Struct({ commit: Text, blocking: Schema.Array(Blocker), later: Schema.Array(Text) });
+const Answer = Schema.Struct({ number: Schema.Number, verdict: Schema.Literals(["solved", "open", "wrong"]), reason: Text });
+const Review = Schema.Struct({ commit: Text, answers: Schema.Array(Answer), blocking: Schema.Array(Blocker), later: Schema.Array(Text) });
 const Deployed = Schema.Struct({ isDone: Schema.Boolean, version: Text, problem: Text });
 const Look = Schema.Struct({ isLive: Schema.Boolean, address: Text, seen: Text });
 const Note = Schema.Struct({ project: Text, run: Text, title: Text, text: Text, question: Text, outcome: Text, pull: Schema.optional(Schema.Struct({ project: Text, url: Text })) });
 type Blocker = typeof Blocker.Type;
+type Rejection = typeof Rejection.Type;
+type Answer = typeof Answer.Type;
+/** One finding, or a problem GitHub shows, which has the role "run". What the manager accepted holds for one commit and is open again, as `isEarlier`, on the next. */
+type Point = Blocker & { number: number; role: string; state: "open" | "accepted" | "closed"; isEarlier?: boolean; rejection?: string };
 type Note = typeof Note.Type;
 
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
@@ -564,14 +570,16 @@ ${WORK_RULES}
 The title above and your summary become public with the pull request, so they hold no names, paths or open security points.
 Return summary (two plain sentences on what changed), tests (the commands you ran and their results, for the project's manager only) and blocked (empty, or why the task cannot be finished, for example that you could not reproduce it).`;
 
-const point = (problem: string): Blocker => ({ file: "", problem, failingCase: "" });
 const isProven = ({ failingCase }: Blocker) => failingCase.trim() !== "";
 const describe = ({ file, problem, failingCase }: Blocker) => `${file ? `${file}: ` : ""}${problem}${failingCase.trim() ? ` Failing case: ${failingCase}` : ""}`;
 
-const fixBrief = (blockers: Blocker[], ruling: string, branch: string) => `Fix these points and nothing else:
-${lines(blockers.map(describe))}
+const list = (points: Point[]) => lines(points.map((one) => `${one.number} (${one.role}): ${describe(one)}`));
+const listRejected = (rejected: readonly Rejection[]) => lines(rejected.map(({ number, reason }) => `${number}: ${reason}`));
+
+const fixBrief = (blockers: Point[], ruling: string, branch: string) => `Fix these points and nothing else:
+${list(blockers)}
 ${ruling}
-Add a test for each that fails without the fix. ${pushRule(branch)} If a point is wrong, leave the code as it is and say why in rejected, one entry per point.
+Add a test for each that fails without the fix. ${pushRule(branch)} If a point is wrong, leave the code as it is and return its number and the reason in rejected, one entry per point.
 
 ${WORK_RULES}
 
@@ -591,15 +599,22 @@ ${REVIEW_RULES}`;
 const REVIEW_RULES = `A finding goes into blocking only when you can give its failing case: the exact input or steps and the wrong result, such as a broken function, lost or exposed data, or a missing part of what was asked. A security doubt goes into blocking too, with an empty failingCase if you have none, and the project's manager decides on it before the merge. Anything else, matters of taste included, goes into later as one line each.
 If the change adds or alters a screen, also open the rendered page ${PHONE_WIDTH} and ${DESKTOP_WIDTH} pixels wide, the whole page, with real data lengths and in its empty and failure states, and review it with the skill \`turtleneck\` for the task, then \`turtleneck-ui\` for spacing. If one is missing, say so in later and do the same walk by hand. A Blocker or Major goes into blocking, with what a person does and sees as its failingCase, and a Minor into later. A change that removes something the screen showed before, which was not asked for, also goes into blocking.
 Change nothing, push nothing and comment nowhere. Never print a key, password or customer detail.
-Return commit (the full commit you checked, from \`git rev-parse HEAD\`), blocking (file, empty when a part is missing, problem and failingCase) and later.`;
+Return commit (the full commit you checked, from \`git rev-parse HEAD\`), answers (one for each numbered point above, or an empty list without any), blocking (new findings only: file, empty when a part is missing, problem and failingCase) and later.`;
 
-const recheckBrief = (job: { brief: string }, from: string, commit: string, known: Blocker[], rejected: readonly string[], accepted: string[]) => `Check commit ${commit} now. Fetch it and check it out detached.
+const answerRule = (known: Point[], rejected: readonly Rejection[]) => {
+  const [before, now] = [known.filter(({ isEarlier }) => isEarlier), known.filter(({ isEarlier }) => !isEarlier)];
+  return `Earlier points, by number:
+${now.length === 0 ? "- none" : list(now)}
+${rejected.length === 0 ? "" : `\nThe builder rejected some of them. Call a point wrong when the builder is right:\n${listRejected(rejected)}\n`}${before.length === 0 ? "" : `\nThe manager accepted these for the earlier commit. Say for each one again whether it still applies now:\n${list(before)}\n`}
+Return in answers one entry for each number, with the verdict solved, open or wrong and the reason. A number you do not mention stays open.`;
+};
 
-Look only at two things: whether your earlier points are solved, and whether the lines changed in \`git diff ${from}...${commit}\` broke something. This is not a new full review, and only the changed parts of the screen are looked at again.
+const recheckBrief = (job: { brief: string }, from: string, commit: string, known: Point[], rejected: readonly Rejection[]) => `Check commit ${commit} now. Fetch it and check it out detached.
 
-Your earlier points:
-${known.length === 0 ? "- none" : lines(known.map(describe))}
-${rejected.length === 0 ? "" : `\nThe builder rejected some of them. Drop a point when the builder is right:\n${lines(rejected)}\n`}${accepted.length === 0 ? "" : `\nThe manager accepted these for the earlier commit. List each one again, in the same words, if it still applies now:\n${lines(accepted)}\n`}
+Look only at two things: whether the earlier points are solved, and whether the lines changed in \`git diff ${from}...${commit}\` broke something. This is not a new full review, and only the changed parts of the screen are looked at again.
+
+${answerRule(known, rejected)}
+
 What was asked, as it stands now:
 ${job.brief}
 
@@ -779,15 +794,17 @@ workflow(
 
     let isRisky = job.size === "risky";
     let reviewer: Chat | undefined;
-    let known: Blocker[] = [];
-    let rejected: readonly string[] = [];
-    // What the manager accepted holds for the reviewed commit only. Earlier rulings and doubts are kept to name them.
-    let [accepted, earlier, doubts]: string[][] = [[], [], []];
+    const points: Point[] = [];
+    let rejected: readonly Rejection[] = [];
+    let doubts: string[] = [];
+    let count = 0;
+    const number = (role: string, found: Blocker): Point => ({ ...found, role, number: ++count, state: "open" });
+    const problemOf = (problem: string) => number("run", { file: "", problem, failingCase: "" });
     let [unchanged, fixedFrom, reviewed, approved, merged] = ["", "", "", "", ""];
     let [rounds, lateChecks] = [0, 0];
     let addressBefore: LiveBuild | undefined;
     let confirmed: Pull;
-    let isMergedByRun = false;
+    let [isMergedByRun, isChanged] = [false, false];
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
       line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
@@ -798,8 +815,15 @@ workflow(
     const recordDoubts = (name: string) => code(`doubts-${name}`, async () => [...new Set(doubts)], ONCE);
     const nameProvider = ({ worked }: Chat) => worked.own.at(-1) ?? "an unknown provider";
     const nameTeam = (checker: Chat) => `Builder: ${nameProvider(builder)}. Reviewer: ${nameProvider(checker)}.${builder.worked.own.includes(checker.worked.own.at(-1)!) ? " Both are on the same provider." : ""}`;
-    const openPoints = () => known.filter((one) => !accepted.includes(describe(one)));
-    const isForManager = (one: Blocker) => !isProven(one) || earlier.includes(describe(one));
+    const openPoints = () => points.filter(({ state }) => state === "open");
+    const isForManager = (one: Point) => !isProven(one) || one.isEarlier === true;
+    /** Closes what the reviewer calls solved or wrong. A number without a clear answer stays open. */
+    const takeAnswers = (answers: readonly Answer[]) => {
+      for (const one of openPoints()) {
+        const said = answers.filter((answer) => answer.number === one.number);
+        if (said.length > 0 && !said.some(({ verdict }) => verdict === "open")) one.state = "closed";
+      }
+    };
     turns: for (let turn = 1; ; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
       const pull: Pull = yield* must(`head-${turn}`, () => readPull(url));
@@ -819,7 +843,7 @@ workflow(
       const unclear =
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
-      if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
+      if (unclear === "" && (reviewed !== commit || isChanged || openPoints().length > 0)) {
         // A size goes up, never down.
         if (pull.additions + pull.deletions > MAX_LINES) isRisky = true;
         if (reviewer?.isLow && isRisky) {
@@ -835,52 +859,57 @@ workflow(
           builder.worked = stayApart(builds, checks);
           reviewer = yield* open("review", now.reviewer, branch, stayApart(checks, builds), job.size === "small" && !isRisky);
         }
-        const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
+        if (reviewed !== commit) {
+          for (const one of points.filter(({ state }) => state === "accepted")) Object.assign(one, { state: "open", isEarlier: true });
+        }
+        const brief = reviewed !== "" && !isChanged ? recheckBrief(job, reviewed, commit, openPoints(), rejected) : reviewBrief(job, url, commit, base);
         let found = yield* request(reviewer, `review-${turn}`, brief, Review);
         if (!isSameCommit(found.commit, commit)) {
           found = yield* request(reviewer, `review-${turn}-commit`, `You checked ${found.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, Review);
         }
         if (!isSameCommit(found.commit, commit)) return yield* stop(`The reviewer did not check ${short(commit)}, the newest commit of ${url}.`);
-        if (reviewed !== commit) [earlier, accepted] = [[...earlier, ...accepted], []];
-        known = found.blocking;
-        doubts.push(...known.filter((one) => !isProven(one)).map(describe));
+        takeAnswers(found.answers);
+        points.push(...found.blocking.map((one: Blocker) => number("reviewer", one)));
+        doubts.push(...openPoints().filter((one) => !isProven(one)).map(describe));
         yield* recordDoubts(`${turn}`);
         if (found.later.length > 0) yield* inform(`points-${turn}`, `The reviewer of ${job.title} also said this about ${url}. It stops nothing:\n${lines(found.later)}`);
-        reviewed = commit;
+        [reviewed, isChanged] = [commit, false];
       }
 
       // The builder fixes what has a failing case. What it rejects, and each point without one, the manager decides.
-      const isRejected = commit === fixedFrom;
+      const isUnchanged = commit === fixedFrom;
       const undecided = unclear === "" ? openPoints() : [];
       const decisions = undecided.filter(isForManager).map((one) => [one]);
-      let blockers = unclear === "" ? undecided.filter((one) => !isForManager(one)) : [point(unclear)];
+      const forBuilder = unclear === "" ? undecided.filter((one) => !isForManager(one)) : [problemOf(unclear)];
+      const refused = forBuilder.filter(({ rejection }) => isUnchanged || rejection !== undefined);
+      const blockers = forBuilder.filter((one) => !refused.includes(one));
       let ruling = "";
-      const contested = blockers.length === 0 ? decisions : isRejected ? [blockers, ...decisions] : [];
-      if (contested.length > 0) blockers = [];
+      const contested = refused.length > 0 ? [refused, ...decisions] : blockers.length === 0 ? decisions : [];
       for (const [index, disputed] of contested.entries()) {
         const question = `ruling-${turn}${index === 0 ? "" : `-${index + 1}`}`;
         const why =
-          earlier.includes(describe(disputed[0])) ? "The code changed since this point was accepted"
+          disputed[0].isEarlier ? "The code changed since this point was accepted"
           : disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
         doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
         yield* recordDoubts(question);
-        const points = `Open points:\n${lines(disputed.map(describe))}${isRejected ? `\n\nThe builder says:\n${lines(rejected)}` : ""}`;
-        yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${points}\n\nChoices: Fix, Accept or Stop.`, question, { pull: { project: settings.folder, url } });
+        const said = rejected.filter(({ number: rejectedNumber }) => isUnchanged || disputed.some((one) => one.number === rejectedNumber));
+        const details = `Open points:\n${list(disputed)}${said.length === 0 ? "" : `\n\nThe builder says:\n${listRejected(said)}`}`;
+        yield* inform(question, `Needs a decision: ${job.title}. ${why} on ${url}. Nothing merges before it.\n\n${details}\n\nChoices: Fix, Accept or Stop.`, question, { pull: { project: settings.folder, url } });
         const answer = yield* ask(question, {
           title: `${why}: ${job.title}`,
           choices: [choice("Fix", "This stands. The builder fixes it."), choice("Accept", "The code is right as it is. A conflict or a failed check must still clear."), choice("Stop", "End this run and keep its branch.")],
-          data: { points },
+          data: { points: details },
           links: [{ label: "Pull request", url }],
         });
         if (Option.isNone(answer)) continue turns;
-        if (answer.value.choice === "Stop") return yield* stop(`Stopped at the open points. The work is on ${branch}.\n${points}`);
+        if (answer.value.choice === "Stop") return yield* stop(`Stopped at the open points. The work is on ${branch}.\n${details}`);
         if (answer.value.choice === "Accept") {
           fixedFrom = "";
           if (unclear !== "") continue turns;
-          accepted.push(...disputed.map(describe));
+          for (const one of disputed) one.state = "accepted";
         } else {
           blockers.push(...disputed);
-          ruling += `\nThe manager decided that this stands: ${lines(disputed.map(describe))}\n${answer.value.reason ?? ""}\n`;
+          ruling += `\nThe manager decided that this stands:\n${list(disputed)}\n${answer.value.reason ?? ""}\n`;
         }
       }
 
@@ -889,7 +918,8 @@ workflow(
         if ((!mayMerge || pull.checks === "none") && approved !== commit) {
           const question = `yes-${turn}-${short(commit)}`;
           const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
-          const verdict = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${lines(accepted)}`;
+          const accepted = points.filter(({ state }) => state === "accepted");
+          const verdict = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${list(accepted)}`;
           const review = `${doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`}\n${nameTeam(reviewer!)}`;
           const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\nTests: ${built.tests}\n${review}\n${checks}\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
@@ -903,8 +933,8 @@ workflow(
           if (answer.value.choice === "Hold") return yield* stop(`On hold at the owner's word. Start a new run with branch ${branch} to go on. ${url}`);
           if (answer.value.choice === "Change") {
             job = { ...job, brief: `${job.brief}\n\nChanged later, and this wins: ${answer.value.reason}` };
-            blockers = [point(`The ask changed: ${answer.value.reason}`)];
-            known = blockers;
+            blockers.push(problemOf(`The ask changed: ${answer.value.reason}`));
+            isChanged = true;
             rounds = 0;
           } else approved = commit;
         }
@@ -934,15 +964,16 @@ workflow(
           break;
         }
         if (state !== "behind") continue;
-        blockers = [point(`${base} moved on. Merge ${base} into the branch and solve any conflict.`)];
+        blockers.push(problemOf(`${base} moved on. Merge ${base} into the branch and solve any conflict.`));
       }
 
-      if (rounds === MAX_FIX_ROUNDS) return yield* stop(`Not passed after three fix rounds. Still open on ${url}:\n${lines(blockers.map(describe))}`);
+      if (rounds === MAX_FIX_ROUNDS) return yield* stop(`Not passed after three fix rounds. Still open on ${url}:\n${list(blockers)}`);
       rounds++;
       fixedFrom = commit;
       const fixed = yield* request(builder, `fix-${turn}`, fixBrief(blockers, ruling, branch), Fixed);
       rejected = fixed.rejected;
-      unchanged = `The builder changed nothing and gave no reason. It said: ${fixed.summary}\nStill open on ${url}:\n${lines(blockers.map(describe))}`;
+      for (const one of blockers) one.rejection = rejected.find((said) => said.number === one.number)?.reason;
+      unchanged = `The builder changed nothing and gave no reason. It said: ${fixed.summary}\nStill open on ${url}:\n${list(blockers)}`;
     }
 
     const mergeCommit = confirmed.mergeCommit?.oid ?? "";

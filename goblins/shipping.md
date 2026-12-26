@@ -116,6 +116,8 @@ Pass on the owner's answer for that commit only.
 **Hold** ends the run and keeps its branch.
 During autopilot, choose only **Fix** or **Stop** for a blocking finding, even one without a failing case.
 Autopilot also requires a fresh independent pass on the exact head before merging or deploying if a manager already overruled a blocker.
+Each point has a number and the role that found it.
+The builder rejects a point by its number with the reason, and one the reviewer does not mention in a recheck stays open.
 Outside autopilot, decide a disagreement between builder and reviewer yourself with **Fix**, **Accept** or **Stop**.
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
