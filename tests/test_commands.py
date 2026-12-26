@@ -3516,7 +3516,7 @@ try {{
         self.run_command(*flags, "--apply")
         original = self.snapshot()
         records = json.loads(original[self.home / install.RECEIPT])["files"]
-        self.assertEqual(len(records), 18)
+        self.assertEqual(len(records), 19)
         self.assertNotIn(entry.relative_to(self.home).as_posix(), records)
 
         rollback = (*flags, "--rollback", old)
