@@ -1576,6 +1576,12 @@ test("nothing watches the pull request any more when the question was answered",
   assert.ok(!state.calls.some(({ withdrawn }) => withdrawn));
 });
 
+/** GitHub does not answer while `isDown` says so. */
+const breakGitHub = (state, isDown) => {
+  const real = state.modules["node:child_process"].execFile;
+  state.modules["node:child_process"].execFile = (program, args, options, done) => (program === "gh" && isDown(args) ? done(new Error("HTTP 502"), "", "HTTP 502") : real(program, args, options, done));
+};
+
 const withdrawals = (state) => state.calls.filter(({ withdrawn }) => withdrawn).map(({ withdrawn }) => withdrawn.name);
 const pulled = { project: "/work/example-shop", url: PULL_URL };
 
@@ -1603,18 +1609,25 @@ for (const name of ["ruling-1", "yes-1-aaaaaaa"]) {
     });
   }
 
-  for (const [problem, isBroken] of [["the checks cannot be read", ({ action }) => action === "checks"], ["GitHub answers only the third time", ({ count }) => count < 3]]) {
-    test(`${name} is withdrawn without a message when its pull request is merged already and ${problem}`, async () => {
-      const state = world({ pull: { state: "MERGED" }, chats: { "manager-chat": {} } });
-      const real = state.modules["node:child_process"].execFile;
-      let count = 0;
-      state.modules["node:child_process"].execFile = (program, args, options, done) =>
-        program === "gh" && isBroken({ action: args[1], count: ++count }) ? done(new Error("HTTP 502"), "", "HTTP 502") : real(program, args, options, done);
-      await play(state, { workflow: "goblins-ship-tell", payload, maxSleeps: 0 });
-      assert.deepEqual(state.sent, []);
+  for (const [pullState, sent] of [["MERGED", 0], ["OPEN", 1]]) {
+    test(`${name} waits for GitHub's answer before its message goes out, here ${pullState}`, async () => {
+      const state = world({ pull: { state: pullState }, chats: { "manager-chat": {} } });
+      let looks = 0;
+      breakGitHub(state, () => ++looks <= 9);
+      await play(state, { workflow: "goblins-ship-tell", payload, standing: Array(9).fill("timeout"), maxSleeps: 0 });
+      assert.equal(looks, 10);
+      assert.equal(state.sent.length, sent);
       assert.deepEqual(withdrawals(state), [name]);
     });
   }
+
+  test(`${name} is withdrawn without a message when its pull request is merged already and the checks cannot be read`, async () => {
+    const state = world({ pull: { state: "MERGED" }, chats: { "manager-chat": {} } });
+    breakGitHub(state, (args) => args[1] === "checks");
+    await play(state, { workflow: "goblins-ship-tell", payload, maxSleeps: 0 });
+    assert.deepEqual(state.sent, []);
+    assert.deepEqual(withdrawals(state), [name]);
+  });
 
   test(`a withdrawal of ${name} before it is open is repeated until it is closed`, async () => {
     const state = world({ chats: { "manager-chat": {} } });
@@ -1639,9 +1652,9 @@ test("a withdrawal stops once the run has ended", async () => {
 
 test("a break at GitHub or T3 changes nothing, and the next round looks again", async () => {
   const state = world({ chats: { "manager-chat": {} } });
-  const steps = { pull: { outcome: "failed", reason: "HTTP 502" }, "answered-1": { outcome: "failed", reason: "HTTP 502" }, "answered-2": { outcome: "failed", reason: "HTTP 502" }, "withdraw-1": { outcome: "failed", reason: "HTTP 502" } };
+  const steps = { "send-1": { outcome: "failed", reason: "HTTP 502" }, "answered-1": { outcome: "failed", reason: "HTTP 502" }, "answered-2": { outcome: "failed", reason: "HTTP 502" }, "withdraw-1": { outcome: "failed", reason: "HTTP 502" } };
   Object.defineProperty(state.shown, "run1", { get: () => ({ run: { endedAt: null }, steps: withdrawals(state).length > 0 ? [{ name: question.question, status: "completed" }] : [] }) });
-  const run = await play(state, { workflow: "goblins-ship-tell", standing: ["timeout", "timeout"], steps, payload: question });
+  const run = await play(state, { workflow: "goblins-ship-tell", standing: ["timeout", "timeout", "timeout"], steps, payload: question });
   assert.equal(run.stopped, undefined);
   assert.deepEqual(withdrawals(state), ["yes-1-aaaaaaa"]);
   assert.equal(state.sent.length, 1);
@@ -1669,12 +1682,6 @@ test("a merge failure with no diagnostic still stops with a reason", async () =>
   assert.match(run.stopped, /not confirmed.*gh failed/);
   assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
 });
-
-/** GitHub answers nothing more once `isDown` says so. */
-const breakGitHub = (state, isDown) => {
-  const real = state.modules["node:child_process"].execFile;
-  state.modules["node:child_process"].execFile = (program, args, options, done) => (program === "gh" && isDown() ? done(new Error("HTTP 502"), "", "HTTP 502") : real(program, args, options, done));
-};
 
 test("a merge is called a merge when GitHub is down right after it", async () => {
   const state = world({ shop: { deploy: "Run it." } });
@@ -2429,19 +2436,20 @@ test("a message is never sent to the inbox, even if the settings change later", 
 });
 
 const NOT_STARTED = { ...note, run: "not started", text: "It did not start: Fix the cart total. shop needs folder" };
-for (const [name, folder, files] of [
+for (const [name, folder, files, threads] of [
+  ["folder whose project has no chat", "/work/example-shop", approve({ codex: ["project-shop"] }), []],
   ["mistyped folder", "/work/exmaple-shop", approve({ codex: ["project-shop"] })],
   ["missing folder", undefined, approve({ codex: ["project-shop"] })],
   ["mistyped folder and no approved list", "/work/exmaple-shop", {}],
   ["missing folder and no approved list", undefined, {}],
 ]) {
   test(`a start refused with a ${name} still reaches the manager, without the title or the reason`, async () => {
-    const state = world(keptOff({ files, chats: manager({ providerInstanceId: "work" }), shop: { folder, never: ["codex"] }, deliveries: ["answered", "started"] }));
+    const state = world(keptOff({ files, threads, chats: manager({ providerInstanceId: "work" }), shop: { folder, never: ["codex"] }, deliveries: ["answered", "started"] }));
     const run = await play(state, { workflow: "goblins-ship-tell", payload: NOT_STARTED });
     assert.deepEqual(run.slept, []);
     assert.equal(state.sent.length, 2);
     for (const { text } of state.sent) {
-      assert.match(text, /`shop` in ~\/\.goblins-ship\.json has a folder that is no T3 project/);
+      assert.match(text, /no project with a chat for the `folder` of the entry `shop` in ~\/\.goblins-ship\.json/);
       assert.doesNotMatch(text, /cart total|needs folder/i);
     }
     assert.match(state.sent[1].text, /not the owner's answer/);
@@ -2748,6 +2756,33 @@ for (const [role, chat, account, agents] of [
     assert.match(run.asked[run.waiting].data.review, /same provider/);
   });
 }
+
+for (const [role, step, agents, reason] of [
+  ["builder", "build", (moved) => ({ build: { ...built, ...moved } }), /^build ended early: the chat was moved to claudeAgent_two, which shop may not use/],
+  ["reviewer", "review", (moved) => ({ build: built, review: { ...passed, ...moved } }), /^Not reviewed: the reviewer could not work: the chat was moved to claudeAgent_two, which shop may not use/],
+]) {
+  test(`a ${role} moved to a forbidden account while it worked ends the run, also after its last turn`, async () => {
+    const state = world({ shop: { builder: named("claudeAgent_one"), reviewer: named("codex"), never: ["claudeAgent_two"] } });
+    const moved = { saves: () => { state.chats[`chat-${step}-chat`].providerInstanceId = "claudeAgent_two"; return {}; } };
+    const run = await play(state, { agents: agents(moved) });
+    assert.match(run.stopped, reason);
+    assert.equal(merges(state).length, 0);
+  });
+}
+
+test("the owner's question names one provider for both also when T3 does not answer right after the move", async () => {
+  const state = world({ without: ["merge"], shop: { builder: named("claudeAgent_one"), reviewer: named("codex") } });
+  const real = state.modules["node:child_process"].execFile;
+  let isDown = false;
+  state.modules["node:child_process"].execFile = (program, args, options, done) => {
+    if (!isDown || !args.includes("chat-review-chat")) return real(program, args, options, done);
+    isDown = false;
+    return done(new Error("T3 did not answer"), "", "T3 did not answer");
+  };
+  const moved = { saves: () => { state.chats["chat-review-chat"].providerInstanceId = "claudeAgent_two"; isDown = true; return {}; } };
+  const run = await play(state, { agents: { build: built, review: { ...passed, ...moved } } });
+  assert.match(run.asked[run.waiting].data.review, /same provider/);
+});
 
 test("a settling chat moved by hand to a forbidden account hears nothing more", async () => {
   const state = world({ shop: { never: ["codex"] }, shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } });

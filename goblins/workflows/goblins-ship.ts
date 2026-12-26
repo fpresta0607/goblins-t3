@@ -274,11 +274,13 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
 };
 
 /** Returns the account this chat is really on, because a person can move it by hand. Fails unless the project may use it. */
-const checkAccount = async (project: string, { instanceId }: Account, thread?: { threadId: string }) => {
+const checkAccount = async (project: string, given: Account, thread?: { threadId: string }, isDone = false) => {
+  const now: string = thread === undefined ? given.instanceId : (await readThread(thread.threadId)).providerInstanceId;
+  // A finished turn counts, also if the rules changed or broke meanwhile. The next message reads them again.
+  if (isDone && now === given.instanceId) return { account: given };
   const { accounts, builder, reviewer, drivers } = await readAccounts(project);
-  const now: string = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
-  const account = [...accounts, builder, reviewer].find(({ instanceId: id }) => id === now);
-  if (account === undefined) throw new Error(now === instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
+  const account = [...accounts, builder, reviewer].find(({ instanceId }) => instanceId === now);
+  if (account === undefined) throw new Error(now === given.instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
   return { account, driver: drivers[now] };
 };
 
@@ -433,13 +435,15 @@ const hasWorked = async (run: string, name: string) => {
 const deliver = async (note: Note, before: string, text: string) => {
   const manager = await readManager(note.project);
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
+  // A review takes hours, so the pull request may be merged or closed before its question goes out.
+  if (note.pull !== undefined && ["MERGED", "CLOSED"].includes(JSON.parse(await gh("pr", "view", note.pull.url, "--json", "state")).state)) return "over";
   const { pendingRequestCount, providerInstanceId } = await readThread(manager);
   if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
   let said = text;
   if (note.run === NOT_STARTED && (await findProject(folder)) === undefined) {
     // Nobody knows then which providers the project is kept off, so nothing about the request goes out.
-    said = `A run did not start: the entry \`${note.project}\` in ~/.goblins-ship.json has a folder that is no T3 project.`;
+    said = `A run did not start: T3 finds no project with a chat for the \`folder\` of the entry \`${note.project}\` in ~/.goblins-ship.json.`;
   } else {
     const { drivers, keptOff } = await readKeptOff(folder);
     if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
@@ -584,13 +588,14 @@ const tell: ReturnType<typeof workflow> = workflow(
     const said = text.length <= MAX_TEXT ? text : `${text.slice(0, 10_000)}\n\n[Shortened here, because it was too long to send.]\n\n${text.slice(-5_000)}`;
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
     let before = "";
-    // A review takes hours, so the pull request may be merged or closed before its question goes out.
-    let isOver = note.pull !== undefined && ["MERGED", "CLOSED"].includes((yield* code("pull", async () => JSON.parse(await gh("pr", "view", note.pull!.url, "--json", "state")).state)).value);
+    let isOver = false;
     for (let turn = 1; !isOver; turn++) {
       if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${said}${isAsked ? how : ""}`), ONCE);
       if (sent.value === "sent" || sent.value === "closed") break;
-      if (sent.value === "answered") {
+      if (sent.value === "over") {
+        isOver = true;
+      } else if (sent.value === "answered") {
         before = "The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n";
       } else if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
       else isOver = Option.isSome(yield* pullRequests.wait(`send-wait-${turn}`, note.pull, { until: "closed", timeout: pauseOf(turn) }));
@@ -799,8 +804,8 @@ workflow(
     };
 
     /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. */
-    const recheck = function* (chat: Chat, name: string, retry?: object) {
-      const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread), retry);
+    const recheck = function* (chat: Chat, name: string, isDone = false) {
+      const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread, isDone));
       if (permission.outcome === "done" && permission.value.account.instanceId !== chat.account.instanceId) {
         chat.account = permission.value.account;
         chat.tried.push(chat.account.instanceId);
@@ -827,8 +832,8 @@ workflow(
         if (reply.thread?.threadId) chat.thread = reply.thread;
         if (reply.outcome === "done") {
           // T3 tries a turn that broke off again, and then on the account a person moved the chat to.
-          yield* recheck(chat, `${now}-done`, ONCE);
-          return reply;
+          const after = yield* recheck(chat, `${now}-done`, true);
+          return after.outcome === "failed" ? after : reply;
         }
         if (!OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;

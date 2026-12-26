@@ -63,6 +63,7 @@ Usage is read once for each choice, by `fallback.py` in `~/.agents/skills/goblin
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
 Before each message to one of its chats, the run reads the rules and the chat's account again and stops if the project may not use that account or they cannot be read.
+It also stops after a finished turn if the chat was moved to an account the project may not use.
 So a chat moved by hand goes on where it is allowed, and the question for the merge says when builder and reviewer worked on one provider.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
 The chats are settled at the end on the first allowed account with room, with its `small` model.
@@ -113,7 +114,7 @@ Add `--json` for output you read yourself.
 | Cancel | `t3 workflow cancel <run> --reason "<why>"` |
 
 Broken settings refuse the start with the reason, and the manager gets it as a message when the file still names one.
-If the project's `folder` is no T3 project, that message names only the entry to repair.
+If T3 finds no project with a chat for the project's `folder`, that message names only the entry to repair.
 Only the title and the builder's first summary become public with the pull request.
 One with a private path is left out whole, and such a title becomes "Update".
 The flow cannot recognize a client's name, so keep names out of the title and the brief.
@@ -146,7 +147,7 @@ A point of the breaker or the screen reviewer that the reviewer calls wrong, or 
 Outside autopilot, decide a disagreement between them yourself with **Fix**, **Accept** or **Stop**.
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
-A question about open points or the merge closes by itself when its pull request is merged or closed elsewhere.
+A question about open points or the merge is sent only once GitHub says that its pull request is open, and closes by itself when that is merged or closed elsewhere.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
 The reviewer's other notes come to you too and stop nothing.
