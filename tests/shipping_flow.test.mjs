@@ -133,7 +133,7 @@ function world(script = {}) {
     "/home/.goblins-inbox.json": JSON.stringify({ threadId: "inbox-chat" }),
     ...script.files,
   };
-  const pull = { state: "OPEN", headRefOid: "", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: null, ...script.pull };
+  const pull = { state: "OPEN", headRefOid: "", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: null, additions: 12, deletions: 3, ...script.pull };
   const state = { calls, files, settings, pull, branch: "", checks: "passing", open: script.open ?? [], sent: [], launched: [], stored: undefined, chats: script.chats ?? {}, shown: script.shown ?? {}, others: script.others ?? [] };
 
   const gh = (args) => {
@@ -157,7 +157,7 @@ function world(script = {}) {
       return JSON.stringify(state.checks === "skipped" ? ["skipping", "skipping"] : ["pass", "skipping", ...(BUCKETS[state.checks] ?? [])]);
     }
     if (action === "view") {
-      return JSON.stringify({ url: PULL_URL, headRefName: state.branch, baseRefName: "main", isCrossRepository: false, ...pull });
+      return JSON.stringify({ url: PULL_URL, headRefName: state.branch, baseRefName: "main", isCrossRepository: false, ...pull }, ["oid", ...args[args.indexOf("--json") + 1].split(",")]);
     }
     if (action === "comment" || action === "ready") return "";
     if (action === "merge") {
@@ -2007,6 +2007,48 @@ for (const [name, problem, isHeld] of [["cannot be read now", "timed out", true]
   });
 }
 
+const EFFORT = [{ id: "fast", value: true }, { id: "reasoningEffort", value: "high" }];
+const withEffort = (more = {}) => world({ settings: { ...SETTINGS, accounts: SETTINGS.accounts.map((account) => (account.instanceId === "codex" ? account : { ...account, options: EFFORT })) }, ...more });
+const optionsOf = (run, step) => run.said.find((call) => call.step === step).model.options;
+const LOW = [EFFORT[0], { id: "reasoningEffort", value: "low" }];
+
+for (const [size, expected] of [["small", LOW], ["normal", EFFORT], [undefined, EFFORT]]) {
+  test(`in a run of the size ${size} only the reviewer's effort is ${expected[1].value}`, async () => {
+    const run = await play(withEffort(), { payload: { ...JOB, size }, agents: { build: built, review: passed } });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.deepEqual(optionsOf(run, "build-chat"), EFFORT);
+    assert.deepEqual(optionsOf(run, "review-chat"), expected);
+  });
+}
+
+test("a small run leaves an account without an effort as it is", async () => {
+  const run = await play(world(), { payload: { ...JOB, size: "small" }, agents: { build: built, review: passed } });
+  assert.equal(optionsOf(run, "review-chat"), undefined);
+});
+
+test("a small run keeps the low effort when its review moves to another account", async () => {
+  const state = withEffort({ shop: { never: ["codex"] } });
+  await play(state, { payload: { ...JOB, size: "small", urgent: true }, agents: { build: built, review: [{ failed: LIMIT }, passed] } });
+  const [{ args }] = state.calls.filter(({ args: used }) => used?.includes("configure"));
+  assert.ok(args.includes("reasoningEffort=low"));
+});
+
+for (const [additions, deletions, expected] of [[600, 400, LOW], [600, 401, EFFORT]]) {
+  test(`a small change of ${additions + deletions} lines is reviewed with ${expected[1].value} effort`, async () => {
+    const run = await play(withEffort({ pull: { additions, deletions } }), { payload: { ...JOB, size: "small" }, agents: { build: built, review: passed, break: passed } });
+    assert.deepEqual(optionsOf(run, "review-chat"), expected);
+  });
+}
+
+test("a small change that a fix makes big is rechecked with the usual effort", async () => {
+  const state = withEffort();
+  const grown = { ...fixed, saves: () => { state.pull.additions = 1001; return {}; } };
+  await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
+  const [{ args }] = state.calls.filter(({ args: used }) => used?.includes("configure"));
+  assert.deepEqual(args.slice(3, 4), ["chat-review-chat"]);
+  assert.ok(args.includes("reasoningEffort=high"));
+});
+
 const movedTo = (state, chat, ...accounts) => () => { if (accounts.length > 0) state.chats[chat].providerInstanceId = accounts.shift(); };
 const spent = (...then) => [{ failed: LIMIT }, { failed: LIMIT }, ...then];
 
@@ -2305,6 +2347,22 @@ test("a start with broken settings fails for whoever started it, and the manager
   assert.equal(workflow, "goblins-ship-tell");
   assert.match(input.text, /did not start[\s\S]*Fix the cart total[\s\S]*nevr/);
 });
+
+for (const size of ["big", "Risky", "", 3, null, ["risky"]]) {
+  test(`the size ${JSON.stringify(size)} refuses the start, and the manager hears it`, async () => {
+    const state = world();
+    assert.match(String(await begin(state, { ...JOB, size })), /size is "small", "normal" or "risky"/);
+    assert.match(state.launched[0].input.text, /did not start[\s\S]*size is/);
+  });
+}
+
+for (const size of ["small", "normal", "risky", undefined]) {
+  test(`the size ${size} starts`, async () => {
+    const state = world();
+    assert.deepEqual(await begin(state, { ...JOB, size }), { ...JOB, size });
+    assert.deepEqual(state.launched, []);
+  });
+}
 
 for (const [name, list, reason] of [
   ["broken JSON", "{", /cannot be read/],

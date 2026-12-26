@@ -9,6 +9,8 @@ import { join } from "node:path";
 const { workflow, within, agent, ask, stop, title, subject, step, sleep, pullRequests, start, runs, store, withdraw } = T3;
 
 const SHIP = "goblins-ship";
+const SIZES = ["small", "normal", "risky"];
+const MAX_LINES = 1000;
 const MAX_FIX_ROUNDS = 3;
 const MAX_USAGE_WAITS = 70;
 const MAX_LATE_CHECKS = 90;
@@ -32,18 +34,19 @@ const NO_PROJECT = "NO_PROJECT";
 const DROPPED = "The reviewer raised this earlier without a failing case and no longer lists it";
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
+type Listed = Account & { small?: string };
 type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
-type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string; worked: Worked };
+type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string; worked: Worked; isLow: boolean };
 /** The drivers this role has worked on, and those of the other role when the two must stay apart. */
 type Worked = { own: string[]; other?: string[] };
 type Reading = { status?: string; left_percent?: number; resets_at?: string | null };
-type Pull = Record<"url" | "state" | "checks" | "headRefOid" | "headRefName" | "baseRefName" | "mergeable" | "mergeStateStatus", string> & {
+type Pull = Record<"additions" | "deletions", number> & Record<"url" | "state" | "checks" | "headRefOid" | "headRefName" | "baseRefName" | "mergeable" | "mergeStateStatus", string> & {
   isCrossRepository: boolean;
   mergeCommit: { oid: string } | null;
 };
 
 const Text = Schema.String;
-const Job = Schema.Struct({ project: Text, title: Text, brief: Text, files: Schema.Array(Text), branch: Schema.optional(Text), urgent: Schema.optional(Schema.Boolean) });
+const Job = Schema.Struct({ project: Text, title: Text, brief: Text, files: Schema.Array(Text), branch: Schema.optional(Text), urgent: Schema.optional(Schema.Boolean), size: Schema.optional(Schema.Json) });
 const Built = Schema.Struct({ summary: Text, tests: Text, blocked: Text });
 const Fixed = Schema.Struct({ summary: Text, rejected: Schema.Array(Text) });
 const Blocker = Schema.Struct({ file: Text, problem: Text, failingCase: Text });
@@ -231,7 +234,7 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
   const reviewer = named ?? pick("reviewer", withRoom.find(isFresh) ?? withRoom[0] ?? free.find(isFresh) ?? free[0]);
   const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
   // A move tries the regular accounts first.
-  const ordered = [...accounts.filter(isRegular), ...accounts.filter((account) => !isRegular(account))];
+  const ordered = [...accounts.filter(isRegular), ...accounts.filter((account) => !isRegular(account))].map(({ small: _, ...account }: Listed) => account);
   const worksOn = all.map(({ instanceId }) => [instanceId, providerOf(instanceId) || undefined]);
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
@@ -240,9 +243,8 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
 const checkAccount = async (project: string, { instanceId }: Account, thread?: { threadId: string }) => {
   const { accounts, builder, reviewer, drivers } = await readAccounts(project);
   const now: string = thread === undefined ? instanceId : (await readThread(thread.threadId)).providerInstanceId;
-  const found: (Account & { small?: string }) | undefined = [...accounts, builder, reviewer].find((account) => account.instanceId === now);
-  if (found === undefined) throw new Error(now === instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
-  const { small: _, ...account } = found;
+  const account = [...accounts, builder, reviewer].find(({ instanceId: id }) => id === now);
+  if (account === undefined) throw new Error(now === instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
   return { account, driver: drivers[now] };
 };
 
@@ -272,7 +274,7 @@ const readChecks = async (url: string) => {
 /** Reads the checks first, so a head that is still the same commit afterwards is the one they ran on. */
 const readPull = async (url: string): Promise<Pull> => {
   const checks = await readChecks(url);
-  const fields = "url,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,mergeStateStatus,mergeCommit";
+  const fields = "url,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,mergeStateStatus,mergeCommit,additions,deletions";
   return { ...JSON.parse(await gh("pr", "view", url, "--json", fields)), checks };
 };
 const isOwnPull = (pull: Pull, url: string, branch: string, { repository, base }: Settings) =>
@@ -374,6 +376,10 @@ const claimFiles = (run: string, repository: string, files: readonly string[]) =
     return holder;
   });
 
+/** A small change is reviewed with low effort, if its account names an effort at all. */
+const lower = (account: Account): Account => (account.options === undefined ? account : { ...account, options: account.options.map((option) => (/effort$/i.test(option.id) ? { ...option, value: "low" } : option)) });
+const configure = (thread: string, { instanceId, model, options = [] }: Account) =>
+  t3("thread", "configure", thread, "--provider", instanceId, "--model", model, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`]));
 const readRun = (run: string) => t3("workflow", "show", run);
 const readThread = async (thread: string) => (await t3("thread", "show", thread, "--messages", "0")).thread;
 /** A question that is not listed yet, or is only the name of a wait, closes when the run ends. */
@@ -614,8 +620,11 @@ Open the page under ${address} where the change shows, in a real browser. Save o
 Return isLive (true only when you saw the change itself in both), address (the page you opened) and seen (one sentence on what you saw).`;
 
 /** Tells the manager, if the broken settings still name one, and returns the problem. */
-const findStartProblem = ({ project, title: name }: typeof Job.Type) =>
-  readSettings(project).then(() => readAccounts(project)).then(() => "", async ({ message }: Error) => {
+const findStartProblem = ({ project, title: name, size = "normal" }: typeof Job.Type) =>
+  readSettings(project).then(() => readAccounts(project)).then(() => {
+    if (!SIZES.some((known) => known === size)) throw new Error('size is "small", "normal" or "risky"');
+    return "";
+  }).catch(async ({ message }: Error) => {
     const note: Note = { project, run: NOT_STARTED, title: name, text: `It did not start: ${name}. ${message}`, question: "", outcome: "" };
     await readManager(project).then(() => t3("workflow", "start", tell.name, "--key", `refused/${randomUUID()}`, "--input", JSON.stringify(note))).catch(() => undefined);
     return message;
@@ -695,7 +704,7 @@ workflow(
         const permission = yield* recheck(chat, now);
         if (permission.outcome === "failed") return permission;
         const reply = yield* agent.try(now, {
-          ...(chat.thread === undefined ? { ...chat.fresh, model: chat.account } : { thread: chat.thread }),
+          ...(chat.thread === undefined ? { ...chat.fresh, model: chat.isLow ? lower(chat.account) : chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
           timeout: "4 hours",
           brief: returns === undefined ? words : `${openRule(run.id)}${words}`,
@@ -714,8 +723,7 @@ workflow(
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
             if (chat.worked.other !== undefined && !chat.worked.other.every((theirs) => isApart(theirs, driver))) continue;
             chat.tried.push(next.instanceId);
-            const options = (next.options ?? []).flatMap(({ id, value }) => ["--option", `${id}=${value}`]);
-            const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => t3("thread", "configure", threadId, "--provider", next.instanceId, "--model", next.model, ...options), ONCE);
+            const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => configure(threadId, chat.isLow ? lower(next) : next), ONCE);
             isMoved = moved.outcome === "done";
             if (!isMoved) continue;
             chat.account = next;
@@ -734,9 +742,9 @@ workflow(
     };
     // T3 starts a second chat when the first turn of a new one dies. Real work therefore begins
     // only in a chat that already answered, so its retry and T3's own resume stay in that chat.
-    const open = function* (name: string, account: Account, from: string, worked: Worked = { own: [] }) {
+    const open = function* (name: string, account: Account, from: string, worked: Worked = { own: [] }, isLow = false) {
       const fresh = { project: settings.folder, workspace: { type: "worktree", baseRef: `origin/${from}`, startFromOrigin: true }, runtimeMode: "full-access", title: `${job.title}: ${name}` };
-      const chat: Chat = { account, tried: [account.instanceId], fresh, worked };
+      const chat: Chat = { account, tried: [account.instanceId], fresh, worked, isLow };
       const ready = yield* talk(chat, `${name}-chat`, "Reply with the word ready and do nothing else. Your task comes in the next message.");
       if (ready.outcome === "failed") chat.problem = `The ${name} chat could not start: ${ready.reason}`;
       return chat;
@@ -769,6 +777,7 @@ workflow(
     if (!hasWork) return yield* stop(`The builder pushed nothing and gave no reason. It said: ${built.summary}`);
     const url: string = yield* must("pull-request", () => openPullRequest(settings, branch, publicTitle, toPublic(built.summary)));
 
+    let isRisky = job.size === "risky";
     let reviewer: Chat | undefined;
     let known: Blocker[] = [];
     let rejected: readonly string[] = [];
@@ -811,12 +820,20 @@ workflow(
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
       if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
+        // A size goes up, never down.
+        if (pull.additions + pull.deletions > MAX_LINES) isRisky = true;
+        if (reviewer?.isLow && isRisky) {
+          reviewer.isLow = false;
+          yield* recheck(reviewer, `effort-${turn}`);
+          const { thread, account } = reviewer;
+          yield* code(`effort-${turn}`, () => configure(thread!.threadId, account));
+        }
         if (reviewer === undefined) {
           yield* recheck(builder, "built");
           const now: Settings = yield* must("reviewer", () => readAccounts(job.project, true, builds));
           const checks = [now.drivers[now.reviewer.instanceId]];
           builder.worked = stayApart(builds, checks);
-          reviewer = yield* open("review", now.reviewer, branch, stayApart(checks, builds));
+          reviewer = yield* open("review", now.reviewer, branch, stayApart(checks, builds), job.size === "small" && !isRisky);
         }
         const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
         let found = yield* request(reviewer, `review-${turn}`, brief, Review);

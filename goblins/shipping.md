@@ -103,6 +103,10 @@ Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` on
 An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
 A builder and a reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
+Add `"size":"small"`, `"normal"` or `"risky"` as [Review](review.md) describes, and any other word refuses the start.
+Without it a run is normal.
+In a small run the reviewer works with low effort if its account names an effort.
+Before each review the flow counts the changed lines on GitHub, and more than 1,000 make the run risky from then on.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 
 Every ending and every wait for a yes, a decision, usage, files or its turn to merge or deploy sends you one message.
