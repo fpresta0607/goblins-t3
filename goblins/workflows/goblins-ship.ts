@@ -2,7 +2,7 @@
 // Raise a workflow's version when its body changes. See shipping.md.
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, appendFile, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -47,6 +47,9 @@ type Pull = Record<"additions" | "deletions", number> & Record<"url" | "state" |
   mergeCommit: { oid: string } | null;
 };
 
+/** What a run knows so far, kept in a step after each review, decision and fix, because only a step outlives a stop or a cancel. */
+type Saved = { doubts: string[]; size: string; builder: string; reviews: { role: string; provider: string; found: number; proven: number; rejected: number }[]; rounds: number };
+
 const Text = Schema.String;
 const Job = Schema.Struct({ project: Text, title: Text, brief: Text, files: Schema.Array(Text), branch: Schema.optional(Text), urgent: Schema.optional(Schema.Boolean), size: Schema.optional(Schema.Json) });
 const Plan = Schema.Struct({ cases: Schema.Array(Text), choices: Schema.Array(Text) });
@@ -66,7 +69,7 @@ type Blocker = typeof Blocker.Type;
 type Rejection = typeof Rejection.Type;
 type Answer = typeof Answer.Type;
 /** One finding, or a problem GitHub shows, which has the role "run". What the manager accepted holds for one commit and is open again, as `isEarlier`, on the next. */
-type Point = Blocker & { number: number; role: string; state: "open" | "accepted" | "closed"; isEarlier?: boolean; isDisputed?: boolean; rejection?: string; answer?: string; proof?: string };
+type Point = Blocker & { number: number; role: string; state: "open" | "accepted" | "closed"; isEarlier?: boolean; isDisputed?: boolean; isSent?: boolean; outcome?: "proven" | "rejected"; rejection?: string; answer?: string; proof?: string };
 type Note = typeof Note.Type;
 
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
@@ -456,6 +459,26 @@ const readChats = async (...of: string[]) => {
   }
   return chats;
 };
+const readSaved = (steps: { name: string; result?: { value?: Saved } }[]) => steps.filter(({ name }) => name.startsWith("saved-")).pop()?.result?.value;
+const nameTeam = (builder: string, reviews: { role: string; provider: string }[]) =>
+  [...reviews.filter(({ role }) => role === "plan checker"), { role: "builder", provider: builder }, ...reviews.filter(({ role }) => role !== "plan checker")]
+    .filter(({ provider }) => provider !== "").map(({ role, provider }) => `${role[0].toUpperCase()}${role.slice(1)}: ${provider}.`).join(" ");
+/** Adds the line of a run to the private record, unless it is there already. */
+const writeRecord = async (note: Note) => {
+  const { run: shown, steps } = await readRun(note.run);
+  if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
+  const path = join(homedir(), ".goblins-reviews.jsonl");
+  const before = await readFile(path, "utf8").catch((error) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  if (before.includes(`{"run":${JSON.stringify(note.run)},`)) return;
+  const { size = "", builder = "", reviews = [], rounds = 0 } = readSaved(steps) ?? {};
+  const change = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value ?? "";
+  const minutes = Math.round((Date.parse(shown.endedAt) - Date.parse(shown.startedAt)) / 60_000);
+  const line = { run: note.run, date: shown.endedAt.slice(0, 10), change, size, builder, reviews, rounds, minutes, result: shown.result?.state ?? note.outcome };
+  await appendFile(path, `${before === "" || before.endsWith("\n") ? "" : "\n"}${JSON.stringify(line)}\n`);
+};
 const describeEnding = async (note: Note, ending: string, problem: string) => {
   const { run: shown, steps } = await readRun(note.run);
   if (!shown.endedAt) throw new Error("T3 has not recorded the ending yet");
@@ -463,18 +486,20 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const last = steps.filter(({ name }: { name: string }) => name !== "onEnd").pop()?.name ?? "the start";
   const reason = note.text || shown.result?.line || `It gave no reason. Its last step was ${last}.`;
   const url = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value;
-  const doubts = steps.filter(({ name }: { name: string }) => name.startsWith("doubts-")).pop()?.result?.value;
+  const saved = readSaved(steps);
   const pull = url && (await readPull(url).catch(() => ({ state: "" })));
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
     ["Pictures:", shown.result?.pictures ?? []],
-    [`${DROPPED}, or the merge or the end of the run came first:`, shown.result?.doubts ?? doubts ?? []],
+    [`${DROPPED}, or the merge or the end of the run came first:`, shown.result?.doubts ?? saved?.doubts ?? []],
     ["Tests the builder ran:", shown.result?.tests ?? []],
     ["Keep this work, it exists nowhere else:", (await Promise.all(copies.map(readWorkCopy))).filter(Boolean)],
     ["These chats could not be read. Check them for unsaved work and settle them:", [...unread, ...gone]],
     [`These chats are not settled yet and could start again when an account resets (${problem}):`, open],
   ];
   const parts = lists.filter(([, items]) => items.length > 0).map(([heading, items]) => `${heading}\n${lines(items)}`);
+  const team = saved === undefined ? "" : nameTeam(saved.builder, saved.reviews);
+  if (team !== "") parts.unshift(team);
   if (pull?.state === "") parts.unshift(`GitHub could not be asked whether ${url} is merged.`);
   if (open.length + unread.length > 0) parts.push(`Settling is tried again every hour, and the files of the run stay reserved until then. To free them now: t3 workflow cancel ${ending}`);
   return [note.outcome === "completed" ? reason : `${how}: ${note.title}. ${reason}`, ...parts].join("\n\n");
@@ -494,6 +519,8 @@ const tell: ReturnType<typeof workflow> = workflow(
       // The message is a run of its own, so a busy manager never holds up the settling or the files.
       const report = (name: string, text: string) =>
         step.try(name, { returns: Schema.Json, retry: RETRY }, start(tell, { ...note, text, outcome: "" }, { key: `${note.run}/${name}` }));
+      const written = yield* code("record", () => writeRecord(note));
+      const unwritten = written.outcome === "failed" ? `\n\nIts line in ~/.goblins-reviews.jsonl could not be written: ${written.reason}` : "";
       const chats = new Map<string, { threadId: string }>();
       for (let turn = 1; turn <= MAX_SETTLE_TURNS; turn++) {
         const found = yield* code(`chats-${turn}`, () => readChats(note.run, own.id));
@@ -513,7 +540,7 @@ const tell: ReturnType<typeof workflow> = workflow(
         }
         if (turn === 1) {
           const ending = yield* code("ending", () => describeEnding(note, own.id, problem));
-          yield* report("report", ending.value ?? `${note.outcome}: ${note.title}. ${note.text}\n\nIts chats and work copies could not be checked: ${ending.reason}`);
+          yield* report("report", `${ending.value ?? `${note.outcome}: ${note.title}. ${note.text}\n\nIts chats and work copies could not be checked: ${ending.reason}`}${unwritten}`);
         }
         if (open.length + unread.length === 0) return;
         // The settling chat is settled when its turn ends, so the second look comes soon.
@@ -817,8 +844,18 @@ workflow(
     const number = (role: string, found: Blocker): Point => ({ ...found, role, number: ++count, state: "open" });
     const problemOf = (problem: string) => number("run", { file: "", problem, failingCase: "" });
     const openPoints = () => points.filter(({ state }) => state === "open");
-    /** The roles that gave a result. One that could not work never gets here, so nothing counts it as a review. */
-    const team: { role: string; chat: Chat }[] = [];
+    /** The builder and the roles that gave a result, with the cases a plan checker named. One that could not work never gets here, so nothing counts it as a review. */
+    const team: { role: string; chat: Chat; cases?: number }[] = [];
+    let [doubts, fixes]: [string[], number] = [[], 0];
+    const providerOf = (chat?: Chat) => (chat === undefined ? "" : chat.worked.own.at(-1) ?? "unknown provider");
+    const countReviews = () =>
+      team.filter(({ role }) => role !== "builder").map(({ role, chat, cases: found = 0 }) => {
+        const own = points.filter((one) => one.role === role);
+        const countOf = (outcome: string) => own.filter((one) => one.outcome === outcome).length;
+        return { role, provider: providerOf(chat), found: found + own.length, proven: countOf("proven"), rejected: countOf("rejected") };
+      });
+    const save = (name: string) =>
+      code(`saved-${name}`, async (): Promise<Saved> => ({ doubts: [...new Set(doubts)], size: isRisky ? "risky" : String(job.size ?? "normal"), builder: providerOf(team.find(({ role }) => role === "builder")?.chat), reviews: countReviews(), rounds: fixes }), ONCE);
     const hasAnswered = (role: string) => team.some((one) => one.role === role);
     const stopUnreviewed = (role: string, problem: string) =>
       stop(`Not reviewed: the ${role} ${problem}.${openPoints().length === 0 ? "" : `\nFound so far:\n${list(openPoints())}`}`);
@@ -827,6 +864,7 @@ workflow(
     const stayApart = (own: string[], other: string[]): Worked => ({ own, other: own.every((ours) => other.every((theirs) => isApart(ours, theirs))) ? other : undefined });
     const [builds, reviews] = [settings.builder, settings.reviewer].map(({ instanceId }) => [settings.drivers[instanceId]]);
     let isRisky = job.size === "risky";
+    yield* save("start");
     const cases: string[] = [];
     if (isRisky) {
       const choices: string[] = [];
@@ -836,7 +874,8 @@ workflow(
         if (reply.outcome === "failed") return yield* stopUnreviewed("plan checker", `could not work: ${reply.reason}`);
         cases.push(...reply.value.cases);
         choices.push(...reply.value.choices);
-        team.push({ role: "plan checker", chat });
+        team.push({ role: "plan checker", chat, cases: reply.value.cases.length + reply.value.choices.length });
+        yield* save(name);
       }
       if (choices.length > 0) {
         yield* inform("choice", `Needs a decision: ${job.title}. The request leaves this open, and nothing is built before it is decided:\n${lines(choices)}\n\nChoices: Go on (with the answer to each as the reason) or Stop.`, "choice");
@@ -851,6 +890,8 @@ workflow(
     }
 
     const builder: Chat = yield* open("build", settings.builder, job.branch ?? base, stayApart(builds, reviews));
+    team.push({ role: "builder", chat: builder });
+    yield* save("build");
     let built = yield* request(builder, "build", buildBrief(job, branch, cases), Built);
     let hasWork = yield* must("pushed", () => hasCommits(repository, base, branch));
     if (!hasWork && built.blocked === "") {
@@ -863,25 +904,19 @@ workflow(
 
     const checkers = new Map<string, Chat>();
     let rejected: readonly Rejection[] = [];
-    let doubts: string[] = [];
     let [unchanged, fixedFrom, reviewed, approved, merged] = ["", "", "", "", ""];
     let [rounds, lateChecks] = [0, 0];
     let addressBefore: LiveBuild | undefined;
     let confirmed: Pull;
     let [isMergedByRun, isChanged, isScreen] = [false, false, built.isScreen];
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
+      state,
       line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
       doubts: [...new Set(doubts)],
       tests: [built.tests],
     });
-    /** Only a step outlives a stop or a cancel, so the ending reads the list from there. */
-    const recordDoubts = (name: string) => code(`doubts-${name}`, async () => [...new Set(doubts)], ONCE);
-    const nameTeam = () => {
-      const isShared = builder.worked.own.includes(checkers.get("reviewer")!.worked.own.at(-1)!);
-      const roles = [{ role: "builder", chat: builder }, ...team].map(({ role, chat }) => `${role[0].toUpperCase()}${role.slice(1)}: ${chat.worked.own.at(-1) ?? "an unknown provider"}.`);
-      return `${roles.join(" ")}${isShared ? " Builder and reviewer are on the same provider." : ""}`;
-    };
+
     const isForManager = (one: Point) => !isProven(one) || one.isEarlier === true || one.isDisputed === true;
     const isNeeded = (role: string) => role === "reviewer" || (role === "breaker" ? isRisky : isScreen);
     /** Closes what the reviewer calls solved or wrong. A number without a clear answer stays open, and another role's point is never closed against its finder or the builder. */
@@ -891,8 +926,13 @@ workflow(
         one.answer = said.map(({ verdict, reason }) => `${one.number}: ${verdict}. ${reason}`).join(" ");
         if (said.length === 0 || said.some(({ verdict }) => verdict === "open")) continue;
         const isDoubtful = one.rejection !== undefined || (!one.isEarlier && said.some(({ verdict }) => verdict === "wrong"));
-        if (isDoubtful && one.role !== "reviewer") one.isDisputed = true;
-        else one.state = "closed";
+        if (isDoubtful && one.role !== "reviewer") {
+          one.isDisputed = true;
+          continue;
+        }
+        one.state = "closed";
+        if (isDoubtful) one.outcome ??= "rejected";
+        else if (one.isSent) one.outcome = "proven";
       }
     };
     /** Opens the chat of a role when its work begins. */
@@ -965,7 +1005,7 @@ workflow(
           if (isReviewer && found.isScreen) isScreen = true;
           points.push(...found.blocking.map((one: Blocker) => number(role, one)));
           doubts.push(...openPoints().filter((one) => !isProven(one)).map(describe));
-          yield* recordDoubts(`${step}-${turn}`);
+          yield* save(`${step}-${turn}`);
           if (found.later.length > 0) yield* inform(`points-${step}-${turn}`, `The ${role} of ${job.title} also said this about ${url}. It stops nothing:\n${lines(found.later)}`);
         }
         [reviewed, isChanged] = [commit, false];
@@ -989,9 +1029,11 @@ workflow(
         const { value, problem } = yield* examine(chat, `proof-${turn}`, proofBrief(url, commit, disputes), Proof, commit);
         for (const one of disputes) {
           const result = value?.results.find((said: { number: number }) => said.number === one.number);
+          if (result?.isRepeated) one.outcome = "proven";
           one.proof = `${one.number}: ${result === undefined ? `Nobody repeated it. The proof checker ${problem || "gave no result"}.` : `A fresh chat ${result.isRepeated ? "repeated it" : "could not repeat it"}: ${result.seen}`}`;
         }
         if (isFirst && value !== undefined) team.push({ role: "proof checker", chat });
+        yield* save(`proof-${turn}`);
       }
       for (const [index, disputed] of contested.entries()) {
         const question = `ruling-${turn}${index === 0 ? "" : `-${index + 1}`}`;
@@ -1000,7 +1042,7 @@ workflow(
           : disputed[0].isEarlier ? "The code changed since this point was accepted"
           : disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
         doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
-        yield* recordDoubts(question);
+        yield* save(question);
         const said = rejected.filter(({ number: rejectedNumber }) => isUnchanged || disputed.some((one) => one.number === rejectedNumber));
         const sides: [string, string[]][] = [
           ["The builder says:", said.map(({ number: rejectedNumber, reason }) => `${rejectedNumber}: ${reason}`)],
@@ -1020,7 +1062,8 @@ workflow(
         if (answer.value.choice === "Accept") {
           fixedFrom = "";
           if (unclear !== "") continue turns;
-          for (const one of disputed) Object.assign(one, { state: "accepted", isDisputed: false, rejection: undefined });
+          for (const one of disputed) Object.assign(one, { state: "accepted", isDisputed: false, rejection: undefined, outcome: one.outcome ?? "rejected" });
+          yield* save(`${question}-accepted`);
         } else {
           for (const one of disputed) one.isDisputed = false;
           blockers.push(...disputed);
@@ -1035,7 +1078,7 @@ workflow(
           const checks = pull.checks === "none" ? "There are no GitHub checks that ran." : `GitHub checks: ${pull.checks}.`;
           const accepted = points.filter(({ state }) => state === "accepted");
           const verdict = accepted.length === 0 ? "The review passed." : `The review did not pass on its own. The manager overruled the reviewer on:\n${list(accepted)}`;
-          const review = `${doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`}\n${nameTeam()}`;
+          const review = `${doubts.length === 0 ? verdict : `${verdict}\n${DROPPED}:\n${lines([...new Set(doubts)])}`}\n${nameTeam(providerOf(builder), countReviews())}${builder.worked.own.includes(checkers.get("reviewer")!.worked.own.at(-1)!) ? " Builder and reviewer are on the same provider." : ""}`;
           const words = `Needs the owner's yes: merge ${job.title}?\n${url} at ${short(commit)}\n${built.summary}\nTests: ${built.tests}\n${review}\n${checks}\n\nChoices: Merge, Hold (ends the run, keeps the branch) or Change (with a reason, the new ask).`;
           yield* inform(question, words, question, { pull: { project: settings.folder, url } });
           const answer = yield* ask(question, {
@@ -1088,7 +1131,9 @@ workflow(
       const fixed = yield* request(builder, `fix-${turn}`, fixBrief(blockers, ruling, branch), Fixed);
       rejected = fixed.rejected;
       if (fixed.isScreen) isScreen = true;
-      for (const one of blockers) one.rejection = rejected.find((said) => said.number === one.number)?.reason;
+      for (const one of blockers) Object.assign(one, { isSent: true, rejection: rejected.find((said) => said.number === one.number)?.reason });
+      fixes++;
+      yield* save(`fix-${turn}`);
       unchanged = `The builder changed nothing and gave no reason. It said: ${fixed.summary}\nStill open on ${url}:\n${list(blockers)}`;
     }
 

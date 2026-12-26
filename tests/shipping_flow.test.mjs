@@ -226,6 +226,9 @@ function world(script = {}) {
     },
     "node:crypto": { createHash, randomUUID },
     "node:fs/promises": {
+      appendFile: async (path, text) => {
+        files[path] = (files[path] ?? "") + text;
+      },
       mkdir: async () => undefined,
       access: async (path) => {
         if (script.copies?.[path] === undefined && !(script.readers ?? READERS).includes(path)) throw new Error("ENOENT");
@@ -1144,7 +1147,7 @@ test("a role whose account became forbidden never starts", async () => {
 test("the owner's question names each role with its provider", async () => {
   const state = free(ALL_LEFT, { without: ["merge"] });
   const run = await play(state, { payload: risky, agents: { plan: NO_CASES, build: built, review: passed, break: passed } });
-  assert.match(told(run).at(-1).text, /Builder: claude\. Plan checker: codex\. Plan checker: claude\. Reviewer: codex\. Breaker: claude\./);
+  assert.match(told(run).at(-1).text, /Plan checker: codex\. Plan checker: claude\. Builder: claude\. Reviewer: codex\. Breaker: claude\./);
 });
 
 test("a disputed point with a failing case is repeated by a fresh chat before the manager decides", async () => {
@@ -1171,6 +1174,88 @@ test("no proof checker comes for a doubt or a conflict", async () => {
     assert.match(run.waiting, /^ruling-/);
     assert.ok(!run.names.some((step) => step.startsWith("proof")));
   }
+});
+
+const RECORD = "/home/.goblins-reviews.jsonl";
+/** Plays the ending of a run in a world whose private record holds `before`, and returns that record. */
+const recordOf = async (run, { before, times = 1, steps = run.recorded } = {}) => {
+  const payload = told(run).at(-1);
+  const shown = ended(payload.outcome, run.result, steps);
+  Object.assign(shown.run1.run, { startedAt: "2030-01-01T00:00:00.000Z", endedAt: "2030-01-01T01:29:40.000Z" });
+  const state = world({ chats: manager(), shown, files: before === undefined ? {} : { [RECORD]: before } });
+  for (let count = 0; count < times; count++) await playEnding(state, { payload });
+  return { text: state.files[RECORD], sent: state.sent };
+};
+const linesOf = ({ text }) => text.trimEnd().split("\n").map((line) => JSON.parse(line));
+const counts = (role, provider, found = 0, proven = 0, rejected = 0) => ({ role, provider, found, proven, rejected });
+
+test("a finished run writes one line with what each role found", async () => {
+  const agents = {
+    plan: [{ cases: ["An empty cart"], choices: [] }, NO_CASES], build: built, fix: [{ summary: "Two.", rejected: [{ number: 2, reason: "tax is there" }] }, fixed],
+    review: [{ ...passed, blocking: [slip, blocker("tax is lost")] }, { ...passed, answers: [says(1, "solved"), says(2, "wrong"), says(3, "wrong"), says(4, "solved")] }, passed],
+    break: { ...passed, blocking: [hole, blocker("a retry pays twice")] },
+    proof: { commit: "", results: [{ number: 3, isRepeated: true, seen: "It is." }] },
+  };
+  const run = await play(free(ALL_LEFT), { payload: risky, heads: [FIRST, SECOND, THIRD], agents, answers: { ruling: [{ choice: "Accept" }] } });
+  assert.match(run.result.line, /^Merged and live/);
+  assert.deepEqual(linesOf(await recordOf(run, { times: 2 })), [{
+    run: "run1", date: "2030-01-01", change: PULL_URL, size: "risky", builder: "claude",
+    reviews: [counts("plan checker", "codex", 1), counts("plan checker", "claude"), counts("reviewer", "codex", 2, 1, 1), counts("breaker", "claude", 2, 2), counts("proof checker", "claude")],
+    rounds: 1, minutes: 90, result: "Merged and live",
+  }]);
+});
+
+test("a point the manager accepts and nobody repeated counts as rejected", async () => {
+  const run = await play(world({ without: ["merge"] }), { agents: { ...dispute(), proof: { commit: "", results: [] } }, answers: { ruling: [{ choice: "Accept" }] } });
+  await run.end("cancelled", "a newer ask");
+  const [line] = linesOf(await recordOf(run));
+  assert.deepEqual(line.reviews[0], counts("reviewer", "claude", 1, 0, 1));
+  assert.deepEqual([line.size, line.rounds, line.result], ["normal", 1, "cancelled"]);
+});
+
+for (const [name, agents, reviews, builder, change] of [
+  ["whose builder could not finish", { build: { ...built, blocked: "no" } }, [], "claude", ""],
+  ["whose breaker could not start", { build: built, review: { ...passed, blocking: [slip] }, "break-chat": { failed: "no worktree" } }, [counts("reviewer", "claude", 1)], "claude", PULL_URL],
+]) {
+  test(`a stopped run ${name} has its line and its counts`, async () => {
+    const run = await play(world(), { payload: risky, agents: { plan: NO_CASES, ...agents } });
+    assert.ok(run.stopped);
+    const [line, ...more] = linesOf(await recordOf(run));
+    assert.deepEqual(more, []);
+    assert.deepEqual(line, { run: "run1", date: "2030-01-01", change, size: "risky", builder, reviews: [counts("plan checker", "claude"), counts("plan checker", "claude"), ...reviews], rounds: 0, minutes: 90, result: "stopped" });
+  });
+}
+
+test("a run cancelled while a checker works keeps the counts so far", async () => {
+  const agents = { plan: NO_CASES, build: built, review: { ...passed, blocking: [slip] }, "break-chat": { failed: "no worktree" } };
+  const { names } = await play(world(), { payload: risky, agents });
+  const run = await play(world(), { payload: risky, agents, stopAfter: names.indexOf("break-chat") });
+  assert.ok(run.isInterrupted);
+  const started = [{ workflow: "goblins-ship-tell", payload: { ...note, text: "a newer ask", outcome: "cancelled" } }];
+  const [line] = linesOf(await recordOf({ started, recorded: run.recorded }));
+  assert.deepEqual(line.reviews.at(-1), counts("reviewer", "claude", 1));
+});
+
+test("a run that ended before its first step still has a line", async () => {
+  const started = [{ workflow: "goblins-ship-tell", payload: { ...note, outcome: "cancelled" } }];
+  const [line] = linesOf(await recordOf({ started, recorded: [] }));
+  assert.deepEqual(line, { run: "run1", date: "2030-01-01", change: "", size: "", builder: "", reviews: [], rounds: 0, minutes: 90, result: "cancelled" });
+});
+
+test("a line is added after lines that are there, also after one without an end", async () => {
+  const run = await play(world(), { agents: { build: built, review: passed } });
+  const { text } = await recordOf(run, { before: '{"run":"https://github.com/owner/other/pull/1"}' });
+  assert.equal(text.split("\n").length, 3);
+  assert.equal(linesOf({ text })[1].run, "run1");
+});
+
+test("the manager hears when the line could not be written, and which provider each role was on", async () => {
+  const run = await play(free(ALL_LEFT), { agents: { build: built, review: passed } });
+  const payload = told(run).at(-1);
+  const state = world({ chats: manager(), shown: ended("completed", run.result, run.recorded) });
+  state.modules["node:fs/promises"].appendFile = async () => { throw new Error("EACCES"); };
+  await playEnding(state, { payload });
+  assert.match(state.sent[0].text, /^\[[^\n]*\]\nMerged and live[\s\S]*Builder: claude\. Reviewer: codex\.[\s\S]*goblins-reviews\.jsonl[^\n]*EACCES/);
 });
 
 test("a review of another commit is asked again and never merged", async () => {
