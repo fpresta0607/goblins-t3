@@ -63,7 +63,8 @@ Usage is read once for each choice, by `fallback.py` in `~/.agents/skills/goblin
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
 Before each message to one of its chats, the run reads the rules and the chat's account again and stops if the project may not use that account or they cannot be read.
-It also stops after a finished turn if the chat was moved to an account the project may not use.
+It reads the chat's account once more after a finished turn, and stops there too if the chat was moved to an account the project may not use or if that cannot be read.
+A deploy that was done by then is named as done.
 So a chat moved by hand goes on where it is allowed, and the question for the merge says when builder and reviewer worked on one provider.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
 The chats are settled at the end on the first allowed account with room, with its `small` model.

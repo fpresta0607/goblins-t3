@@ -1613,9 +1613,9 @@ for (const name of ["ruling-1", "yes-1-aaaaaaa"]) {
     test(`${name} waits for GitHub's answer before its message goes out, here ${pullState}`, async () => {
       const state = world({ pull: { state: pullState }, chats: { "manager-chat": {} } });
       let looks = 0;
-      breakGitHub(state, () => ++looks <= 9);
-      await play(state, { workflow: "goblins-ship-tell", payload, standing: Array(9).fill("timeout"), maxSleeps: 0 });
-      assert.equal(looks, 10);
+      breakGitHub(state, () => ++looks <= 600);
+      await play(state, { workflow: "goblins-ship-tell", payload, standing: Array(600).fill("timeout"), maxSleeps: 0 });
+      assert.equal(looks, 601);
       assert.equal(state.sent.length, sent);
       assert.deepEqual(withdrawals(state), [name]);
     });
@@ -1641,6 +1641,30 @@ for (const name of ["ruling-1", "yes-1-aaaaaaa"]) {
     assert.equal(state.sent.length, 1);
   });
 }
+
+for (const odd of [undefined, null, "merged", "DRAFT"]) {
+  test(`no question goes out while GitHub calls its pull request ${odd}`, async () => {
+    const state = world({ pull: { state: odd }, chats: { "manager-chat": {} } });
+    const sent = [];
+    await play(state, { workflow: "goblins-ship-tell", payload: question, standing: ["timeout", "timeout", "timeout"], steps: { get "send-3"() { sent.push(state.sent.length); state.pull.state = "OPEN"; return undefined; } }, maxSleeps: 0 });
+    assert.deepEqual([...new Set(sent)], [0]);
+    assert.equal(state.sent.length, 1);
+  });
+}
+
+test("a message without a pull request gives up after two weeks with a busy manager", async () => {
+  const state = world({ chats: { "manager-chat": { pendingRequestCount: 1 } } });
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: { ...question, question: "files", pull: undefined }, maxSleeps: 600 });
+  assert.match(run.stopped, /could not be reached for over two weeks/);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a message ends with its question although the settings are broken by then", async () => {
+  const state = world({ chats: { "manager-chat": {} }, files: { "/home/.goblins-ship.json": "{" }, shown: { run1: { run: { endedAt: null }, steps: [{ name: question.question, status: "completed" }] } } });
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: question, standing: ["timeout"], maxSleeps: 0 });
+  assert.ok(!run.names.includes("send-2"));
+  assert.deepEqual(state.sent, []);
+});
 
 test("a withdrawal stops once the run has ended", async () => {
   const state = world({ chats: { "manager-chat": {} } });
@@ -2768,6 +2792,76 @@ for (const [role, step, agents, reason] of [
     assert.match(run.stopped, reason);
     assert.equal(merges(state).length, 0);
   });
+}
+
+/** Moves a chat while it works, and back as soon as T3 was asked once where it is. */
+const movedAndBack = (state, chat, there) => {
+  const real = state.modules["node:child_process"].execFile;
+  let back;
+  state.modules["node:child_process"].execFile = (program, args, options, done) => {
+    real(program, args, options, done);
+    if (back === undefined || !args.includes(chat)) return;
+    state.chats[chat].providerInstanceId = back;
+    back = undefined;
+  };
+  return { saves: () => { back = state.chats[chat].providerInstanceId; state.chats[chat].providerInstanceId = there; return {}; } };
+};
+const forbidden = { builder: named("claudeAgent_one"), reviewer: named("codex"), never: ["claudeAgent_two"] };
+
+test("a chat that finished on a forbidden account ends the run although it is moved back at once", async () => {
+  const state = world({ shop: forbidden });
+  const run = await play(state, { agents: { build: built, review: { ...passed, ...movedAndBack(state, "chat-review-chat", "claudeAgent_two") } } });
+  assert.match(run.stopped, /^Not reviewed: the reviewer could not work: the chat was moved to claudeAgent_two, which shop may not use/);
+  assert.equal(merges(state).length, 0);
+});
+
+const isMoved = /the chat was moved to claudeAgent_two, which shop may not use/;
+const silent = { outcome: "failed", reason: "T3 did not answer" };
+
+for (const [when, step, steps, reason] of [
+  ["moved to a forbidden account while it repeats the points", "proof", {}, isMoved],
+  ["moved to a forbidden account before it has a task", "proof-chat", {}, isMoved],
+  ["that T3 does not find any more", "proof", { "proof-2-done-account": silent }, /T3 did not answer/],
+]) {
+  test(`a proof checker ${when} ends the run and asks nobody`, async () => {
+    const state = world({ shop: forbidden });
+    const run = await play(state, { steps, agents: { ...dispute(), [step]: { commit: "", results: [], ...movedAndBack(state, "chat-proof-chat", "claudeAgent_two") } }, answers: { ruling: [{ choice: "Accept" }] } });
+    assert.match(run.stopped, /^Not reviewed: the proof checker could not work: /);
+    assert.match(run.stopped, reason);
+    assert.deepEqual(Object.keys(run.asked), []);
+    assert.equal(merges(state).length, 0);
+  });
+}
+
+test("a live checker moved to a forbidden account ends the looks although it is moved back at once", async () => {
+  const state = world({ shop: { ...forbidden, live: { page } } });
+  const { saves } = movedAndBack(state, "chat-live-chat", "claudeAgent_two");
+  const run = await play(state, { agents: { build: built, review: passed, live: look((brief) => ({ ...saves(), ...bothPictures(brief) })) } });
+  assert.match(run.result.line, /^Merged, not proven live: .*The live check could not work: the chat was moved to claudeAgent_two, which shop may not use/);
+  assert.equal(run.said.filter(({ step }) => /^live-\d/.test(step)).length, 1);
+});
+
+for (const [name, agents, says] of [
+  ["whose chat broke off", { deploy: { failed: "the turn was cut short" } }, /The deploy gave no result: the turn was cut short/],
+  ["whose chat never started", { "deploy-chat": { failed: "no worktree" } }, /The deploy gave no result: The deploy chat could not start: no worktree/],
+]) {
+  test(`a deploy ${name} is not called unfinished, because nobody knows`, async () => {
+    const run = await play(world({ shop: { deploy: "Run it." } }), { agents: { build: built, review: passed, ...agents } });
+    assert.match(run.result.line, /^Merged, not proven live: /);
+    assert.match(run.result.line, says);
+  });
+}
+
+for (const [name, steps, reason] of [["its chat was moved to a forbidden account", {}, isMoved], ["T3 does not answer after it", { "deploy-done-account": silent }, /T3 did not answer/]]) {
+  for (const [isDone, problem, says] of [[true, "", /The deploy says it is done as 1\.5\.0, but this run ended before the live check: /], [false, "The host is down.", /The deploy did not finish: The host is down\. Then /]]) {
+    test(`a deploy that ${isDone ? "is done" : "failed"} keeps its result when ${name}`, async () => {
+      const state = world({ shop: { ...forbidden, deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] });
+      const run = await play(state, { steps, agents: { build: built, review: passed, deploy: { isDone, version: isDone ? "1.5.0" : "", problem, ...movedAndBack(state, "chat-deploy-chat", "claudeAgent_two") } } });
+      assert.match(run.result.line, /^Merged, not proven live: /);
+      assert.match(run.result.line, says);
+      assert.match(run.result.line, reason);
+    });
+  }
 }
 
 test("the owner's question names one provider for both also when T3 does not answer right after the move", async () => {

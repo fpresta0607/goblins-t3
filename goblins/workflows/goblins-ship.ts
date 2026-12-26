@@ -39,7 +39,7 @@ const DROPPED = "A reviewer raised this earlier without a failing case and no lo
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
 type Listed = Account & { small?: string };
 type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
-type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string; worked: Worked; isLow: boolean };
+type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: { outcome: string; reason: string; isRefused?: boolean }; worked: Worked; isLow: boolean };
 /** The drivers this role has worked on, and those of the other role when the two must stay apart. */
 type Worked = { own: string[]; other?: string[] };
 type Reading = { status?: string; left_percent?: number; resets_at?: string | null };
@@ -273,14 +273,14 @@ const readAccounts = async (project: string, isChoice = false, builtOn?: string[
   return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
 };
 
-/** Returns the account this chat is really on, because a person can move it by hand. Fails unless the project may use it. */
+/** Returns the account this chat is really on, because a person can move it by hand, or why the project may not use it. A refusal is an answer, so it is never tried again. */
 const checkAccount = async (project: string, given: Account, thread?: { threadId: string }, isDone = false) => {
   const now: string = thread === undefined ? given.instanceId : (await readThread(thread.threadId)).providerInstanceId;
   // A finished turn counts, also if the rules changed or broke meanwhile. The next message reads them again.
   if (isDone && now === given.instanceId) return { account: given };
   const { accounts, builder, reviewer, drivers } = await readAccounts(project);
   const account = [...accounts, builder, reviewer].find(({ instanceId }) => instanceId === now);
-  if (account === undefined) throw new Error(now === given.instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use`);
+  if (account === undefined) return { refusal: now === given.instanceId ? `${project} may no longer use ${now}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run` : `the chat was moved to ${now}, which ${project} may not use` };
   return { account, driver: drivers[now] };
 };
 
@@ -433,10 +433,11 @@ const hasWorked = async (run: string, name: string) => {
 
 /** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
 const deliver = async (note: Note, before: string, text: string) => {
-  const manager = await readManager(note.project);
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
-  // A review takes hours, so the pull request may be merged or closed before its question goes out.
-  if (note.pull !== undefined && ["MERGED", "CLOSED"].includes(JSON.parse(await gh("pr", "view", note.pull.url, "--json", "state")).state)) return "over";
+  // A review takes hours, so the pull request may be merged or closed before its question goes out. Any answer but open holds it back.
+  const state = note.pull === undefined ? "OPEN" : JSON.parse(await gh("pr", "view", note.pull.url, "--json", "state")).state;
+  if (state !== "OPEN") return ["MERGED", "CLOSED"].includes(state) ? "over" : "held";
+  const manager = await readManager(note.project);
   const { pendingRequestCount, providerInstanceId } = await readThread(manager);
   if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
@@ -563,7 +564,7 @@ const tell: ReturnType<typeof workflow> = workflow(
         for (const [index, model] of settlers.entries()) {
           const thread = chats.get(model.instanceId);
           // The try before took up to 15 minutes, so the rules may have changed.
-          if ((index > 0 || thread !== undefined) && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model, thread), ONCE)).outcome === "failed") continue;
+          if ((index > 0 || thread !== undefined) && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model, thread), ONCE)).value?.account === undefined) continue;
           const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
           const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
           if (settled.thread?.threadId) chats.set(model.instanceId, settled.thread);
@@ -590,7 +591,7 @@ const tell: ReturnType<typeof workflow> = workflow(
     let before = "";
     let isOver = false;
     for (let turn = 1; !isOver; turn++) {
-      if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      if (turn > 500 && note.pull === undefined) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${said}${isAsked ? how : ""}`), ONCE);
       if (sent.value === "sent" || sent.value === "closed") break;
       if (sent.value === "over") {
@@ -803,19 +804,21 @@ workflow(
       return yield* within(pool, { limit: 1 }, body);
     };
 
-    /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. */
+    /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. Without a yes here the run ends, also where it would outlast another failure. */
     const recheck = function* (chat: Chat, name: string, isDone = false) {
       const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread, isDone));
-      if (permission.outcome === "done" && permission.value.account.instanceId !== chat.account.instanceId) {
-        chat.account = permission.value.account;
-        chat.tried.push(chat.account.instanceId);
-        chat.worked.own.push(permission.value.driver);
+      const { account, driver, refusal } = permission.value ?? {};
+      if (account === undefined) return { outcome: "failed", reason: refusal ?? permission.reason, isRefused: true };
+      if (account.instanceId !== chat.account.instanceId) {
+        chat.account = account;
+        chat.tried.push(account.instanceId);
+        chat.worked.own.push(driver);
       }
       return permission;
     };
     /** One request in a chat. It outlasts a spent account and never starts the work a second time. */
     const talk = function* (chat: Chat, name: string, brief: string, returns?: object) {
-      if (chat.problem !== undefined) return { outcome: "failed", reason: chat.problem };
+      if (chat.problem !== undefined) return chat.problem;
       let words = brief;
       let waits = 0;
       let told = "";
@@ -833,7 +836,7 @@ workflow(
         if (reply.outcome === "done") {
           // T3 tries a turn that broke off again, and then on the account a person moved the chat to.
           const after = yield* recheck(chat, `${now}-done`, true);
-          return after.outcome === "failed" ? after : reply;
+          return after.outcome === "failed" ? { ...after, value: reply.value } : reply;
         }
         if (!OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
@@ -871,7 +874,7 @@ workflow(
       const fresh = { project: settings.folder, workspace: { type: "worktree", baseRef: `origin/${from}`, startFromOrigin: true }, runtimeMode: "full-access", title: `${job.title}: ${name}` };
       const chat: Chat = { account, tried: [account.instanceId], fresh, worked, isLow };
       const ready = yield* talk(chat, `${name}-chat`, "Reply with the word ready and do nothing else. Your task comes in the next message.");
-      if (ready.outcome === "failed") chat.problem = `The ${name} chat could not start: ${ready.reason}`;
+      if (ready.outcome === "failed") chat.problem = { outcome: "failed", reason: `The ${name} chat could not start: ${ready.reason}`, isRefused: ready.isRefused };
       return chat;
     };
     const request = function* (chat: Chat, name: string, brief: string, returns: object) {
@@ -1001,7 +1004,7 @@ workflow(
       if (reply.outcome === "done" && !isSameCommit(reply.value.commit, commit)) {
         reply = yield* talk(chat, `${name}-commit`, `You checked ${reply.value.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, returns);
       }
-      if (reply.outcome === "failed") return { problem: `could not work: ${reply.reason}` };
+      if (reply.outcome === "failed") return { problem: `could not work: ${reply.reason}`, isRefused: reply.isRefused };
       return isSameCommit(reply.value.commit, commit) ? { value: reply.value, problem: "" } : { problem: `did not check ${short(commit)}, the newest commit of ${url}` };
     };
     turns: for (let turn = 1; ; turn++) {
@@ -1073,7 +1076,8 @@ workflow(
       if (disputes.length > 0) {
         const chat: Chat = checkers.get("proof checker") ?? (yield* open("proof", builder.account, branch, { own: builder.worked.own.slice(-1), other: builder.worked.other }));
         checkers.set("proof checker", chat);
-        const { value, problem } = yield* examine(chat, `proof-${turn}`, proofBrief(url, commit, disputes), Proof, commit);
+        const { value, problem, isRefused } = yield* examine(chat, `proof-${turn}`, proofBrief(url, commit, disputes), Proof, commit);
+        if (isRefused) return yield* stopUnreviewed("proof checker", problem);
         for (const one of disputes) {
           const result = value?.results.find((said: { number: number }) => said.number === one.number);
           if (result?.isRepeated) one.outcome = "proven";
@@ -1199,10 +1203,12 @@ workflow(
     if (settings.deploy !== "automatic") {
       if (!isMergedByRun) return finish("Merged, not proven live", "It was merged elsewhere, so the deploy instructions were not carried out.");
       const chat: Chat = yield* open("deploy", builder.account, base);
-      const reply = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
-      if (reply.outcome === "failed") return finish("Merged, not proven live", `The deploy did not finish: ${reply.reason}`);
-      if (!reply.value.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${reply.value.problem}`);
-      version = reply.value.version;
+      const { value: deployed, reason = "" } = yield* inTurn(`${SHIP} deploy ${repository}`, Effect.gen(() => talk(chat, "deploy", deployBrief(settings.deploy, merged), Deployed)));
+      // Someone may deploy again after these words, so they never say more than the chat did.
+      if (deployed === undefined) return finish("Merged, not proven live", `The deploy gave no result: ${reason}`);
+      if (!deployed.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${[deployed.problem, reason].filter(Boolean).join(" Then ")}`);
+      if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended before the live check: ${reason}`);
+      version = deployed.version;
     }
     if (!live.commit && !live.page) return finish("Merged, not proven live", "The settings name no live check.");
     // The merged commit is new by itself. A version proves something only when the address did not name it before.
@@ -1234,7 +1240,8 @@ workflow(
       visitor ??= yield* open("live", checkers.get("reviewer")!.account, base);
       const look = yield* talk(visitor, `live-${count}`, lookBrief(live.page!, job, phone, desktop), Look);
       if (look.outcome === "failed") {
-        problem = look.reason;
+        problem = `The live check could not work: ${look.reason}`;
+        if (look.isRefused) break;
         continue;
       }
       const { isLive, address, seen } = look.value;
