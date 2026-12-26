@@ -65,10 +65,12 @@ An account `~/.goblins-fallback.json` does not name with its `driver` is chosen 
 The question for the merge says when builder and reviewer worked on one provider.
 Never move a chat of a run by hand, also not to an account the project may use, because that ends the run.
 Before each message the run reads the rules again and then looks where the chat is, and after each turn, also one that broke off, it looks there once more.
+An urgent run also looks there right before each move of its own.
+After a move of its own that T3 confirmed too late it looks once more, goes on if the chat arrived and tries the next account if it did not.
 It ends if the project may no longer use the account, if the chat was moved or if one of the two cannot be read.
 A deploy that was done by then is named as done.
 The command it uses shows where a chat is now, not on which account a turn ran, so nobody notices a chat that was moved and moved back between two looks.
-The look before a message can be half a minute old on a busy machine, and a move or a new rule after it counts only from the next look.
+The look is seconds old when the message or the move goes out, and a move or a new rule after it counts only from the next look.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
 The chats are settled at the end on the first allowed account with room, with its `small` model.
 
@@ -88,8 +90,9 @@ None sees another's points before the first fix.
 What the plan checkers find missing goes into the builder's brief.
 A choice only the owner can make comes to you as a question before the build.
 Answer **Go on** with the answer to each choice as the reason, or **Stop**, and ask the owner first where the choice is the owner's.
+A result counts only if it names all 40 characters of the commit it was asked to check, and a chat that names another or shorter one is asked once more.
 The proof checker repeats the steps, and the question about the point tells you what it saw or that nobody repeated them.
-If a plan checker, reviewer, breaker or screen reviewer cannot work or checked another commit twice, the run stops as “Not reviewed” with the points found so far.
+If a plan checker, reviewer, breaker or screen reviewer cannot work or did not check the right commit when asked twice, the run stops as “Not reviewed” with the points found so far.
 After **Change** every needed role reviews again.
 The question for the merge and the ending name each role with its provider.
 At the end the flow adds one line about the run to `~/.goblins-reviews.jsonl`, described under [Record](review.md#record), and tells you if it could not.
@@ -128,6 +131,7 @@ The notes of the reviewers and the test results come to you only.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
 An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
+It never moves a chat that a person moved first, and ends instead.
 A builder and a reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Add `"size":"small"`, `"normal"` or `"risky"` as [Review](review.md) describes, and any other word refuses the start.
@@ -143,6 +147,8 @@ Route a merge question through [Away mode](inbox.md#away-mode) while away, other
 Pass on the owner's answer for that commit only.
 **Change** sends a new ask back to the builder.
 **Hold** ends the run and keeps its branch.
+An ending because the builder ended early names the branch with anything it pushed.
+A problem the deploy named although it was done stands in the ending too.
 During autopilot, choose only **Fix** or **Stop** for a blocking finding, even one without a failing case.
 Autopilot also requires a fresh independent pass on the exact head before merging or deploying if a manager already overruled a blocker.
 Each point has a number and the role that found it.
@@ -152,7 +158,8 @@ Outside autopilot, decide a disagreement between them yourself with **Fix**, **A
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
 A question about open points or the merge is sent only once GitHub says that its pull request is open, and closes by itself when that is merged or closed elsewhere.
-It waits for that without a limit, also when your chat is gone, so look at a run that stays silent.
+A question about a pull request waits for that without a limit, also when your chat is gone.
+While a message cannot reach you, the title of its `goblins-ship-tell` run changes to “Not delivered yet” after about an hour and says why and what to do, so look there when a run stays silent.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
 The reviewer's other notes come to you too and stop nothing.
