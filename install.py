@@ -1323,11 +1323,12 @@ def check_newer_release(home, saved, custom_claude):
     message = describe_newer(newest, own)
     # The newer installer stops at the same damage, so then no way back is promised.
     if recorded:
-        # Between double quotes PowerShell and Bash replace $ and `, and cmd knows no other quotes.
-        quote = "'" if {"$", "`"} & set(str(ROOT)) else '"'
+        command = f'python -B install.py --rollback "{ROOT}" --apply'
+        if {"$", "`"} & set(str(ROOT)):
+            # Between double quotes PowerShell and Bash replace $ and `, and cmd knows no other quotes.
+            command = f"python -B install.py --rollback '{ROOT}' --apply\nIn cmd run this instead: {command}"
         message += (
-            f"\nTo go back to {dotted(own)}, run this in the folder of Goblins {dotted(newest)}: "
-            f"python -B install.py --rollback {quote}{ROOT}{quote} --apply\n"
+            f"\nTo go back to {dotted(own)}, run this in the folder of Goblins {dotted(newest)}: {command}\n"
             f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
         )
     raise ValueError(message)

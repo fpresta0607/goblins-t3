@@ -221,6 +221,7 @@ class ShippingPackageTests(unittest.TestCase):
             powershell = "powershell -NoProfile -Command -"
             cases = (
                 ("cmd /d /q", "older release"),
+                ("cmd /d /q", "older-$HOME`s"),
                 (powershell, "O'Brien"),
                 (powershell, "older-$HOME`s"),
             )
@@ -231,7 +232,8 @@ class ShippingPackageTests(unittest.TestCase):
                 self.run_install(*BOTH, "--apply", source=older)
                 self.run_install("update")
                 result = self.run_install("update", source=older, success=False)
-                [command] = re.findall(r": python( -B .+)\n", result.stderr)
+                commands = re.findall(r": python( -B .+)\n", result.stderr)
+                command = commands[-1 if shell.startswith("cmd") else 0]
                 subprocess.run(
                     shell.split(),
                     cwd=self.package,
