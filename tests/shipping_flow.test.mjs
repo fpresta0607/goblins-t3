@@ -3467,6 +3467,90 @@ test("an urgent run that starts again looks again before it moves a chat", async
   assert.ok(count > 5);
 });
 
+for (const [name, agents, step, reason] of [
+  ["reviewer", (commit) => ({ build: built, review: { ...passed, commit }, "review-commit": passed }), "review-1", /did not check aaaaaaa/],
+  ["breaker", (commit) => ({ plan: NO_CASES, build: built, review: passed, break: { ...passed, commit }, "break-commit": passed }), "break-1", /did not check aaaaaaa/],
+  ["screen reviewer", (commit) => ({ build: { ...built, isScreen: true }, review: passed, screen: { ...passed, commit }, "screen-commit": passed }), "screen-1", /did not check aaaaaaa/],
+]) {
+  const payload = name === "breaker" ? risky : JOB;
+  for (const commit of [FIRST.slice(0, 7), FIRST.slice(0, 39), `${FIRST}a`]) {
+    test(`a ${name} that names ${commit.length} characters of the commit is asked once more for all 40`, async () => {
+      const run = await play(world(), { payload, agents: agents(commit) });
+      assert.match(run.result.line, /^Merged and live/);
+      const brief = briefOf(run, `${step}-commit`);
+      assert.match(brief, new RegExp(`"${commit}"[\\s\\S]*${FIRST}[\\s\\S]*all 40 characters`));
+      const state = world();
+      const again = await play(state, { payload, agents: { ...agents(commit), [`${step.replace("-1", "")}-commit`]: { ...passed, commit } } });
+      assert.match(again.stopped, new RegExp(`^Not reviewed: the ${name} did not check aaaaaaa`));
+      assert.deepEqual(merges(state), []);
+    });
+  }
+
+  test(`a ${name} may name the whole commit in capital letters`, async () => {
+    const run = await play(world(), { payload, agents: agents(FIRST.toUpperCase()) });
+    assert.match(run.result.line, /^Merged and live/);
+    assert.ok(!run.names.includes(`${step}-commit`));
+  });
+}
+
+test("a proof checker that names a short commit twice leaves the point unproven, and the manager decides", async () => {
+  const proof = { commit: FIRST.slice(0, 7), results: [{ number: 1, isRepeated: true, seen: "One is lost." }] };
+  const run = await play(world(), { agents: { ...dispute(), proof, "proof-commit": proof } });
+  assert.equal(run.waiting, "ruling-2");
+  assert.match(briefOf(run, "proof-2-commit"), /all 40 characters/);
+  assert.match(told(run).at(-1).text, /Nobody repeated it[\s\S]*did not check aaaaaaa/);
+  assert.doesNotMatch(told(run).at(-1).text, /One is lost/);
+});
+
+for (const [step, agents] of [
+  ["build", { build: { failed: "the turn died" } }],
+  ["build", { "build-chat": { failed: "no worktree" } }],
+  ["build-nudge", { build: { ...built, pushes: false }, "build-nudge": { failed: "the turn died" } }],
+  ["fix-1", { build: built, review: { ...passed, blocking: [blocker("tax is lost")] }, fix: { failed: "the turn died" } }],
+]) {
+  test(`a builder that ended early at ${agents["build-chat"] ? "its start" : step} says where its work would be`, async () => {
+    const run = await play(world(), { agents });
+    assert.match(run.stopped, new RegExp(`^${step} ended early: [\\s\\S]*(the turn died|no worktree)\\nAnything it pushed is on work/fix-the-cart-total-run1\\.$`));
+  });
+}
+
+const warned = { isDone: true, version: "1.5.0", problem: "The cache was not cleared." };
+for (const [name, script, more, state] of [
+  ["that is live", { answers: ["1.4.0", "1.5.0"] }, {}, "Merged and live"],
+  ["that is live on its page", { shop: { live: { page } } }, { live: look(bothPictures) }, "Merged and live"],
+  ["without a live check", { without: ["live"] }, {}, "Merged, not proven live"],
+  ["that the live check does not see", { answers: ["1.4.0"] }, {}, "Merged, not proven live"],
+  ["whose live check cannot start", { shop: { live: { page } } }, { "live-chat": { failed: "no worktree" } }, "Merged, not proven live"],
+]) {
+  test(`a deploy ${name} still names its problem, once`, async () => {
+    const { line } = (await play(world({ ...script, shop: { deploy: "Run it.", ...script.shop } }), { agents: { build: built, review: passed, deploy: warned, ...more } })).result;
+    assert.ok(line.startsWith(`${state}: `));
+    assert.equal(line.split("The cache was not cleared.").length, 2);
+  });
+}
+
+for (const [name, live] of [["with", { commit: COMMIT_ADDRESS }], ["without", {}]]) {
+  test(`a done deploy whose chat was moved names its problem and speaks of the live check only ${name === "with" ? "with" : "if there is"} one`, async () => {
+    const state = world({ shop: { ...forbidden, deploy: "Run it.", live } });
+    const { line } = (await play(state, { agents: { build: built, review: passed, deploy: { ...warned, ...movedAndBack(state, "chat-deploy-chat", "claudeAgent_two") } } })).result;
+    assert.match(line, /^Merged, not proven live: [\s\S]*The deploy says it is done as 1\.5\.0/);
+    assert.match(line, isMoved);
+    assert.equal(line.split("The cache was not cleared.").length, 2);
+    assert.equal(/before the live check/.test(line), name === "with");
+  });
+}
+
+test("a deploy that did not finish names its problem once", async () => {
+  const { line } = (await play(world({ shop: { deploy: "Run it." } }), { agents: { build: built, review: passed, deploy: { ...warned, isDone: false } } })).result;
+  assert.match(line, /did not finish/);
+  assert.equal(line.split("The cache was not cleared.").length, 2);
+});
+
+test("a deploy without a problem names none", async () => {
+  const { line } = (await play(world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }), { agents: { build: built, review: passed, deploy: { ...warned, problem: " " } } })).result;
+  assert.doesNotMatch(line, /problem/);
+});
+
 // The attack: before and after every single call of a run, one of its chats is moved by hand or its account is forbidden.
 const SHOP_SETTINGS = "/home/.goblins-ship.json";
 const FOUND = { ...passed, blocking: [blocker("tax is lost")] };

@@ -794,6 +794,7 @@ const StartedJob = Schema.middlewareEncoding((encoding: Iterable<unknown>) =>
 
 const choice = (value: string, description: string) => ({ value, description });
 const isAt = (address: string, site: string) => URL.canParse(address) && new URL(address).origin === new URL(site).origin;
+/** A public site may show a short commit. Someone who checks one names all of it. */
 const isSameCommit = (said: string, commit: string) => said.length >= 7 && commit.startsWith(said.toLowerCase());
 
 workflow(
@@ -904,7 +905,7 @@ workflow(
     };
     const request = function* (chat: Chat, name: string, brief: string, returns: object) {
       const reply = yield* talk(chat, name, brief, returns);
-      if (reply.outcome === "failed") return yield* stop(`${name} ended early: ${reply.reason}`);
+      if (reply.outcome === "failed") return yield* stop(`${name} ended early: ${reply.reason}\nAnything it pushed is on ${branch}.`);
       return reply.value;
     };
 
@@ -985,10 +986,11 @@ workflow(
     let [rounds, lateChecks] = [0, 0];
     let addressBefore: LiveBuild | undefined;
     let confirmed: Pull;
+    let warning = "";
     let [isMergedByRun, isChanged, isScreen] = [false, false, built.isScreen];
     const finish = (state: string, detail: string, pictures: string[] = []) => ({
       state,
-      line: `${state}: ${job.title}. ${detail} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
+      line: `${state}: ${job.title}. ${detail}${warning} ${url}${merged === "" ? "" : ` merged as ${short(merged)}`}.`,
       pictures,
       doubts: [...new Set(doubts)],
       tests: [built.tests],
@@ -1025,12 +1027,13 @@ workflow(
     };
     /** What one role says about a commit. It counts only for exactly that commit. */
     const examine = function* (chat: Chat, name: string, brief: string, returns: object, commit: string) {
+      const isChecked = (said: string) => said.toLowerCase() === commit;
       let reply = yield* talk(chat, name, brief, returns);
-      if (reply.outcome === "done" && !isSameCommit(reply.value.commit, commit)) {
-        reply = yield* talk(chat, `${name}-commit`, `You checked ${reply.value.commit}, but the commit to check is ${commit}. Check that one and return your result for it.`, returns);
+      if (reply.outcome === "done" && !isChecked(reply.value.commit)) {
+        reply = yield* talk(chat, `${name}-commit`, `Your result names the commit "${reply.value.commit}", but the commit to check is ${commit}. Check that one and return your result for it, with all 40 characters of its commit.`, returns);
       }
       if (reply.outcome === "failed") return { problem: `could not work: ${reply.reason}`, isRefused: reply.isRefused };
-      return isSameCommit(reply.value.commit, commit) ? { value: reply.value, problem: "" } : { problem: `did not check ${short(commit)}, the newest commit of ${url}` };
+      return isChecked(reply.value.commit) ? { value: reply.value, problem: "" } : { problem: `did not check ${short(commit)}, the newest commit of ${url}` };
     };
     turns: for (let turn = 1; ; turn++) {
       const checked = yield* pullRequests.wait(`checks-${turn}`, { project: settings.folder, url }, { until: "checks", timeout: "3 hours" });
@@ -1233,7 +1236,9 @@ workflow(
       // Someone may deploy again after these words, so they never say more than the chat did.
       if (deployed === undefined) return finish("Merged, not proven live", `The deploy gave no result: ${reason}`);
       if (!deployed.isDone) return finish("Merged, not proven live", `The deploy did not finish: ${[deployed.problem, reason].filter(Boolean).join(" Then ")}`);
-      if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended before the live check: ${reason}`);
+      if (isText(deployed.problem)) warning = ` The deploy named a problem: ${deployed.problem}`;
+      const when = live.commit || live.page ? "before the live check" : "right after it";
+      if (reason !== "") return finish("Merged, not proven live", `The deploy says it is done${deployed.version && ` as ${deployed.version}`}, but this run ended ${when}: ${reason}.`);
       version = deployed.version;
     }
     if (!live.commit && !live.page) return finish("Merged, not proven live", "The settings name no live check.");
