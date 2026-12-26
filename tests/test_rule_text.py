@@ -232,6 +232,13 @@ class RuleTextTests(unittest.TestCase):
         flow = (RULES / "workflows/goblins-ship.ts").read_text(encoding="utf-8")
         self.assertIn(re.search(r"`~/(\S+)`", record)[1], flow)
 
+    def test_the_record_shows_after_forty_changes_which_role_is_not_worth_it(self):
+        self.assertRegex(
+            part("review.md", "### Record"),
+            r"After 40 lines the manager compares `proven` and `rejected` for each role"
+            r".*\n.*no proven point of its own in 20 runs",
+        )
+
     def test_the_shipping_rules_name_every_role_and_question_of_the_flow(self):
         roles = part("shipping.md", "### Who checks a run")
         for role in ("Plan checkers", "Reviewer", "Breaker", "Screen reviewer", "Proof checker"):

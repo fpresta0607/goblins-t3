@@ -123,6 +123,15 @@ async function drive(running) {
   return next.value;
 }
 
+/** T3 keeps 8,000 characters of a step's result and gives a longer one back as cut text. */
+const asShown = ({ steps, ...shown }) => ({
+  ...shown,
+  steps: steps.map((one) => {
+    const text = JSON.stringify(one.result) ?? "";
+    return text.length > 8000 ? { ...one, result: `${text.slice(0, 8000)}…` } : one;
+  }),
+});
+
 /** One made-up computer: its files, GitHub, T3 and chats, and what every run did there. */
 function world(script = {}) {
   const calls = [];
@@ -180,7 +189,7 @@ function world(script = {}) {
       state.launched.push({ workflow: id, input: JSON.parse(args[args.indexOf("--input") + 1]) });
       return "{}";
     }
-    if (group === "workflow") return JSON.stringify(state.shown[id] ?? { run: { runId: id, status: "waiting", endedAt: null }, steps: [] });
+    if (group === "workflow") return JSON.stringify(asShown(state.shown[id] ?? { run: { runId: id, status: "waiting", endedAt: null }, steps: [] }));
     if (action === "show") {
       const chat = state.chats[id];
       if (chat === undefined) throw new Error("No such thread");
@@ -196,7 +205,11 @@ function world(script = {}) {
       if (state.chats[id]) state.chats[id].providerInstanceId = args[args.indexOf("--provider") + 1];
       return "{}";
     }
-    if (action === "list") return JSON.stringify(["/work/example-shop", "project-shop", "apps/shop"].includes(args[3]) ? (script.threads ?? [{ threadId: "manager-chat", projectId: "project-shop" }]) : []);
+    if (action === "list") {
+      if (script.listing) throw new Error(script.listing);
+      if (!["/work/example-shop", "project-shop", "apps/shop"].includes(args[3])) throw new Error(`No T3 Code project matches '${args[3]}'. Pass a project id or a path inside a project.`);
+      return JSON.stringify(script.threads ?? [{ threadId: "manager-chat", projectId: "project-shop" }]);
+    }
     throw new Error(`no script for t3 ${args.join(" ")}`);
   };
   const git = (args) => {
@@ -797,6 +810,13 @@ test("a fix is rechecked in the same review chat against the earlier blockers an
   assert.equal(run.said.filter(({ step }) => step.startsWith("review-chat")).length, 1);
 });
 
+for (const [checks, said] of [["passing", /The GitHub checks passed on this commit/], ["none", /No GitHub check ran on this commit, so run the tests yourself/]]) {
+  test(`a recheck hears that the GitHub checks of its commit are ${checks}`, async () => {
+    const run = await play(world(), { checks: ["passing", checks], heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: fixed } });
+    assert.match(briefOf(run, "review-2"), said);
+  });
+}
+
 for (const file of ["app/menu.js:12", "app\\menu.js", "app/checkout.js", ""]) {
   test(`a new blocker on a recheck goes back to the builder, with its file given as "${file}"`, async () => {
     const state = world();
@@ -932,6 +952,17 @@ test("a rejection with a number nobody gave still reaches the manager with its r
   const run = await play(world(), { agents: { build: built, review: [two, { ...passed, answers: [says(1, "open"), says(2, "open")] }], fix: { summary: "No.", rejected: [{ number: 99, reason: "tax is added at checkout" }], pushes: false } } });
   assert.equal(run.waiting, "ruling-2");
   assert.match(told(run).at(-1).text, /tax is lost[\s\S]*the menu is gone[\s\S]*tax is added at checkout/);
+});
+
+test("a rejection keeps its reason while the builder repairs the checks", async () => {
+  const run = await play(world(), {
+    checks: ["passing", "failing", "passing"],
+    heads: [FIRST, SECOND, THIRD],
+    agents: { build: built, review: [two, { ...passed, answers: [says(1, "solved"), says(2, "open")] }], fix: [partly, fixed] },
+  });
+  assert.equal(run.waiting, "ruling-3");
+  assert.match(briefOf(run, "review-3"), /2: the menu moved to the side/);
+  assert.match(told(run).at(-1).text, /The builder says:\n- 2: the menu moved to the side/);
 });
 
 const risky = { ...JOB, size: "risky" };
@@ -1179,6 +1210,21 @@ test("the manager still decides when nobody could repeat the steps, and hears th
   assert.match(told(run).at(-1).text, /Nobody repeated it[\s\S]*no worktree/);
 });
 
+test("a proof checker that failed first is named once it gave a result", async () => {
+  const no = (number) => ({ ...fixed, pushes: false, rejected: [{ number, reason: "no" }] });
+  const run = await play(world({ without: ["merge"] }), {
+    heads: [FIRST, SECOND],
+    agents: {
+      build: built,
+      review: [{ ...passed, blocking: [slip] }, { ...passed, answers: [says(1, "open")] }, { ...passed, blocking: [hole], answers: [says(1, "solved")] }, { ...passed, answers: [says(2, "open")] }],
+      proof: [{ failed: "the turn died" }, { commit: "", results: [{ number: 2, isRepeated: true, seen: "One is lost." }] }],
+      fix: [no(1), fixed, no(2)],
+    },
+    answers: { ruling: [{ choice: "Fix" }, { choice: "Accept" }] },
+  });
+  assert.match(run.asked[run.waiting].data.review, /Proof checker: claude\./);
+});
+
 test("no proof checker comes for a doubt or a conflict", async () => {
   const doubt = await play(world(), { agents: { build: built, review: { ...passed, blocking: doubts } } });
   const conflict = await play(world({ pull: { mergeable: "CONFLICTING" } }), { agents: { build: built, fix: { summary: "No.", rejected: ["there is no conflict"], pushes: false } } });
@@ -1225,6 +1271,26 @@ test("a point the manager accepts and nobody repeated counts as rejected", async
   assert.deepEqual([line.size, line.rounds, line.result], ["normal", 1, "cancelled"]);
 });
 
+test("a rejection the manager accepted still counts as one after a later commit", async () => {
+  const run = await play(world(), {
+    heads: [FIRST, SECOND, THIRD],
+    agents: { build: built, review: [two, { ...passed, answers: [says(1, "open"), says(2, "open")] }, { ...passed, answers: [says(1, "solved"), says(2, "solved")] }], fix: [partly, fixed] },
+    answers: { ruling: [{ choice: "Accept" }] },
+  });
+  const [line] = linesOf(await recordOf(run));
+  assert.deepEqual(line.reviews[0], counts("reviewer", "claude", 2, 1, 1));
+});
+
+test("a rejection counts as proven once the manager lets it be fixed after all", async () => {
+  const run = await play(world(), {
+    heads: [FIRST, SECOND, THIRD, FOURTH],
+    agents: { build: built, review: [two, { ...passed, answers: [says(1, "open"), says(2, "open")] }, { ...passed, answers: [says(1, "solved"), says(2, "open")] }, passed], fix: [partly, fixed, fixed] },
+    answers: { ruling: [{ choice: "Accept" }, { choice: "Fix" }] },
+  });
+  const [line] = linesOf(await recordOf(run));
+  assert.deepEqual(line.reviews[0], counts("reviewer", "claude", 2, 2));
+});
+
 for (const [name, agents, reviews, builder, change] of [
   ["whose builder could not finish", { build: { ...built, blocked: "no" } }, [], "claude", ""],
   ["whose breaker could not start", { build: built, review: { ...passed, blocking: [slip] }, "break-chat": { failed: "no worktree" } }, [counts("reviewer", "claude", 1)], "claude", PULL_URL],
@@ -1248,6 +1314,25 @@ test("a run cancelled while a checker works keeps the counts so far", async () =
   assert.deepEqual(line.reviews.at(-1), counts("reviewer", "claude", 1));
 });
 
+test("a run cancelled while it saves its counts keeps the ones before", async () => {
+  const run = await play(world(), { heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [slip] }, passed], fix: fixed } });
+  const recorded = [...run.recorded.slice(0, run.recorded.findIndex(({ name }) => name === "saved-fix-1")), { name: "saved-fix-1", kind: "step", status: "cancelled" }];
+  const started = [{ workflow: "goblins-ship-tell", payload: { ...note, outcome: "cancelled" } }];
+  const [line] = linesOf(await recordOf({ started, recorded }));
+  assert.deepEqual([line.size, line.builder, line.reviews], ["normal", "claude", [counts("reviewer", "claude", 1)]]);
+});
+
+test("a stopped run with many long doubts keeps its counts and names each doubt", async () => {
+  const many = Array.from({ length: 10 }, (_, index) => ({ file: "app/cart.js", problem: `doubt ${index} ${'"'.repeat(900)}`, failingCase: "" }));
+  const run = await play(world(), { payload: risky, agents: { plan: NO_CASES, build: built, review: { ...passed, blocking: many }, break: passed }, answers: { ruling: [{ choice: "Fix" }] }, stopAfter: 1000 });
+  const started = [{ workflow: "goblins-ship-tell", payload: { ...note, outcome: "cancelled" } }];
+  const recorded = run.recorded.slice(0, run.recorded.findIndex(({ name }) => name === "saved-break-1") + 1);
+  const { text, sent } = await recordOf({ started, recorded });
+  const [line] = linesOf({ text });
+  assert.deepEqual([line.size, line.builder, line.reviews.find(({ role }) => role === "reviewer").found], ["risky", "claude", 10]);
+  for (const { problem } of many) assert.ok(sent[0].text.includes(problem.slice(0, 40)));
+});
+
 test("a run that ended before its first step still has a line", async () => {
   const started = [{ workflow: "goblins-ship-tell", payload: { ...note, outcome: "cancelled" } }];
   const [line] = linesOf(await recordOf({ started, recorded: [] }));
@@ -1259,6 +1344,12 @@ test("a line is added after lines that are there, also after one without an end"
   const { text } = await recordOf(run, { before: '{"run":"https://github.com/owner/other/pull/1"}' });
   assert.equal(text.split("\n").length, 3);
   assert.equal(linesOf({ text })[1].run, "run1");
+});
+
+test("a run gets no second line, however the first one is spaced", async () => {
+  const run = await play(world(), { agents: { build: built, review: passed } });
+  const { text } = await recordOf(run, { before: '{ "run": "run1", "result": "stopped" }\n' });
+  assert.equal(linesOf({ text }).length, 1);
 });
 
 test("the manager hears when the line could not be written, and which provider each role was on", async () => {
@@ -1343,6 +1434,14 @@ test("a changed ask the builder did not act on ends with that ask as open", asyn
     answers: { yes: [{ choice: "Change", reason: "Show the tax too" }] },
   });
   assert.match(run.stopped, /Nothing to do[\s\S]*Show the tax too/);
+});
+
+test("a merge elsewhere before the changed ask was built is not called live", async () => {
+  const state = world({ without: ["merge"] });
+  const fix = { ...fixed, pushes: false, saves: () => { Object.assign(state.pull, { state: "MERGED", mergeCommit: { oid: MERGED } }); return {}; } };
+  const run = await play(state, { agents: { build: built, review: passed, fix }, answers: { yes: [{ choice: "Change", reason: "Show the tax too" }] } });
+  assert.match(run.result.line, /^Merged, not reviewed: .*had not passed/);
+  assert.ok(!run.names.some((step) => /^(deploy|live)/.test(step)));
 });
 
 test("a pull request merged elsewhere at the reviewed commit goes on to the live check", async () => {
@@ -1465,6 +1564,15 @@ for (const name of ["ruling-1", "yes-1-aaaaaaa"]) {
     assert.deepEqual(withdrawals(state), [name]);
   });
 
+  for (const over of ["MERGED", "CLOSED"]) {
+    test(`${name} is withdrawn without a message when its pull request is ${over} already`, async () => {
+      const state = world({ pull: { state: over }, chats: { "manager-chat": {} } });
+      await play(state, { workflow: "goblins-ship-tell", payload, maxSleeps: 0 });
+      assert.deepEqual(state.sent, []);
+      assert.deepEqual(withdrawals(state), [name]);
+    });
+  }
+
   test(`a withdrawal of ${name} before it is open is repeated until it is closed`, async () => {
     const state = world({ chats: { "manager-chat": {} } });
     const at = (status) => ({ run: { endedAt: null }, steps: status ? [{ name, status }] : [] });
@@ -1488,7 +1596,7 @@ test("a withdrawal stops once the run has ended", async () => {
 
 test("a break at GitHub or T3 changes nothing, and the next round looks again", async () => {
   const state = world({ chats: { "manager-chat": {} } });
-  const steps = { "answered-1": { outcome: "failed", reason: "HTTP 502" }, "answered-2": { outcome: "failed", reason: "HTTP 502" }, "withdraw-1": { outcome: "failed", reason: "HTTP 502" } };
+  const steps = { pull: { outcome: "failed", reason: "HTTP 502" }, "answered-1": { outcome: "failed", reason: "HTTP 502" }, "answered-2": { outcome: "failed", reason: "HTTP 502" }, "withdraw-1": { outcome: "failed", reason: "HTTP 502" } };
   Object.defineProperty(state.shown, "run1", { get: () => ({ run: { endedAt: null }, steps: withdrawals(state).length > 0 ? [{ name: question.question, status: "completed" }] : [] }) });
   const run = await play(state, { workflow: "goblins-ship-tell", standing: ["timeout", "timeout"], steps, payload: question });
   assert.equal(run.stopped, undefined);
@@ -2249,6 +2357,14 @@ test("a message T3 took as an answer is followed by a correction", async () => {
   assert.match(state.sent[1].text, /not the owner's answer/);
 });
 
+test("a message too long for one command is shortened in the middle", async () => {
+  const state = world({ chats: manager() });
+  await play(state, { workflow: "goblins-ship-tell", payload: { ...note, text: `Needs a decision: tax. ${"w".repeat(40_000)} Choices: Fix or Stop.` } });
+  const [{ text }] = state.sent;
+  assert.ok(text.length < 21_000);
+  assert.match(text, /Needs a decision: tax\.[^]*\[Shortened here[^]* Choices: Fix or Stop\./);
+});
+
 test("a message is never sent to the inbox, even if the settings change later", async () => {
   const state = world({ shop: { manager: "inbox-chat" }, chats: { "inbox-chat": {} } });
   const run = await play(state, { workflow: "goblins-ship-tell", payload: note, maxSleeps: 3 });
@@ -2275,6 +2391,13 @@ for (const [name, folder] of [["mistyped", "/work/exmaple-shop"], ["missing", un
 test("a message of a running run waits while its folder is no T3 project", async () => {
   const state = world(keptOff({ chats: manager(), shop: { folder: "/work/exmaple-shop" } }));
   const run = await play(state, { workflow: "goblins-ship-tell", payload: note, maxSleeps: 3 });
+  assert.equal(run.slept.length, 4);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a refused start waits while T3 cannot say whether the folder is a project", async () => {
+  const state = world(keptOff({ chats: manager(), listing: "The T3 Code server cannot be reached" }));
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: NOT_STARTED, maxSleeps: 3 });
   assert.equal(run.slept.length, 4);
   assert.deepEqual(state.sent, []);
 });
@@ -2466,6 +2589,14 @@ test("a small change that a fix makes big is rechecked with the usual effort", a
   const [{ args }] = state.calls.filter(({ args: used }) => used?.includes("configure"));
   assert.deepEqual(args.slice(3, 4), ["chat-review-chat"]);
   assert.ok(args.includes("reasoningEffort=high"));
+});
+
+test("a small change that grows never moves its reviewer back from a forbidden account", async () => {
+  const state = withEffort({ shop: { never: ["codex"] } });
+  const grown = { ...fixed, saves: () => { state.pull.additions = 1001; state.chats["chat-review-chat"].providerInstanceId = "codex"; return {}; } };
+  const run = await play(state, { payload: { ...JOB, size: "small" }, heads: [FIRST, SECOND], agents: { build: built, review: [{ ...passed, blocking: [blocker("tax is lost")] }, passed], fix: grown, break: passed } });
+  assert.match(run.stopped, /^Not reviewed: the reviewer[^\n]*the chat was moved to codex/);
+  assert.deepEqual(moves(state), []);
 });
 
 const movedTo = (state, chat, ...accounts) => () => { if (accounts.length > 0) state.chats[chat].providerInstanceId = accounts.shift(); };

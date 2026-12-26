@@ -56,3 +56,5 @@ The shipping flow adds it at the end of a run, also of a stopped or cancelled on
 A manager who works without the flow adds the line by hand, with the pull request as `run`, unless a line with that `run` is already there.
 `proven` counts points the builder fixed or somebody else repeated, and `rejected` those that turned out wrong.
 `rounds` counts the fixes.
+After 40 lines the manager compares `proven` and `rejected` for each role and tells the owner.
+A role with no proven point of its own in 20 runs goes.
