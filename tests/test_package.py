@@ -40,6 +40,7 @@ REFERENCES = tuple(
         "github.md",
         "recovery.md",
         "status.md",
+        "review.md",
     )
 )
 SHIPPING = PACKAGE / "shipping.md"
@@ -2557,12 +2558,19 @@ class ReleaseTests(unittest.TestCase):
             "fallback.md",
             "shipping.md",
             *install.TRIGGER_FILES,
+            *install.REVIEW_FILES,
             *(helper.name for helper in HELPERS),
         ):
             (core / name).unlink()
         shutil.rmtree(core / "workflows")
         skill = core / "SKILL.md"
-        later = ("fallback.md", "fallback.py", "shipping.md", *install.TRIGGER_FILES)
+        later = (
+            "fallback.md",
+            "fallback.py",
+            "shipping.md",
+            *install.TRIGGER_FILES,
+            *install.REVIEW_FILES,
+        )
         names = "|".join(map(re.escape, later)).encode()
         earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
         skill.write_bytes(earlier.replace(b"0.7.0", b"0.2.2"))

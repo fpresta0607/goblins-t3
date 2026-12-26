@@ -129,7 +129,9 @@ FALLBACK_FILES = ("fallback.md", "fallback.py")
 FALLBACK_CORE = (*DASHBOARD_CORE, *FALLBACK_FILES)
 SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")
 TRIGGER_FILES = ("away.md", "cleanup.md", "github.md", "recovery.md", "status.md")
-CORE_FILES = (*FALLBACK_CORE, *SHIPPING_FILES, *TRIGGER_FILES)
+SHIPPING_CORE = (*FALLBACK_CORE, *SHIPPING_FILES, *TRIGGER_FILES)
+REVIEW_FILES = ("review.md",)
+CORE_FILES = (*SHIPPING_CORE, *REVIEW_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -195,6 +197,7 @@ def read_package(root, *, allow_legacy=False):
         set(PREVIOUS_CORE),
         set(DASHBOARD_CORE),
         set(FALLBACK_CORE),
+        set(SHIPPING_CORE),
     )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
@@ -233,7 +236,13 @@ def read_package(root, *, allow_legacy=False):
     if not is_legacy:
         links = re.findall(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)", skill)
         for name in names.intersection(
-            (*REFERENCE_FILES, "fallback.md", "shipping.md", *TRIGGER_FILES)
+            (
+                *REFERENCE_FILES,
+                "fallback.md",
+                "shipping.md",
+                *TRIGGER_FILES,
+                *REVIEW_FILES,
+            )
         ):
             if name not in links:
                 raise ValueError(f"Missing link to {name} in SKILL.md")
@@ -426,7 +435,9 @@ def previous_core(skill):
         return set(PREVIOUS_CORE)
     if version == (0, 2, 4):
         return set(DASHBOARD_CORE)
-    return set(FALLBACK_CORE) if (0, 2, 5) <= version <= (0, 3, 1) else set()
+    if (0, 2, 5) <= version <= (0, 3, 1):
+        return set(FALLBACK_CORE)
+    return set(SHIPPING_CORE) if (0, 4, 0) <= version <= (0, 7, 0) else set()
 
 
 def skill_link_target(path, info):
@@ -843,6 +854,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 + FALLBACK_FILES
                 + SHIPPING_FILES
                 + TRIGGER_FILES
+                + REVIEW_FILES
                 or name == AFK_FILE
             )
         ):

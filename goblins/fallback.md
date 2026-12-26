@@ -72,7 +72,7 @@ Use these words before messaging, moving or holding a thread.
 - **Order.** Running work stays on its own account if it has room, otherwise uses the first other entry not out, or holds.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
   New work goes to the regular entry with the most room left, an unknown reading after the known ones, and to a last resort only once every regular entry is out.
-  Its review goes the same way to another `driver`, waiting for the first reset there if needed, and with only one a fresh thread of the same one checks.
+  [Review](review.md) says where its check goes.
 - **What may move.** Read `moves` in the `ready` or `limits` output before any switch or new worker.
   If `move` is `urgent`, a running thread moves only for work the owner marked urgent, a client launch or a broken live site, and otherwise waits for its own account.
   Otherwise work moves once its account is out.

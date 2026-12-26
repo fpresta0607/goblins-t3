@@ -1,6 +1,7 @@
 """Install, update, roll back and remove the shipping files in disposable homes."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ FLOW = "workflows/goblins-ship.ts"
 SHIPPING = ("shipping.md", FLOW)
 # The files that arrived in the same release.
 TRIGGERS = install.TRIGGER_FILES
+REVIEW = "review.md"
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
 
@@ -61,31 +63,32 @@ class ShippingPackageTests(unittest.TestCase):
             for path in self.home.rglob("*")
         }
 
-    def make_previous(self, version="0.3.1"):
+    def make_previous(self, version="0.3.1", later=(*SHIPPING, *TRIGGERS, REVIEW)):
         previous = shutil.copytree(self.package, self.base / "previous")
         core = previous / "goblins"
-        shutil.rmtree(core / "workflows")
-        for name in ("shipping.md", *TRIGGERS):
+        for name in later:
             (core / name).unlink()
+        if FLOW in later:
+            (core / "workflows").rmdir()
         skill = core / "SKILL.md"
         kept = [
             line
             for line in skill.read_bytes().splitlines(keepends=True)
-            if not any(name.encode() in line for name in (*SHIPPING, *TRIGGERS))
+            if not any(name.encode() in line for name in later)
         ]
         current = release.NAME.removeprefix("goblins-").encode()
         skill.write_bytes(b"".join(kept).replace(current, version.encode()))
         return previous
 
-    def use_older_installer(self, previous):
+    def use_older_installer(self, previous, groups=("SHIPPING", "TRIGGER", "REVIEW")):
         path = previous / "install.py"
         text = path.read_text(encoding="utf-8")
-        line = 'SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")'
-        self.assertEqual(text.count(line), 1)
-        text = text.replace(line, "SHIPPING_FILES = ()")
-        line = f"TRIGGER_FILES = {TRIGGERS}".replace("'", '"')
-        self.assertEqual(text.count(line), 1)
-        path.write_text(text.replace(line, "TRIGGER_FILES = ()"), encoding="utf-8")
+        for group in groups:
+            text, count = re.subn(
+                rf"(?m)^{group}_FILES = .*$", f"{group}_FILES = ()", text
+            )
+            self.assertEqual(count, 1)
+        path.write_text(text, encoding="utf-8")
 
     def test_release_and_fresh_install_carry_both_files(self):
         self.run_install(*BOTH, "--apply")
@@ -116,8 +119,34 @@ class ShippingPackageTests(unittest.TestCase):
                 self.run_install("--uninstall", "--apply")
                 shutil.rmtree(previous)
 
+    def test_update_adds_the_review_rules_and_rollback_takes_them_out_again(self):
+        for version in ("0.4.0", "0.7.0"):
+            with self.subTest(version=version):
+                previous = self.make_previous(version, (REVIEW,))
+                self.use_older_installer(previous, ("REVIEW",))
+                self.run_install(*BOTH, "--apply", source=previous)
+                old = self.snapshot()
+                self.run_install("install")
+                for folder in self.folders:
+                    self.assertEqual(
+                        (folder / REVIEW).read_bytes(),
+                        (self.package / "goblins" / REVIEW).read_bytes(),
+                    )
+                self.run_install(*BOTH, "--rollback", previous, "--apply")
+                self.assertEqual(self.snapshot(), old)
+                self.run_install("--uninstall", "--apply")
+                shutil.rmtree(previous)
+
+    def test_a_release_with_the_review_rules_never_passes_without_them(self):
+        previous = self.make_previous("0.7.1", (REVIEW,))
+        result = self.run_install(
+            *BOTH, "--previous", previous, "--apply", success=False
+        )
+        self.assertIn("Missing helpers", result.stderr)
+        self.assertEqual(self.snapshot(), {})
+
     def test_incomplete_packages_install_nothing(self):
-        for name in SHIPPING:
+        for name in (*SHIPPING, REVIEW):
             path = self.package / "goblins" / name
             content = path.read_bytes()
             for broken in (None, b" \n"):

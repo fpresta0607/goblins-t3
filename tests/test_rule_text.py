@@ -1,5 +1,6 @@
 """Keep the rules short and each answer in one place."""
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -108,23 +109,22 @@ class RuleTextTests(unittest.TestCase):
             part("fallback.md", "### Accounts"),
             r"New work goes to the regular entry with the most room left, an unknown"
             r" reading after the known ones.*last resort only once every regular entry"
-            r" is out\.\n.*review.*another `driver`, waiting for the first reset there if"
-            r" needed, and with only one a fresh thread of the same one checks\.",
+            r" is out\.\n.*\[Review\]\(review\.md\) says where its check goes\.",
         )
-        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         for name, text in (
             ("placement.md", read("placement.md")),
             ("setup.md", part("setup.md", "### Fallback accounts")),
-            ("GUIDE.md", guide.split("## Switch accounts when usage runs out\n")[1]),
         ):
             with self.subTest(name=name):
                 self.assertRegex(
-                    text,
-                    r"most room[^\n]*another provider[^\n]*if the project has one, waiting"
-                    r" for the reset there if needed[^\n]*\s+With only one provider, a fresh"
-                    r" thread of the same one checks\.",
+                    text, r"most room, and \[Review\]\(review\.md\) says where its check goes\."
                 )
                 self.assertNotRegex(text, r"new work too|new work that isn't urgent")
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        self.assertNotRegex(
+            guide.split("## Switch accounts when usage runs out\n")[1],
+            r"new work too|new work that isn't urgent",
+        )
 
     def test_the_shipping_flow_prefers_another_provider_but_never_waits_beside_room(self):
         self.assertRegex(
@@ -194,6 +194,68 @@ class RuleTextTests(unittest.TestCase):
             r" stays and is named in its result\.",
         )
 
+    def test_the_review_rules_are_in_one_short_file(self):
+        review = read("review.md")
+        self.assertLessEqual(len(review.splitlines()), 70)
+        for rule in (
+            r"\| Small \|.*\| Builder, reviewer with low effort \|",
+            r"\| Normal \|.*\| Builder, reviewer \|",
+            r"\| Risky \|.*more than 1,000 changed lines \| Two plan checkers, builder,"
+            r" reviewer, breaker \|",
+            r"goes up during the work, never down",
+            r"Red goes back to the builder before anybody reviews",
+            r"No check that ran is not green",
+            r"Another provider with usage left is preferred, else the same one, and the"
+            r" report says which",
+            r"never another reviewer's points in the first review",
+            r"repeated by someone other than the finder",
+            r"After three rounds stop and tell the manager",
+            r"never a vote of agents",
+            r"“not reviewed”, never “passed”",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(review, rule)
+
+    def test_a_change_without_the_flow_gets_the_same_line_in_the_record(self):
+        record = part("review.md", "### Record")
+        line = json.loads(re.search(r"(?m)^\{.*\}$", record)[0])
+        self.assertEqual(
+            list(line),
+            ["run", "date", "change", "size", "builder", "reviews", "rounds", "minutes"]
+            + ["result"],
+        )
+        self.assertEqual(
+            list(line["reviews"][0]),
+            ["role", "provider", "found", "proven", "rejected"],
+        )
+        self.assertRegex(record, r"without the flow.*by hand.*pull request as `run`")
+        flow = (RULES / "workflows/goblins-ship.ts").read_text(encoding="utf-8")
+        self.assertIn(re.search(r"`~/(\S+)`", record)[1], flow)
+
+    def test_the_shipping_rules_name_every_role_and_question_of_the_flow(self):
+        roles = part("shipping.md", "### Who checks a run")
+        for role in ("Plan checkers", "Reviewer", "Breaker", "Screen reviewer", "Proof checker"):
+            with self.subTest(role=role):
+                self.assertRegex(roles, rf"(?m)^\| {role} \|")
+        for rule in (
+            r"one after the other",
+            r"“Not reviewed” with the points found so far",
+            r"Answer \*\*Go on\*\* with the answer to each choice as the reason, or"
+            r" \*\*Stop\*\*",
+            r"After \*\*Change\*\* every needed role reviews again",
+            r"`~/\.goblins-reviews\.jsonl`",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(roles, rule)
+
+    def test_every_other_rule_leads_to_the_review_file(self):
+        for name in ("SKILL.md", "fallback.md", "placement.md", "setup.md", "shipping.md"):
+            with self.subTest(name=name):
+                self.assertIn("(review.md)", read(name))
+        for name in ("fallback.md", "placement.md", "setup.md"):
+            with self.subTest(name=name):
+                self.assertNotRegex(read(name), r"(?i)fresh thread of the same one checks")
+
     def test_a_dated_check_gets_its_own_schedule(self):
         report = read("SKILL.md").split("## Report from a project manager\n")[1]
         self.assertRegex(
@@ -235,7 +297,7 @@ class RuleTextTests(unittest.TestCase):
         self.assertRegex(
             review,
             r"Both reviews finish before the merge, also in the shipping flow, whose own"
-            r" fresh reviewer does them",
+            r" screen reviewer does them",
         )
         self.assertRegex(
             review,
