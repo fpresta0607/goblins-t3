@@ -20,6 +20,8 @@ const DESKTOP_WIDTH = 1280;
 const RETRY = { times: 5, schedule: Schedule.exponential("10 seconds") };
 const SETTING_NAMES = ["folder", "repository", "manager", "base", "builder", "reviewer", "never", "merge", "deploy", "live"];
 const LIST_NAMES = ["approvedOn", "move", "never_move_to", "entries", "checker"];
+// T3 starts the ID of an account with one of these.
+const PROVIDERS = ["acpRegistry", "antigravity", "claude", "claudeAgent", "codex", "cursor", "fx", "grok", "kiro", "muse", "opencode", "pi"];
 const OUT_OF_USAGE = /(usage|rate|weekly|session|daily|monthly|hourly|opus|sonnet)[ _-]?limit|hit your .{0,40}limit|current quota|out of (extra )?usage/i;
 const UNPAID = /past due|billing|payment/i;
 // Drives, servers, home folders, absolute paths, one right after an option, root folders and variables. Web addresses pass.
@@ -29,7 +31,10 @@ const DROPPED = "The reviewer raised this earlier without a failing case and no 
 
 type Account = { instanceId: string; model: string; options?: { id: string; value: string | boolean }[] };
 type Settings = Awaited<ReturnType<typeof readSettings>> & Awaited<ReturnType<typeof readAccounts>>;
-type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string };
+type Chat = { account: Account; tried: string[]; fresh: object; thread?: { threadId: string }; problem?: string; worked: Worked };
+/** The drivers this role has worked on, and those of the other role when the two must stay apart. */
+type Worked = { own: string[]; other?: string[] };
+type Reading = { status?: string; left_percent?: number; resets_at?: string | null };
 type Pull = Record<"url" | "state" | "checks" | "headRefOid" | "headRefName" | "baseRefName" | "mergeable" | "mergeStateStatus", string> & {
   isCrossRepository: boolean;
   mergeCommit: { oid: string } | null;
@@ -50,9 +55,9 @@ type Note = typeof Note.Type;
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
 const short = (commit: string) => commit.slice(0, 7);
 
-const execute = (program: string, args: string[], env = process.env) =>
+const execute = (program: string, args: string[], env = process.env, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
-    execFile(program, args, { env, windowsHide: true, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(program, args, { env, windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) return reject(new Error((stderr.trim() || error.message || `${program} failed`).slice(0, 800)));
       // gh exits successfully when another merge wins the race. Read the pull again as for a refusal.
       if (program === "gh" && args[1] === "merge" && /\balready merged\b/i.test(stderr)) return reject(new Error("Already merged elsewhere"));
@@ -112,6 +117,15 @@ const readSettings = async (project: string) => {
 };
 
 const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+const plain = (name: string) => name.trim().toLowerCase();
+/** One spelling per provider. T3 calls claude claudeAgent. */
+const asProvider = (name: string) => plain(name).replace(/^claudeagent$/, "claude");
+/** Whether an account ID is this name or continues it, as codex_work continues codex. */
+const isUnder = (name: string, id: string) => `${plain(id)}_`.startsWith(`${plain(name)}_`);
+/** The provider of an account: its driver in the approved list, else the start of its ID, or "" if neither tells. */
+const findProvider = (drivers: Map<string, string>, id: string) => drivers.get(id) ?? asProvider(PROVIDERS.find((name) => isUnder(name, id)) ?? "");
+/** Two providers, both known. */
+const isApart = (one?: string, other?: string) => one !== undefined && other !== undefined && one !== other;
 /** Reads the owner's approved list: the driver of each account and the drivers this project is kept off. */
 const readKeptOff = async (folder: string) => {
   const wrong = (problem: string) => new Error(`~/.goblins-fallback.json ${problem}`);
@@ -119,48 +133,109 @@ const readKeptOff = async (folder: string) => {
     if (error.code === "ENOENT") return undefined;
     throw wrong(`cannot be read: ${error.message}`);
   });
-  if (list === undefined) return { drivers: new Map<string, string>(), keptOff: [] };
+  if (list === undefined) return { drivers: new Map<string, string>(), lastResorts: [], keptOff: [] };
   if (typeof list !== "object" || list === null) throw wrong("must be a JSON object");
   const unknown = Object.keys(list).filter((key) => !LIST_NAMES.includes(key));
   if (unknown.length > 0) throw wrong(`has an unknown setting: ${unknown.join(", ")}`);
   const { entries, never_move_to: rules } = list;
   if (!Array.isArray(entries) || entries.length === 0) throw wrong("needs at least one account in entries");
   if (!entries.every((entry) => isText(entry?.instance))) throw wrong("needs instance as text in every entry");
-  const drivers = new Map<string, string>(entries.map(({ instance, driver }) => [instance, driver]));
-  if (rules === undefined) return { drivers, keptOff: [] };
+  if (new Set(entries.map(({ instance }) => instance)).size !== entries.length) throw wrong("must list every account once");
+  const known = entries.filter(({ driver }) => isText(driver));
+  const isExact = ({ driver }: { driver: string }) => ["claude", "codex"].every((name) => driver === name || !plain(driver).startsWith(name));
+  if (!known.every(isExact)) throw wrong("needs every driver written exactly, such as claude or codex");
+  const drivers = new Map<string, string>(known.map(({ instance, driver }) => [instance, asProvider(driver)]));
+  const lastResorts: string[] = entries.filter((entry) => entry.last_resort === true).map(({ instance }) => instance);
+  if (rules === undefined) return { drivers, lastResorts, keptOff: [] };
   if (typeof rules !== "object" || rules === null || Array.isArray(rules)) throw wrong("needs never_move_to as an object");
-  const isExact = (driver: string) => ["claude", "codex"].every((name) => driver === name || !driver.trim().toLowerCase().startsWith(name));
-  if (drivers.size !== entries.length || ![...drivers.values()].every((driver) => isText(driver) && isExact(driver))) {
-    throw wrong("must list every account once, with its driver written exactly, such as claude or codex");
-  }
+  if (drivers.size !== entries.length) throw wrong("needs the driver of every account to apply never_move_to");
   for (const [driver, projects] of Object.entries(rules)) {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
-    if (![...drivers.values()].includes(driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
+    if (!known.some((entry) => entry.driver === driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
   }
   const id = (await t3("thread", "list", "--project", folder))[0]?.projectId;
   if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
-  return { drivers, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)) };
+  return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)).map(asProvider) };
 };
-/** Every account this project may use now. Nothing else picks one. */
-const readAccounts = async (project: string) => {
+/** Usage left per account, read once by the skill's own fallback.py. An account it cannot read is unknown. */
+const readRoom = async (): Promise<Record<string, Reading>> => {
+  const python = process.platform === "win32" ? "python" : "python3";
+  for (const folder of [".agents", ".claude"]) {
+    const reader = join(homedir(), folder, "skills", "goblins", "fallback.py");
+    if (!(await access(reader).then(() => true, () => false))) continue;
+    return execute(python, ["-B", reader, "limits", join(homedir(), ".goblins-fallback.json")], process.env, 60_000).then((said) => JSON.parse(said).limits ?? {}).catch(() => ({}));
+  }
+  return {};
+};
+/** Every account this project may use now. Nothing else picks one. Usage is read only for a free role at the start of a run. */
+const readAccounts = async (project: string, isStart = false) => {
   const { accounts: listed = [], projects } = await readJson(".goblins-ship.json");
   const own = projects[project];
-  const { drivers, keptOff } = await readKeptOff(own.folder);
+  const { drivers, lastResorts, keptOff } = await readKeptOff(own.folder);
+  const never: string[] = own.never ?? [];
+  if (!Array.isArray(never) || !never.every(isText)) throw refuse(`${project} needs never as a list of names`);
+  const providerOf = (id: string) => findProvider(drivers, id);
+  const isMeant = (name: string, id: string) => isUnder(name, id) || providerOf(id) === asProvider(name);
   const isNever = ({ instanceId }: Account) => {
     const driver = drivers.get(instanceId);
     const isKeptOff = keptOff.length > 0 && (driver === undefined || keptOff.includes(driver));
-    return isKeptOff || (own.never ?? []).some((name: string) => instanceId === name || instanceId.startsWith(`${name}_`));
+    return isKeptOff || never.some((name) => isMeant(name, instanceId));
   };
+  // A name nobody can apply for certain stops the run.
+  const all: Account[] = [...listed, own.builder, own.reviewer].filter((account) => isText(account?.instanceId));
+  const unsure = all.find((account) => providerOf(account.instanceId) === "" && !isNever(account));
+  const providers = [...PROVIDERS, ...drivers.values()].map(asProvider);
+  for (const name of never) {
+    if (providers.includes(asProvider(name))) {
+      if (unsure) throw refuse(`${project} must never use ${name}, but nothing says which provider ${unsure.instanceId} is on. Give its driver in ~/.goblins-fallback.json`);
+    } else if (providerOf(name) === "" && !all.some(({ instanceId }) => isMeant(name, instanceId))) {
+      throw refuse(`${project} must never use "${name}", which is neither a provider, such as claude or codex, nor one of its accounts`);
+    }
+  }
+  const isRegular = ({ instanceId }: Account) => !lastResorts.includes(instanceId);
   const accounts: Account[] = listed.filter((account: Account) => !isNever(account));
-  const pick = (role: string): Account => {
-    const { small: _, ...account } = own[role] ?? accounts[0] ?? {};
+  const room = isStart && drivers.size > 0 && !(own.builder && own.reviewer) ? await readRoom() : {};
+  const status = ({ instanceId }: Account) => room[instanceId]?.status ?? "unknown";
+  const isOut = (account: Account) => status(account) === "out";
+
+  // Who may take a free role: accounts with a known driver before any other, and a last resort with room once every regular one is out.
+  const known = accounts.filter(({ instanceId }) => drivers.has(instanceId));
+  const candidates = known.length > 0 ? known : accounts;
+  const regular = candidates.filter(isRegular);
+  const reserve = candidates.filter((account) => !isRegular(account) && (regular.length === 0 || !["out", "unknown"].includes(status(account))));
+  const free = regular.every(isOut) ? [...regular, ...reserve] : regular;
+  // Most room first, then unknown, then out by the first reset.
+  const rank = (account: Account) => {
+    const { left_percent: left = 0, resets_at: reset } = room[account.instanceId] ?? {};
+    return [isOut(account) ? 2 : status(account) === "unknown" ? 1 : 0, isOut(account) ? 0 : -left, Date.parse(reset ?? "") || Infinity];
+  };
+  free.sort((a, b) => {
+    const other = rank(b);
+    return rank(a).map((value, index) => value - other[index]).find(Boolean) ?? 0;
+  });
+
+  const pick = (role: string, best?: Account): Account => {
+    const { small: _, ...account } = own[role] ?? best ?? {};
     if (!account.instanceId || !account.model) throw refuse(`${project} has no account left for the ${role}`);
     if (isNever(account)) throw refuse(`the ${role} ${account.instanceId} is on a provider ${project} must never use, or on one ~/.goblins-fallback.json does not name`);
     return account;
   };
-  const [builder, reviewer] = [pick("builder"), pick("reviewer")];
+  const isOther = (one: Account) => (account: Account) => isApart(drivers.get(one.instanceId), drivers.get(account.instanceId));
+  // The review waits for another provider. A builder does not, because a named reviewer is the owner's choice.
+  const named = own.reviewer && pick("reviewer");
+  const builder = pick("builder", (named && free.filter(isOther(named)).find((account) => !isOut(account))) ?? free[0]);
+  const reviewer = named ?? pick("reviewer", free.find(isOther(builder)) ?? free[0]);
   const settlers = [own.builder ?? [], accounts].flat().map(({ small, ...account }) => (small === undefined ? account : { instanceId: account.instanceId, model: small }));
-  return { builder, reviewer, accounts, settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
+  // A move tries the regular accounts first.
+  const ordered = [...accounts.filter(isRegular), ...accounts.filter((account) => !isRegular(account))];
+  const worksOn = all.map(({ instanceId }) => [instanceId, providerOf(instanceId) || undefined]);
+  return { builder, reviewer, accounts: ordered, drivers: Object.fromEntries(worksOn), settlers: settlers.filter(({ instanceId }, index) => settlers.findIndex((one) => one.instanceId === instanceId) === index) };
+};
+
+/** Fails unless the project may still use this account. */
+const checkAccount = async (project: string, { instanceId }: Account) => {
+  const { accounts, builder, reviewer } = await readAccounts(project);
+  if (![...accounts, builder, reviewer].some((account) => account.instanceId === instanceId)) throw new Error(`${project} may no longer use ${instanceId}, because ~/.goblins-ship.json or ~/.goblins-fallback.json changed during the run`);
 };
 
 const hasCommits = (repository: string, base: string, branch: string) =>
@@ -306,11 +381,15 @@ const hasWorked = async (run: string, name: string) => {
   return Date.parse(endedAt) - Date.parse(startedAt) >= WORKED_MS;
 };
 
-/** Sends to the manager unless it has an open question, because T3 would take the text as its answer. */
+/** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
 const deliver = async (note: Note, text: string) => {
   const manager = await readManager(note.project);
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
-  if ((await readThread(manager)).pendingRequestCount > 0) return "held";
+  const { pendingRequestCount, providerInstanceId } = await readThread(manager);
+  if (pendingRequestCount > 0) return "held";
+  const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
+  const { drivers, keptOff } = await readKeptOff(folder);
+  if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
   return (await t3("thread", "send", manager, text)).delivery === "answered" ? "answered" : "sent";
 };
 
@@ -376,7 +455,7 @@ Load the tool first if it is not in your list. Then call it once more without a 
 
 const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
-  { version: 1, payload: Note },
+  { version: 2, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
     yield* title(`Tell the manager: ${note.title}`);
     if (note.outcome !== "") {
@@ -391,6 +470,8 @@ const tell: ReturnType<typeof workflow> = workflow(
         const { folder, settlers = [] } = settings.value ?? {};
         let problem = settings.reason ?? "";
         for (const [index, model] of settlers.entries()) {
+          // The try before took up to 15 minutes, so the rules may have changed.
+          if (index > 0 && (yield* code(`account-${turn}-${index + 1}`, () => checkAccount(note.project, model), ONCE)).outcome === "failed") continue;
           const thread = chats.get(model.instanceId);
           const where = thread === undefined ? { project: folder, model, runtimeMode: "full-access", title: `Settle: ${note.title}` } : { thread };
           const settled = yield* agent.try(`settle-${turn}-${index + 1}${thread === undefined ? "-chat" : ""}`, { ...where, timeout: "15 minutes", brief: settleBrief(open) });
@@ -536,7 +617,7 @@ const isSameCommit = (said: string, commit: string) => said.length >= 7 && commi
 workflow(
   SHIP,
   {
-    version: 4,
+    version: 5,
     payload: StartedJob,
     onEnd: (job: typeof Job.Type, { id, outcome, reason }: { id: string; outcome: string; reason?: string }) =>
       start(tell, { project: job.project, run: id, title: job.title, text: reason ?? "", question: "", outcome }, { key: `${id}/end` }),
@@ -549,7 +630,8 @@ workflow(
       if (made.outcome === "failed") return yield* stop(`${name} failed: ${made.reason}`);
       return made.value;
     };
-    const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project)) }), ONCE);
+    // The choice of accounts is made once here and kept for the whole run.
+    const settings: Settings = yield* must("settings", async () => ({ ...(await readSettings(job.project)), ...(await readAccounts(job.project, true)) }), ONCE);
     yield* subject({ threadId: settings.manager });
     const { repository, base, live } = settings;
     const toPublic = (text: string) => (PRIVATE_PATH.test(text) ? "" : text);
@@ -580,6 +662,9 @@ workflow(
       let told = "";
       for (let turn = 1; ; turn++) {
         const now = turn === 1 ? name : `${name}-again-${turn}`;
+        // The owner can keep the project off a provider while the run works or waits.
+        const permission = yield* code(`${now}-account`, () => checkAccount(job.project, chat.account));
+        if (permission.outcome === "failed") return permission;
         const reply = yield* agent.try(now, {
           ...(chat.thread === undefined ? { ...chat.fresh, model: chat.account } : { thread: chat.thread }),
           ...(returns === undefined ? {} : { returns, quiet: "20 minutes" }),
@@ -596,12 +681,16 @@ workflow(
           if (allowed.outcome === "failed") stuck = ` It takes no other account: ${allowed.reason}.`;
           let isMoved = false;
           for (const next of allowed.value?.accounts ?? []) {
+            const driver = allowed.value.drivers[next.instanceId];
             if (isMoved || chat.tried.includes(next.instanceId)) continue;
+            if (chat.worked.other !== undefined && !chat.worked.other.every((theirs) => isApart(theirs, driver))) continue;
             chat.tried.push(next.instanceId);
             const options = (next.options ?? []).flatMap(({ id, value }) => ["--option", `${id}=${value}`]);
             const moved = yield* code(`${name}-move-${turn}-${next.instanceId}`, () => t3("thread", "configure", threadId, "--provider", next.instanceId, "--model", next.model, ...options), ONCE);
             isMoved = moved.outcome === "done";
-            if (isMoved) chat.account = next;
+            if (!isMoved) continue;
+            chat.account = next;
+            chat.worked.own.push(driver);
           }
           if (isMoved) continue;
         }
@@ -616,9 +705,9 @@ workflow(
     };
     // T3 starts a second chat when the first turn of a new one dies. Real work therefore begins
     // only in a chat that already answered, so its retry and T3's own resume stay in that chat.
-    const open = function* (name: string, account: Account, from: string) {
+    const open = function* (name: string, account: Account, from: string, worked: Worked = { own: [] }) {
       const fresh = { project: settings.folder, workspace: { type: "worktree", baseRef: `origin/${from}`, startFromOrigin: true }, runtimeMode: "full-access", title: `${job.title}: ${name}` };
-      const chat: Chat = { account, tried: [account.instanceId], fresh };
+      const chat: Chat = { account, tried: [account.instanceId], fresh, worked };
       const ready = yield* talk(chat, `${name}-chat`, "Reply with the word ready and do nothing else. Your task comes in the next message.");
       if (ready.outcome === "failed") chat.problem = `The ${name} chat could not start: ${ready.reason}`;
       return chat;
@@ -637,7 +726,10 @@ workflow(
       yield* sleep(`files-wait-${turn}`, "5 minutes");
     }
 
-    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base);
+    // Roles that start on different providers stay apart: neither moves to one the other has worked on in this run.
+    const [builds, reviews] = [settings.builder, settings.reviewer].map(({ instanceId }) => [settings.drivers[instanceId]]);
+    const mustStayApart = isApart(builds[0], reviews[0]);
+    const builder: Chat = yield* open("build", settings.builder, job.branch ?? base, { own: builds, other: mustStayApart ? reviews : undefined });
     let built = yield* request(builder, "build", buildBrief(job, branch), Built);
     let hasWork = yield* must("pushed", () => hasCommits(repository, base, branch));
     if (!hasWork && built.blocked === "") {
@@ -688,7 +780,7 @@ workflow(
         pull.mergeable === "CONFLICTING" ? `The branch conflicts with ${base}. Merge ${base} into the branch and solve the conflicts.`
         : pull.checks === "failing" ? `The GitHub checks fail on ${short(commit)}. Read them with \`gh pr checks ${url}\`.` : "";
       if (unclear === "" && (reviewed !== commit || openPoints().length > 0)) {
-        reviewer ??= yield* open("review", settings.reviewer, branch);
+        reviewer ??= yield* open("review", settings.reviewer, branch, { own: reviews, other: mustStayApart ? builds : undefined });
         const brief = reviewed !== "" ? recheckBrief(job, reviewed, commit, known, rejected, accepted) : reviewBrief(job, url, commit, base);
         let found = yield* request(reviewer, `review-${turn}`, brief, Review);
         if (!isSameCommit(found.commit, commit)) {

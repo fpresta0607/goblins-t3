@@ -787,6 +787,17 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(ceo, r"Before ending it, run the closing check")
         self.assertRegex(check, r"`AskUserQuestion` blocks.*`request_user_input_async`")
 
+    def test_a_question_card_is_opened_alone_and_last(self):
+        check = SKILL.read_text(encoding="utf-8").split(
+            "## Check every reply before ending a turn\n"
+        )[1]
+        self.assertRegex(
+            check,
+            r"\| Native question available \| Select \|[^\n]*opened alone and as the"
+            r" last call, because calls sent with a blocking card wait until it is"
+            r" answered",
+        )
+
     def test_closed_card_ends_only_its_own_question(self):
         card = "Native question available"
         closed = "New after a closed card, or only typed in an ordinary reply"
@@ -2554,7 +2565,7 @@ class ReleaseTests(unittest.TestCase):
         later = ("fallback.md", "fallback.py", "shipping.md", *install.TRIGGER_FILES)
         names = "|".join(map(re.escape, later)).encode()
         earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.6.0", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.7.0", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -2700,7 +2711,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.6.0 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.7.0 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},

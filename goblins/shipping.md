@@ -32,10 +32,10 @@ A project's block also allows the flow to push that project's work branch, named
 
 | Setting | Meaning |
 | --- | --- |
-| `accounts` | The accounts in order. The first allowed one builds and reviews. The chats are settled at the end on the first one with room, with its `small` model. |
+| `accounts` | The accounts the flow may use, [chosen by usage](#which-account-works). |
 | `folder` | The project's T3 id, or its folder exactly as T3 lists it. |
-| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts`. |
-| `never` | Provider ids the project must never use, for example `["codex"]`, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. |
+| `builder`, `reviewer` | Optional account for that role, written like an entry of `accounts` and used as given. An urgent run can still move it. |
+| `never` | Providers, such as `["codex"]`, or accounts by ID that the project must never use, on top of what `never_move_to` in `~/.goblins-fallback.json` keeps it off, which the flow always follows. The ID `work` also covers `work_mail`. A run stops if nothing says which provider an account is on: give its `driver` in that file. |
 | `base` | Branch to merge into, `main` when left out. |
 | `merge` | `"allowed"` merges after a passed review. Otherwise, or when no GitHub check ran, each commit needs a yes. |
 | `deploy` | `"automatic"` when a merge publishes by itself, `"release"` when it waits for a release, or the exact deploy instructions. |
@@ -51,6 +51,18 @@ A version alone proves a change only if the address showed a different version b
 When both fields are present, they must agree with the merge and any version the deploy reported.
 Keep the answer within 20,000 characters.
 Without `live`, a run ends as "Merged, not proven live".
+
+### Which account works
+
+A named `builder` or `reviewer` is used as given.
+Otherwise, at the start of a run, the account with the most room builds, and one of another provider reviews if the project has one, waiting for the reset there if needed, chosen as in [Order](fallback.md#accounts).
+With only one provider, a fresh thread of the same one checks.
+Usage is read once, by `fallback.py` in `~/.agents/skills/goblins` or else `~/.claude/skills/goblins`, and an account it cannot read counts as unknown.
+A last resort it cannot read is chosen only if the project has no regular account it may use.
+An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
+Before each message to a builder or reviewer, the run reads the rules again and stops if the project may no longer use that account or they cannot be read.
+A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
+The chats are settled at the end on the first allowed account with room, with its `small` model.
 
 ## Install, update or remove
 
@@ -84,7 +96,8 @@ The reviewer's notes and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
 Add `"branch":"<name>"` to go on with an existing branch, and `"urgent":true` only for a client launch or a broken live site.
-An urgent run takes the next allowed account when one runs out.
+An urgent run takes the next allowed account when one runs out, a last resort after the others and even if it cannot be read.
+A builder and reviewer that started on different providers never move to one the other has used, as far as `~/.goblins-fallback.json` or the account ID names the provider.
 Any other run waits for the reset and continues the same chat, so start nothing in its place.
 Put a design the owner has not chosen yet on a card before the run starts, because a run builds a chosen design and never asks about it.
 

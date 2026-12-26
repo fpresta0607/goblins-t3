@@ -14,6 +14,16 @@ class DesignSkillTests(unittest.TestCase):
         cls.text = SKILL.read_text(encoding="utf-8")
         cls.instructions, _, cls.credits = cls.text.partition("<details>")
 
+    def test_the_readme_credits_every_adapted_source(self):
+        adapted = self.credits.partition("MIT adaptations\n")[2].partition("\nStudy only")[0]
+        names = re.findall(r"(?m)^- [^[]*\[([^\]]+)\]", adapted)
+        self.assertEqual(len(names), 6)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        credits = readme.split("## Credits\n")[1]
+        for name in names:
+            with self.subTest(name=name):
+                self.assertIn(name.removesuffix(" v2.5.1"), credits)
+
     def test_one_portable_file_has_only_discovery_fields(self):
         self.assertEqual(list(SKILL.parent.iterdir()), [SKILL])
         self.assertRegex(

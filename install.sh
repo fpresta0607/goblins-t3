@@ -2,18 +2,18 @@
 {
 # Keep the closing brace as the last byte so a partial pipe cannot run this group.
 set -eu
-# When curl owns stdin, read choices only from the terminal.
-if [[ ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
-    if ! { exec </dev/tty; } 2>/dev/null; then
-        echo 'Run this command in an interactive terminal.' >&2
-        exit 1
-    fi
-fi
 if [[ $# == 0 ]]; then set -- install; fi
 if [[ ($1 != install && $1 != update && $1 != preview)
     || ($# != 1 && ($# != 3 || $2 != --with || $3 != goblins-design)) ]]; then
     echo 'Usage: bash install.sh install|update|preview [--with goblins-design]' >&2
     exit 2
+fi
+# When curl owns stdin, read choices only from the terminal. A preview asks nothing.
+if [[ $1 != preview && ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
+    if ! { exec </dev/tty; } 2>/dev/null; then
+        echo 'Run this command in an interactive terminal.' >&2
+        exit 1
+    fi
 fi
 for python in python3 python; do
     if command -v "$python" >/dev/null && "$python" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
@@ -35,10 +35,10 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.6.0'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.6.0/' + release + '.zip'
+release = 'goblins-0.7.0'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.7.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '84ba66bd24647fa33685653648ec7a992c898a5e0d4a864894804ec2e950070d'
+layout = '4fcf3601ce591f43a9f17668ee0dd7459557db528544b921bc2cfd77ca46981f'
 
 offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
 insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'

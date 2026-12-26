@@ -334,8 +334,11 @@ Leave provider settings, workflow definitions and recovery controls unchanged.
 Ask once per owner for the ordered accounts that can stand in for each other, one model each, and which is only a last resort, saved last.
 On a vague answer such as “whatever is available”, save nothing and ask again with named accounts.
 Offer only enabled, signed-in accounts the owner confirms are subscriptions, never pay-per-use providers or accounts that would spend bought credits.
-Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where only work marked urgent, a client launch or a broken live site uses another account and the rest, new work too, waits for its own account's reset.
+Ask when threads move, saved as `move`: when an account is `empty`, the default, or `urgent`, where a running thread moves only for work marked urgent, a client launch or a broken live site and otherwise waits for its own account's reset.
+Either way new work starts on the account with the most room, and its review on another provider if the project has one, waiting for the reset there if needed.
+With only one provider, a fresh thread of the same one checks.
 Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches, holds and the shipping flow.
+If the project's manager is already there, ask the owner to move it, because messages of the shipping flow to it wait.
 Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage or once a failed sign-in works again for Global CEO and managers, or only report.
@@ -370,7 +373,7 @@ After every save, match each instance and model, including the checker's, to `or
 If T3 does not list one, ask the owner and do not rely on the list.
 Then run the [limits check](fallback.md#look-at-live-threads) and have the owner compare it with T3's **Usage > Limits** before relying on the list.
 `unknown` is not success: recheck a Claude or Codex entry, and say which limits stay unreadable.
-An unreadable last resort never starts, so offer to make it a regular entry or choose another.
+An unreadable last resort never starts, except where the [shipping flow](shipping.md#which-account-works) allows it, so offer to make it a regular entry or choose another.
 
 With a list, `fallback.py` also keeps `~/.goblins-waits.json`, the record of [work that waits only for usage](fallback.md#waiting-only-for-usage), so never edit it by hand.
 Offer an existing checker the current [monitor prompt](schedules.md#monitor-prompt), which tells waiting managers first.

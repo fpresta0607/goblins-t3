@@ -7,10 +7,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
-# shipping flow. The live overview added about 1,400 bytes to both.
+# shipping flow. The live overview added about 1,400 bytes to both, the free choice of
+# accounts about 460 and the last-call rule for a question card about 120.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 57_800),
-    "manager": (("SKILL.md", "fallback.md"), 38_900),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_360),
+    "manager": (("SKILL.md", "fallback.md"), 39_390),
 }
 
 
@@ -97,9 +98,44 @@ class RuleTextTests(unittest.TestCase):
         )
         self.assertRegex(
             accounts,
-            r"`urgent`, only work.*and the rest, new work too, is held for its own"
-            r" account",
+            r"`urgent`, a running thread moves only for work.*and otherwise waits for"
+            r" its own account\.",
         )
+        self.assertNotRegex(accounts, r"new work too")
+
+    def test_new_work_takes_the_most_room_and_its_check_another_provider(self):
+        self.assertRegex(
+            part("fallback.md", "### Accounts"),
+            r"New work goes to the regular entry with the most room left, an unknown"
+            r" reading after the known ones.*last resort only once every regular entry"
+            r" is out\.\n.*review.*another `driver`, waiting for the first reset there if"
+            r" needed, and with only one a fresh thread of the same one checks\.",
+        )
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        for name, text in (
+            ("placement.md", read("placement.md")),
+            ("setup.md", part("setup.md", "### Fallback accounts")),
+            ("GUIDE.md", guide.split("## Switch accounts when usage runs out\n")[1]),
+            ("shipping.md", part("shipping.md", "## Settings")),
+        ):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    text,
+                    r"most room[^\n]*another provider[^\n]*if the project has one, waiting"
+                    r" for the reset there if needed[^\n]*\s+With only one provider, a fresh"
+                    r" thread of the same one checks\.",
+                )
+                self.assertNotRegex(text, r"new work too|new work that isn't urgent")
+
+    def test_what_only_the_shipping_flow_may_do_is_in_one_place(self):
+        choice = part("shipping.md", "### Which account works")
+        self.assertRegex(choice, r"named `builder` or `reviewer` is used as given")
+        self.assertRegex(
+            choice, r"cannot read is chosen only if the project has no regular account"
+        )
+        for name in ("fallback.md", "setup.md"):
+            with self.subTest(name=name):
+                self.assertIn("(shipping.md#which-account-works)", read(name))
 
     def test_the_shipping_flow_switches_accounts_only_for_urgent_runs(self):
         guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")

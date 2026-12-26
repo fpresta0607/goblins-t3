@@ -35,7 +35,7 @@ ADDED_FILES = (
     "workflows/goblins-ship.ts",
     *install.TRIGGER_FILES,
 )
-PUBLISHED_VERSION = "0.6.0"
+PUBLISHED_VERSION = "0.7.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -221,7 +221,7 @@ for ($n = {first}; $n -lt {last}; $n++) {{
             script_text = "[IO.File]::ReadAllText('mock.ps1')"
             url = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{PUBLISHED_VERSION}/install.ps1"
             lines = (ROOT / "README.md").read_text("utf-8").splitlines()
-            if action == "update" or options:
+            if action != "install" or options:
                 invocation = " ".join(
                     (f"& ([scriptblock]::Create({script_text}))", action, *options)
                 )
@@ -263,11 +263,11 @@ try {{
                 return result
         else:
             command = [shutil.which("bash"), "-c", source, "--"]
-            if action == "update" or options:
-                command.extend((action, *options))
             if is_detached_pipe:
-                command = [shutil.which("bash")]
+                command = [shutil.which("bash"), "-s", "--"]
                 answers = source + answers
+            if action != "install" or options:
+                command.extend((action, *options))
         if not missing_python:
             paths = [str(self.base), str(Path(sys.executable).parent)]
             if windows:
@@ -401,15 +401,31 @@ try {{
 
     @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
     def test_bootstrap_full_pipe_without_a_terminal_cannot_grant_consent(self):
-        for extra in ("", "\nyes\n"):
-            with self.subTest(extra=extra):
+        for action, extra in (("install", ""), ("install", "\nyes\n"), ("update", "")):
+            with self.subTest(action=action, extra=extra):
                 result = self.run_bootstrap(
-                    "install", extra, is_detached_pipe=True, success=False
+                    action, extra, is_detached_pipe=True, success=False
                 )
                 self.assertEqual(
                     result.stderr, "Run this command in an interactive terminal.\n"
                 )
                 self.assertEqual(result.stdout, "")
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "Bash installer requires a terminal")
+    def test_bootstrap_preview_through_a_pipe_needs_no_terminal(self):
+        self.prepare_offline_download()
+        (self.base / "codex").touch(mode=0o755)
+        for options, skills in (((), 45), (("--with", "goblins-design"), 46)):
+            with self.subTest(options=options):
+                result = self.run_bootstrap(
+                    "preview", "\nyes\n", options=options, is_detached_pipe=True
+                )
+                self.assertEqual(result.stderr, "")
+                self.assertIn(f"({skills} skills, ", result.stdout)
+                self.assertTrue(
+                    result.stdout.endswith("Preview only. No changes made.\n")
+                )
                 self.assertEqual(list(self.home.iterdir()), [])
 
     @unittest.skipUnless(os.name == "nt", "PowerShell bootstrap parser")
@@ -723,7 +739,7 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_to_050_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_060_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
@@ -731,11 +747,12 @@ try {{
             ("0.3.1", "Goblins 0.3.1 continues work that waited for an account"),
             ("0.4.0", "Goblins 0.4.0 ships one change from build to live in one flow"),
             ("0.5.0", "Goblins 0.5.0 finishes work you can undo while you are away"),
+            ("0.6.0", "Goblins 0.6.0 shows everything that needs you in one look"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.6.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.7.0`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.6.0 shows everything that needs you in one look",
+                    "Goblins 0.7.0 gives new work to the account with the most room",
                     notice,
                 ),
             }
@@ -753,7 +770,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.6.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.7.0 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):

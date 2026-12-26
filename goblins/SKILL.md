@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, coordinate project thre
 
 # Goblins for T3 Code
 
-Release `0.6.0`.
+Release `0.7.0`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -270,7 +270,7 @@ Apply the first matching row to each such decision, and check again after Route 
 | Report and decision in one message | Split | Send the report first, on its own. |
 | No native question available | Text | Give plain options and invite the owner to type their choice in words. |
 | New after a closed card, or only typed in an ordinary reply | Select | Ask as below, because a closed card covers only its own question. |
-| Native question available | Select | Send the context first, then one card with up to four questions. Claude's `AskUserQuestion` blocks the chat while open, and Codex's `request_user_input_async` does not. |
+| Native question available | Select | Send the context first, then one card with up to four questions, opened alone and as the last call, because calls sent with a blocking card wait until it is answered. Claude's `AskUserQuestion` blocks the chat while open, and Codex's `request_user_input_async` does not. |
 
 Text before a card can stay hidden, so send it with T3's `send_to_user` where available, in parts of at most 4,000 characters.
 Then keep this work's issues [in step](#keep-issues-in-step).
