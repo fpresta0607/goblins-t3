@@ -122,6 +122,8 @@ const plain = (name: string) => name.trim().toLowerCase();
 const asProvider = (name: string) => plain(name).replace(/^claudeagent$/, "claude");
 /** Whether an account ID is this name or continues it, as codex_work continues codex. */
 const isUnder = (name: string, id: string) => `${plain(id)}_`.startsWith(`${plain(name)}_`);
+/** The provider of an account: its driver in the approved list, else the start of its ID, or "" if neither tells. */
+const findProvider = (drivers: Map<string, string>, id: string) => drivers.get(id) ?? asProvider(PROVIDERS.find((name) => isUnder(name, id)) ?? "");
 /** Two providers, both known. */
 const isApart = (one?: string, other?: string) => one !== undefined && other !== undefined && one !== other;
 /** Reads the owner's approved list: the driver of each account and the drivers this project is kept off. */
@@ -172,8 +174,7 @@ const readAccounts = async (project: string, isStart = false) => {
   const { drivers, lastResorts, keptOff } = await readKeptOff(own.folder);
   const never: string[] = own.never ?? [];
   if (!Array.isArray(never) || !never.every(isText)) throw refuse(`${project} needs never as a list of names`);
-  // An account without a driver in the list has its provider at the start of its ID, or nowhere.
-  const providerOf = (id: string) => drivers.get(id) ?? asProvider(PROVIDERS.find((name) => isUnder(name, id)) ?? "");
+  const providerOf = (id: string) => findProvider(drivers, id);
   const isMeant = (name: string, id: string) => isUnder(name, id) || providerOf(id) === asProvider(name);
   const isNever = ({ instanceId }: Account) => {
     const driver = drivers.get(instanceId);
@@ -380,11 +381,15 @@ const hasWorked = async (run: string, name: string) => {
   return Date.parse(endedAt) - Date.parse(startedAt) >= WORKED_MS;
 };
 
-/** Sends to the manager unless it has an open question, because T3 would take the text as its answer. */
+/** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
 const deliver = async (note: Note, text: string) => {
   const manager = await readManager(note.project);
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
-  if ((await readThread(manager)).pendingRequestCount > 0) return "held";
+  const { pendingRequestCount, providerInstanceId } = await readThread(manager);
+  if (pendingRequestCount > 0) return "held";
+  const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
+  const { drivers, keptOff } = await readKeptOff(folder);
+  if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
   return (await t3("thread", "send", manager, text)).delivery === "answered" ? "answered" : "sent";
 };
 

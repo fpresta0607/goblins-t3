@@ -185,7 +185,7 @@ function world(script = {}) {
       if (chat === undefined) throw new Error("No such thread");
       const { waits, ...thread } = chat;
       if (waits?.length) thread.pendingRequestCount = waits.shift();
-      return JSON.stringify({ thread: { settled: false, pendingRequestCount: 0, worktreePath: null, ...thread } });
+      return JSON.stringify({ thread: { settled: false, pendingRequestCount: 0, worktreePath: null, providerInstanceId: "claudeAgent_one", ...thread } });
     }
     if (action === "send") {
       state.sent.push({ to: id, text: args[3] });
@@ -1483,9 +1483,9 @@ for (const [role, rule, steps] of [
 
 test("chats wait for a broken approved list, and the ending says why", async () => {
   const state = world(keptOff({ files: { "/home/.goblins-fallback.json": "{" }, shown: ended("cancelled", null, chatSteps.slice(2)), chats: { ...manager(), "chat-review": {} } }));
-  const run = await playEnding(state, { ...cancelled, maxSleeps: 2 });
+  const run = await play(state, { ...cancelled, maxSleeps: 2 });
   assert.deepEqual(run.said, []);
-  assert.match(state.sent[0].text, /not settled yet[\s\S]*goblins-fallback\.json/);
+  assert.match(told(run)[0].text, /not settled yet[\s\S]*goblins-fallback\.json/);
 });
 
 const FREE = [...APPROVED.filter(({ instance }) => instance !== "work"), { instance: "codex", model: "other", driver: "codex" }, { instance: "spare", model: "other", driver: "codex", last_resort: true }];
@@ -1701,6 +1701,36 @@ test("a message is held while the manager has an open question, then sent once",
   assert.equal(state.sent[0].to, "manager-chat");
   assert.match(state.sent[0].text, /Waiting for a yes/);
 });
+
+for (const [name, providerInstanceId, list, repair] of [
+  ["the manager's chat is on a provider the owner keeps the project off", "work", undefined, (state) => Object.assign(state.chats["manager-chat"], { providerInstanceId: "claudeAgent_two" })],
+  ["nothing says which provider the manager's chat is on", "home", undefined, (state) => Object.assign(state.files, approve(undefined))],
+  ["the approved list cannot be read", "claudeAgent_one", "{", (state) => Object.assign(state.files, approve({ codex: ["project-shop"] }))],
+]) {
+  test(`a message waits while ${name}`, async () => {
+    // The rule comes while the manager has an open question.
+    const state = world(keptOff({ files: approve(undefined), chats: manager({ waits: [1], providerInstanceId }) }));
+    const rule = list === undefined ? approve({ codex: ["project-shop"] }) : { "/home/.goblins-fallback.json": list };
+    const events = [() => Object.assign(state.files, rule), () => assert.deepEqual(state.sent, []), () => repair(state)];
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: note, asleep: () => events.shift()() });
+    assert.equal(run.slept.length, 3);
+    assert.equal(state.sent.length, 1);
+  });
+}
+
+for (const [name, providerInstanceId, script] of [
+  ["another provider", "claudeAgent_two", {}],
+  ["an account only its ID says the provider of", "claudeAgent", {}],
+  ["an account of an unknown provider without a rule", "home", { files: approve(undefined) }],
+  ["an account that only the flow must never use", "work", { files: approve(undefined), shop: { never: ["work"] } }],
+]) {
+  test(`a message reaches a manager on ${name}`, async () => {
+    const state = world(keptOff({ chats: manager({ providerInstanceId }), ...script }));
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: note });
+    assert.deepEqual(run.slept, []);
+    assert.equal(state.sent.length, 1);
+  });
+}
 
 test("a message T3 took as an answer is followed by a correction", async () => {
   const state = world({ chats: manager(), deliveries: ["answered", "started"] });

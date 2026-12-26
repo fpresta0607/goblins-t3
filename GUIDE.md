@@ -83,6 +83,8 @@ Remove installed files separately using [the removal steps](#remove-from-this-ma
   A flow you already installed keeps its old copy until you approve its update.
 - A project's `never` list in the shipping settings takes a provider, such as `codex`, as well as a single account.
   A run stops if nothing says which provider an account is on, instead of going on, and also if you take away an account it still needs.
+- If you keep a project off a provider and its manager's chat is there, messages of a run wait until you move that chat.
+  They also wait while the approved list cannot be read.
 - A question card opens alone and last, so nothing waits behind it.
 - Cleanup no longer keeps a finished work copy only because of Python's tool caches, but still keeps one if a cache holds any file its tool did not write.
   Unlike in 0.6.0, text typed into a data file that pytest or Ruff wrote no longer keeps the copy.

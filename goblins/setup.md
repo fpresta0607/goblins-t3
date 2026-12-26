@@ -338,6 +338,7 @@ Ask when threads move, saved as `move`: when an account is `empty`, the default,
 Either way new work starts on the account with the most room, and its review on another provider if the project has one, waiting for the reset there if needed.
 With only one provider, a fresh thread of the same one checks.
 Save projects that must never run on a provider as `"never_move_to": {"<driver>": ["<project ID>"]}`, which covers new work, switches, holds and the shipping flow.
+If the project's manager is already there, ask the owner to move it, because messages of the shipping flow to it wait.
 Without a list, a stopped thread stays on hold.
 
 Ask separately which account the [checker](schedules.md#monitor-prompt) always uses, off by default, and whether it may switch, settle and return work and continue it after an outage or once a failed sign-in works again for Global CEO and managers, or only report.
