@@ -15,6 +15,8 @@ const MAX_FIX_ROUNDS = 3;
 const MAX_USAGE_WAITS = 70;
 const MAX_LATE_CHECKS = 90;
 const MAX_SETTLE_TURNS = 400;
+/** About an hour of tries. A run that starts again has no stable clock. */
+const QUIET_TRIES = 20;
 const WORKED_MS = 5 * 60_000;
 const LIVE_LOOKS = ["2 minutes", "5 minutes", "15 minutes", "30 minutes"];
 const PHONE_WIDTH = 390;
@@ -450,6 +452,7 @@ const findLateMove = async ({ threadId }: { threadId: string }, from: Account, t
   const now = (await readThread(threadId)).providerInstanceId;
   return now === to.instanceId ? "moved" : describeMove(from, now) || "refused";
 };
+const isGone = ({ message }: Error) => /no longer available/.test(message);
 /** A question that is not listed yet, or is only the name of a wait, closes when the run ends. */
 const isQuestionClosed = async (run: string, question: string) => {
   const { run: shown, steps } = await readRun(run);
@@ -463,24 +466,32 @@ const hasWorked = async (run: string, name: string) => {
   return Date.parse(endedAt) - Date.parse(startedAt) >= WORKED_MS;
 };
 
-/** Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off. */
+/**
+ * Sends to the manager unless it has an open question, because T3 would take the text as its answer, or may be on a provider the owner keeps the project off.
+ * Says "sent", "answered", "closed" or "over", or in our own words why the message waits, because everybody can read them in the title.
+ */
 const deliver = async (note: Note, before: string, text: string) => {
   if (note.question !== "" && (await isQuestionClosed(note.run, note.question))) return "closed";
   // A review takes hours, so the pull request may be merged or closed before its question goes out. Any answer but open holds it back.
-  const state = note.pull === undefined ? "OPEN" : JSON.parse(await gh("pr", "view", note.pull.url, "--json", "state")).state;
-  if (state !== "OPEN") return ["MERGED", "CLOSED"].includes(state) ? "over" : "held";
+  const state = note.pull === undefined ? "OPEN" : await gh("pr", "view", note.pull.url, "--json", "state").then((said) => JSON.parse(said).state, () => "");
+  if (["MERGED", "CLOSED"].includes(state)) return "over";
+  if (state !== "OPEN") return "GitHub did not say whether the pull request is open. Check that `gh` is signed in.";
   const manager = await readManager(note.project);
-  const { pendingRequestCount, providerInstanceId } = await readThread(manager);
-  if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
-  let said = text;
-  if (note.run === NOT_STARTED && (await findProject(folder)) === undefined) {
-    // Nobody knows then which providers the project is kept off, so nothing about the request goes out.
-    said = `A run did not start: T3 finds no project with a chat for the \`folder\` of the entry \`${note.project}\` in ~/.goblins-ship.json.`;
-  } else {
-    const { drivers, keptOff } = await readKeptOff(folder);
-    if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
-  }
+  // Nobody knows for a project T3 does not know which providers it is kept off, so nothing about the request goes out.
+  const isUnknown = note.run === NOT_STARTED && (await findProject(folder)) === undefined;
+  const said = isUnknown ? `A run did not start: T3 finds no project with a chat for the \`folder\` of the entry \`${note.project}\` in ~/.goblins-ship.json.` : text;
+  const { drivers, keptOff } = isUnknown ? { drivers: new Map(), keptOff: [] } : await readKeptOff(folder);
+  // The chat is read last, so nothing slow comes between its place and the message.
+  const chat = await readThread(manager).catch((error) => {
+    if (isGone(error)) return undefined;
+    throw error;
+  });
+  if (chat === undefined) return "The manager's chat is gone. Name another one as manager in ~/.goblins-ship.json.";
+  if (chat.pendingRequestCount > 0) return "The manager's chat has an open question. Answer it there.";
+  const provider = findProvider(drivers, chat.providerInstanceId);
+  if (keptOff.length > 0 && provider === "") return "Nothing says which provider the manager's chat is on. Move it to an account named in ~/.goblins-fallback.json.";
+  if (keptOff.includes(provider)) return `The manager's chat is on ${provider}, which the project is kept off. Move it to another provider.`;
   return (await t3("thread", "send", manager, `${before}[${SHIP} run ${note.run}, project ${note.project}]\n${said}`)).delivery === "answered" ? "answered" : "sent";
 };
 
@@ -509,7 +520,7 @@ const readChats = async (...of: string[]) => {
   }
   const chats = { open: [] as string[], unread: [] as string[], gone: [] as string[], copies: [] as string[] };
   for (const id of ids) {
-    const chat = await readThread(id).catch(({ message }: Error) => ({ isGone: /no longer available/.test(message), isUnread: true }));
+    const chat = await readThread(id).catch((error) => ({ isGone: isGone(error), isUnread: true }));
     if (chat.isUnread) (chat.isGone ? chats.gone : chats.unread).push(id);
     else if (!chat.settled && !chat.archived) chats.open.push(id);
     if (chat.worktreePath && !chats.copies.includes(chat.worktreePath)) chats.copies.push(chat.worktreePath);
@@ -579,7 +590,8 @@ const tell: ReturnType<typeof workflow> = workflow(
   `${SHIP}-tell`,
   { version: 4, payload: Note },
   Effect.fn(function* (note: Note, own: { id: string }) {
-    yield* title(`Tell the manager: ${note.title}`);
+    const plainTitle = `Tell the manager: ${note.title}`;
+    yield* title(plainTitle);
     if (note.outcome !== "") {
       // The message is a run of its own, so a busy manager never holds up the settling or the files.
       const report = (name: string, text: string) =>
@@ -620,19 +632,35 @@ const tell: ReturnType<typeof workflow> = workflow(
     const text = note.text.replaceAll("\0", "\\0");
     const said = text.length <= MAX_TEXT ? text : `${text.slice(0, 10_000)}\n\n[Shortened here, because it was too long to send.]\n\n${text.slice(-5_000)}`;
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
+    let shown = "";
+    /** Says in the title why the message still waits, or takes that back. */
+    const show = function* (why: string) {
+      if (why === shown) return;
+      shown = why;
+      yield* title(why === "" ? plainTitle : `Not delivered yet: ${note.title}. ${why}`);
+    };
     let before = "";
     let isOver = false;
     for (let turn = 1; !isOver; turn++) {
-      if (turn > 500 && note.pull === undefined) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      if (turn > 500 && note.pull === undefined) {
+        yield* show("");
+        return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
+      }
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${said}${isAsked ? how : ""}`), ONCE);
-      if (sent.value === "sent" || sent.value === "closed") break;
-      if (sent.value === "over") {
-        isOver = true;
-      } else if (sent.value === "answered") {
+      isOver = sent.value === "over";
+      if (isOver || sent.value === "sent" || sent.value === "closed") break;
+      if (sent.value === "answered") {
+        yield* show("");
         before = "The message before this one was automatic, not the owner's answer. If it closed your question, ask it again.\n\n";
-      } else if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
+        continue;
+      }
+      // Once T3 took the message, only its correction waits.
+      if (turn >= QUIET_TRIES && before === "") yield* show(sent.value ?? `The last try failed. \`t3 workflow show ${own.id}\` says why.`);
+      if (note.pull === undefined) yield* sleep(`send-wait-${turn}`, pauseOf(turn));
       else isOver = Option.isSome(yield* pullRequests.wait(`send-wait-${turn}`, note.pull, { until: "closed", timeout: pauseOf(turn) }));
     }
+    // At once, because a run can watch its pull request for hours after the message went out.
+    yield* show("");
     if (note.pull === undefined) return;
     for (let turn = 1; !isOver; turn++) {
       if ((yield* code(`answered-${turn}`, () => isQuestionClosed(note.run, note.question))).value === true) return;

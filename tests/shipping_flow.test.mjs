@@ -213,7 +213,7 @@ function world(script = {}) {
     if (group === "workflow") return JSON.stringify(asShown(state.shown[id] ?? { run: { runId: id, status: "waiting", endedAt: null }, steps: [] }));
     if (action === "show") {
       const chat = state.chats[id];
-      if (chat === undefined) throw new Error("No such thread");
+      if (chat === undefined) throw new Error(script.missing ?? "No such thread");
       const { waits, ...thread } = chat;
       if (waits?.length) thread.pendingRequestCount = waits.shift();
       return JSON.stringify({ thread: { settled: false, pendingRequestCount: 0, worktreePath: null, providerInstanceId: "claudeAgent_one", ...thread } });
@@ -310,6 +310,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   const asked = {};
   const said = [];
   const recorded = [];
+  const titles = [];
   const pushes = journal.size > 0 ? state.pushes : (state.pushes = [...heads]);
   const definitions = [];
   const once = (step) => {
@@ -339,7 +340,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
     }
   };
   const T3 = {
-    title: () => effect(async () => undefined),
+    title: (text) => effect(async () => void titles.push(text)),
     tags: () => effect(async () => undefined),
     subject: () => effect(async () => undefined),
     within: (pool, limit, body) =>
@@ -450,7 +451,7 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
   const modules = { ...state.modules, "node:child_process": { execFile: runProgram(state) } };
   load(T3, Effect, Schema, Option, Schedule, modules, process, state.fetch);
   const definition = definitions.find((one) => one.name === name);
-  const outcome = { names, slept, started, asked, said, recorded, definitions };
+  const outcome = { names, titles, slept, started, asked, said, recorded, definitions };
   const end = async (how, reason) => {
     if (definition.options.onEnd) await drive(definition.options.onEnd(payload, { id: runId, outcome: how, ...(reason === undefined ? {} : { reason }) }));
   };
@@ -3549,6 +3550,110 @@ test("a deploy that did not finish names its problem once", async () => {
 test("a deploy without a problem names none", async () => {
   const { line } = (await play(world({ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }), { agents: { build: built, review: passed, deploy: { ...warned, problem: " " } } })).result;
   assert.doesNotMatch(line, /problem/);
+});
+
+const TELLS = `Tell the manager: ${JOB.title}`;
+const waitsAs = (reason) => new RegExp(`^Not delivered yet: ${JOB.title}\\. ${reason}`);
+/** Plays a message whose manager stands as `chat` says until the wait after try number `until`, where `repair` changes the world. */
+const playHeld = (script, until, repair, options = {}) => {
+  const state = world(script);
+  const asleep = (step) => (step === `send-wait-${until}` ? repair(state) : undefined);
+  return play(state, { workflow: "goblins-ship-tell", payload: note, asleep, maxSleeps: 600, ...options }).then((run) => ({ state, run }));
+};
+const isFree = (state) => { state.chats["manager-chat"] = { providerInstanceId: "claudeAgent_one" }; };
+
+for (const [until, shown] of [[19, 0], [20, 1]]) {
+  test(`a message whose try number ${until + 1} arrives was ${shown === 0 ? "never" : "once"} called not delivered`, async () => {
+    const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, until, isFree);
+    assert.equal(state.sent.length, 1);
+    assert.equal(run.slept.length, until);
+    assert.equal(run.titles.filter((text) => /^Not delivered/.test(text)).length, shown);
+    assert.equal(run.titles.at(-1), TELLS);
+  });
+}
+
+for (const [name, script, reason] of [
+  ["the manager's chat has an open question", { chats: manager({ pendingRequestCount: 1 }) }, /The manager's chat has an open question\. Answer it there\.$/],
+  ["the manager's chat is on a kept-off provider", keptOff({ chats: manager({ providerInstanceId: "work" }) }), /The manager's chat is on codex, which the project is kept off\. Move it to another provider\.$/],
+  ["nobody knows the provider of the manager's chat", keptOff({ chats: manager({ providerInstanceId: "home" }) }), /Nothing says which provider the manager's chat is on\. Move it to an account named in ~\/\.goblins-fallback\.json\.$/],
+  ["the manager's chat is gone", { chats: {}, missing: "Thread manager-chat is no longer available." }, /The manager's chat is gone\. Name another one as manager in ~\/\.goblins-ship\.json\.$/],
+  ["the settings are broken", { files: { "/home/.goblins-ship.json": "{" }, chats: manager() }, /The last try failed\. `t3 workflow show run1` says why\.$/],
+]) {
+  test(`the title says after twenty tries that ${name}`, async () => {
+    const { state, run } = await playHeld(script, 25, () => { throw { [STOP]: "enough" }; });
+    assert.deepEqual(state.sent, []);
+    assert.equal(run.titles.length, 2);
+    assert.match(run.titles[1], waitsAs(""));
+    assert.match(run.titles[1], reason);
+    assert.doesNotMatch(run.titles[1], /Waiting for a yes/);
+  });
+}
+
+test("the title says that GitHub did not answer, and goes as soon as the message went out", async () => {
+  const state = world({ chats: manager() });
+  let looks = 0;
+  breakGitHub(state, () => ++looks <= 24);
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: question, standing: Array(24).fill("timeout"), stopAfter: 49 });
+  assert.ok(run.isInterrupted);
+  assert.equal(state.sent.length, 1);
+  assert.deepEqual(run.titles, [TELLS, `Not delivered yet: ${JOB.title}. GitHub did not say whether the pull request is open. Check that \`gh\` is signed in.`, TELLS]);
+});
+
+test("the title changes only with the reason", async () => {
+  const script = keptOff({ chats: manager({ pendingRequestCount: 1 }) });
+  const { run } = await playHeld(script, 25, (state) => { state.chats["manager-chat"] = { providerInstanceId: "work" }; }, { maxSleeps: 40 });
+  assert.deepEqual(run.titles.map((text) => text.replace(/^.*?\. /, "").slice(0, 32)), [TELLS.slice(0, 32), "The manager's chat has an open q", "The manager's chat is on codex, "]);
+});
+
+for (const [name, standing, pull] of [["while the message waits", Array(24).fill("timeout"), {}], ["before a try", Array(30).fill("timeout"), { state: "CLOSED" }]]) {
+  test(`a pull request closed ${name} takes the title back`, async () => {
+    const state = world({ chats: manager({ pendingRequestCount: 1 }) });
+    const steps = { get "send-25"() { Object.assign(state.pull, pull); return undefined; } };
+    const run = await play(state, { workflow: "goblins-ship-tell", payload: question, standing, steps, maxSleeps: 0 });
+    assert.deepEqual(state.sent, []);
+    assert.equal(run.titles.length, 3);
+    assert.equal(run.titles.at(-1), TELLS);
+    assert.deepEqual(withdrawals(state), [question.question]);
+  });
+}
+
+test("a question answered while its message waits takes the title back", async () => {
+  const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 22, (now) => { now.shown.run1 = { run: { endedAt: "2030-01-01" }, steps: [] }; }, { payload: { ...note, question: "files" } });
+  assert.deepEqual(state.sent, []);
+  assert.deepEqual([run.titles.length, run.titles.at(-1)], [3, TELLS]);
+});
+
+test("a report that never arrived is tried 500 times, and its ending says so instead of the title", async () => {
+  const { state, run } = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 0);
+  assert.equal(run.names.filter((step) => /^send-\d/.test(step)).length, 500);
+  assert.match(run.stopped, /could not be reached for over two weeks/);
+  assert.deepEqual([run.titles.length, run.titles.at(-1)], [3, TELLS]);
+  const late = await playHeld({ chats: manager({ pendingRequestCount: 1 }) }, 499, isFree);
+  assert.equal(late.run.stopped, undefined);
+  assert.deepEqual([late.state.sent.length, late.run.titles.at(-1)], [1, TELLS]);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a message T3 took as an answer is never called not delivered, also while its correction waits", async () => {
+  const script = { chats: manager({ waits: [...Array(22).fill(1), 0, ...Array(5).fill(1), 0] }), deliveries: ["answered", "started"] };
+  const { state, run } = await playHeld(script, 0);
+  assert.equal(state.sent.length, 2);
+  assert.deepEqual(run.titles.map((text) => /^Not delivered/.test(text)), [false, true, false]);
+});
+
+test("a message is not sent to a manager who moves to a kept-off provider while the project is looked up", async () => {
+  const state = world(keptOff({ chats: manager() }));
+  rewrite(state, ({ args }) => { if (args[2] === "list") state.chats["manager-chat"].providerInstanceId = "work"; });
+  const run = await play(state, { workflow: "goblins-ship-tell", payload: note, maxSleeps: 3 });
+  assert.deepEqual(state.sent, []);
+  assert.equal(run.slept.length, 4);
+});
+
+test("nothing comes between the look at the manager's chat and the message", async () => {
+  const state = world(keptOff({ chats: manager() }));
+  await play(state, { workflow: "goblins-ship-tell", payload: question });
+  const names = state.calls.flatMap((call) => (isT3(call) ? [call.args[2]] : call.program ?? []));
+  assert.deepEqual(names.slice(0, 5), ["show", "gh", "list", "show", "send"]);
 });
 
 // The attack: before and after every single call of a run, one of its chats is moved by hand or its account is forbidden.
