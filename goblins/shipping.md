@@ -113,7 +113,7 @@ Add `--json` for output you read yourself.
 | Cancel | `t3 workflow cancel <run> --reason "<why>"` |
 
 Broken settings refuse the start with the reason, and the manager gets it as a message when the file still names one.
-If a `never_move_to` rule cannot be applied because the project's `folder` is no T3 project, that message names only the entry to repair.
+If the project's `folder` is no T3 project, that message names only the entry to repair.
 Only the title and the builder's first summary become public with the pull request.
 One with a private path is left out whole, and such a title becomes "Update".
 The flow cannot recognize a client's name, so keep names out of the title and the brief.

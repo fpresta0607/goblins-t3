@@ -30,9 +30,8 @@ const UNPAID = /past due|billing|payment/i;
 const PRIVATE_PATH = /(?<![a-z])[a-z]:[\\/]|\\\\\w|file:\/|(?<!https?:|\w)\/\/[\w.~-]+\/|~[\w.-]*[\\/]|[\\/](users|home)[\\/]|(?<![\w./@])\/[\w.~-]+\/|(?<!\w)-[\w-]*(\/\w|[a-z]:[\\/])|(?<![\w./@])\/(root|home|users|opt|srv|mnt|tmp|var|usr|etc|volumes)(?![\w-])|%\w+%|\$(env:|\{?home)/i;
 const NOT_MERGED = "it is not merged yet";
 const NOT_STARTED = "not started";
-const NO_PROJECT = "NO_PROJECT";
-/** Windows takes at most 32,767 characters in one command. */
-const MAX_TEXT = 20_000;
+/** Windows takes at most 32,767 characters in one command and writes a quote as two. */
+const MAX_TEXT = 15_000;
 /** Who looks at a commit, in this order and never at the same time, and the name of its steps. */
 const CHECKS = [["reviewer", "review"], ["breaker", "break"], ["screen reviewer", "screen"]];
 const DROPPED = "A reviewer raised this earlier without a failing case and no longer lists it";
@@ -75,10 +74,13 @@ type Point = Blocker & { number: number; role: string; state: "open" | "accepted
 type Note = typeof Note.Type;
 
 const lines = (items: readonly string[]) => items.map((item) => `- ${item}`).join("\n");
-/** T3 cuts a step result over 8,000 characters into text nobody can read back, so what a step saves shares 3,000. */
+/** T3 cuts a step result over 8,000 characters into text nobody can read back, so what a step saves gets shorter until it fits. */
 const shorten = (items: string[]) => {
-  const share = Math.floor(3_000 / items.length);
-  return items.map((item) => (item.length > share ? `${item.slice(0, share)}…` : item));
+  let kept = items;
+  for (let share = 3_000; JSON.stringify(kept).length > 6_000; share = Math.floor(share / 2)) {
+    kept = share === 0 ? [`${items.length} points, too many to save`] : items.map((item) => (item.length > share ? `${item.slice(0, share)}…` : item));
+  }
+  return kept;
 };
 const short = (commit: string) => commit.slice(0, 7);
 
@@ -153,6 +155,16 @@ const isUnder = (name: string, id: string) => `${plain(id)}_`.startsWith(`${plai
 const findProvider = (drivers: Map<string, string>, id: string) => drivers.get(id) ?? asProvider(PROVIDERS.find((name) => isUnder(name, id)) ?? "");
 /** Two providers, both known. */
 const isApart = (one?: string, other?: string) => one !== undefined && other !== undefined && one !== other;
+/** The T3 project with this ID or folder, if T3 knows it. */
+const findProject = async (folder: string): Promise<string | undefined> => {
+  if (!isText(folder)) return undefined;
+  const chats = await t3("thread", "list", "--project", folder).catch((error) => {
+    if (error.message.startsWith("No T3 Code project matches")) return [];
+    throw error;
+  });
+  const id = chats[0]?.projectId;
+  return id === folder || /^(\/|[a-z]:)/i.test(folder) ? id : undefined;
+};
 /** Reads the owner's approved list: the driver of each account and the drivers this project is kept off. */
 const readKeptOff = async (folder: string) => {
   const wrong = (problem: string) => new Error(`~/.goblins-fallback.json ${problem}`);
@@ -180,12 +192,8 @@ const readKeptOff = async (folder: string) => {
     if (!Array.isArray(projects) || projects.length === 0 || !projects.every(isText)) throw wrong(`needs never_move_to.${driver} as a list of project IDs`);
     if (!known.some((entry) => entry.driver === driver)) throw wrong(`names ${driver} in never_move_to, which no account uses`);
   }
-  const chats = !isText(folder) ? [] : await t3("thread", "list", "--project", folder).catch((error) => {
-    if (error.message.startsWith("No T3 Code project matches")) return [];
-    throw error;
-  });
-  const id = chats[0]?.projectId;
-  if (!id || (id !== folder && !/^(\/|[a-z]:)/i.test(folder))) throw Object.assign(new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`), { code: NO_PROJECT });
+  const id = await findProject(folder);
+  if (id === undefined) throw new Error(`${folder} is not a T3 project, so ~/.goblins-fallback.json cannot be applied. Write the project's ID as folder in ~/.goblins-ship.json`);
   return { drivers, lastResorts, keptOff: Object.keys(rules).filter((driver) => rules[driver].includes(id)).map(asProvider) };
 };
 /** Usage left per account, read once by the skill's own fallback.py. An account it cannot read is unknown. */
@@ -428,13 +436,14 @@ const deliver = async (note: Note, before: string, text: string) => {
   const { pendingRequestCount, providerInstanceId } = await readThread(manager);
   if (pendingRequestCount > 0) return "held";
   const { folder } = (await readJson(".goblins-ship.json")).projects[note.project];
-  const rules = await readKeptOff(folder).catch((error) => {
-    if (note.run === NOT_STARTED && error.code === NO_PROJECT) return undefined;
-    throw error;
-  });
-  if (rules && rules.keptOff.length > 0 && ["", ...rules.keptOff].includes(findProvider(rules.drivers, providerInstanceId))) return "kept off";
-  // Without the project nobody knows which providers it is kept off, so nothing about the request goes out.
-  const said = rules ? text : `A run did not start: the entry \`${note.project}\` in ~/.goblins-ship.json has a folder that is no T3 project.`;
+  let said = text;
+  if (note.run === NOT_STARTED && (await findProject(folder)) === undefined) {
+    // Nobody knows then which providers the project is kept off, so nothing about the request goes out.
+    said = `A run did not start: the entry \`${note.project}\` in ~/.goblins-ship.json has a folder that is no T3 project.`;
+  } else {
+    const { drivers, keptOff } = await readKeptOff(folder);
+    if (keptOff.length > 0 && ["", ...keptOff].includes(findProvider(drivers, providerInstanceId))) return "kept off";
+  }
   return (await t3("thread", "send", manager, `${before}[${SHIP} run ${note.run}, project ${note.project}]\n${said}`)).delivery === "answered" ? "answered" : "sent";
 };
 
@@ -484,7 +493,14 @@ const writeRecord = async (note: Note) => {
     if (error.code === "ENOENT") return "";
     throw error;
   });
-  if (before.includes(JSON.stringify(note.run))) return;
+  const isOwn = (line: string) => {
+    try {
+      return JSON.parse(line).run === note.run;
+    } catch {
+      return false;
+    }
+  };
+  if (before.split("\n").some(isOwn)) return;
   const { size = "", builder = "", reviews = [], rounds = 0 } = readSaved(steps) ?? {};
   const change = steps.find(({ name }: { name: string }) => name === "pull-request")?.result?.value ?? "";
   const minutes = Math.round((Date.parse(shown.endedAt) - Date.parse(shown.startedAt)) / 60_000);
@@ -563,11 +579,13 @@ const tell: ReturnType<typeof workflow> = workflow(
     }
     if (note.question.startsWith("@pool:")) yield* sleep("queue", "2 minutes");
     const isAsked = /^(choice$|yes-|ruling-)/.test(note.question);
-    const said = note.text.length <= MAX_TEXT ? note.text : `${note.text.slice(0, 14_000)}\n\n[Shortened here, because it was too long to send.]\n\n${note.text.slice(-6_000)}`;
+    // No command takes a null character.
+    const text = note.text.replaceAll("\0", "\\0");
+    const said = text.length <= MAX_TEXT ? text : `${text.slice(0, 10_000)}\n\n[Shortened here, because it was too long to send.]\n\n${text.slice(-5_000)}`;
     const how = `\n\nAnswer with: t3 workflow signal '{"choice":"<choice>","reason":"<why>"}' --run ${note.run} --wait ${note.question}`;
     let before = "";
     // A review takes hours, so the pull request may be merged or closed before its question goes out.
-    let isOver = note.pull !== undefined && ["MERGED", "CLOSED"].includes((yield* code("pull", () => readPull(note.pull!.url), ONCE)).value?.state);
+    let isOver = note.pull !== undefined && ["MERGED", "CLOSED"].includes((yield* code("pull", async () => JSON.parse(await gh("pr", "view", note.pull!.url, "--json", "state")).state)).value);
     for (let turn = 1; !isOver; turn++) {
       if (turn > 500) return yield* stop(`The manager could not be reached for over two weeks. ${note.text}`);
       const sent = yield* code(`send-${turn}`, () => deliver(note, before, `${said}${isAsked ? how : ""}`), ONCE);
@@ -781,8 +799,8 @@ workflow(
     };
 
     /** Checks the account a chat is on now and remembers it. The owner can keep the project off a provider while the run works or waits, or move the chat. */
-    const recheck = function* (chat: Chat, name: string) {
-      const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread));
+    const recheck = function* (chat: Chat, name: string, retry?: object) {
+      const permission = yield* code(`${name}-account`, () => checkAccount(job.project, chat.account, chat.thread), retry);
       if (permission.outcome === "done" && permission.value.account.instanceId !== chat.account.instanceId) {
         chat.account = permission.value.account;
         chat.tried.push(chat.account.instanceId);
@@ -807,7 +825,12 @@ workflow(
           brief: returns === undefined ? words : `${openRule(run.id)}${words}`,
         });
         if (reply.thread?.threadId) chat.thread = reply.thread;
-        if (reply.outcome === "done" || !OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
+        if (reply.outcome === "done") {
+          // T3 tries a turn that broke off again, and then on the account a person moved the chat to.
+          yield* recheck(chat, `${now}-done`, ONCE);
+          return reply;
+        }
+        if (!OUT_OF_USAGE.test(reply.reason) || UNPAID.test(reply.reason)) return reply;
         words = `The account ran out of usage and work can go on now. Continue where you left off and do nothing twice. If the task is already finished, only return its result.\n\nThe task, for reference:\n${brief}`;
         let stuck = "";
         if (job.urgent && chat.thread !== undefined) {
@@ -962,7 +985,6 @@ workflow(
         const { account, worked } = role === "screen reviewer" ? checkers.get("reviewer")! : builder;
         return yield* open(step, account, branch, { own: worked.own.slice(-1), other: worked.other });
       }
-      yield* recheck(builder, "built");
       const now: Settings = yield* must("reviewer", () => readAccounts(job.project, true, builds));
       const checks = [now.drivers[now.reviewer.instanceId]];
       builder.worked = stayApart(builds, checks);
@@ -1003,10 +1025,9 @@ workflow(
         const reviewer = checkers.get("reviewer");
         if (reviewer?.isLow && isRisky) {
           reviewer.isLow = false;
-          // On an account the project may not use it stays as it is, and the message to it then stops the run.
-          const isAllowed = (yield* recheck(reviewer, `effort-${turn}`)).outcome === "done";
-          const { thread, account } = reviewer;
-          if (isAllowed) yield* code(`effort-${turn}`, () => configure(thread!.threadId, account));
+          let raised = yield* recheck(reviewer, `effort-${turn}`);
+          if (raised.outcome === "done") raised = yield* code(`effort-${turn}`, () => configure(reviewer.thread!.threadId, reviewer.account));
+          if (raised.outcome === "failed") return yield* stopUnreviewed("reviewer", `could not work: ${raised.reason}`);
         }
         if (reviewed !== commit) {
           for (const one of points.filter(({ state }) => state === "accepted")) Object.assign(one, { state: "open", isEarlier: true });
@@ -1064,9 +1085,10 @@ workflow(
           : disputed.every(isProven) || unclear !== "" ? "Builder and reviewer disagree" : "The reviewer has a point without a failing case";
         doubts = doubts.filter((said) => !disputed.map(describe).includes(said));
         yield* save(question);
-        // Without a new commit every word of the last fix counts, also one with a number nobody gave.
+        // Without a new commit every word of the last fix counts too, also one with a number nobody gave.
+        const lastWords = isUnchanged ? rejected.map(({ number: rejectedNumber, reason }) => `${rejectedNumber}: ${reason}`) : [];
         const sides: [string, string[]][] = [
-          ["The builder says:", isUnchanged ? rejected.map(({ number: rejectedNumber, reason }) => `${rejectedNumber}: ${reason}`) : describeRejected(disputed)],
+          ["The builder says:", [...new Set([...describeRejected(disputed), ...lastWords])]],
           ["The reviewer says:", disputed.flatMap(({ answer }) => answer || [])],
           ["The steps were tried again:", disputed.flatMap(({ proof }) => proof ?? [])],
         ];
