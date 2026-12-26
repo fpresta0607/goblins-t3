@@ -117,11 +117,10 @@ TOOL_CACHES = {
     ".ruff_cache": {
         r"\.gitignore": rb"(?:# Automatically created by ruff\.\n)?\*\n?",
         r"CACHEDIR\.TAG": rb"Signature: 8a477f597d28d172789f06886806bc55\n?",
-        # Binary data that starts with the project's folder, or with its length before it.
-        r"\d+(?:\.\d+){2}/\d{15,20}": rb"(?s:(?:..\0{6}|\xfb..|.)?"
-        rb"(?:/|[A-Za-z]:[\\/]|\\\\)[^\0].*\0.*)",
     },
 }
+# Ruff's own data, one binary file per folder. The number stands for the folder and its settings.
+RUFF_DATA = re.compile(r"(?:.+/)?\.ruff_cache/\d+(?:\.\d+){2}/\d{15,20}")
 # Ignored files that may hold a secret even inside rebuildable output.
 SECRET_SUFFIXES = {".jks", ".kdbx", ".key", ".keystore", ".p12", ".p8", ".pem", ".pfx"}
 SECRET_NAMES = {".netrc", ".npmrc", ".pgpass"}
@@ -1168,8 +1167,31 @@ def _is_secret_name(name):
     )
 
 
+def _is_ruff_data(content, root):
+    """Whether Ruff wrote this about a folder in root. It also writes how long that path is."""
+    if int.from_bytes(content[-16:-12], "little", signed=True) == 20 - len(content):
+        # Since 0.16 the path comes first. Its length is near the end, around two other bits.
+        length = int.from_bytes(content[-20:-16], "little")
+        start, length = 0, length & 63 | length >> 8 << 6
+    elif content[2:8] == bytes(6):
+        start, length = 8, int.from_bytes(content[:2], "little")
+    elif content[:1] == b"\xfb":
+        start, length = 3, int.from_bytes(content[1:3], "little")
+    else:
+        start, length = 1, int.from_bytes(content[:1], "little")
+    folder = content[start : start + length].decode("utf-8", "replace")
+    return (
+        b"\0" in content
+        and "\0" not in folder
+        and os.path.isabs(folder)
+        and _is_inside(_key(folder), root)
+    )
+
+
 def _is_tool_output(copy, name):
-    """Whether pytest or Ruff wrote this file in its cache, judged by the whole content."""
+    """Whether pytest or Ruff wrote this file in its cache, judged by its content."""
+    if RUFF_DATA.fullmatch(name):
+        return _is_ruff_data((copy / name).read_bytes(), _key(copy))
     return any(
         re.fullmatch(rf"(?:.+/)?{re.escape(cache)}/{place}", name)
         and re.fullmatch(text, (copy / name).read_bytes().replace(b"\r\n", b"\n"))

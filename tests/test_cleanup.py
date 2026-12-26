@@ -2,12 +2,14 @@
 
 import json
 import os
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +22,7 @@ HELPER = ROOT / "goblins/fallback.py"
 REMOTE_ADDRESS = fallback._remote_address
 COPIES = ("finished", "unsaved", "local", "program", "chat", "secret", "linked")
 CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55"
+RUFF_NUMBER = "10644010851893067547"
 # What the tools really write into their caches.
 WRITTEN_BY_TOOLS = {
     ".pytest_cache": {
@@ -40,9 +43,17 @@ WRITTEN_BY_TOOLS = {
     ".ruff_cache": {
         ".gitignore": "# Automatically created by ruff.\n*\n",
         "CACHEDIR.TAG": CACHE_TAG,
-        "0.16.0/10644010851893067547": "/work/shop\0\1",
     },
 }
+
+
+def ruff_data(folder):
+    """What Ruff writes about a folder: its path, and near the end the path's length and the way back."""
+    path = str(folder).encode()
+    data = path + b"cart.py" + bytes(5)
+    # Two bits between the parts of the length say that the path lies elsewhere.
+    length = len(path) >> 6 << 8 | 0b10 << 6 | len(path) & 63
+    return data + struct.pack("<Ii", length, -len(data)) + bytes(12)
 
 
 def git(folder, *arguments):
@@ -440,11 +451,17 @@ class LeftoverTests(unittest.TestCase):
         """A cache as its tool writes it, or any other folder."""
         other = {".gitignore": "*\n", "v/result": "x\n"}
         self.write_files(copy / name, WRITTEN_BY_TOOLS.get(Path(name).name, other))
+        if name == ".ruff_cache":
+            data = {f"0.16.0/{RUFF_NUMBER}": ruff_data(copy / "api")}
+            self.write_files(copy / name, data)
 
     def write_files(self, folder, contents):
         for name, content in contents.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text(content, encoding="utf-8")
+            if isinstance(content, bytes):
+                (folder / name).write_bytes(content)
+            else:
+                (folder / name).write_text(content, encoding="utf-8")
 
     def test_tool_caches_do_not_keep_a_copy_unless_they_hold_a_secret(self):
         # The repository ignores neither folder, so Git lists their content one by one.
@@ -479,7 +496,7 @@ class LeftoverTests(unittest.TestCase):
                 "v/cache/nodeids": notes,
             },
             ".ruff_cache": {
-                "0.16.0/10644010851893067547": notes,
+                f"0.16.0/{RUFF_NUMBER}": notes,
                 "2026.12.25/001": notes,
                 # Windows saves some text with a zero byte after every letter.
                 "2026.12.25/20261225174500123": "\0".join(notes),
@@ -500,8 +517,45 @@ class LeftoverTests(unittest.TestCase):
                     named = ", ".join(f"{name}/{file}" for file in own)
                     self.assertEqual(kept["reason"], f"unusual ignored files: {named}")
 
+    def test_an_archive_of_a_person_in_a_ruff_cache_keeps_the_copy(self):
+        for index, folder in enumerate(("2026.12.25", "0.16.0")):
+            for start in ("./", "in full: "):
+                with self.subTest(folder=folder, start=start):
+                    copy = self.add_copy(f"archive-{index}-{len(start)}")
+                    self.add_folder_that_ignores_itself(copy, ".ruff_cache")
+                    name = f".ruff_cache/{folder}/20261225174500123"
+                    draft = str(copy / "draft.txt") if start != "./" else "./draft.txt"
+                    entry = tarfile.TarInfo(draft)
+                    entry.size = 6
+                    (copy / name).parent.mkdir(exist_ok=True)
+                    with tarfile.open(copy / name, "w") as archive:
+                        archive.addfile(entry, BytesIO(b"draft\n"))
+
+                    kept = self.remove_one(copy)
+
+                    self.assertEqual(kept["state"], "kept")
+                    self.assertEqual(kept["reason"], f"unusual ignored files: {name}")
+
+    def test_ruff_data_counts_only_when_it_names_a_folder_of_the_copy(self):
+        path = str(self.main).encode()
+        name = f".ruff_cache/0.16.0/{RUFF_NUMBER}"
+        for label, content in (
+            ("a folder beside it", ruff_data(f"{self.main}-old")),
+            ("the folder above it", ruff_data(self.base)),
+            ("text after the data", ruff_data(self.main) + b"Call the bank.\n"),
+            ("a wrong length", bytes([len(path) - 1]) + path + b"\0"),
+            ("text that names it", bytes([len(path)]) + path + b" is broken\n"),
+            ("a relative path", b"\x03api\0"),
+            ("nothing", b""),
+        ):
+            with self.subTest(label=label):
+                self.write_files(self.main, {name: content})
+                self.assertFalse(fallback._is_tool_output(self.main, name))
+
     def test_caches_of_other_tool_versions_are_recognized(self):
         pytest_files = WRITTEN_BY_TOOLS[".pytest_cache"]
+        path = str(self.main).encode()
+        deep = str(self.main / "a" / ("b" * 250)).encode()
         for name, content in (
             (".pytest_cache/.gitignore", "# Created by pytest automatically.\n*"),
             (
@@ -518,8 +572,12 @@ class LeftoverTests(unittest.TestCase):
                 '  "last_cache_date_str": "2026-12-25T17:45:00.123456"\n}',
             ),
             (".ruff_cache/.gitignore", "*"),
-            (".ruff_cache/0.9.0/10644010851893067547", "\x0f" + "\0" * 7 + "/work/cart-shop\0"),
-            (".ruff_cache/0.14.0/10644010851893067547", "\x0fC:\\work\\cart-app\0"),
+            (f".ruff_cache/0.9.0/{RUFF_NUMBER}", struct.pack("<Q", len(path)) + path + b"\0"),
+            (f".ruff_cache/0.14.0/{RUFF_NUMBER}", bytes([len(path)]) + path + b"\0"),
+            (f".ruff_cache/0.15.0/{RUFF_NUMBER}", struct.pack("<BH", 251, len(deep)) + deep + b"\0"),
+            (f".ruff_cache/0.16.0/{RUFF_NUMBER}", ruff_data(self.main)),
+            (f"api/.ruff_cache/0.16.0/{RUFF_NUMBER}", ruff_data((self.main / "api").as_posix())),
+            (f".ruff_cache/0.17.7/{RUFF_NUMBER}", ruff_data(deep.decode())),
         ):
             with self.subTest(name=name):
                 self.write_files(self.main, {name: content})
