@@ -95,7 +95,8 @@ REBUILDABLE = {
 }
 # What pytest and Ruff write into their caches, as a path there and its whole content.
 # Git lists these files one by one, because the caches ignore themselves. Any other file
-# or content is someone's own and keeps the work copy.
+# or content is someone's own and keeps the work copy. Only text typed into one of the
+# tools' data files, still in its format, cannot be told apart and goes with the copy.
 TOOL_CACHES = {
     ".pytest_cache": {
         r"\.gitignore": rb"# Created by pytest automatically\.\n\*\n?",

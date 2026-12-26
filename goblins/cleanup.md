@@ -4,6 +4,7 @@ Once the result is delivered and its pull request merged or rejected, the manage
 Take the path of its own threads and workers, and of every running or waiting thread, from `worktreePath` in `t3_thread_read`, because `t3_thread_list` does not return it.
 Run `python -B "<installed skill>/fallback.py" leftovers ~/.goblins-inbox.json <project folder> --copy <own copy> --busy <path in use>`, repeating `--copy` and `--busy` as needed.
 It removes a copy only when `cleanup` is true in that record and the copy is clean with no hidden changes or submodules, every commit at its head, in its history and in its own refs is on a live GitHub ref, no chat or program works in it or holds a file open there, and its ignored files are only rebuildable output such as `node_modules` or `.next` with no secrets inside.
+A person's own file in a cache of pytest or Ruff keeps the copy too, but text typed into a data file that one of them wrote does not.
 Such a copy goes even when its work is not live or unclear, because its branch on GitHub holds the work and `unshipped` keeps listing it, while anything not on GitHub keeps the copy.
 `unshipped` lists only local branches, so a copy no local branch points at goes only when its work is live.
 It looks again just before removing and reads GitHub's refs again just before each removal, so a copy that changed or whose branch left GitHub since the plan stays.
