@@ -493,7 +493,8 @@ const deliver = async (note: Note, before: string, text: string) => {
   if (chat.pendingRequestCount > 0) return "The manager's chat has an open question. Answer it there.";
   const provider = findProvider(drivers, chat.providerInstanceId);
   if (keptOff.length > 0 && provider === "") return "Nothing says which provider the manager's chat is on. Move it to an account named in ~/.goblins-fallback.json.";
-  if (keptOff.includes(provider)) return `The manager's chat is on ${provider}, which the project is kept off. Move it to another provider.`;
+  // The reason stands in a title of 200 characters, so a very long name must not push it out.
+  if (keptOff.includes(provider)) return `The manager's chat is on ${provider.slice(0, 40)}, which the project is kept off. Move it to another provider.`;
   return (await t3("thread", "send", manager, `${before}[${SHIP} run ${note.run}, project ${note.project}]\n${said}`)).delivery === "answered" ? "answered" : "sent";
 };
 

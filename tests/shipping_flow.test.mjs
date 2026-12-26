@@ -3609,9 +3609,11 @@ for (const [until, shown] of [[19, 0], [20, 1]]) {
   });
 }
 
+const LONG_NAME = "p".repeat(95);
 const HELD = [
   ["the manager's chat has an open question", { chats: manager({ pendingRequestCount: 1 }) }, /The manager's chat has an open question\. Answer it there\.$/],
   ["the manager's chat is on a kept-off provider", keptOff({ chats: manager({ providerInstanceId: "work" }) }), /The manager's chat is on codex, which the project is kept off\. Move it to another provider\.$/],
+  ["the manager's chat is on a kept-off provider with a very long name", { ...keptOff({ chats: manager({ providerInstanceId: "work" }) }), files: approve({ [LONG_NAME]: ["project-shop"] }, APPROVED.map((one) => (one.instance === "work" ? { ...one, driver: LONG_NAME } : one))) }, /The manager's chat is on p{40}, which the project is kept off\. Move it to another provider\.$/],
   ["nobody knows the provider of the manager's chat", keptOff({ chats: manager({ providerInstanceId: "home" }) }), /Nothing says which provider the manager's chat is on\. Move it to an account named in ~\/\.goblins-fallback\.json\.$/],
   ["the manager's chat is gone", { chats: {}, missing: "Thread manager-chat is no longer available." }, /The manager's chat is gone\. Name another one as manager in ~\/\.goblins-ship\.json\.$/],
   ["the settings are broken", { files: { "/home/.goblins-ship.json": "{" }, chats: manager() }, /The last try failed\. `t3 workflow show run1` says why\.$/],
