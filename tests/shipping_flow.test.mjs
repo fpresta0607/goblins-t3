@@ -408,7 +408,10 @@ async function play(state, { workflow: name = "goblins-ship", payload = JOB, age
         if (reply === undefined && isNew) reply = "ready";
         if (reply === undefined && kind === "proof") reply = { commit: "", results: [] };
         if (reply === undefined) throw new Error(`no script for the agent step ${step}`);
-        if (reply.failed) return { outcome: "failed", reason: reply.failed, thread };
+        if (reply.failed) {
+          reply.saves?.(options.brief);
+          return { outcome: "failed", reason: reply.failed, thread };
+        }
         if (/^(build|fix)/.test(kind) && !isNew && reply.pushes !== false && pushes.length) state.pull.headRefOid = pushes.shift();
         if (reply.saves) Object.assign(state.files, reply.saves(options.brief));
         const { pushes: _pushes, saves: _saves, ...value } = typeof reply === "string" ? { reply } : reply;
@@ -2839,6 +2842,84 @@ test("a live checker moved to a forbidden account ends the looks although it is 
   const run = await play(state, { agents: { build: built, review: passed, live: look((brief) => ({ ...saves(), ...bothPictures(brief) })) } });
   assert.match(run.result.line, /^Merged, not proven live: .*The live check could not work: the chat was moved to claudeAgent_two, which shop may not use/);
   assert.equal(run.said.filter(({ step }) => /^live-\d/.test(step)).length, 1);
+});
+
+/** Every kind of chat with one turn that `more` changes. After the merge the ending is a result, before it a stop. */
+const TURNS = {
+  build: (more) => [{}, { agents: { build: { ...built, ...more }, review: passed } }],
+  review: (more) => [{}, { agents: { build: built, review: { ...passed, ...more } } }],
+  proof: (more) => [{}, { agents: { ...dispute(), proof: { commit: "", results: [], ...more } }, answers: { ruling: [{ choice: "Accept" }] } }],
+  deploy: (more) => [{ shop: { deploy: "Run it." }, answers: ["1.4.0", "1.5.0"] }, { agents: { build: built, review: passed, deploy: { isDone: true, version: "1.5.0", problem: "", ...more } } }],
+  live: ({ saves, ...more }) => [{ shop: { live: { page } } }, { agents: { build: built, review: passed, live: { ...look((brief) => ({ ...saves(), ...bothPictures(brief) })), ...more } } }],
+};
+const playMoved = async (role, more, change = () => undefined) => {
+  let move;
+  const [script, options] = TURNS[role]({ ...more, saves: () => move.saves() });
+  const state = world({ ...script, shop: { ...forbidden, ...script.shop }, files: approve({ codex: ["project-other"] }) });
+  move = movedAndBack(state, `chat-${role}-chat`, "claudeAgent_two");
+  change(state);
+  return { state, run: await play(state, options) };
+};
+const checkMoved = (role, { state, run }) => {
+  assert.match(run.stopped ?? run.result.line, isMoved);
+  assert.deepEqual(Object.keys(run.asked), []);
+  assert.equal(merges(state).length, ["deploy", "live"].includes(role) ? 1 : 0);
+};
+
+for (const [role, what] of [...Object.keys(TURNS).map((role) => [role, "list"]), ["review", ".goblins-ship.json"], ["review", ".goblins-fallback.json"]]) {
+  test(`a ${role} chat that T3 named on a forbidden account ends the run also when ${what === "list" ? "T3" : what} fails right after it`, async () => {
+    checkMoved(role, await playMoved(role, {}, (state) => {
+      const [child, disk] = ["node:child_process", "node:fs/promises"].map((name) => state.modules[name]);
+      const [execFile, readFile] = [child.execFile, disk.readFile];
+      let isDown = false;
+      const fail = () => {
+        isDown = false;
+        return new Error("no answer");
+      };
+      child.execFile = (program, args, options, done) => {
+        if (isDown && args[2] === what) return done(fail(), "", "no answer");
+        const isAway = args[2] === "show" && args[3] === `chat-${role}-chat` && state.chats[args[3]].providerInstanceId === "claudeAgent_two";
+        execFile(program, args, options, done);
+        isDown ||= isAway;
+      };
+      disk.readFile = async (path) => {
+        if (isDown && path.endsWith(what)) throw fail();
+        return readFile(path);
+      };
+    }));
+  });
+}
+
+for (const role of Object.keys(TURNS)) {
+  test(`a ${role} turn that broke off on a forbidden account ends the run and says both`, async () => {
+    const played = await playMoved(role, { failed: "the turn was cut short" });
+    checkMoved(role, played);
+    assert.match(played.run.stopped ?? played.run.result.line, /the turn was cut short\. Also, the chat was moved to claudeAgent_two/);
+    assert.match(played.run.said.at(-1).step, new RegExp(`^${role}(-\\d)?$`));
+  });
+}
+
+for (const role of ["build", "review"]) {
+  test(`a ${role} chat that ran out of usage on a forbidden account ends the run before it waits`, async () => {
+    const played = await playMoved(role, { failed: LIMIT });
+    checkMoved(role, played);
+    assert.deepEqual(played.run.slept, []);
+  });
+}
+
+test("a move that T3 named once is not lost when the server stops at any step after it", async () => {
+  let move;
+  const [, options] = TURNS.review({ saves: () => move.saves() });
+  let count = 0;
+  for (let stopAfter = 1; ; stopAfter++) {
+    const state = world({ shop: forbidden });
+    move = movedAndBack(state, "chat-review-chat", "claudeAgent_two");
+    const journal = new Map();
+    if (!(await play(state, { ...options, journal, stopAfter })).isInterrupted) break;
+    checkMoved("review", { state, run: await play(state, { ...options, journal }) });
+    count++;
+  }
+  assert.ok(count > 10);
 });
 
 for (const [name, agents, says] of [

@@ -63,7 +63,8 @@ Usage is read once for each choice, by `fallback.py` in `~/.agents/skills/goblin
 A last resort it cannot read is chosen only if the project has no regular account it may use.
 An account `~/.goblins-fallback.json` does not name with its `driver` is chosen only if it names none of them, and without that file the first one does both.
 Before each message to one of its chats, the run reads the rules and the chat's account again and stops if the project may not use that account or they cannot be read.
-It reads the chat's account once more after a finished turn, and stops there too if the chat was moved to an account the project may not use or if that cannot be read.
+It reads the chat's account once more after each turn, also one that broke off, and stops there too if the chat was moved to an account the project may not use or if that cannot be read.
+The command it uses shows where a chat is now, not on which account a turn ran, so nobody notices a chat that was moved and moved back between two looks.
 A deploy that was done by then is named as done.
 So a chat moved by hand goes on where it is allowed, and the question for the merge says when builder and reviewer worked on one provider.
 A message to you waits instead while `never_move_to` keeps the project off your own chat's provider, or while the run cannot tell, so have the owner move your chat or repair the list.
@@ -149,6 +150,7 @@ Outside autopilot, decide a disagreement between them yourself with **Fix**, **A
 Never accept a point about removing something the owner chose on your own: ask the owner first.
 What you accept holds for that commit only, so after a new commit a point that still applies comes to you again.
 A question about open points or the merge is sent only once GitHub says that its pull request is open, and closes by itself when that is merged or closed elsewhere.
+It waits for that without a limit, also when your chat is gone, so look at a run that stays silent.
 The owner's question names each point you accepted, and a conflict or a failed check must clear whatever you answer.
 A blocking point without a failing case, such as a security worry, comes to you as its own question, and nothing merges until you answer each one.
 The reviewer's other notes come to you too and stop nothing.
