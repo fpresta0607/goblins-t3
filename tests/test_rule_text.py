@@ -248,6 +248,30 @@ class RuleTextTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(roles, rule)
 
+    def test_a_size_is_never_given_to_an_older_flow_that_ignores_it(self):
+        flow = (RULES / "workflows/goblins-ship.ts").read_text(encoding="utf-8")
+        self.assertIn('"risky"', flow)
+        self.assertRegex(
+            part("shipping.md", "## Run it"),
+            r"copy of the flow that does not contain the word `risky` is older, ignores"
+            r" the size without a word and has only one reviewer\.\nThen update it first,"
+            r" or bring in the missing roles by hand\.",
+        )
+
+    def test_the_guide_tells_the_owner_who_checks_a_change(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        checks = guide.split("### Who checks a change\n")[1].split("\n### ")[0]
+        for rule in (
+            r"\| Risky,.*more than 1,000 changed lines \|.*two agents.*reviewer.*breaker",
+            r"another provider if one has room, otherwise from the same one",
+            r"only with a test or exact steps",
+            r"After three rounds",
+            r"`~/\.goblins-reviews\.jsonl`",
+            r"\(goblins/review\.md\)",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(checks, rule)
+
     def test_every_other_rule_leads_to_the_review_file(self):
         for name in ("SKILL.md", "fallback.md", "placement.md", "setup.md", "shipping.md"):
             with self.subTest(name=name):

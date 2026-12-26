@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.7.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.8.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 To look first, end the command with `| bash -s -- preview`, which asks nothing and also runs without a terminal.
@@ -21,7 +21,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.7.0** release folder and Python 3.10 or newer.
+Use the verified **0.8.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
@@ -73,6 +73,25 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.8.0** · Every change is checked as hard as its risk needs
+
+- [One page](goblins/review.md) says [who checks what](#who-checks-a-change).
+  A small or normal change gets a reviewer, a risky one also two plan checkers and a breaker who tries to make it fail, and a changed screen gets a screen reviewer.
+  Each of them is a fresh agent that built nothing of the change.
+- The shipping flow brings these agents in by itself.
+  Give a run a [`size`](goblins/shipping.md#run-it), or leave it out for a normal one, and more than 1,000 changed lines make any run risky.
+- What only you can decide about a risky change is asked before anybody builds it.
+- The reviewing account is chosen when the review opens, so a long build no longer decides it, and a run no longer waits for another provider while the same one has room.
+- Every point a checker finds has a number and stays open until it is solved or the manager decides.
+  If builder and reviewer disagree, a fresh agent first repeats the steps.
+- Each change leaves one line in `~/.goblins-reviews.jsonl`, only on your machine: who checked, what they found and how much of it was right.
+- Before each message the flow looks at the account a chat is really on, also after somebody moved it by hand.
+- A question of a run closes by itself when its pull request was merged or closed on GitHub.
+- A start refused because of a wrong project folder now reaches the manager.
+- Helpers delete the caches their own test tools made, so finished work copies stay less often.
+- A flow you already installed keeps its old copy and ignores `size` until you approve its update.
+- Not tested yet: a real run with the new roles.
 
 **0.7.0** · The account with the most room works, and another provider checks
 
@@ -596,8 +615,8 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.7.0/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.7.0/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
@@ -721,7 +740,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.7.0.zip` and `goblins-0.7.0.zip.sha256` from the [0.7.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0).
+To inspect the release before running anything, download `goblins-0.8.0.zip` and `goblins-0.8.0.zip.sha256` from the [0.8.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -811,7 +830,7 @@ These requests do not create a schedule or change routing.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.7.0 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.8.0 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -824,15 +843,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.7.0 is already up to date.`
+A clean repeat prints only `Goblins 0.8.0 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.7.0 folder.
+For rollback to [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.8.0 folder.
 Match the original provider and bundle selection, then append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
@@ -844,6 +863,7 @@ Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which tho
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases know only IDs there and tell capitals apart.
+If you updated the shipping flow and go back to 0.7.0 or older, also put back that release's copy once all its runs have finished, because older rules know neither the size of a run nor its new roles and question.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
@@ -1223,6 +1243,24 @@ On recovery, the manager checks whether the watch is active and reports any gap 
 For a pull request, the manager brings you the PR link, migration impact, rollback plan, outstanding checks and approvals, and a recommendation.
 All native gates still apply, and permission to merge grants none to run migrations or release.
 
+### Who checks a change
+
+Every change is checked by fresh agents that built nothing of it, as many as its risk needs.
+
+| Change | Checked by |
+| --- | --- |
+| Small, such as a wording | One reviewer with less effort |
+| Normal | One reviewer |
+| Risky, such as sign-in, money, personal data, deleting, installers or more than 1,000 changed lines | Before any code two agents who look for what the request misses, then a reviewer, then a breaker who tries to make it fail |
+| With a changed screen | Also one who walks through the rendered page |
+
+The reviewer comes from another provider if one has room, otherwise from the same one.
+A point stops the change only with a test or exact steps that show the fault, and a doubt about security goes to the manager.
+After three rounds of fixes the work stops and the manager hears why.
+Each change leaves one line in `~/.goblins-reviews.jsonl` on your machine: who checked, what they found and how much of it was right.
+That line holds no code and no request, and Goblins sends it nowhere.
+The agents read the [full rules](goblins/review.md), and the [shipping flow](goblins/shipping.md#who-checks-a-run) follows them by itself.
+
 ### Who may merge
 
 You answer once per project, saved as `merge` in the [shipping settings](goblins/shipping.md#settings).
@@ -1269,7 +1307,7 @@ Before every release, every branch that is not merged, also one pushed from anot
 
 Goblins makes fewer work copies to begin with.
 A reviewer who only reads gets no install or copy of its own, and a further round of the same work reuses its copy at the same commit.
-Before its final report, each worker stops the servers it started and removes its own build output, test browsers and scratch.
+Before its final report, each worker stops the servers it started and removes its own build output, test browsers and scratch, and the caches its own Pytest, Ruff and mypy runs left in its work copy.
 That covers every machine it ran on and the temp folders it made, also outside its work copy.
 Anything it locked on purpose, such as read-only files or denied ACLs, gets its access back in a `finally` or teardown before deleting it, also when the test fails.
 On a linked machine it puts large files in a work folder on disk, never `/tmp` or `/dev/shm`, which can be memory there.
@@ -1371,8 +1409,7 @@ Without one, a stopped thread stays on hold and you get one notice with the rese
   Nothing is held, paused or moved because of a predicted run-out time.
   Below 5% left, by a real reading, no database change and no release starts, though a merge may.
   Running threads move when the account is empty, or only for urgent work if you choose that in setup.
-  New work starts on the account with the most room left, and its review on another provider if the project has one, waiting for the reset there if needed.
-  With only one provider, a fresh thread of the same one checks.
+  New work starts on the account with the most room left, and [a fresh agent checks it](#who-checks-a-change), from another provider if one has room, otherwise from the same one.
   In the shipping flow only runs started as urgent move, and others wait for the reset.
   A project you keep off a provider never starts or moves there, not even to deliver a stop, and Goblins tells you at once if a stop has to wait.
   With no usable account left, work waits and continues once a reading shows more than 10% left again.
