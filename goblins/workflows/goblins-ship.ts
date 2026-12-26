@@ -570,7 +570,9 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const saved = readSaved(steps);
   // A run that ended before its result line says nothing about the deploy. After a usage limit a later step holds the answer.
   const deployed = steps.filter(({ name }: { name: string }) => /^deploy(-again-\d+)?$/.test(name)).pop()?.result;
-  const warning = describeWarning(deployed?.problem);
+  // T3 cuts a very long answer into text, and the start of the problem is still in there.
+  const named = typeof deployed === "string" ? deployed.split('"problem":"').pop()!.slice(0, 1_000) : deployed?.problem;
+  const warning = describeWarning(named);
   const pull = url && (await readPull(url).catch(() => ({ state: "" })));
   const how = pull?.mergeCommit ? `Merged as ${short(pull.mergeCommit.oid)}, then ${note.outcome}` : `${note.outcome[0].toUpperCase()}${note.outcome.slice(1)}`;
   const lists: [string, string[]][] = [
@@ -584,7 +586,7 @@ const describeEnding = async (note: Note, ending: string, problem: string) => {
   const parts = lists.filter(([, items]) => items.length > 0).map(([heading, items]) => `${heading}\n${lines(items)}`);
   const team = saved === undefined ? "" : nameTeam(saved.builder, saved.reviews);
   if (team !== "") parts.unshift(team);
-  if (warning !== "" && !reason.includes(deployed.problem)) parts.unshift(warning);
+  if (warning !== "" && note.outcome !== "completed" && !reason.includes(named)) parts.unshift(warning);
   if (pull?.state === "") parts.unshift(`GitHub could not be asked whether ${url} is merged.`);
   if (open.length + unread.length > 0) parts.push(`Settling is tried again every hour, and the files of the run stay reserved until then. To free them now: t3 workflow cancel ${ending}`);
   return [note.outcome === "completed" ? reason : `${how}: ${note.title}. ${reason}`, ...parts].join("\n\n");

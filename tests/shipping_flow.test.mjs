@@ -3556,6 +3556,7 @@ test("a deploy that did not finish names its problem once", async () => {
 
 /** As T3 records a turn: its answer itself, and nothing for one that failed. */
 const deploying = (name, answer = null) => ({ name, kind: "agent", status: answer ? "completed" : "failed", attempts: 1, threadId: null, result: answer });
+const wordy = { ...warned, problem: `${warned.problem} ${"x".repeat(8_000)}` };
 const waitingForLive = { name: "live-wait-2", kind: "sleep", status: "cancelled", attempts: 1, threadId: null };
 for (const [name, outcome, text, deploys, line] of [
   ["a cancelled run", "cancelled", "", [deploying("deploy", warned)]],
@@ -3564,6 +3565,8 @@ for (const [name, outcome, text, deploys, line] of [
   ["a cancelled run whose deploy had to go on after a limit", "cancelled", "", [deploying("deploy"), deploying("deploy-again-2", warned)]],
   ["a cancelled run whose reason names it", "cancelled", `Stop: ${warned.problem}`, [deploying("deploy", warned)]],
   ["a completed run whose line names it", "completed", "", [deploying("deploy", warned)], `Merged and live: Fix the cart total. The deploy named a problem: ${warned.problem}`],
+  ["a cancelled run whose deploy said more than T3 gives back", "cancelled", "", [deploying("deploy", wordy)]],
+  ["a completed run whose deploy said more than T3 gives back", "completed", "", [deploying("deploy", wordy)], `Merged and live: Fix the cart total. The deploy named a problem: ${wordy.problem}`],
 ]) {
   test(`${name} tells the problem its deploy named, once`, async () => {
     const state = world({ chats: manager(), shown: ended(outcome, line ? { line } : null, [deploying("deploy-chat", "ready"), ...deploys, waitingForLive]) });
