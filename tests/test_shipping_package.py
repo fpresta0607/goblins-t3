@@ -153,17 +153,21 @@ class ShippingPackageTests(unittest.TestCase):
         else:
             alias.symlink_to(target, target_is_directory=True)
 
-    def read_way_back(self, result, older="0.7.0"):
-        """Check that both versions are named, and return the options to copy."""
+    def read_ways_back(self, result, older="0.7.0"):
+        """Check that both versions are named, and return the options of each command."""
         self.assertIn(
             f"Goblins {VERSION} is installed, newer than the {older} of this installer.",
             result.stderr,
         )
-        command = re.search(
-            rf"in the folder of Goblins {VERSION}: python -B install\.py (.+)\n",
-            result.stderr,
-        )
-        return shlex.split(command[1].replace("\\", "/"))
+        self.assertIn(f"in the folder of Goblins {VERSION}: python", result.stderr)
+        return [
+            shlex.split(options.replace("\\", "/"))
+            for options in re.findall(r": python -B install\.py (.+)\n", result.stderr)
+        ]
+
+    def read_way_back(self, result):
+        [options] = self.read_ways_back(result)
+        return options
 
     def test_an_older_installer_names_both_versions_for_every_action(self):
         older = self.make_older()
@@ -266,6 +270,46 @@ class ShippingPackageTests(unittest.TestCase):
             self.assertEqual(options[:4], ["--agent", "claude-code", "--bundle", "core"])
         self.run_install(*options)
         self.assertEqual(self.snapshot(), old)
+
+    def test_the_way_back_names_the_bundle_of_the_newer_agent_only(self):
+        older = self.make_older()
+        for agent, bundle in (("codex", "essentials"), ("claude-code", "core")):
+            self.run_install(
+                "--agent", agent, "--bundle", bundle, "--apply", source=older
+            )
+        # With the bundle of the other agent the way back would stop here.
+        (self.home / ".claude/skills/pr/SKILL.md").mkdir(parents=True)
+        old = self.snapshot()
+        self.run_install("update", "--agent", "claude-code")
+        options = self.read_way_back(
+            self.run_install("update", source=older, success=False)
+        )
+        self.assertEqual(options[:4], ["--agent", "claude-code", "--bundle", "core"])
+        self.run_install(*options)
+        self.assertEqual(self.snapshot(), old)
+
+    def test_two_newer_agents_with_different_bundles_get_a_command_each(self):
+        older = self.make_older()
+        for bundles in (("all", "core"), ("core", "essentials")):
+            with self.subTest(bundles=bundles):
+                ways = [
+                    ["--agent", agent, "--bundle", bundle]
+                    for agent, bundle in zip(
+                        ("codex", "claude-code"), bundles, strict=True
+                    )
+                ]
+                for way in ways:
+                    self.run_install(*way, "--apply", source=older)
+                old = self.snapshot()
+                self.run_install("update")
+                commands = self.read_ways_back(
+                    self.run_install("update", source=older, success=False)
+                )
+                self.assertEqual([options[:4] for options in commands], ways)
+                for options in commands:
+                    self.run_install(*options)
+                self.assertEqual(self.snapshot(), old)
+                self.run_install("--uninstall", "--apply")
 
     def test_a_shared_installation_names_both_agents_and_its_way_back_works(self):
         older = self.make_older()

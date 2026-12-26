@@ -1303,19 +1303,27 @@ def check_newer_release(home, saved, custom_claude):
     newer = [agent for agent in recorded or installed if installed[agent] > own]
     if not own or not newer:
         return
-    bundle = "core"
-    for group, name in ((ESSENTIALS, "essentials"), (EXTRAS, "all")):
-        if any(
-            f"/skills/{skill}/SKILL.md" in text
-            for skills in group.values()
-            for skill in skills
-        ):
-            bundle = name
+    scopes = {}
+    for agent in newer:
+        folders = [PROVIDERS[each][0] for each in (newer if core else (agent,))]
+        bundle = "core"
+        for group, name in ((ESSENTIALS, "essentials"), (EXTRAS, "all")):
+            if any(
+                f'"{folder}/{skill}/SKILL.md"' in text
+                for folder in folders
+                for skills in group.values()
+                for skill in skills
+            ):
+                bundle = name
+        scopes.setdefault(bundle, []).append(agent)
     version = max(installed[agent] for agent in newer)
+    commands = "\nThen run this there: ".join(
+        f'python -B install.py --agent {" ".join(agents)} --bundle {bundle} --rollback "{ROOT}" --apply'
+        for bundle, agents in scopes.items()
+    )
     raise ValueError(
         f"{describe_newer(version, own)}\n"
-        f"To go back to {dotted(own)}, run this in the folder of Goblins {dotted(version)}: "
-        f'python -B install.py --agent {" ".join(newer)} --bundle {bundle} --rollback "{ROOT}" --apply\n'
+        f"To go back to {dotted(own)}, run this in the folder of Goblins {dotted(version)}: {commands}\n"
         f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
     )
 
