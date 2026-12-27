@@ -1507,9 +1507,13 @@ def sync_drive(file):
     if sys.platform == "darwin":
         import fcntl
 
-        with suppress(OSError):
+        try:
             fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
             return
+        except OSError as error:
+            # Only a drive that does not know this gets the usual question. It would hide a real error.
+            if error.errno == errno.EIO:
+                raise
     os.fsync(file.fileno())
 
 
@@ -2181,6 +2185,15 @@ def main():
     except KeyboardInterrupt:
         sys.exit("Setup stopped: Interrupted. Check files and receipt before retrying.")
     except (ValueError, OSError, KeyError, TypeError) as error:
+        if getattr(error, "errno", None) == errno.EIO:
+            state, way = "Nothing is left half done.", ""
+            if os.path.lexists(home / NOTE):
+                state = "The files may not be stored yet."
+                way = " It takes this setup back first and then goes on."
+            error = (
+                f"The drive reported an error ({error.strerror}). {state} "
+                f"Check the drive and run the command again.{way}"
+            )
         sys.exit(f"Setup stopped: {error}")
 
 

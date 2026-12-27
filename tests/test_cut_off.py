@@ -1,5 +1,6 @@
 """Cut a setup off at any step and bring it to an end, in invented homes."""
 
+import errno
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from contextlib import ExitStack, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from secrets import token_hex
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -574,6 +576,58 @@ class CutOffTests(unittest.TestCase):
                         _, stop = self.run_setup("update")
                         self.assertIn("Missing Goblins for codex.", stop)
                         self.assertEqual(read_home(self.home), moved)
+
+    def test_a_drive_that_reports_an_error_on_a_mac_ends_no_setup(self):
+        try:
+            import fcntl
+        except ImportError:
+            fcntl = SimpleNamespace()
+        arguments = (*CORE, "--apply")
+        write_home(self.home, self.untouched)
+        self.assertIsNone(self.run_setup(*arguments)[1])
+        installed = read_home(self.home)
+
+        def run_on_a_mac(number, *failing):
+            """The full question fails with this error each time, or only the named times."""
+            asked = []
+
+            def ask_drive(*_):
+                asked.append(number)
+                if not failing or len(asked) in failing:
+                    raise OSError(number, os.strerror(number))
+
+            write_home(self.home, self.untouched)
+            with (
+                patch.dict(sys.modules, {"fcntl": fcntl}),
+                patch.object(fcntl, "F_FULLFSYNC", 51, create=True),
+                patch.object(fcntl, "fcntl", ask_drive, create=True),
+                patch.object(sys, "platform", "darwin"),
+            ):
+                _, stop = self.run_setup(*arguments)
+            return stop, len(asked)
+
+        # A drive that does not know the question gets the usual one.
+        stop, last = run_on_a_mac(errno.EINVAL)
+        self.assertIsNone(stop)
+        self.assertEqual(read_home(self.home), installed)
+        words = f"Setup stopped: The drive reported an error ({os.strerror(errno.EIO)}). "
+        stop, _ = run_on_a_mac(errno.EIO, 1)
+        self.assertEqual(
+            stop,
+            words + "Nothing is left half done. Check the drive and run the command again.",
+        )
+        self.assertEqual(read_home(self.home), self.untouched)
+        stop, _ = run_on_a_mac(errno.EIO, last)
+        self.assertEqual(
+            stop,
+            words + "The files may not be stored yet. Check the drive and run the command again. "
+            "It takes this setup back first and then goes on.",
+        )
+        self.assertIn(install.NOTE, read_home(self.home))
+        output, stop = self.run_setup(*arguments)
+        self.assertIsNone(stop)
+        self.assertTrue(output.startswith(TOOK_BACK))
+        self.assertEqual(read_home(self.home), installed)
 
     def do_what_it_says(self, stop, number):
         """Follow the way out of a message, word for word."""
