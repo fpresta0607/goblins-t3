@@ -180,6 +180,8 @@ def take_out():
 
 def remove(home):
     """None when there was nothing, otherwise what is gone, or what stays and why."""
+    # From an `on` that ended while it wrote the file. The Mac never reads it, and the list of choices may be gone.
+    start_file().with_name(f"{start_file().name}.part").unlink(missing_ok=True)
     if not is_set_up(home):
         return None
     take_out()

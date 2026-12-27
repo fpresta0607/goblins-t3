@@ -351,6 +351,23 @@ class OffTest(MacCase):
         (self.world.root / "shared.pyz").unlink(missing_ok=True)
         return True
 
+    def test_a_start_file_that_was_never_finished_goes_too(self):
+        """The disk was full while it was written."""
+        folder = self.mac.start_file.parent
+        folder.mkdir(parents=True)
+        (folder / "another.plist").write_bytes(b"x")
+        chosen = self.world.root / "chosen.json"
+        for spoil in (lambda: None, lambda: chosen.unlink(missing_ok=True), lambda: chosen.write_bytes(b"{"),
+                      lambda: shutil.rmtree(self.world.root)):
+            self.world.step(*FIRST, "--claude", self.world.user)
+            with mock.patch.dict(os.environ, self.world.variables()), mock.patch.object(
+                    files, "wait_for_drive", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+                service.lay_file(Home())
+            self.assertEqual(2, len(list(folder.iterdir())))
+            spoil()
+            self.world.step("off")
+            self.assertEqual([folder / "another.plist"], list(folder.iterdir()))
+
     def test_a_start_file_that_somebody_has_changed_is_named_and_stays(self):
         self.switch_on()
         entry = {**plistlib.loads(self.mac.start_file.read_bytes()), "Nice": 5}
