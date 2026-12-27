@@ -335,9 +335,12 @@ class PageTest(unittest.TestCase):
                       [version["written_by"]["chat"] for version in history] == ["Ada", "Ada"])
 
     def gone(self):
+        jetty = self.last("Ada", "add-fact", "The jetty is closed")
         backup = self.world.backup()
         buoy = self.last("Ada", "add-fact", "The buoy is green")
-        self.last("Ben", "read", buoy["item"])
+        self.last("Ada", "change-fact", jetty["version"], "The jetty is open")
+        self.last("Ben", "read")
+        self.last("Ben", "read", buoy["item"], jetty["item"])
         self.world.kill()
         self.world.step("restore", backup)
         self.world.start()
@@ -348,6 +351,8 @@ class PageTest(unittest.TestCase):
                       "because your person went back to an older backup. Do not rely on them, and add again what you know still "
                       "holds.", read["gone_facts"] == [buoy["item"]] == missing, "open_tasks" in read,
                       again["state"] == "saved" and again["item"] != buoy["item"])
+        self.sentence("A fact that was changed after that backup comes back under `changed_facts` with its older text.",
+                      [fact["text"] for fact in read["changed_facts"]] == ["The jetty is closed"])
 
 
 if __name__ == "__main__":
