@@ -13,10 +13,12 @@ from json.decoder import JSONDecoder, scanstring
 from pathlib import Path
 
 import private
-from files import Refusal, command, replace_file, this_python, wait_for_drive, when_free
+from files import Refusal, command, store_names, this_python, wait_for_drive, when_free
 
 PART = ".goblins-new-"
 CHANGED = "somebody has changed what we had put there"
+# However somebody has written it. In JSON each \\ stands twice, and UTF-16 has a zero beside each of these letters.
+OUR_PROGRAM = re.compile(rb"\.goblins-shared[\\/]+shared\.pyz", re.IGNORECASE)
 
 
 def every(chosen, home):
@@ -95,12 +97,15 @@ class Agent:
         said = []
         for file in self.files():
             try:
-                self.has_taken_out |= self._change(file, self.without_ours, self.refuse_unsafe, True)
+                reason = "somebody has written it in another way than this step does"
+                try:
+                    self.has_taken_out |= self._change(file, self.without_ours, self.refuse_unsafe, True)
+                except Left as error:
+                    reason = error
+                if OUR_PROGRAM.search((content_of(file) or b"").replace(b"\0", b"")):
+                    said.append(f"Our entry stays in {file}: {reason}. Take out what names {self.program} there.")
             except OSError as error:
                 said.append(f"{file} could not be changed, so our entry may still stand there: {error}")
-            except Left as error:
-                if self.program.name.encode() in file.read_bytes():
-                    said.append(f"Our entry stays in {file}: {error}. Take out what names {self.program} there.")
         return "\n".join(said) or None
 
     def _change(self, file, make, refuse, is_writing):
@@ -151,24 +156,32 @@ def is_link(path):
 
 
 def put_in_place(file, part, old, new):
-    """In one step, with the rights that the file had. False when it is not the one any more that was read."""
-    try:
-        if new is not None:
-            with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as made:
-                made.write(new)
-                made.flush()
-                if old is not None:
-                    keep_rights(file, part)
-                wait_for_drive(made.fileno())
-            if part.read_bytes() != new:
-                raise OSError(f"{part} does not hold what was written")
+    """In one step, with the rights that the file had. False when it is not the one any more that was read. Windows waits
+    while another program reads the file, and somebody may save it meanwhile, so each try looks again."""
+    def put():
         if content_of(file) != old or is_link(file):
             return False
         if new is None:
-            when_free(file.unlink)
+            file.unlink()
         else:
-            replace_file(part, file)
+            os.replace(part, file)
         return True
+
+    try:
+        if new is not None:
+            with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as made:
+                # Before anything stands in it, because the folder may be open to more people than the file.
+                if old is not None:
+                    keep_rights(file, part)
+                made.write(new)
+                made.flush()
+                wait_for_drive(made.fileno())
+            if part.read_bytes() != new:
+                raise OSError(f"{part} does not hold what was written")
+        is_done = when_free(put)
+        if is_done and new is not None:
+            store_names(file.parent)
+        return is_done
     finally:
         part.unlink(missing_ok=True)
 

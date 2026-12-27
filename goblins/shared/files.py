@@ -101,11 +101,16 @@ def flush_drive(file):
 
 
 def replace_file(part, path):
-    """In one step, and it stays there after a power loss. Except on Windows the new name is something that the folder
-    has to store, and where a folder cannot be told to, nobody can do more."""
+    """In one step, and it stays there after a power loss."""
     when_free(lambda: os.replace(part, path))
+    store_names(path.parent)
+
+
+def store_names(path):
+    """Except on Windows a new name is something that the folder has to store, and where a folder cannot be told to,
+    nobody can do more."""
     if os.name != "nt":
-        folder = os.open(path.parent, os.O_RDONLY)
+        folder = os.open(path, os.O_RDONLY)
         try:
             with contextlib.suppress(OSError):
                 wait_for_drive(folder)

@@ -5,7 +5,9 @@ import os
 import stat
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -94,6 +96,55 @@ class Same:
         for said in (self.agent.put_in(), self.agent.trouble(), self.agent.take_out()):
             self.assertIn("is not there any more", said)
         self.assertFalse(self.folder.exists())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows holds a file back")
+    def test_what_somebody_saves_while_the_step_waits_for_a_reader_stays(self):
+        self.agent.put_in()
+        only_ours = self.file.read_bytes()
+        self.assertIsNone(self.agent.take_out())
+        for step, before in ((self.agent.put_in, self.some), (self.agent.take_out, only_ours)):
+            with self.subTest(step.__name__):
+                self.file.write_bytes(before)
+                saved = self.saved_meanwhile(before)
+                with ThreadPoolExecutor(1) as pool:
+                    with self.file.open("rb"):
+                        said = pool.submit(step)
+                        time.sleep(0.5)
+                        self.assertFalse(said.done())
+                        self.file.write_bytes(saved)
+                    self.assertIsNone(said.result(10))
+                self.assertIn(b"NEW", self.file.read_bytes())
+
+    def test_nothing_is_written_beside_a_file_before_the_rights_are_right(self):
+        self.file.write_bytes(self.some)
+        sizes, keep_rights = [], agents.keep_rights
+
+        def look(file, part):
+            sizes.append(part.stat().st_size)
+            keep_rights(file, part)
+
+        with mock.patch.object(agents, "keep_rights", look), mock.patch.object(agents, "wait_for_drive"):
+            self.assertIsNone(self.agent.put_in())
+        self.assertEqual([0], sizes)
+
+    def test_a_file_that_still_names_our_program_is_named_and_stays(self):
+        self.agent.put_in()
+        for text in (self.by_hand("python3 ~/.goblins-shared/shared.pyz start"), self.by_hand("$HOME/.goblins-shared/shared.pyz"),
+                     self.by_hand(r"py %USERPROFILE%\.goblins-shared\shared.pyz start"), *self.others()):
+            for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-be"):
+                with self.subTest(text=text, encoding=encoding):
+                    content = text.encode(encoding)
+                    self.file.write_bytes(content)
+                    said = self.agent.take_out()
+                    self.assertIn(f"Our entry stays in {self.file}: ", said)
+                    self.assertEqual(content, self.file.read_bytes())
+
+    def test_our_own_entry_in_a_file_that_was_saved_as_utf_16_is_named(self):
+        self.agent.put_in()
+        content = self.file.read_text(encoding="utf-8").encode("utf-16")
+        self.file.write_bytes(content)
+        self.assertIn(f"Our entry stays in {self.file}: it is not written in UTF-8", self.agent.take_out())
+        self.assertEqual(content, self.file.read_bytes())
 
     def test_a_link_is_never_written_through_and_is_right_when_ours_stands_behind_it(self):
         if not can_link(self.user):
@@ -194,8 +245,8 @@ class Same:
             part.write_bytes(b"a key")
             step()
             self.assertEqual([self.name], self.names())
-        for broken in ("wait_for_drive", "replace_file"):
-            with mock.patch.object(agents, broken, side_effect=OSError("No space left")):
+        for owner, broken in ((agents, "wait_for_drive"), (os, "replace")):
+            with mock.patch.object(owner, broken, side_effect=OSError("No space left")):
                 self.assertIn("No space left", self.agent.put_in())
             self.assertEqual(([self.name], self.some), (self.names(), self.file.read_bytes()))
 
@@ -205,6 +256,16 @@ class Same:
 
 class ClaudeTest(Same, AgentCase):
     kind, name, some = Claude, "settings.json", b'{\n  "model": "x"\n}\n'
+
+    def saved_meanwhile(self, before):
+        return json.dumps({**json.loads(before), "permissions": "NEW"}).encode()
+
+    def by_hand(self, command):
+        return json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": command}]}]}})
+
+    def others(self):
+        """As some other programs write /."""
+        yield self.by_hand("python3 ~/.goblins-shared/shared.pyz start").replace("/", "\\/")
 
     def test_put_in_and_taken_out_again_every_file_has_its_bytes_from_before(self):
         foreign = json.dumps(FOREIGN)
@@ -319,6 +380,16 @@ class ClaudeTest(Same, AgentCase):
 
 class CodexTest(Same, AgentCase):
     kind, name, some = Codex, "AGENTS.md", b"# Mine\n\nBe kind.\n"
+
+    def saved_meanwhile(self, before):
+        return before + b"NEW\n"
+
+    def by_hand(self, command):
+        return f"# Mine\n\nGive this first: `{command}`\n"
+
+    def others(self):
+        """Without the two lines around it."""
+        yield self.agent.ours().replace(Codex.BEGIN, "").replace(Codex.END, "")
 
     def test_put_in_and_taken_out_again_every_file_has_its_bytes_from_before(self):
         for text in ("", "\n", "x", "x\n", "x\n\n\n", "# J\u00fcrgen\r\n\r\nx\r\n", "a\r\nb", "a\nb\r\nc\n", "\ufeff# x\n", "\ufeff",
