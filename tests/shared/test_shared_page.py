@@ -33,7 +33,7 @@ Use only this command, and never look for the place where all this is stored.
 Rules, linking a machine, backups, going back and switching off are the owner's steps. Do one only when the owner has asked for exactly that step in this chat.
 """
 HEADINGS = ("# Working on a shared project", "| You want to | Command |", "| --- | --- |", "**Start**", "**What the answers mean**",
-            "**While you hold a task**", "**What belongs here**", "**Keep it in order**", "**Limits**")
+            "**While you hold a task**", "**Subjects**", "**What belongs here**", "**Keep it in order**", "**Limits**")
 
 
 class PageTest(unittest.TestCase):
@@ -94,6 +94,7 @@ class PageTest(unittest.TestCase):
         self.answers()
         self.no_answer()
         self.while_holding()
+        self.subjects()
         self.in_order()
         self.gone()
         for line in self.left.splitlines():
@@ -306,14 +307,46 @@ class PageTest(unittest.TestCase):
         away = self.last("Ben", "retire-fact", twin["version"], "It stands there twice")
         third = self.last("Ben", "add-fact", "One anchor weighs 44 pounds")
         in_full, out_of_use = third["similar"]
+        self.last("Ada", "add-fact", "The chain is rusty", "--new-subject", "anchors")
+        by_subject, = self.last("Ada", "add-fact", "Six men lift it", "--about", "anchors")["similar"]
         corrected = self.last("Ben", "change-fact", in_full["version"], "One anchor weighs 44 pounds")
-        self.sentence("**`similar`** beside a saved fact shows others that hold many of the same words. Look at each. If one says "
-                      "the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is "
+        self.sentence("**`similar`** beside a saved fact shows up to three others, and `found` says how: by many of the same words, "
+                      "by meaning, or as the newest with the same subject. Look at each. If one says the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is "
                       "out of use itself, read why before you rely on yours.",
-                      [one["text"] for one in twin["similar"]] == ["One anchor weighs 40 pounds"], away["state"] == "saved",
+                      [(one["text"], one["found"]) for one in twin["similar"]] == [("One anchor weighs 40 pounds", "by words")],
+                      (by_subject["text"], by_subject["found"]) == ("The chain is rusty", "by subject"), away["state"] == "saved",
                       in_full["id"] == first["item"], corrected["state"] == "saved",
                       self.last("Ben", "retire-fact", third["version"], "The other one says it now")["state"] == "saved",
                       (out_of_use["id"], out_of_use["out_of_use"]) == (twin["item"], "It stands there twice"))
+
+    def subjects(self):
+        price = self.last("Ada", "add-fact", "Every price is in euros", "--new-subject", "prices,billing")
+        row = self.row("Ada", "say what it is about", text="Bills go out on Monday", subjects="billing")
+        listed = self.last("Ben", "read")["subjects"]
+        changed = self.last("Ada", "change-fact", price["version"], "Every price is in crowns", "--about", "prices")
+        task = self.last("Ada", "add-task", "Print the bills", "--about", "billing")
+        self.sentence("`read` shows the `subjects` of this project in one line, such as `billing, login`. Name one to three of "
+                      "them with every fact, for example `--about billing,login`. `change-fact` and `add-task` take `--about` too.",
+                      listed == "anchors, billing, prices", row["current"][f"fact:{row['item']}"]["about"] == "billing",
+                      changed["current"][f"fact:{price['item']}"]["about"] == "prices",
+                      task["current"][f"task:{task['task']}"]["about"] == "billing",
+                      self.is_refused(self.last("Ada", "add-fact", "x", "--new-subject", "a1,a2,a3,a4"), "at most 3"))
+        unknown = self.last("Ada", "add-fact", "Rebates end in May", "--about", "rebates")
+        new = self.last("Ada", "add-fact", "Rebates end in May", "--new-subject", "rebates")
+        self.sentence("Take one that is there whenever it fits, also when you would call it something else. If none fits, "
+                      "`--new-subject <name>` puts a new one on the list and uses it at once. It has 2 to 30 small letters, digits "
+                      "or hyphens, and a project has at most 40: so name a part of the project and no detail.",
+                      self.is_refused(unknown, "anchors, billing, prices"), new["state"] == "saved",
+                      self.last("Ben", "read")["subjects"] == "anchors, billing, prices, rebates",
+                      self.is_refused(self.last("Ada", "add-fact", "x", "--new-subject", "Tax"), "2 to 30 small letters"))
+        self.sentence("`search` finds a fact by its subjects too.",
+                      "Bills go out on Monday" in str(self.last("Ben", "search", "billing")["hits"]))
+        kept = self.last("Ada", "change-fact", new["version"], "Rebates end in June")
+        other = self.last("Ada", "change-fact", kept["version"], "Rebates end in June", "--about", "billing")
+        away = self.last("Ada", "change-fact", other["version"], "Rebates end in June", "--about", "")
+        self.sentence("`change-fact` keeps the subjects. If you name some, only those count from then on, and `--about ''` takes "
+                      "all away.", [answer["current"][f"fact:{new['item']}"].get("about") for answer in (kept, other, away)]
+                      == ["rebates", "billing", None])
 
     def in_order(self):
         one, two = (self.last("Ada", "add-fact", text) for text in ("The hoist lifts 2 tons", "The hoist lifts two tons, it is red"))

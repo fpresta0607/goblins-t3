@@ -220,7 +220,7 @@ class SimilarTest(AgingCase):
         old = self.fact("The password of the pump is heron", chat="chat-2")
         self.one("retire-fact", old["version"], "It stood here in the open", chat="chat-2")
         shown, = self.fact("The password of the pump is in the safe")["similar"]
-        self.assertEqual({"id", "out_of_use", "date"}, set(shown))
+        self.assertEqual({"id", "out_of_use", "date", "found"}, set(shown))
         self.assertEqual((old["item"], "It stood here in the open"), (shown["id"], shown["out_of_use"]))
         self.assertNotIn(old["item"], str(self.world.chat(self.member).seen()))
         self.assertEqual("The password of the pump is heron", self.in_full(shown["id"])["text"])
@@ -432,12 +432,19 @@ class SimilarInTheStoreTest(SearchCase):
         self.assertEqual([], self.similar("The ferry leaves at nine"))
         self.assertEqual(["The ferry leaves at nine"], self.similar("The ferry leaves at ten"))
 
-    def test_with_the_model_it_goes_by_words_too_and_nobody_waits_for_the_model(self):
+    def test_with_the_model_the_same_meaning_comes_behind_the_same_words(self):
         self.add("The ferry leaves at seven")
+        self.assertEqual([], self.similar("Departure of the boat"))
+        self.switch_on()
+        shown = self.add("The ferry departs")[0]["similar"]
+        self.assertEqual([("The ferry leaves at seven", "by words"), ("Departure of the boat", "by meaning")],
+                         [(one["text"], one["found"]) for one in shown])
+
+    def test_nobody_waits_for_the_model_when_three_with_the_same_words_are_there(self):
+        self.add(*(f"The ferry leaves at {hour}" for hour in ("six", "seven", "eight")))
         self.switch_on()
         asked = list(self.store.search.model.texts)
-        self.assertEqual([], self.similar("Departure of the boat"))
-        self.assertEqual(["The ferry leaves at seven"], self.similar("The ferry leaves at nine"))
+        self.assertEqual(3, len(self.similar("The ferry leaves at nine")))
         self.assertEqual(asked, self.store.search.model.texts)
 
 

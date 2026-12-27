@@ -329,6 +329,7 @@ class Chat:
         rules, facts = answer["rules"], list(fields.values())
         return self._tell("read", {
             "state": "read", "rules": rules_id(rules_among(rules)), "rule_texts": rules,
+            **({"subjects": answer["subjects"]} if "subjects" in answer else {}),
             **({"changed_facts": facts} if facts else {}), **({"gone_facts": gone} if gone else {}),
             "open_tasks": answer["tasks"], "facts": answer["facts_in_use"], "finished_tasks": answer["finished"],
             "number": answer["number"], "time": answer["time"]},
@@ -362,16 +363,19 @@ def add_steps(steps):
     """The steps for chats, on both machines."""
     needed = {"required": True}
     for_a_task = {"task": {"help": "the task you do this for: its claim is renewed, and work needs it open"}}
+    subjects = {
+        "about": {"action": "append", "help": "what it is about: up to three subjects of the list that read shows"},
+        "new-subject": {"action": "append", "help": "a subject that is not on the list yet"}}
     add_step(steps, "page")
     add_step(steps, "read", all={"action": "store_true", "default": None, "help": "everything, each text in full"},
              history={"action": "store_true", "default": None, "help": "every version of one fact or rule"},
              **for_a_task).add_argument("ids", nargs="*")
     add_step(steps, "search", "text", **for_a_task, all={
         "action": "store_true", "default": None, "help": "everything that holds one of the words"})
-    add_step(steps, "add-fact", "text", **for_a_task)
-    add_step(steps, "change-fact", "version", "text", **for_a_task)
+    add_step(steps, "add-fact", "text", **subjects, **for_a_task)
+    add_step(steps, "change-fact", "version", "text", **subjects, **for_a_task)
     add_step(steps, "retire-fact", "version", "why", **for_a_task)
-    add_step(steps, "add-task", "title", **for_a_task)
+    add_step(steps, "add-task", "title", **subjects, **for_a_task)
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
     add_step(steps, "finish", "claim", rules=needed, result=needed)
@@ -392,6 +396,16 @@ def rules_id(versions):
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
 
 
+def subjects_in(arguments):
+    """Only what was named, because without that a change keeps the subjects."""
+    named = {}
+    if arguments.about:
+        named["about"] = ",".join(arguments.about)
+    if arguments.new_subject:
+        named["new_subjects"] = [name.strip() for names in arguments.new_subject for name in names.split(",")]
+    return named
+
+
 def claim_on(chat, task):
     claim = chat.claims().get(task)
     if claim is None:
@@ -408,16 +422,16 @@ def fields_for(chat, arguments):
     if step.replace("-", "_") in FOR_A_TASK and arguments.task:
         for_a_task = {"claim": claim_on(chat, arguments.task)}
     if step == "add-fact":
-        return "add_fact", {"text": arguments.text, **for_a_task}
+        return "add_fact", {"text": arguments.text, **subjects_in(arguments), **for_a_task}
     if step in ("change-fact", "retire-fact"):
         items = {version: item for item, version in (chat.seen() or {}).get("fact", {}).items()}
         if arguments.version not in items:
             raise Refusal("this is not the version that this chat read last: read the text and name its version")
-        what = {"text": arguments.text} if step == "change-fact" else {"reason": arguments.why}
+        what = {"text": arguments.text, **subjects_in(arguments)} if step == "change-fact" else {"reason": arguments.why}
         return step.replace("-", "_"), {
             "item": items[arguments.version], "version": arguments.version, **what, **for_a_task}
     if step == "add-task":
-        return "add_task", {"title": arguments.title, **for_a_task}
+        return "add_task", {"title": arguments.title, **subjects_in(arguments), **for_a_task}
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
