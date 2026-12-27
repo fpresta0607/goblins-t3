@@ -114,7 +114,10 @@ def folders(home, chosen, projects):
     for project in projects:
         named = chosen["folders"].get(project, [])
         if there := [folder for folder in named if seen(folder)]:
-            yield True, f"{project} lies in {', '.join(there)}"
+            gone = [folder for folder in named if folder not in there]
+            yield True, f"{project} lies in {', '.join(there)}" + (
+                f". Not there now, or a link has taken its place, so it only counts in a worktree that has it: {', '.join(gone)}"
+                if gone else "")
         elif named:
             yield False, (f"{project} lies in a folder that is not there now, or a link has taken its place: "
                           f"{', '.join(named)}. Only a worktree that has it still counts. If it lies somewhere else now, "

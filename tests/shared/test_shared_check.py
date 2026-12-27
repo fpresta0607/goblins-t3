@@ -99,14 +99,15 @@ class CheckTest(CheckCase):
         self.assertRegex(look, r"New chats of castle hear nothing .*\n.* on --project castle --folder")
         self.assertEqual("{}", (claude / "settings.json").read_text(encoding="utf-8"))
 
-    def test_a_folder_that_is_gone_needs_no_look_when_the_project_has_another_one(self):
+    def test_a_folder_that_is_gone_is_named_and_needs_no_look_when_the_project_has_another_one(self):
         claude, *places = [self.world.folder / name for name in (".claude", "old", "new")]
         for folder in (claude, *places):
             folder.mkdir()
         self.world.step("on", "--project", "harbor", "--folder", places[0], "--folder", places[1], "--claude", claude)
         places[0].rmdir()
         works, look = self.check()
-        self.assertIn(f"harbor lies in {places[1]}\n", works)
+        self.assertIn(f"harbor lies in {places[1]}. Not there now, or a link has taken its place, so it only counts in a "
+                      f"worktree that has it: {places[0]}\n", works)
         self.assertNotIn("harbor lies in", look)
 
     def test_a_list_of_choices_that_cannot_be_read_does_not_keep_the_other_parts_back(self):
