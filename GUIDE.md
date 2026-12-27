@@ -940,6 +940,7 @@ With approval, remove only the recorded additions, verify the result and tell me
 Leave existing skills, tools, settings, chats and schedules alone.
 ```
 
+On a Mac with Apple silicon the installer has brought its own Python: write `~/.goblins-python/bin/python3` where `python` stands here.
 Run `python -B install.py --uninstall` to preview.
 The preview lists older rules that may be removed using only the receipt.
 After approval, use one command to remove the recorded skills.
