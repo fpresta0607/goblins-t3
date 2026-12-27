@@ -1520,7 +1520,7 @@ The owner of this computer has switched this on. Before you work here, give this
 ```
 
 The command itself stands in the last line. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
-In every other folder it gets nothing.
+In every other folder it gets nothing. A Git repository inside a chosen folder counts as another folder, so name that one too.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
 Chats of other providers know nothing of it. For them put this line into the `AGENTS.md` of the project. Goblins never writes there by itself:
@@ -1555,7 +1555,7 @@ On a Mac with Apple silicon the installer has brought one: write `~/.goblins-pyt
    python -B shared on --project my-shop --folder ~/my-shop --claude ~/.claude --codex ~/.codex
    ```
 
-   With several Claude accounts give `--claude` once for each of their folders.
+   With several Claude accounts give `--claude` once for each of their folders. Leave out what you do not use, such as `--codex` without Codex.
 4. It prints a command that starts the program. Give that one in a window of its own and leave it open.
    On a Mac you can leave that to the Mac instead, now and at each sign-in:
 

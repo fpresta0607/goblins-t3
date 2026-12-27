@@ -141,7 +141,8 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(("five", start.MOST_TITLES, start.MOST_CHARACTERS), (most, 5, int(longest)))
         entry = json.loads((self.world.user / ".claude" / "settings.json").read_text(encoding="utf-8"))
         hook, = entry["hooks"]["SessionStart"][0]["hooks"]
-        for folder, begin in (("my-shop", sample.splitlines()[0]), (".", "")):
+        (self.world.user / "my-shop" / "parts" / ".git").mkdir(parents=True)
+        for folder, begin in (("my-shop", sample.splitlines()[0]), (".", ""), ("my-shop/parts", "")):
             shown = self.run_words([str(RUN), *hook["args"][1:]], None, {}, self.world.user / folder).stdout
             self.assertEqual(begin, shown.partition("\n")[0])
         self.assertIn(hook["args"][1], (self.world.user / ".codex" / "AGENTS.md").read_text(encoding="utf-8"))
