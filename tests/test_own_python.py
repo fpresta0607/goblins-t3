@@ -669,6 +669,9 @@ class DownloadPythonTests(unittest.TestCase):
         self.play("python", "exit 1")
         self.play("xcode-select", '[ "$*" = -p ] && exit 2')
         self.assert_rejected(NO_PYTHON, stdout="")
+        if sys.platform == "darwin":
+            # Apple's own Python is too old, and without the tools it opens a window.
+            return
         self.play("xcode-select", '[ "$*" = -p ] && echo /Library/Developer')
         stdout, stderr = self.run_script("preview")
         self.assertEqual(stderr, "")
