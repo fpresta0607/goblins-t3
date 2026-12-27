@@ -22,7 +22,8 @@ from importlib.util import find_spec
 from files import Refusal, read_json, when_free, write_file, write_json
 from packages import PACKAGES
 
-# Exactly this revision. Its licence is Apache 2.0.
+# Exactly this revision. Its licence is Apache 2.0. Whoever takes another model has to empty the table `vectors` too,
+# because numbers of two models cannot be compared.
 MODEL_ADDRESS = ("https://huggingface.co/Qdrant/Qwen3-Embedding-0.6B-onnx/resolve/"
                  "af95f2c416ffe9379369ad64f9113e865db6112c")
 PACKAGES_ADDRESS = "https://pypi.org/simple"

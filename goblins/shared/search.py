@@ -1,6 +1,7 @@
 """Our own search over the facts of one project: by words, and with the step `meaning` by meaning too."""
 
 import re
+import unicodedata
 from array import array
 from collections import Counter
 
@@ -31,8 +32,9 @@ CREATE TABLE vectors(item TEXT PRIMARY KEY, project TEXT NOT NULL, vector BLOB N
 
 
 def words_in(text, most=None):
-    """The common ones count only when there are no others."""
-    words = re.findall(r"\w+", text.lower())[:most]
+    """The common ones count only when there are no others. Names of files on a Mac carry an accent as a sign of its
+    own, and that would cut a word in two."""
+    words = re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())[:most]
     return [word for word in words if word not in COMMON] or words
 
 

@@ -1,6 +1,7 @@
 """Copies of the main database: made whole, looked at, and put in its place whole or not at all."""
 
 import contextlib
+import re
 import shutil
 import sqlite3
 import time
@@ -8,10 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from chat import FOLDER, LINK
-from files import Busy, Refusal, is_id, is_name, lock, replace_file, wait_for_drive, write_file
+from files import Busy, Refusal, command, is_id, is_name, lock, replace_file, wait_for_drive, write_file
 from store import look_into, open_to_write
 
 ANSWER_SECONDS = 60
+# What SQLite lays beside a database.
+ENDS = ("", "-wal", "-shm", "-journal")
 
 
 def new_name():
@@ -20,13 +23,51 @@ def new_name():
     return f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}Z"
 
 
-def save(store, backups, name):
-    backups.mkdir(exist_ok=True)
-    part = backups / f"{name}.part"
-    part.unlink(missing_ok=True)
-    store.back_up(part)
-    replace_file(part, backups / name)
-    return backups / name
+def save(store, home, name):
+    """It gets its name only when it is whole, because a damaged page goes along into every copy."""
+    def not_kept(error):
+        newest = home.newest_backup()
+        older = (f"The older ones are all still there, and with the program stopped this brings the newest one back:\n"
+                 f"{command('restore', newest)}" if newest else "There is no older one.")
+        return f"the database is damaged, so this backup was not kept. {older}"
+
+    home.backups.mkdir(exist_ok=True)
+    clear_parts(home.backups)
+    part = home.backups / f"{name}.part"
+    try:
+        with refuse_damaged(not_kept):
+            store.back_up(part)
+            with contextlib.closing(look_into(part)) as copy:
+                check_whole(copy)
+        replace_file(part, home.backups / name)
+    finally:
+        clear_parts(home.backups)
+    return home.backups / name
+
+
+def clear_parts(backups):
+    """Also what a killed one has left. One that another program still reads goes with the next backup."""
+    for end in ENDS:
+        for left in backups.glob(f"*.db.part{end}"):
+            with contextlib.suppress(OSError):
+                left.unlink()
+
+
+def check_whole(database):
+    found = database.execute("PRAGMA integrity_check").fetchone()[0]
+    if found != "ok":
+        raise sqlite3.DatabaseError(found)
+
+
+@contextlib.contextmanager
+def refuse_damaged(reason):
+    """A full disk or a lock is no damage, so that stays the error it is."""
+    try:
+        yield
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError as error:
+        raise Refusal(reason(error)) from error
 
 
 def ask_running_program(home):
@@ -44,13 +85,23 @@ def ask_running_program(home):
                 raise Refusal("another step was at work, and it has ended now. Give the same command again.")
         time.sleep(0.05)
     if not (home.backups / name).is_file():
-        raise Refusal("the backup failed, and the window of the program says why")
+        raise Refusal(f"the backup failed: {why_it_failed(home, name)}")
     return home.backups / name
+
+
+def why_it_failed(home, name):
+    """As the program has reported it. A command stands there on lines of its own, and each report begins with its
+    time."""
+    with contextlib.suppress(OSError):
+        report = (home.data / "report.log").read_text(encoding="utf-8")
+        if said := re.search(rf"backup {name} failed: (.*?)\n(?:\d{{4}}-\d\d-\d\d |\Z)", report, re.DOTALL):
+            return said[1]
+    return "the window of the program says why"
 
 
 def files_of(database):
     """The database first: the others mean nothing without it, but a new one beside an old log would be wrong."""
-    return [file for file in (Path(f"{database}{end}") for end in ("", "-wal", "-shm", "-journal")) if file.exists()]
+    return [file for file in (Path(f"{database}{end}") for end in ENDS) if file.exists()]
 
 
 def remove_database(path):
@@ -59,14 +110,10 @@ def remove_database(path):
 
 
 def copy_whole(backup, target):
-    try:
-        with contextlib.closing(look_into(backup)) as source, contextlib.closing(open_to_write(target)) as copy:
-            source.backup(copy)
-            is_whole = copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    except sqlite3.Error:
-        is_whole = False
-    if not is_whole:
-        raise Refusal(f"{backup} is not a whole database")
+    with refuse_damaged(lambda error: f"{backup} is not a whole database: {error}"), contextlib.closing(
+            look_into(backup)) as source, contextlib.closing(open_to_write(target)) as copy:
+        source.backup(copy)
+        check_whole(copy)
 
 
 def refuse_changed(backup, copy):

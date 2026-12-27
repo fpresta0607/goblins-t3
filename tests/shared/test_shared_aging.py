@@ -1,6 +1,7 @@
 """What happens to the texts over time: they go out of use, come back, and nothing is ever gone."""
 
 import json
+import unicodedata
 import unittest
 
 from shared_world import World
@@ -78,7 +79,7 @@ class OutOfUseTest(AgingCase):
         self.assertEqual(("refused", "this fact was changed since you read it", "The pier is blue"),
                          (late["state"], late["reason"], late["current"][f"fact:{red['item']}"]["text"]))
         for empty in ("", " \n"):
-            self.assertIn("say why", self.one("retire-fact", blue["version"], empty)["reason"])
+            self.assertIn("the reason is empty", self.one("retire-fact", blue["version"], empty)["reason"])
         self.assertNotIn("out_of_use", self.in_full(red["item"]))
         retired = self.retire(blue)
         again = self.one("retire-fact", retired["version"], "Once more")
@@ -117,7 +118,7 @@ class OutOfUseTest(AgingCase):
         for arguments in ((first["version"], "x"), ("--change", first["version"], "--retire", first["version"], "x")):
             lines, _ = self.command("retire-fact", *arguments) if len(arguments) == 2 else self.rule(*arguments)
             self.assertNotIn("saved", [line["state"] for line in lines])
-        self.assertIn("say why", self.rule("--retire", first["version"], " ")[0][-1]["reason"])
+        self.assertIn("the reason is empty", self.rule("--retire", first["version"], " ")[0][-1]["reason"])
         self.assertEqual(2, len(self.one("read")["rule_texts"]))
         (old, retired), _ = self.rule("--retire", first["version"], "Nobody paints any more")
         self.assertEqual(("Rule 1", "saved"), (old["old"], retired["state"]))
@@ -354,9 +355,13 @@ class SimilarInTheStoreTest(SearchCase):
                 self.assertIn(text, self.similar(text))
 
     def test_a_text_without_a_word_is_saved_like_any_other(self):
-        for text in ("!!!", "_", "\u2713", ""):
+        for text in ("!!!", "_", "\u2713"):
             with self.subTest(text):
                 self.assertEqual([], self.similar(text))
+
+    def test_a_separate_accent_cuts_no_word_in_two(self):
+        self.add("Müller mends nets")
+        self.assertEqual(["Müller mends nets"], self.similar(unicodedata.normalize("NFD", "Müller mends sails")))
 
     def test_common_words_make_nothing_similar(self):
         self.add("What is the plan for the day?")
@@ -483,7 +488,7 @@ class WhatElseIsThereTest(SearchCase):
         for number in range(3):
             self.finished(f"Hidden pier {number}", "It is hidden", other)
         for answer in (self.ask("hidden pier"), self.ask_for_all("hidden pier")):
-            self.assertEqual({"state", "number", "hits"}, set(answer))
+            self.assertEqual({"state", "number", "note", "hits"}, set(answer))
             self.assertEqual([], answer["hits"])
         self.assertEqual((5, 3), tuple(len(self.ask_for_all("hidden pier", other)[name]) for name in ("hits", "finished_tasks")))
 

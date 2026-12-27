@@ -324,8 +324,8 @@ class Chat:
         in, or no chat on another machine could finish while this one sleeps."""
         answer = self.question("overview")
         if answer["state"] == "read" and any(changes(self._known(), answer["facts"])):
-            raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows what"
-                          " holds now, and finish again if your result still fits")
+            raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows"
+                          " what holds now, and finish again if your result still fits")
 
     def search(self, text, is_all=False):
         answer = self.question("search_all" if is_all else "search", text=text)
@@ -426,8 +426,11 @@ def run(chat, arguments, fields_for=fields_for):
     done = [saved["words"] for saved, _ in chat.settle(chat.open_requests())]
     if step in QUESTIONS:
         renewal = {"step": "renew", "task": arguments.task}
-        if arguments.task in chat.claims() and renewal not in done:
-            chat.ask("renew", words=renewal, claim=chat.claims()[arguments.task])
+        if arguments.task and renewal not in done:
+            try:
+                chat.ask("renew", words=renewal, claim=claim_on(chat, arguments.task))
+            except Refusal as refusal:
+                chat.show("renew", refused(str(refusal)))
         if step == "read" and arguments.history:
             if len(arguments.ids) != 1 or arguments.all:
                 raise Refusal("--history goes with the ID of one fact or rule and nothing else")

@@ -16,9 +16,11 @@ from shared_world import World
 from test_shared_chat import ProgramCase
 from test_shared_owner import FIRST, everything
 
+import backup
 from backup import new_name
 from files import lock
-from store import DATABASE_FORM, create
+from home import Home
+from store import DATABASE_FORM, Store, create
 
 SECRET = "0" * 32
 
@@ -109,6 +111,90 @@ class RestoreCase(ProgramCase):
     def facts(self, world=None):
         with contextlib.closing((world or self.world).database()) as database:
             return database.execute("SELECT count(*) FROM texts").fetchone()[0]
+
+
+class WholeTest(RestoreCase):
+    """A damaged page goes along into every copy, and without a look nobody would see it before the day of a restore."""
+
+    def setUp(self):
+        super().setUp()
+        self.backups = self.world.data / "backups"
+
+    def damage(self):
+        """One page with a fact. The program starts and works all the same."""
+        self.facts()
+        main = self.world.data / "main.db"
+        content = bytearray(main.read_bytes())
+        start = content.index(b"Fact 50 ") // 4096 * 4096
+        content[start:start + 100] = b"\x5a" * 100
+        main.write_bytes(content)
+
+    def test_a_copy_that_is_not_whole_is_not_kept_and_the_way_back_is_named(self):
+        good = self.filled()
+        self.damage()
+        for is_running in (False, True):
+            with self.subTest(is_running=is_running):
+                if is_running:
+                    self.world.start()
+                result = self.world.step("backup", is_checked=False)
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+                shown = [result.stderr, *([self.world.report()] if is_running else [])]
+                for text in shown:
+                    for part in ("the database is damaged, so this backup was not kept", "are all still there",
+                                 f"restore {good.as_posix()}"):
+                        self.assertIn(part, text)
+                self.assertEqual([good], list(self.backups.iterdir()))
+        self.world.kill()
+        self.world.step("restore", good)
+        self.assertEqual(100, self.facts())
+        self.assertTrue(self.world.backup().is_file())
+
+    def test_the_first_backup_of_a_damaged_database_names_no_older_one(self):
+        self.filled().unlink()
+        self.damage()
+        shown = self.world.step("backup", is_checked=False).stderr
+        self.assertIn("the database is damaged, so this backup was not kept. There is no older one", shown)
+        self.assertEqual([], list(self.backups.iterdir()))
+
+    def test_a_full_disk_or_a_lock_is_no_damage(self):
+        good = self.world.backup()
+        with Store(self.world.data / "main.db") as store, mock.patch(
+                "backup.look_into", side_effect=sqlite3.OperationalError("database or disk is full")):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "is full"):
+                backup.save(store, self.home(), "another.db")
+            with self.assertRaisesRegex(sqlite3.OperationalError, "is full"):
+                backup.copy_whole(good, self.world.folder / "copy.db")
+        self.assertEqual([good], list(self.backups.iterdir()))
+
+    def home(self):
+        with mock.patch.dict(os.environ, {"HOME": str(self.world.user), "USERPROFILE": str(self.world.user)}):
+            return Home()
+
+    def test_what_a_killed_one_has_left_goes_with_the_next_one(self):
+        self.backups.mkdir()
+        for name in ("killed.db.part", "killed.db.part-journal", "gone.db.part-wal", "my.part.db", "my-notes.txt"):
+            (self.backups / name).write_bytes(b"x")
+        made = self.world.backup()
+        self.assertEqual({made.name, "my.part.db", "my-notes.txt"}, {file.name for file in self.backups.iterdir()})
+
+    def test_a_kill_at_any_step_leaves_only_whole_backups_and_the_next_one_clears_up(self):
+        def kill_at(step):
+            world = World()
+            try:
+                shutil.copytree(self.world.root, world.root)
+                is_through = world.step_killed_at(step, "backup")
+                backups = list((world.data / "backups").glob("*.db"))
+                backups.append(world.backup())
+                self.assertEqual(set(backups), set((world.data / "backups").iterdir()), step)
+                for one in backups:
+                    with contextlib.closing(sqlite3.connect(one)) as database:
+                        self.assertEqual("ok", database.execute("PRAGMA integrity_check").fetchone()[0], step)
+            finally:
+                world.close()
+            return is_through
+
+        self.assertGreater(kills(kill_at, every=3), 5)
 
 
 class RestoreTest(RestoreCase):

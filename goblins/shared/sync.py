@@ -8,7 +8,7 @@ import time
 from concurrent.futures import Future
 
 import backup
-from files import command, local_time, without_ids
+from files import Refusal, command, local_time, without_ids
 from folder_way import FolderWay
 from line import SignInRefused
 from link_way import Ended, LinkWay, describe
@@ -129,8 +129,10 @@ class SyncProgram:
             if name != self.last_backup:
                 self.last_backup = name
                 try:
-                    backup.save(self.store, self.home.backups, name)
+                    backup.save(self.store, self.home, name)
                     self.report(f"backup saved: {name}")
+                except Refusal as refusal:
+                    self.report(f"backup {name} failed: {refusal}")
                 except (OSError, sqlite3.Error) as error:
                     self.report(f"backup {name} failed: {error!r}")
             self.home.backup_wanted.unlink()

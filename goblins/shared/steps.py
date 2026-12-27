@@ -4,7 +4,6 @@ import contextlib
 import json
 import secrets
 import shutil
-import sqlite3
 import sys
 
 import backup
@@ -62,15 +61,9 @@ def for_chats_on(machine):
     return f"A chat on {machine} starts with this command. It says how to work there:"
 
 
-@contextlib.contextmanager
 def whole(home):
     """Names the way back when the database is damaged."""
-    try:
-        yield
-    except sqlite3.OperationalError:
-        raise
-    except sqlite3.DatabaseError as error:
-        raise Refusal(home.lost(f"the database is damaged: {error}")) from error
+    return backup.refuse_damaged(lambda error: home.lost(f"the database is damaged: {error}"))
 
 
 def open_store(home):
@@ -171,11 +164,11 @@ def back_up(home, arguments):
     """It works on a copied folder too, because it is the first step out of there. Only good settings count then."""
     home.enter()
     try:
-        with lock(home.data / "lock", 0), open_store(home) as store:
+        with lock(home.data / "lock", 0), whole(home), open_store(home) as store:
             with contextlib.suppress(Refusal):
                 if settings := home.settings():
                     bring_in_line(home, store, settings)
-            file, waiting = backup.save(store, home.backups, f"{backup.new_name()}.db"), waiting_requests(home, store)
+            file, waiting = backup.save(store, home, f"{backup.new_name()}.db"), waiting_requests(home, store)
     except Busy:
         file, waiting = backup.ask_running_program(home), []
     print(f"Saved: {file}")

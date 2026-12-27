@@ -266,8 +266,41 @@ class RequestTest(StoreCase):
                      *(json.dumps({**good, "form": form}).encode() for form in (0, "1", True, 1.5, None)),
                      json.dumps({**good, "request": "f" * 32}).encode(), b'{"request":"\\ud800"}',
                      json.dumps({**good, "chat": "\ud800"}).encode(), b"1" * 5000, b" " * 100_001):
-            with self.subTest(body=body[:40]), self.assertRaises(Unreadable):
+            with self.subTest(body=body[:40]), self.assertRaises(Unreadable) as raised:
                 self.store.handle(self.member, FOLDER, "e" * 32, body)
+        self.assertIn("100,000 bytes", str(raised.exception))
+
+    def test_a_text_without_a_sign_in_it_is_refused(self):
+        """An empty handoff would replace the one before it."""
+        fact, rule = self.saved(self.member, "add_fact", text="a", rules=[]), self.saved(self.owner, "add_rule", text="a")
+        claim = self.claim(self.a_task())
+        fact, rule = ({"item": one["item"], "version": one["version"]} for one in (fact, rule))
+        steps = (
+            ("text", (("add_fact", {}), ("change_fact", fact), ("add_rule", {}), ("change_rule", rule))),
+            ("reason", (("retire_fact", fact), ("retire_rule", rule))), ("title", (("add_task", {}),)),
+            ("handoff", (("release", {"claim": claim}),)), ("result", (("finish", {"claim": claim}),)))
+        before = self.fields()
+        for name, operations in steps:
+            for op, fields in operations:
+                role, names = store_module.OPERATIONS[op]
+                fields = {**fields, **({"rules": self.rules()} if "rules" in names else {})}
+                for empty in ("", " \n\t\u00a0"):
+                    with self.subTest(op=op, empty=empty):
+                        key = self.owner if role == OWNER else self.member
+                        self.assert_refused(self.send(key, op, **fields, **{name: empty}), f"the {name} is empty")
+        self.assertEqual(before, self.fields())
+
+    def test_the_id_of_a_claim_stands_behind_the_handoff_also_in_an_answer_given_again(self):
+        task = self.a_task()
+        self.saved(self.member, "release", claim=self.claim(task), handoff="Dana has the key")
+        request = {"request_id": "a" * 32, "task": task, "rules": []}
+        first = self.saved(self.member, "claim", **request)
+        renewal = {"request_id": "b" * 32, "claim": first["claim"]}
+        for answer in (first, self.send(self.member, "claim", **request),
+                       self.saved(self.member, "renew", **renewal), self.send(self.member, "renew", **renewal),
+                       self.send(self.member, "claim", task=task, rules=[])):
+            shown = json.dumps(answer)
+            self.assertLess(shown.index("Dana has the key"), shown.index(first["claim"]))
 
 
 class RightsTest(StoreCase):
@@ -309,6 +342,7 @@ class RightsTest(StoreCase):
         for op, fields in (("read_all", {}), ("overview", {}), ("read", {"ids": [task, fact["item"], other["project"]]})):
             answer = self.send(self.member, op, **fields)
             self.assertEqual("read", answer["state"])
+            self.assertEqual(fields.get("ids", []), answer.pop("not_found", []))
             for hidden in ("Hidden", "secret", task, fact["item"], fact["version"], claim):
                 self.assertNotIn(hidden, json.dumps(answer))
 

@@ -17,6 +17,8 @@ MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
 # So much of the result of a finished task the search shows.
 START_OF_RESULT = 500
+NO_HITS = ("no fact holds one of these words, and that does not mean that there is none: try the word that you expect"
+           " in the fact, or give `read --all`")
 # All rules together, as `read` prints them: every chat gets all of them each time, and a tool cuts a long answer.
 MOST_FOR_RULES = 8000
 # Why a second claim of the chat that has the task is refused.
@@ -75,6 +77,7 @@ OPERATIONS = {
     "end_claim": (OWNER, {"claim"}),
 }
 LISTS = {"ids", "rules"}
+TEXTS = {"text", "title", "result", "handoff", "reason"}
 
 
 class Newer(Exception):
@@ -110,7 +113,7 @@ def has_ended(claim, key, request):
 
 def read_request(request_id, body):
     if len(body) > MAX_REQUEST_BYTES:
-        raise Unreadable("too long")
+        raise Unreadable(f"it is longer than {MAX_REQUEST_BYTES:,} bytes")
     try:
         request = json.loads(body)
         content = canonical(request)
@@ -147,6 +150,8 @@ def check_fields(request):
         )
         if not is_right:
             raise Refused(f"wrong value for {name}")
+        if name in TEXTS and request["op"] not in QUESTIONS and not value.strip():
+            raise Refused(f"the {name} is empty")
     return role
 
 
@@ -389,9 +394,11 @@ class Store:
             return answer
         shown = {**answer, "current": self._task_field(answer["task"]) if "task" in answer
                  else self._text_field(answer["item"])}
+        # A tool may cut a long answer. So the own text comes before others, and the handoff before the ID of the claim.
         if "similar" in shown:
-            # Behind the own text, because a tool may cut a long answer.
             shown["similar"] = [self._similar_fact(item) for item in shown.pop("similar")]
+        if "claim" in shown:
+            shown["claim"] = shown.pop("claim")
         return shown
 
     def _similar_fact(self, item):
@@ -467,12 +474,16 @@ class Store:
     # Reading
 
     def _do_read(self, key, request):
-        fields = {}
-        for table, field in (("texts", self._text_field), ("tasks", self._task_field)):
-            for item in request["ids"]:
+        fields, missing = {}, []
+        for item in request["ids"]:
+            for table, field in (("texts", self._text_field), ("tasks", self._task_field)):
                 if self._one(f"SELECT 1 FROM {table} WHERE id=? AND project=?", item, key["project"]):
                     fields |= field(item)
-        return {"state": "read", "fields": fields, **self._last(key["project"])}
+                    break
+            else:
+                missing.append(item)
+        return {"state": "read", **({"not_found": missing} if missing else {}), "fields": fields,
+                **self._last(key["project"])}
 
     def _do_read_all(self, key, request):
         return {"state": "read", "fields": self.fields(key["project"]), **self._last(key["project"])}
@@ -523,6 +534,8 @@ class Store:
         found, more_facts, note = self.search.find(project, question, is_all)
         tasks, more_tasks = self.search.finished_tasks(project, question, is_all)
         hits = [{**fact, "found": way} for item, way in found for fact in self._text_field(item).values()]
+        if not hits:
+            note = ". ".join(filter(None, (note, NO_HITS)))
         return {"state": "read", "number": self.last_entry(project)[0], **({"note": note} if note else {}),
                 "hits": hits, **({"more_facts": more_facts} if more_facts else {}),
                 **({"finished_tasks": [self._finished_task(task) for task in tasks]} if tasks else {}),
@@ -559,8 +572,6 @@ class Store:
         """The text stays as it was and gets a new version with the reason, so nothing is ever taken away."""
         if "out_of_use" in text:
             raise Refused(f"this {text['kind']} is out of use already", self._text_field(text["id"]))
-        if not request["reason"].strip():
-            raise Refused(f"say why this {text['kind']} goes out of use")
         return self._save_version(key, request, text["id"], text["text"], request["reason"])
 
     def _do_add_fact(self, key, request):

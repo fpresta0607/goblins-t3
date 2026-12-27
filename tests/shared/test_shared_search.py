@@ -3,6 +3,7 @@
 import math
 import os
 import time
+import unicodedata
 import unittest
 from array import array
 
@@ -87,6 +88,26 @@ class WordsTest(SearchCase):
         for text in ('"', "crane AND NOT", "text:crane*", "NEAR(", "'; DROP TABLE found", ""):
             with self.subTest(text):
                 self.assertEqual("read", self.ask(text)["state"])
+
+    def test_a_word_with_a_separate_accent_is_found_as_a_file_name_on_a_mac_carries_it(self):
+        """Whichever of the two forms the fact has."""
+        for word in ("Müller", "Größe", "café"):
+            forms = [word, unicodedata.normalize("NFD", word)]
+            self.add(*forms)
+            for question in forms:
+                with self.subTest(ascii(question)):
+                    self.assertEqual({(form, "by words") for form in forms}, set(self.found(f"ask {question}")))
+
+    def test_when_nothing_is_found_it_says_what_that_means(self):
+        self.add(*FACTS)
+        for question in ("bicycle", "!!!", ""):
+            self.assertIn("does not mean that there is none", self.ask(question)["note"])
+        self.assertNotIn("note", self.ask("crane"))
+        self.switch_on()
+        self.assertIn("does not mean that there is none", self.ask("bicycle")["note"])
+        self.assertNotIn("note", self.ask("departure of the boat"))
+        self.add("The gate is new")
+        self.assertRegex(self.ask("bicycle")["note"], r"not read yet: 1.*words only\. no fact holds")
 
     def test_a_question_that_is_too_long_is_refused(self):
         for text in ("x" * 1001, "a " * 101, "a_" * 101):
@@ -173,7 +194,7 @@ class MeaningTest(SearchCase):
         self.switch_on()
         self.assertNotIn(FACTS[1], self.store.search.model.texts)
         self.assertNotIn(FACTS[1], str(self.found("departure of the boat")))
-        self.assertNotIn("note", self.ask("ferry"))
+        self.assertNotIn("not read yet", str(self.ask("ferry")))
         self.assertEqual([], [hit for hit in self.found("ferry") if hit[1] == "by words"])
         about["version"] = self.saved(self.member, "change_fact", item=about["item"], version=retired["version"],
                                       text=FACTS[1], rules=[])["version"]

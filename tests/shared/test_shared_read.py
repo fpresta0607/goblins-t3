@@ -97,7 +97,32 @@ class OverviewTest(ReadCase):
         lines = [line for out in printed for line in out.splitlines() if claim in line]
         self.assertGreater(len(lines), 11)
         for line in lines:
-            self.assertIn("Dana has the key", line)
+            # A tool may cut a long answer, and then the ID has to be missing together with the handoff.
+            self.assertLess(line.index("Dana has the key"), line.index(claim))
+
+    def test_a_task_that_this_chat_does_not_hold_is_named_and_the_question_is_answered(self):
+        """Who gives the ID of the claim there would otherwise lose the task after an hour without a word."""
+        self.world.start()
+        self.one("read")
+        task = self.one("add-task", "Oil")["task"]
+        claim = self.one("claim", task)["claim"]
+        for words in (["read"], ["read", task], ["search", "oil"]):
+            for wrong in (claim, "x"):
+                with self.subTest(words=words, task=wrong):
+                    (renewal, answer), result = self.command(*words, "--task", wrong)
+                    self.assertEqual(("renew", "refused", "this chat holds no claim on this task"),
+                                     (renewal["op"], renewal["state"], renewal["reason"]))
+                    self.assertEqual(("read", 3), (answer["state"], result.returncode))
+        self.assertEqual(["saved", "read"], [line["state"] for line in self.command("read", "--task", task)[0]])
+
+    def test_each_id_that_is_not_there_is_named(self):
+        self.world.start()
+        self.one("read")
+        fact, task = self.one("add-fact", "The pier is red")["item"], self.one("add-task", "Oil")["task"]
+        answer = self.one("read", fact, fact[:-1], task, "0" * 32)
+        self.assertEqual([fact[:-1], "0" * 32], answer["not_found"])
+        self.assertEqual([f"fact:{fact}", f"task:{task}"], list(answer["fields"]))
+        self.assertNotIn("not_found", self.one("read", fact))
 
     def test_nothing_stands_between_the_id_of_the_rules_and_the_last_rule(self):
         """A tool may cut a long answer. Then a rule is missing only together with everything behind it."""
