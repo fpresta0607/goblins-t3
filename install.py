@@ -1579,8 +1579,10 @@ def noted_setup(home, plan, new_folders):
         yield note
     except RollbackFailure:
         raise
-    except Exception:
-        remove_note(home, note)
+    except Exception as error:
+        # After a real error of the drive nobody knows what it has stored.
+        if getattr(error, "errno", None) != errno.EIO:
+            remove_note(home, note)
         raise
     remove_note(home, note)
 
@@ -2091,7 +2093,9 @@ def install(home, args):
                         raise type(error)(
                             f"Legacy cleanup failed after updating the receipt. {error}"
                         ) from None
-                    except (OSError, ValueError, RuntimeError):
+                    except (OSError, ValueError, RuntimeError) as error:
+                        if getattr(error, "errno", None) == errno.EIO:
+                            raise
                         print(
                             f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
                         )

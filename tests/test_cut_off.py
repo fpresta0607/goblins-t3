@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from secrets import token_hex
@@ -577,35 +578,35 @@ class CutOffTests(unittest.TestCase):
                         self.assertIn("Missing Goblins for codex.", stop)
                         self.assertEqual(read_home(self.home), moved)
 
-    def test_a_drive_that_reports_an_error_on_a_mac_ends_no_setup(self):
+    def run_on_a_mac(self, before, arguments, number, *failing):
+        """The full question fails with this error each time, or only the named times."""
         try:
             import fcntl
         except ImportError:
             fcntl = SimpleNamespace()
+        asked = []
+
+        def ask_drive(*_):
+            asked.append(number)
+            if not failing or len(asked) in failing:
+                raise OSError(number, os.strerror(number))
+
+        write_home(self.home, before)
+        with (
+            patch.dict(sys.modules, {"fcntl": fcntl}),
+            patch.object(fcntl, "F_FULLFSYNC", 51, create=True),
+            patch.object(fcntl, "fcntl", ask_drive, create=True),
+            patch.object(sys, "platform", "darwin"),
+        ):
+            _, stop = self.run_setup(*arguments)
+        return stop, len(asked)
+
+    def test_a_drive_that_reports_an_error_on_a_mac_ends_no_setup(self):
         arguments = (*CORE, "--apply")
         write_home(self.home, self.untouched)
         self.assertIsNone(self.run_setup(*arguments)[1])
         installed = read_home(self.home)
-
-        def run_on_a_mac(number, *failing):
-            """The full question fails with this error each time, or only the named times."""
-            asked = []
-
-            def ask_drive(*_):
-                asked.append(number)
-                if not failing or len(asked) in failing:
-                    raise OSError(number, os.strerror(number))
-
-            write_home(self.home, self.untouched)
-            with (
-                patch.dict(sys.modules, {"fcntl": fcntl}),
-                patch.object(fcntl, "F_FULLFSYNC", 51, create=True),
-                patch.object(fcntl, "fcntl", ask_drive, create=True),
-                patch.object(sys, "platform", "darwin"),
-            ):
-                _, stop = self.run_setup(*arguments)
-            return stop, len(asked)
-
+        run_on_a_mac = partial(self.run_on_a_mac, self.untouched, arguments)
         # A drive that does not know the question gets the usual one.
         stop, last = run_on_a_mac(errno.EINVAL)
         self.assertIsNone(stop)
@@ -628,6 +629,18 @@ class CutOffTests(unittest.TestCase):
         self.assertIsNone(stop)
         self.assertTrue(output.startswith(TOOK_BACK))
         self.assertEqual(read_home(self.home), installed)
+
+    def test_an_old_rule_goes_also_after_an_error_of_the_drive(self):
+        before, untouched = self.old_rule(INSTRUCTIONS[:1])
+        _, removal = self.commands["old rule"]
+        _, last = self.run_on_a_mac(before, removal, errno.EINVAL)
+        self.assertGreater(last, 2)
+        for number in range(1, last + 1):
+            with self.subTest(number):
+                stop, _ = self.run_on_a_mac(before, removal, errno.EIO, number)
+                self.assertIn("The drive reported an error", stop)
+                self.assertIsNone(self.run_setup(*removal)[1])
+                self.assertEqual(read_home(self.home), untouched)
 
     def do_what_it_says(self, stop, number):
         """Follow the way out of a message, word for word."""
