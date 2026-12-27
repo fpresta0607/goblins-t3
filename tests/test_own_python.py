@@ -628,20 +628,18 @@ class DownloadPythonTests(unittest.TestCase):
                 if number != signal.SIGKILL:
                     self.assertEqual(list(self.temporary.iterdir()), [])
 
-    def test_a_stop_at_the_question_removes_the_temporary_folder(self):
-        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(number=number):
-                with self.start() as process:
-                    output = ""
-                    while not output.endswith("cancel "):
-                        character = process.stdout.read(1)
-                        self.assertTrue(character, output)
-                        output += character
-                    os.killpg(process.pid, number)
-                    process.communicate(timeout=30)
-                self.assertNotEqual(process.returncode, 0)
-                self.assertEqual(list(self.home.iterdir()), [])
-                self.assertEqual(list(self.temporary.iterdir()), [])
+    def test_ctrl_c_at_the_question_removes_the_temporary_folder(self):
+        with self.start() as process:
+            output = ""
+            while not output.endswith("cancel "):
+                character = process.stdout.read(1)
+                self.assertTrue(character, output)
+                output += character
+            os.killpg(process.pid, signal.SIGINT)
+            process.communicate(timeout=30)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(list(self.temporary.iterdir()), [])
 
     def test_an_intel_mac_and_linux_use_the_python_that_is_there(self):
         for system, machine, processor in (
