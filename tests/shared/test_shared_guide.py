@@ -1,0 +1,264 @@
+"""The chapter "Shared work" of the guide: each of its commands is given as it stands there, one after the other."""
+
+import json
+import re
+import shlex
+import shutil
+import subprocess
+import unittest
+from importlib.util import find_spec
+
+import shared_packages
+from shared_world import PYTHON, RUN, SHARED, World
+
+GUIDE = (SHARED.parents[1] / "GUIDE.md").read_text(encoding="utf-8")
+CHAPTER = re.search(r"(?ms)^## Shared work\n(.*?)^## ", GUIDE)[1]
+# The commands in blocks of their own, and those within a sentence.
+COMMANDS = [next(filter(None, found.groups())).strip() for found in re.finditer(
+    r"(?ms)^ *```sh\n(.*?)\n *```$|`((?:<shared>|link|meaning) [^`\n]+)`", CHAPTER)]
+LINK = "<shared> link --machine laptop --ssh laptop --project my-shop"
+
+
+class GuideTest(unittest.TestCase):
+    def setUp(self):
+        self.world = self.home()
+        self.old = self.world
+
+    def home(self, **options):
+        """The home folder of one PC, with the installed Goblins in it."""
+        world = World(is_linked=True, **options)
+        self.addCleanup(world.close)
+        self.goblins = world.user / ".agents" / "skills" / "goblins"
+        shutil.copytree(SHARED, self.goblins / "shared", ignore=shutil.ignore_patterns("__pycache__"))
+        return world
+
+    def run_words(self, words, chat, constants, **variables):
+        if chat:
+            variables["T3CODE_THREAD_ID"] = chat
+        return subprocess.run([PYTHON, *words], capture_output=True, encoding="utf-8", timeout=60, cwd=self.goblins,
+                              env=self.world.variables(**variables, CONSTANTS=json.dumps(constants)))
+
+    def give(self, command, is_right=True, chat=None, wait=15, **filled):
+        """One command as in the guide. `<shared>` stands for the first part of each printed command."""
+        words = shlex.split(re.sub(r"<[^>]+>", lambda sign: sign[0].replace(" ", "_"), command))
+        if words[:2] == ["python", "-B"]:
+            words = ["-B", str(RUN), *words[2:]]
+        else:
+            words = [str(RUN), str(self.world.root / "shared.pyz"), *words[words[0] == "<shared>":]]
+        done = self.run_words([str(filled[word[1:-1]]) if word[0] == "<" else word for word in words], chat,
+                              {**self.world.constants, "chat.WAIT_SECONDS": wait})
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(is_right, done.returncode == 0, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def next(self, command, **options):
+        """The next one of the chapter, so none is left out and none stands in another place."""
+        self.assertEqual(command, self.left.pop(0))
+        return self.give(command, **options)
+
+    def chat(self, name, words, **options):
+        return json.loads(self.give(f"<shared> {words} --project my-shop", chat=name, **options).splitlines()[-1])
+
+    def there(self, name, words, wait=15):
+        """A chat on the second machine, with the command that `link` has printed for it."""
+        program, = (word for word in shlex.split(self.page_there) if word.endswith("shared.pyz"))
+        home = str(self.world.far_user)
+        done = self.run_words([str(RUN), program, *shlex.split(words), "--project", "my-shop"], name,
+                              {"chat.WAIT_SECONDS": wait}, HOME=home, USERPROFILE=home)
+        return done.stdout if words == "page" else json.loads(done.stdout.splitlines()[-1])
+
+    def start(self):
+        self.world.program = self.world.root / "shared.pyz"
+        self.world.start()
+
+    def link(self):
+        shown = self.give(LINK)
+        self.page_there, = (line for line in shown.splitlines() if line.endswith(" page --project my-shop"))
+
+    def heading(self, text):
+        self.assertIn(f"\n### {text}\n", CHAPTER)
+
+    def test_each_command_for_one_pc_in_its_order(self):
+        self.left = COMMANDS[:COMMANDS.index(LINK)]
+        self.start_on_one_pc()
+        self.what_your_chats_can_do()
+        self.what_the_search_finds()
+        self.assertEqual([], self.left)
+
+    def test_each_command_from_the_second_machine_on_in_its_order(self):
+        self.left = COMMANDS[COMMANDS.index(LINK):]
+        self.give("python -B shared on --project my-shop --person Ada --machine desk")
+        self.start()
+        self.chat("one", "read")
+        self.add_a_second_machine()
+        self.update()
+        self.backups()
+        self.move_to_a_new_pc()
+        self.switch_it_off()
+        self.when_something_does_not_work()
+        self.assertEqual([], self.left)
+
+    def start_on_one_pc(self):
+        self.heading("Start on one PC")
+        shown = self.next("python -B shared on --project my-shop --person Ada --machine desk")
+        program = (self.world.root / "shared.pyz").as_posix()
+        self.assertTrue(any(line.endswith(" run") and program in line for line in shown.splitlines()), shown)
+        self.assertTrue(any(line.endswith(" page --project my-shop") and program in line for line in shown.splitlines()), shown)
+        self.start()
+        self.assertIn("# Working on a shared project", self.give("<shared> page --project my-shop", chat="one"))
+        self.chat("one", "read")
+        self.world.kill()
+        self.assertEqual("unknown", self.chat("one", "read", is_right=False, wait=1)["state"])
+        self.assertEqual("unknown", self.chat("one", 'add-fact "The gate is green"', is_right=False, wait=1)["state"])
+        self.start()
+        self.world.wait_for(lambda: "The gate is green" in self.give("<shared> read --all --project my-shop"))
+
+    def what_your_chats_can_do(self):
+        self.heading("What your chats can do")
+        steps = re.search(r"Each chat uses one command: (.*?)\. With `page`", CHAPTER)[1]
+        self.assertEqual(["read", "search", "add-fact", "change-fact", "add-task", "claim", "release", "finish"],
+                         re.findall(r"`(.+?)`", steps))
+        self.fact = self.chat("one", 'add-fact "One bumper costs 44 crowns"')
+        self.chat("one", f"""change-fact {self.fact['version']} "One bumper costs 45 crowns" """)
+        self.assertEqual(1, len(self.chat("two", "search bumper")["hits"]))
+        self.assertIn("One bumper costs 45 crowns", self.next("<shared> read --all --project my-shop"))
+        self.next('<shared> rule --project my-shop "Every result names the ID and the version of each fact it uses."')
+        rule, = self.chat("one", "read")["rule_texts"]
+        self.next('<shared> rule --project my-shop --change <version> "<the whole new text>"',
+                  version=rule["version"], the_whole_new_text="Every result names each fact it uses.")
+        read = self.chat("one", "read")
+        self.assertEqual(["Every result names each fact it uses."], [rule["text"] for rule in read["rule_texts"]])
+        task = self.chat("one", 'add-task "Order the bumpers"')["task"]
+        claim = self.chat("one", f"claim {task}")["claim"]
+        self.assertEqual("refused", self.chat("two", f"claim {task}", is_right=False)["state"])
+        self.chat("one", f'release {claim} --handoff "Dana knows the price"')
+        self.chat("two", "read")
+        claim = self.chat("two", f"claim {task}")["claim"]
+        self.chat("two", f'finish {claim} --rules {read["rules"]} --result "Ordered"')
+
+    def what_the_search_finds(self):
+        self.heading("What the search finds")
+        self.chat("one", 'add-fact "The ferry leaves every day at seven."')
+        self.assertEqual([], self.chat("one", 'search "price of a fender"')["hits"])
+        self.assertEqual([], self.chat("one", 'search "departure of the boat"')["hits"])
+        self.world.kill()
+        if not find_spec("pip"):
+            del self.left[:2]
+            self.start()
+            with self.subTest("the search by meaning"):
+                self.skipTest("the step puts the packages in place with pip, and this Python has none")
+            return
+        # The step loads a small stand-in from a folder instead of the model from the internet.
+        self.world.constants |= shared_packages.lay(self.world.folder / "sources")
+        self.world.more_variables["LOADED"] = str(self.world.folder / "loaded.txt")
+        self.next("<shared> meaning")
+        self.start()
+        self.world.wait_for(lambda: any(hit["found"] == "by meaning" and "ferry" in hit["text"] for hit in
+                                        self.chat("one", 'search "departure of the boat"')["hits"]))
+        self.world.kill()
+        self.next("meaning --off")
+        self.assertFalse((self.world.root / "meaning").exists())
+        self.start()
+        self.assertEqual([], self.chat("one", 'search "departure of the boat"')["hits"])
+
+    def add_a_second_machine(self):
+        self.heading("Add a second machine")
+        self.assertIn("the program is running", self.give(LINK, is_right=False))
+        self.world.kill()
+        self.next(LINK)
+        self.link()
+        self.start()
+        self.assertIn("# Working on a shared project", self.there("far", "page"))
+        self.assertEqual("read", self.there("far", "read")["state"])
+        self.world.kill()
+        self.assertEqual("unknown", self.there("far", "read", wait=1)["state"])
+        self.assertEqual("unknown", self.there("far", 'add-fact "The van is red"', wait=1)["state"])
+        close, close_all = "<shared> link --machine laptop --project my-shop --off", "<shared> link --machine laptop --off"
+        # Both stand in one block.
+        self.assertEqual(f"{close}\n{close_all}", self.left.pop(0))
+        for command in (close, close_all):
+            self.assertIn("Nothing was changed", self.give(command, is_right=False))
+        self.start()
+        self.world.wait_for(lambda: "The van is red" in self.give("<shared> read --all --project my-shop"))
+        self.world.kill()
+        self.give(close)
+        self.link()
+        self.give(close_all)
+        self.assertEqual([], [file.name for file in (self.world.far_user / ".goblins-shared").glob("home-*")])
+        self.link()
+
+    def update(self):
+        """The new Goblins gives `on` without a project, and the second machine needs nothing."""
+        self.heading("Update, and go back")
+        self.give("python -B shared on")
+        self.start()
+        self.assertEqual("read", self.there("far", "read")["state"])
+
+    def backups(self):
+        self.heading("Backups")
+        file = re.search(r"^Saved: (.+)$", self.next("<shared> backup"), re.MULTILINE)[1]
+        self.assertRegex(file, r"[/\\]\d{8}-\d{6}-\d+Z\.db$")
+        self.chat("one", 'add-fact "The door is blue"')
+        self.world.kill()
+        shown = self.next("<shared> restore <backup>", backup=file)
+        self.assertIn("The database that was here lies in ", shown)
+        self.link()
+        self.start()
+        self.assertNotIn("The door is blue", self.give("<shared> read --all --project my-shop"))
+
+    def move_to_a_new_pc(self):
+        self.heading("Move to a new PC")
+        self.there("far", "read")
+        self.world.kill()
+        file = re.search(r"^Saved: (.+)$", self.next("<shared> backup"), re.MULTILINE)[1]
+        self.assertEqual("unknown", self.there("far", 'add-fact "The key is with Dana"', wait=1)["state"])
+        self.world = self.home(machines=self.world.machines)
+        self.world.constants["home.system_id"] = "the new PC"
+        shown = self.next("python -B shared restore <the file>", the_file=file)
+        line, = (line for line in shown.splitlines() if " link --machine laptop --ssh " in line)
+        self.give(f"<shared> {line[line.index('link --machine'):]}", name="laptop")
+        self.start()
+        self.world.wait_for(lambda: "The key is with Dana" in self.give("<shared> read --all --project my-shop"))
+        self.old.start()
+        self.old.wait_for(lambda: "Stop here." in self.old.report())
+        self.old.kill()
+        self.assertEqual("read", self.there("far", "read")["state"])
+
+    def switch_it_off(self):
+        self.heading("Switch it off")
+        self.chat("one", "read")
+        task = self.chat("one", 'add-task "Wash the van"')["task"]
+        self.chat("one", f"claim {task}")
+        self.world.kill()
+        shown = self.next("<shared> off")
+        self.assertIn("Still open in my-shop: Wash the van", shown)
+        self.assertIn("On laptop our folder ", shown)
+        self.assertFalse((self.world.root / "shared.pyz").exists())
+        self.assertTrue((self.world.data / "main.db").exists())
+        self.give("python -B shared on")
+        self.next("link --machine laptop --off")
+
+    def when_something_does_not_work(self):
+        self.heading("When something does not work")
+        table = CHAPTER.split("### When something does not work\n")[1]
+        said = re.findall(r'^\| (?:"(.+?)"|`(.+?)`) ', table, re.MULTILINE)
+        self.assertEqual(["unknown", "refused", "unknown", "the home of this project needs a newer program",
+                          "this machine was linked from another PC", "this is another machine than the linked one",
+                          "laptop: Permission denied"], [message or word for message, word in said])
+        self.assertIn(said[3][0], (SHARED / "store.py").read_text(encoding="utf-8"))
+        self.assertIn(said[4][0], self.old.report())
+        self.link()
+        # The machine was set up anew.
+        shutil.rmtree(self.world.far_user / ".goblins-shared")
+        self.start()
+        self.world.wait_for(lambda: said[5][0] in self.world.report())
+        self.world.kill()
+        self.next("link --machine laptop --off --anyway")
+        self.link()
+        self.world.constants["line.find_ssh"] = [PYTHON, "-c", "raise SystemExit('ada@laptop: Permission denied (publickey).')"]
+        self.start()
+        self.world.wait_for(lambda: said[6][1] in self.world.report())
+
+
+if __name__ == "__main__":
+    unittest.main()

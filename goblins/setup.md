@@ -9,6 +9,7 @@ Check inbox privacy, groups, schedules and fallback accounts only where relevant
 Offer PR visibility separately from routing and explain the scope of reverse links and stack siblings before requesting consent.
 Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
+Offer [shared work](#shared-work) once, off by default, for a project in which several chats keep needing the same facts.
 Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub and may create the “in progress” label.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
@@ -85,7 +86,7 @@ If `CLAUDE_CONFIG_DIR` points to a separate custom profile, skip only Claude Cod
 Never install dependencies or change providers implicitly.
 
 For an approved manual install, copy the reviewed Goblins folder to the effective skills directory, typically `~/.agents/skills/goblins` or `~/.claude/skills/goblins` for Claude Code.
-Verify the entry, linked references, shipping workflow, routing template, icon, status template and three helpers in the same installation.
+Verify the entry, linked references, shipping workflow, routing template, icon, status template, three helpers and the `shared` folder in the same installation.
 
 ### Optional usability review
 
@@ -169,12 +170,13 @@ Stop on an unexpected prompt or if the exact bytes, provider selection or bundle
 Repeat the preview for no changes and verify installed versions, files, receipt, preserved companions and discovery separately.
 Report skips and failures, reconcile partial effects before retrying and never replay approval.
 For rollback preview `python -B install.py --rollback <verified old folder>` from the new package.
-It takes back every recorded agent with its own bundle and leaves a copy alone that is older than that folder.
-For one agent alone add `--agent <agent> --bundle <original bundle>`.
+This short form takes back every recorded agent with its own bundle and leaves a copy alone that is older than that folder.
+For one agent alone add `--agent <agent> --bundle <original bundle>`, which also brings an older copy up to that folder.
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
 Never rerun setup, change routing or renew grants as part of an update, and offer a [changed routing line](#optional-routing-in-t3) on its own afterwards.
+If `~/.goblins-shared/shared.pyz` exists, go on with the update row of [Shared work](#shared-work).
 
 ### Optional routing in T3
 
@@ -223,6 +225,32 @@ Otherwise show one card with what it changes here and the way back, and never up
 3. Then run exactly the `update` command, check the version and run `restore` at the first problem.
 
 T3 Code is only reported, because its restart stops every project's work.
+
+### Shared work
+
+An optional program on the owner's first computer, through which the chats of a project share facts, rules, tasks, claims and handoffs.
+The chapter “Shared work” in the guide of this release describes it.
+`on`, `run`, `link`, `rule`, `end-claim`, `backup`, `restore`, `meaning` and `off` are the owner's steps.
+Give one only when the owner asked for exactly that step in this chat, and never start the program in the background or by itself.
+Apply the first matching row.
+
+| Situation | Action | Next step |
+| --- | --- | --- |
+| Asked to switch it on | Preview | Show the `on` command from the guide with this installation's folder, a short name for the project, the person and the computer filled in. Give it after a yes to exactly that command, then show the command for the window that the owner opens. |
+| Told that it is on for this project | List | Run the printed command with `page --project <name>`. If the page comes, show the entry below and write it after a yes. |
+| Told that it is off | Unlist | After a yes remove the entry of each project it was switched off for. The data stays in `~/.goblins-shared`. |
+| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Remind | Say once that the owner stops the program, gives `on` from the new Goblins folder and starts it again. The linked machine needs nothing. |
+| Goblins goes back to a release before 0.9.0 | Remind | Say before it that the owner gives `off` first. |
+
+The entry goes into `~/.goblins-inbox.json` on the computer where the chat runs, by the ID that T3 gives the project there.
+`command` is everything that stands before `page` in the printed command, and on a linked machine that is the command from `link`.
+
+```json
+{"shared_projects": {"<T3 project ID>": {"name": "my-shop", "command": "python3 /home/ada/.goblins-shared/shared.pyz"}}}
+```
+
+Keep every other key, read the file back and remove a revoked entry.
+If the file is missing, make it with this list alone, which sets up no inbox.
 
 ### Check optional coordination
 

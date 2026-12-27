@@ -25,7 +25,8 @@ Use the verified **0.8.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 
-The same command offers Goblins, 44 companion skills, an icon, a status template and three helpers on a fresh install or updates your existing selection.
+The same command offers Goblins, 44 companion skills, an icon, a status template, three helpers and the program for [shared work](#shared-work) on a fresh install or updates your existing selection.
+Shared work stays off until you switch it on.
 The [design checklist](#optional-design-checklist) is optional and installs only when you ask for it.
 
 ```sh
@@ -62,10 +63,11 @@ Unsupported features are skipped and reported so independent steps can continue.
 
 | Where it happens | What you get |
 | --- | --- |
-| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html), helpers and a private receipt. |
+| Install | Skill files, [icon](goblins/icon.png), [status template](goblins/status.html), helpers, the program for shared work and a private receipt. |
 | Guided setup | Review the [routing rule](goblins/routing.txt), inbox, manager mappings, standing permissions, goblin names, status snapshots and away behavior. |
 | Guided setup with T3 tools | Approve separate briefing and monitor threads that report to the inbox, a supported thread group or a private local project with the icon. |
 | You click in T3 | Confirm guest sharing is off, check thread visibility and auto-settle, and choose device preferences, Labs, alerts, project moves or a manual icon where needed. |
+| You decide in a terminal | [Shared work](#shared-work) between the chats of a project, off until you switch it on. |
 | Personal, never shipped | Actual providers, model choices, credentials, accounts, projects, schedules, linked machines, permissions and private reports. |
 
 Say **“Undo my Goblins setup”** to preview reversing only recorded changes that still match.
@@ -828,6 +830,7 @@ Review the preview and approve it once before Goblins writes any files.
 Changes to the release or installation need a fresh preview and approval.
 While you are away, the update waits.
 These requests do not create a schedule or change routing.
+If you use [shared work](#shared-work), it needs [a few small steps](#update-and-go-back) around an update.
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
@@ -865,6 +868,8 @@ Before going back to 0.3.1 or older, restore the checker's earlier prompt or pau
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases know only IDs there and tell capitals apart.
 If you updated the shipping flow and go back to 0.7.0 or older, also put back that release's copy once all its runs have finished, because older rules know neither the size of a run nor its new roles and question.
+Before going back to 0.8.0 or older, [switch shared work off](#switch-it-off), because those releases do not know it.
+Your data stays.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
 If a required core file is outside the receipt, it must already match the target release.
 If the receipt or installed skills conflict, stop and preserve them.
@@ -912,6 +917,7 @@ python -B install.py --uninstall --apply
 
 Check the result and repeat the preview.
 Removal keeps any design skill you edited.
+If you used [shared work](#shared-work), your data stays in `~/.goblins-shared`, and the removal says so.
 Other edited managed skills or unsafe skill destinations require manual review before removal.
 After removing skills, the installer tries to remove only intact rules recorded by older installers.
 It preserves links and restores prior rule text only when it can verify the original.
@@ -1354,6 +1360,7 @@ Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/
 ### Verify this package
 
 From the repository root, run `python -B -m unittest discover -s tests` with Python 3.10 or newer.
+The tests of [shared work](#shared-work) run several at a time with `python -B tests/shared/run_tests.py`.
 The source checkout's offline tests check installer files, isolated installs, decision rules, worker readiness, placement, duplicate prevention, routing, relative links, schedule examples, status snapshots, archive contents and common signs of private content.
 The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and pushes to `main`.
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
@@ -1459,6 +1466,168 @@ The order follows Matt Pocock's [phase boundaries](https://github.com/mattpocock
 Starting fresh is close to his [clearing](https://github.com/mattpocock/dictionary-of-ai-coding/blob/8a56b8ae80dd184f83a958e898516bff52653633/dictionary/Clearing.md), which also writes down what the next session needs first.
 Goblins keeps that record in the list and starts the same chat, so the manager can check the new session against it.
 
+## Shared work
+
+Optional, and off until you switch it on.
+
+Chats on your PC can share what they know and who does what: facts, rules, tasks, claims and handoffs.
+Two chats never both win the same task, and a chat that dies loses nothing that was saved.
+A second machine of yours can join with one step, over SSH.
+They remember what a chat writes down. Nothing is collected by itself.
+
+**Use it when** several chats work on one project and keep asking you, or each other, for the same facts.
+**Leave it off** when one chat does the work, or when GitHub issues already say enough.
+GitHub stays the list of your real tasks, and T3 shows what each chat is doing.
+
+### Start on one PC
+
+You need Python 3.10 or newer. No internet, no account, no server.
+On a Mac or on Linux `python3 --version` shows yours. If it is older, install a newer one first.
+
+1. Open a terminal in the Goblins folder: the release you unpacked, or `.agents/skills/goblins` in your home folder.
+   Switch it on for one project. The name uses a to z, 0 to 9 and hyphens.
+
+   ```sh
+   python -B shared on --project my-shop --person Ada --machine desk
+   ```
+
+   In an unpacked release write `goblins/shared` instead of `shared`. If your system says `python3`, use that.
+2. It prints a command that starts the program. Give that one in a window of its own and leave it open. Nothing starts by itself.
+   From here on each step prints the next command, with everything filled in. Below, `<shared>` stands for its first part, for example `C:/Python312/python.exe C:/Users/Ada/.goblins-shared/shared.pyz`.
+   If your home folder has a space in its name, Windows needs two lines: one for cmd and Git Bash, one for PowerShell. It prints both.
+3. Tell your agent: "Shared work is on for this project, its name is my-shop", and give it the command that was printed for chats. After your yes it adds one entry to your private file `~/.goblins-inbox.json`, and from then on each new chat of this project reads the page for agents first.
+
+While the program is off, chats cannot read the shared context. What they send waits and counts after the next start.
+
+### What your chats can do
+
+Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `add-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
+You can read along in any window:
+
+```sh
+<shared> read --all --project my-shop
+```
+
+A rule holds for every chat that starts a task. Only you change rules, or an agent you have asked for exactly that:
+
+```sh
+<shared> rule --project my-shop "Every result names the ID and the version of each fact it uses."
+```
+
+To change a rule, name the version you replace. `read` shows each rule with its version:
+
+```sh
+<shared> rule --project my-shop --change <version> "<the whole new text>"
+```
+
+### What the search finds
+
+The search goes by words: it finds facts that hold one of yours. "Price of a fender" does not find "One bumper costs 45 crowns". Search for the word you expect in the fact, or read everything.
+
+If you want it to find facts that say the same in other words, too, load a free model onto this PC. Stop the program first, and start it again afterwards:
+
+```sh
+<shared> meaning
+```
+
+It loads about 1.2 GB once, and the program then uses 1.8 GB of memory while it runs. Nothing you save leaves your PC for it.
+It finds far more than words alone. For a question without an answer it still shows something, so a chat checks each hit.
+`meaning --off` goes back to words and removes the model.
+
+Reading by ID always gives the current text. An outdated version is never shown as current.
+
+### Add a second machine
+
+You need an SSH sign-in from this PC to the other machine that works without a password, and Python 3.10 or newer there. The other machine runs Linux or macOS.
+Sign in once by hand first: if that fails a few times in a row, some servers lock your PC out for several minutes.
+
+1. Stop the program and link the machine. `laptop` after `--ssh` is the name you use with `ssh`:
+
+   ```sh
+   <shared> link --machine laptop --ssh laptop --project my-shop
+   ```
+
+   It signs in once, says what it found and prints the command for chats there. Then start the program again.
+2. On the other machine tell your agent: "Shared work is on for this project, its name is my-shop", and give it that command.
+
+There is nothing to install there. Your PC opens the connection and puts one folder there, and Goblins opens no port on either machine.
+Give the same command with another project to open that one too.
+The first PC stays the home of the project. While it is off or asleep, chats on the other machine cannot read, and what they send waits there and counts afterwards.
+
+To take a project back, or the whole machine, stop the program first:
+
+```sh
+<shared> link --machine laptop --project my-shop --off
+<shared> link --machine laptop --off
+```
+
+The keys stop at once, and our folder for that project, or for the whole machine, goes.
+If work waits there that nobody has counted yet, if the machine does not answer, if another machine answers under that name, or if another PC has linked it last, it says so and changes nothing. With `--anyway` it goes on all the same, for example for a machine you no longer have.
+
+### Update, and go back
+
+An update of Goblins never switches shared work on and never touches its data.
+If you use it: stop the program, update Goblins, give the `on` command from the new Goblins, and start the program again. The second machine needs nothing.
+To go back, do the same from the older Goblins. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
+
+### Backups
+
+`<shared> backup` writes one at once, also while the program runs, and says where. By itself Goblins makes none.
+Its name holds the date and the time in UTC, so the last name in the folder is always the newest backup.
+Goblins never deletes a backup and never copies one to another place, so copy them away from this PC yourself. One PC means one disk.
+`<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies.
+
+### Move to a new PC
+
+1. On the old PC let your chats come to an end, stop the program and give `<shared> backup`. If it says that requests still wait, start the program once more, stop it, and give `backup` again. If it names a chat that has not handed something in, let that chat give `read` while the program runs, or go on without it: its words are printed. Then copy the one file it names.
+2. Don't start the program on the old PC again. Its chats would work on with their own copy, and nothing brings the two together.
+3. On the new PC install Goblins, open a terminal in its folder and give:
+
+   ```sh
+   python -B shared restore <the file>
+   ```
+
+4. If you have a second machine, it prints one `link` command for it, which opens all its projects again. Fill in the SSH name and give it. What waited there is handled then.
+5. Start the program with the command that was printed. If you used the search by meaning, give `meaning` again first.
+
+Every claim ends with the move, so a chat that held a task takes it again. Moving back later goes the same way.
+If the old PC is gone, the newest backup you have copied away does it too. When it is older than your second machine, no `link` command is printed: link the machine as in the chapter above.
+
+A copy of the whole folder does not run on another computer. It tells you these steps instead.
+
+### Switch it off
+
+Stop the program, then:
+
+```sh
+<shared> off
+```
+
+It names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
+Tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
+Removing Goblins leaves your data alone too.
+
+### Limits you should know
+
+- Chats of one user on one PC can read each other's keys, and a chat could use the owner's key. Real walls exist only between machines or between separate users of the PC. If that is not enough for what you want to put in, leave it off.
+- Whoever controls the second machine can use its keys, read the projects you opened to it, hold up its tasks and fill the disk of your PC.
+- Don't put in passwords, keys, customer data or private data of others.
+- A key you take back stops at once, for writing and for reading. What was read before stays read.
+- The second machine follows the PC that linked it last. An old PC that still runs is told to stop, but chats on the old PC itself would work on with their own copy.
+- On a Mac nobody has tested a power loss yet.
+
+### When something does not work
+
+| You see | It means | Do this |
+| --- | --- | --- |
+| `unknown` | No answer yet. It may or may not be saved | Give the same command again at once. It is not saved twice |
+| `refused` | It does not count. The reason and the current text stand next to it | Read the reason. If the task is finished or taken, take another one |
+| `unknown` again and again | The window with the program is closed, or the first PC is off | Start it there. What waits is handled then |
+| "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again. Until then it stays open |
+| "this machine was linked from another PC" | The program still runs on the old PC | Stop it there |
+| "this is another machine than the linked one" | The SSH name leads to another machine now, or that one was set up anew | Lead the name back to the right machine. If it was set up anew, give `link --machine laptop --off --anyway`, then link it again |
+| `laptop: Permission denied` in the report | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
+
 ## Report a Goblins issue
 
 When a run, retrospective or update reveals a Goblins problem or improvement, ask to see the exact public report.
@@ -1522,6 +1691,7 @@ Enter credentials and one-time codes only in the service or a secure prompt.
 The agent checks the result using authorized access and reports what remains before launch.
 Saying “done” does not authorize a release.
 
+[Shared work](#shared-work) keeps what your chats write into it in a folder of your own user, and sends it only to a machine you linked, for the projects you opened to it.
 Use [recorded removal](#remove-from-this-machine) for installer-managed files.
 Automation changes need separate permission.
 

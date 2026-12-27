@@ -408,7 +408,11 @@ class LimitTests(unittest.TestCase):
 
     def test_documented_example_is_accepted(self):
         setup = (ROOT / "goblins/setup.md").read_text("utf-8")
-        example = json.loads(setup.split("```json\n")[1].split("```")[0])
+        example = next(
+            json.loads(block.split("```")[0])
+            for block in setup.split("```json\n")[1:]
+            if '"entries"' in block.split("```")[0]
+        )
         fallback.check_list(example)
         self.assertFalse(example["checker"]["may_move"])
 
