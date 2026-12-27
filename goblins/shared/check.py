@@ -63,7 +63,7 @@ def parts(home, settings):
     if seconds is not None:
         for project in (project for project in projects if answers[project] is None):
             yield False, f"The chats of {project} get no answer. This puts it right:\n{command('on')}"
-        if chosen["folders"] and not is_kept(home.new_chats_file, chosen["folders"]):
+        if chosen["folders"] and not is_kept(home.new_chats_file, chosen["folders"], projects):
             yield False, (f"The text for new chats is old, damaged or missing: {home.new_chats_file}. Look again in a "
                           f"minute. When it is so then too, the program says why in {home.data / 'report.log'}")
     if unreadable:
@@ -86,12 +86,13 @@ def parts(home, settings):
     yield newest_backup(home)
 
 
-def is_kept(file, folders):
-    """The program confirms it every minute while it runs."""
+def is_kept(file, folders, projects):
+    """The program confirms it every minute while it runs. One that a `restore` took out has a folder and no text."""
     with contextlib.suppress(OSError, ValueError, LookupError, TypeError, RecursionError):
         # Windows cannot open it in the moment in which another one takes its place.
         ready = when_free(lambda: read_json(file, None))
-        return ready["folders"] == folders and time.time() - file.stat().st_mtime < OLD_SECONDS
+        return (ready["folders"] == folders and all(ready["texts"][project] for project in folders if project in projects)
+                and time.time() - file.stat().st_mtime < OLD_SECONDS)
     return False
 
 

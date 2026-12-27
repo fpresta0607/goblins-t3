@@ -39,6 +39,8 @@ def on(home, arguments):
     check_search()
     home.make()
     with service.taken(home):
+        # `off` removes both, so somebody has deleted this list.
+        is_list_gone = home.program.exists() and not home.chosen_file.exists()
         settings = home.settings()
         with whole(home):
             is_first = is_empty(home.main)
@@ -78,6 +80,9 @@ def on(home, arguments):
             except Refusal as refusal:
                 blocked.append(str(refusal))
     print(f"Shared work is switched on. Its data lies in {home.root}")
+    if is_list_gone:
+        print("There was no list here of what was chosen on this computer, so a new one begins. If you have named homes of "
+              "Claude or Codex before, name them again: without that `off` looks only in ~/.claude and ~/.codex.")
     for line in [*moved, *put_in]:
         print(line)
     for project, folders in chosen["folders"].items():
@@ -139,20 +144,23 @@ def choose(home, store, arguments):
     if arguments.project and not arguments.person and arguments.project not in names:
         raise Refusal(f"there is no project {arguments.project} here yet, and {TOGETHER}")
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if name in names}
-    moved = []
-    for folder in arguments.folder:
-        folder = where_it_counts(folder)
+    new, moved = [where_it_counts(folder) for folder in arguments.folder], []
+    for folder in new:
         if is_among(folder, [home.root.parent, *home.root.parent.parents]):
             raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
-        for name, folders in chosen["folders"].items():
-            # One in a worktree may have been named when its main copy did not have it yet.
-            others = [one for one in folders if not (os.path.isdir(one) and os.path.samefile(folder, where_it_counts(one)))]
-            if name != arguments.project and others != folders:
-                moved.append(f"This folder belonged to {name} until now: {folder}")
-                folders[:] = others
-        folders = chosen["folders"].setdefault(arguments.project, [])
-        if not is_among(folder, folders):
-            folders.append(folder)
+    if new:
+        # The old ones anew too, because the main copy may have got the folder of a worktree since.
+        old, chosen["folders"] = chosen["folders"], {}
+        for project, folder in [*((name, where_it_counts(one)) for name, folders in old.items() for one in folders),
+                                *((arguments.project, one) for one in new)]:
+            for name, folders in chosen["folders"].items():
+                others = [one for one in folders if not is_among(folder, [one])]
+                if name != project and others != folders:
+                    moved.append(f"This folder belonged to {name} until now: {folder}")
+                    folders[:] = others
+            folders = chosen["folders"].setdefault(project, [])
+            if not is_among(folder, folders):
+                folders.append(folder)
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if folders}
     for kind in ("claude", "codex"):
         for folder in getattr(arguments, kind):
@@ -170,7 +178,7 @@ def where_it_counts(folder):
 
 def is_among(path, paths):
     """Also under another name. One that is gone is none of them."""
-    return any(os.path.exists(one) and os.path.samefile(path, one) for one in paths)
+    return os.path.exists(path) and any(os.path.exists(one) and os.path.samefile(path, one) for one in paths)
 
 
 def write_program(home):
@@ -352,7 +360,10 @@ def restore(home, arguments):
             blocked = bring_in_line(home, store, settings)
             # Without a list that can be read the file stays away, and the end of this step says so.
             with contextlib.suppress(Refusal):
-                start.ForNewChats(home, store, None, None).write()
+                try:
+                    start.ForNewChats(home, store, None, None).write()
+                except OSError as error:
+                    blocked.append(f"New chats get no text at their start: {without_ids(error)}")
             names = [project["name"] for project in store.projects()]
     print(f"Restored: {arguments.backup}\nEvery claim has ended, so a chat that held a task takes it again.")
     if is_move and settings["machines"]:

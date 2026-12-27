@@ -156,6 +156,63 @@ class ChosenTest(ProgramCase):
                 for folder in (there, main):
                     self.assertEqual(after, start.project_of(str(folder / "docs"), self.folders()))
 
+    def test_a_folder_in_a_worktree_moves_also_while_another_branch_has_none(self):
+        there = self.world.folder / "worktrees" / "topic"
+        make_worktree(self.shop, there)
+        (there / "docs").mkdir()
+        self.on("--folder", there / "docs", project="pier")
+        (there / "docs").rmdir()
+        (self.shop / "docs").mkdir()
+        self.on("--folder", self.shop / "docs", project="castle")
+        (there / "docs").mkdir()
+        self.assertEqual({"castle": [str(self.shop / "docs")]}, self.folders())
+        self.assertEqual("castle", start.project_of(str(there / "docs"), self.folders()))
+
+    def test_one_folder_inside_the_other_goes_the_same_way_in_a_worktree_as_in_the_main_copy(self):
+        for number, (first, second) in enumerate(((("all",), ("all", "a")), (("all", "a"), ("all",)))):
+            with self.subTest(first=first):
+                main, there = self.new_folder(f"main {number}"), self.world.folder / "worktrees" / str(number)
+                make_worktree(main, there)
+                (there / "all" / "a").mkdir(parents=True)
+                self.on("--folder", there.joinpath(*first), project="castle")
+                (main / "all" / "a").mkdir(parents=True)
+                self.on("--folder", there.joinpath(*second), project="pier")
+                for folder in (there, main):
+                    for names, project in (first, "castle"), (second, "pier"):
+                        self.assertEqual(project, start.project_of(str(folder.joinpath(*names)), self.folders()))
+
+    def test_a_chat_in_a_worktree_gets_its_project_also_while_the_main_copy_has_not_that_folder(self):
+        there = self.world.folder / "worktrees" / "topic"
+        make_worktree(self.shop, there)
+        for folder in (there, self.shop):
+            (folder / "all" / "a").mkdir(parents=True)
+        self.on("--folder", self.shop, project="castle")
+        self.on("--folder", there / "all" / "a", project="pier")
+        shutil.rmtree(self.shop / "all")
+        for names, project in (("all", "a"), "pier"), (("all",), "castle"):
+            self.assertEqual(project, start.project_of(str(there.joinpath(*names)), self.folders()))
+
+    def test_on_says_so_when_the_folders_of_two_branches_have_become_one(self):
+        topics = [self.world.folder / "worktrees" / name for name in ("a", "b")]
+        for topic, project in zip(topics, ("castle", "pier")):
+            make_worktree(self.shop, topic, topic.name)
+            (topic / "docs").mkdir()
+            self.on("--folder", topic / "docs", project=project)
+        self.assertEqual({"castle": [str(topics[0] / "docs")], "pier": [str(topics[1] / "docs")]}, self.folders())
+        (self.shop / "docs").mkdir()
+        self.assertNotIn("until now", self.world.step("on").stdout)
+        other = self.new_folder("other")
+        self.assertIn(f"This folder belonged to castle until now: {self.shop / 'docs'}", self.on("--folder", other).stdout)
+        self.assertEqual({"pier": [str(self.shop / "docs")], "harbor": [str(other)]}, self.folders())
+
+    def test_a_folder_that_is_gone_stays_with_its_project_when_another_one_is_named(self):
+        gone = self.new_folder("gone")
+        self.on("--folder", gone, project="castle")
+        gone.rmdir()
+        shown = self.on("--folder", self.shop).stdout
+        self.assertIn(f"This folder of castle is not there any more: {gone}", shown)
+        self.assertEqual({"castle": [str(gone)], "harbor": [str(self.shop)]}, self.folders())
+
     def test_a_project_that_a_restore_took_out_keeps_no_folder(self):
         backup = self.world.backup()
         self.on("--folder", self.shop, project="castle")
@@ -379,6 +436,17 @@ class ChosenTest(ProgramCase):
         shown = self.world.step("off").stdout
         self.assertIn("There is no list here of the homes that were named", shown)
         self.assertIn(str(self.world.root / "shared.pyz"), shown)
+
+    def test_on_says_that_a_new_list_begins_only_when_somebody_has_deleted_the_old_one(self):
+        said = "There was no list here of what was chosen on this computer"
+        home, = self.homes("work-profile")
+        self.assertNotIn(said, self.on("--claude", home).stdout)
+        self.file.unlink()
+        for is_said in (True, False):
+            self.assertEqual(is_said, said in self.world.step("on").stdout)
+        self.on("--claude", home)
+        self.assertIn(f"Our entry is taken out of {home}", self.world.step("off").stdout)
+        self.assertNotIn(said, self.world.step("on").stdout)
 
     def test_a_kill_of_on_leaves_no_entry_that_off_does_not_find(self):
         def kill_at(step):

@@ -119,8 +119,8 @@ class FolderTest(ProgramCase):
         self.command("add-fact", "One")
         self.assertEqual({"inbox", "answers", "chats"}, {one.name for one in Path(self.member["folder"]).iterdir()})
         outside = [one for one in self.world.root.rglob("*") if one.is_file() and self.world.data / "keys" not in one.parents]
-        self.assertEqual({"shared.pyz", "settings.json", "lock", "report.log", "main.db", "main.db-wal", "main.db-shm",
-                          "harbor.json"}, {one.name for one in outside})
+        self.assertEqual({"shared.pyz", "settings.json", "chosen.json", "lock", "report.log", "main.db", "main.db-wal",
+                          "main.db-shm", "harbor.json"}, {one.name for one in outside})
 
     def test_a_key_whose_folder_is_gone_was_closed_and_its_folder_is_not_made_again(self):
         self.world.start()

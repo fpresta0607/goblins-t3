@@ -287,11 +287,12 @@ class Claude(Agent):
         return self.add(text, self.wanted()).encode()
 
     def is_changed(self, settings, found):
-        """Whether anything but our own entries names our program among the hooks."""
+        """Whether anything but our own entries names our program among the hooks, also the one of another home folder that
+        this file comes from."""
         hooks = dict(settings.get("hooks", {}))
         if "SessionStart" in hooks:
             hooks["SessionStart"] = [entry for number, entry in enumerate(hooks["SessionStart"]) if number not in found]
-        return self.program.as_posix() in json.dumps(hooks, ensure_ascii=False).replace("\\\\", "/")
+        return OUR_PROGRAM.search(json.dumps(hooks).encode()) is not None
 
     def add(self, text, entry):
         """Behind all others, and never anything but the old text and this entry."""
@@ -356,11 +357,12 @@ def read_settings(text):
         reason = f"line {error.lineno}" if isinstance(error, json.JSONDecodeError) else "too deep"
         raise Left(f"it is no plain JSON ({reason})") from None
     hooks = settings.get("hooks", {}) if isinstance(settings, dict) else None
-    entries = hooks.get("SessionStart", []) if isinstance(hooks, dict) else None
-    if not is_list_of_objects(entries) or not all(is_list_of_objects(entry.get("hooks")) for entry in entries):
-        # Claude leaves out the whole file then, so our entry would never run.
+    if not isinstance(hooks, dict) or not all(
+            is_list_of_objects(entries) and all(is_list_of_objects(entry.get("hooks")) for entry in entries)
+            for entries in hooks.values()):
+        # Of any event, because Claude leaves out the whole file then, and our entry would never run.
         raise Left("its hooks have an unusual form")
-    return settings, entries
+    return settings, hooks.get("SessionStart", [])
 
 
 def is_list_of_objects(value):

@@ -82,16 +82,16 @@ def open_ready(path):
 
 def project_of(folder, chosen):
     """The first folder that was chosen, from this one upwards. Another spelling or a link is the same folder. One that
-    does not answer in time counts only for a chat that names it in the same words, because that one is in it."""
+    does not answer in time, or that the main copy does not have on its branch, counts only in the same words."""
     known = [(one, project) for project, folders in chosen.items() for one in folders]
     found = answers([lambda one=one: os.stat(one) for one, _ in known], FOLDER_SECONDS)
     for place in upwards(os.path.realpath(folder)):
         try:
             here = os.stat(place)
         except OSError:
-            continue
+            here = None
         for (one, project), there in zip(known, found):
-            if os.path.samestat(here, there) if there else os.path.normcase(one) == os.path.normcase(place):
+            if os.path.samestat(here, there) if here and there else os.path.normcase(one) == os.path.normcase(place):
                 return project
     return None
 

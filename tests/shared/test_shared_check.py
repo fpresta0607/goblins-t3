@@ -182,7 +182,8 @@ class CheckTest(CheckCase):
         file = self.world.root / "for-new-chats.json"
         self.assertNotIn("The text for new chats", self.check()[1])
         good = file.read_bytes()
-        for content in (b"{", b"[" * 100_000, b"null", good.replace(b"harbor", b"castle")):
+        without_text = (json.dumps({**json.loads(good), "texts": texts}).encode() for texts in ({}, {"harbor": ""}, []))
+        for content in (b"{", b"[" * 100_000, b"null", good.replace(b"harbor", b"castle"), *without_text):
             with self.subTest(content[:5]):
                 file.write_bytes(content)
                 self.assertIn("The text for new chats is old, damaged or missing", self.check()[1])

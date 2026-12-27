@@ -353,6 +353,7 @@ class ClaudeTest(Same, AgentCase):
                 ('{"hooks": {"SessionStart": {}}}', "unusual form"), ('{"hooks": {"SessionStart": [null]}}', "unusual form"),
                 *((f'{{"hooks": {{"SessionStart": [{{"hooks": []}}, {entry}]}}}}', "unusual form") for entry in (
                     '"x"', "{}", '{"hooks": null}', '{"hooks": "x"}', '{"hooks": {}}', '{"hooks": [null]}', '{"hooks": [{}, "x"]}')),
+                *((f'{{"hooks": {{"Stop": {entries}}}}}', "unusual form") for entries in ("null", "{}", "[null]", "[{}]")),
                 ("[" * 100_000, "no plain JSON"), ("{} {}", "no plain JSON")):
             with self.subTest(text[:40]):
                 self.assert_untouched(text.encode(), reason)
@@ -406,7 +407,9 @@ class ClaudeTest(Same, AgentCase):
         hook = ours["hooks"][0]
         changed = ({**ours, "matcher": "startup"}, {**ours, "hooks": [{**hook, "timeout": 60}]}, {**ours, "more": 1},
                    {**ours, "hooks": [hook, hook]}, {"hooks": [{"type": "command", "command": f"python {hook['args'][1]} start"}]},
-                   {"hooks": [{"type": "command", "command": "python " + hook["args"][1].replace("/", "\\")}]})
+                   {"hooks": [{"type": "command", "command": "python " + hook["args"][1].replace("/", "\\")}]},
+                   # Of a home folder that has another name on this computer.
+                   {**ours, "hooks": [{**hook, "args": ["-I", "/Users/old/.goblins-shared/shared.pyz", "start"]}]})
         for entry in changed:
             for event in ("SessionStart", "UserPromptSubmit"):
                 with self.subTest(entry=entry, event=event):

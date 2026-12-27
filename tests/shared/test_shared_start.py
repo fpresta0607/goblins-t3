@@ -357,6 +357,22 @@ class StartTest(StartCase):
         self.assertIn("cannot be read", self.world.step("restore", backup).stdout)
         self.assertFalse(self.ready.exists())
 
+    def test_a_restore_that_cannot_write_it_has_brought_the_notes_back_all_the_same(self):
+        backup = self.world.backup()
+        self.world.step("on", "--project", "castle", *FIRST[3:])
+        self.world.constants["files.BLOCKED_SECONDS"] = 0.1
+        in_the_way = self.ready.with_name(self.ready.name + ".part")
+        in_the_way.mkdir()
+        result = self.world.step("restore", backup, is_checked=False)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("Restored: ", result.stdout)
+        self.assertIn("New chats get no text at their start: ", result.stderr)
+        self.assertRegex(result.stderr, r"this does what is left:\n.* on$")
+        self.assertEqual("", self.start(self.shop))
+        in_the_way.rmdir()
+        self.world.step("on")
+        self.assertIn("open tasks: 0", self.start(self.shop))
+
 
 class TextTest(unittest.TestCase):
     def test_no_text_is_longer_than_the_limit_whatever_the_command(self):
