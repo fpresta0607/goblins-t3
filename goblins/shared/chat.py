@@ -124,15 +124,12 @@ class Chat:
     def claims(self):
         return read_json(self.folder / "claims.json", {})
 
-    def _see(self, shown, has_all_rules=False, known=None, gone=()):
+    def _see(self, shown, has_all_rules=False, gone=()):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
-        out of use is none that holds, so with it the rules that this chat names would not be those of the home.
-        `known` is what the changes among them were measured against, and the next `read` has to show them again."""
+        out of use is none that holds, so with it the rules that this chat names would not be those of the home."""
         seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {})}
         if has_all_rules:
             seen["rule"] = {}
-        if known is not None:
-            seen["fact"], seen["told"] = known, {}
         for text in shown:
             if text.get("kind") == "rule" and "out_of_use" in text:
                 seen["rule"].pop(text["id"], None)
@@ -143,13 +140,20 @@ class Chat:
         seen["told"] |= dict.fromkeys(gone)
         write_json(self.folder / "seen.json", seen)
 
-    def count_as_read(self):
-        """The facts that an answer has shown. `read` alone does not call this, so when its answer was lost, the next
-        one shows the same changes once more."""
+    def count_as_read(self, may_be_lost, named):
+        """At the start of a command, the facts that the last answers have shown. The last one may be lost, and a chat
+        that still names an older version of such a fact has not seen it. Then each fact stays in the version from
+        before, and the next `read` measures by that."""
         seen = self.seen()
         if seen and seen["told"]:
-            facts = {item: version for item, version in {**seen["fact"], **seen["told"]}.items() if version}
-            write_json(self.folder / "seen.json", {**seen, "fact": facts, "told": {}})
+            before, told = seen["fact"], seen["told"]
+            older = [before[item] for item in before.keys() & told.keys() if before[item] != told[item]]
+            if may_be_lost or named in older:
+                facts = {**told, **before}
+            else:
+                facts, told = {**before, **told}, {}
+            facts = {item: version for item, version in facts.items() if version}
+            write_json(self.folder / "seen.json", {**seen, "fact": facts, "told": told})
 
     def _known(self):
         """The facts that this chat has read, each in the version from before its last answers, because one of these may
@@ -316,7 +320,7 @@ class Chat:
             **({"changed_facts": facts} if facts else {}), **({"gone_facts": gone} if gone else {}),
             "open_tasks": answer["tasks"], "facts": answer["facts_in_use"], "finished_tasks": answer["finished"],
             "number": answer["number"], "time": answer["time"]},
-            [*rules, *facts], has_all_rules=True, known=known, gone=gone)
+            [*rules, *facts], has_all_rules=True, gone=gone)
 
     def check_facts(self):
         """Before a result, which may go by a text that no longer holds. The refusal does not show the new text, or it
@@ -420,8 +424,7 @@ def run(chat, arguments, fields_for=fields_for):
     What only the answer to something open shows here does not count as read yet."""
     step = arguments.step
     words = words_of(arguments)
-    if step != "read" or arguments.ids:
-        chat.count_as_read()
+    chat.count_as_read(step == "read" and not arguments.ids, words.get("version"))
     seen = chat.seen()
     done = [saved["words"] for saved, _ in chat.settle(chat.open_requests())]
     if step in QUESTIONS:

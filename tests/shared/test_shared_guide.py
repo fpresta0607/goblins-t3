@@ -255,7 +255,7 @@ class GuideTest(unittest.TestCase):
         self.chat("one", f"claim {task}")
         self.world.kill()
         shown = self.next("<shared> off")
-        self.assertIn("Still open in my-shop: Wash the van", shown)
+        self.assertIn('Still open in my-shop: "Wash the van", held by the chat "one" on desk', shown)
         self.assertIn("On laptop our folder ", shown)
         self.assertFalse((self.world.root / "shared.pyz").exists())
         self.assertTrue((self.world.data / "main.db").exists())

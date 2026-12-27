@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import errno
 import json
 import os
 import re
@@ -78,11 +79,25 @@ def wait_for_drive(handle):
     """Until this open file or folder is really stored. On a Mac `fsync` comes back while it still lies in the memory of
     the drive, and a power loss takes it away."""
     if sys.platform == "darwin":
-        # A drive that does not know this, such as one in the network, says so.
-        with contextlib.suppress(OSError):
+        try:
             fcntl.fcntl(handle, fcntl.F_FULLFSYNC)
             return
+        except OSError as error:
+            # A drive that does not know this, such as one in the network, says so. After a real error
+            # the usual question would only hide it.
+            if error.errno == errno.EIO:
+                raise
     os.fsync(handle)
+
+
+def flush_drive(file):
+    """Apple's own SQLite may leave a commit in the memory of the drive. What waits there goes to the disk together, so
+    one small file of our own is enough. The database itself is not opened for that: closing it would end the locks
+    that SQLite has on it in this program."""
+    if sys.platform == "darwin":
+        with open(file, "wb", 0) as written:
+            written.write(b"x")
+            wait_for_drive(written.fileno())
 
 
 def replace_file(part, path):

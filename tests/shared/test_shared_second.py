@@ -130,9 +130,12 @@ class LinkStepTest(SecondCase):
         self.link("--project", "harbor", "--project", "castle")
         self.assertFalse({own, own_castle, good} & set(self.open_there().values()))
         self.world.write_settings({**self.world.settings(), "machines": {}})
-        self.answers_with(json.dumps(["ready", good, "python", "file", {"harbor": good, "castle": good}]) + '\n["done"]')
+        # By now this database knows the other one.
+        new = "c" * 32
+        self.answers_with(json.dumps(["ready", good, "python", "file", {"harbor": new, "castle": new}]) + '\n["done"]')
         self.link("--project", "harbor", "--project", "castle")
-        self.assertEqual(2, len(set(self.open_there().values())))
+        keys = self.open_there()
+        self.assertEqual((new, 2), (keys["harbor"], len(set(keys.values()))))
 
     def answers_with(self, lines):
         script = (f"import sys; sys.stdin.readline(); print('[\"machine\", null]', flush=True); sys.stdin.readline(); "
@@ -235,6 +238,13 @@ class CloseTest(SecondCase):
         self.assertEqual({1}, set(self.keys(self.world).values()))
         self.assertFalse((self.world.far_user / ".goblins-shared").exists())
 
+    def test_what_a_killed_link_has_left_goes_with_the_next_one(self):
+        root = self.there().parent
+        for end in ("", ".part"):
+            (root / f"machine-{self.world.settings()['home']}{end}").write_text("a" * 32, encoding="utf-8")
+        self.link()
+        self.assertEqual({"machine", self.there().name}, {one.name for one in root.iterdir()})
+
     def test_what_a_killed_link_of_another_home_has_left_goes_with_the_last_home(self):
         for name in ("machine-" + "b" * 32, "machine-" + "b" * 32 + ".part"):
             (self.world.far_user / ".goblins-shared" / name).write_text("a" * 32, encoding="utf-8")
@@ -253,12 +263,13 @@ class CloseTest(SecondCase):
         self.assertIn("Everything is closed to laptop", ended[0])
 
     @unittest.skipUnless(os.name == "nt", "only Windows holds a file back")
-    def test_a_log_that_stays_blocked_is_all_that_is_left(self):
+    def test_a_log_that_stays_blocked_is_named_and_the_same_command_finishes_it(self):
         self.world.constants["files.BLOCKED_SECONDS"] = 0.5
-        with (self.world.data / "link-laptop.log").open("rb"):
-            result = self.world.step("link", "--machine", "laptop", "--off", is_checked=False)
-        self.assertIn("Everything is closed to laptop", result.stdout)
-        self.assertIn("link-laptop.log", result.stderr)
+        log = self.world.data / "link-laptop.log"
+        with log.open("rb"):
+            self.assertIn("link-laptop.log", self.refused("link", "--machine", "laptop", "--off"))
+        self.assertIn("Everything is closed to laptop", self.close("--anyway"))
+        self.assertFalse(log.exists())
         self.assertEqual({}, self.world.settings()["machines"])
         self.assertEqual({1}, set(self.keys(self.world).values()))
 
@@ -533,6 +544,7 @@ class KilledStepTest(SecondCase):
         self.assertFalse("laptop" in world.settings()["machines"] and self.open_there(world), step)
         if "--project" not in arguments:
             self.assertFalse((world.far_user / ".goblins-shared").exists(), step)
+            self.assertFalse((world.data / "link-laptop.log").exists(), step)
 
     def test_opening_is_killed_here(self):
         self.kill_at_every_step("KILL_AT", "--ssh", "laptop", "--project", "harbor", is_linked_before=False)

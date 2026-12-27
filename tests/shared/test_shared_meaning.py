@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from importlib.util import find_spec
@@ -171,6 +172,7 @@ class StepTest(MeaningCase):
                 "nothing there": (lambda: shutil.rmtree(self.place), "its packages are missing"),
                 "no packages": (lambda: shutil.rmtree(self.place / "packages"), "its packages are missing"),
                 "another machine code": (damage(code, b"other code"), "its packages are missing, damaged"),
+                "a list of packages that nobody can read": (damage("packages.json", b"{"), "its packages are missing, damaged"),
                 "a package that does not load": (damage("packages/onnxruntime/__init__.py", b"("), "SyntaxError"),
                 "a package without its function": (damage("packages/tokenizers/__init__.py", b""), "ImportError"),
                 "no model": ((self.place / "model/onnx/model_quantized.onnx").unlink, "model_quantized.onnx"),
@@ -192,7 +194,8 @@ class StepTest(MeaningCase):
                 if what == "another Python":
                     here, = self.world.constants["model.PACKAGES"].values()
                     self.world.constants["model.PACKAGES"] = {"there": here}
-                shutil.rmtree(self.place / "packages", ignore_errors=True)
+                if reason in ("SyntaxError", "ImportError"):
+                    self.assertIn("The same command loads the packages anew", self.refused())
                 self.meaning()
         self.world.start()
         self.wait_until_all_is_read_in()
@@ -328,6 +331,34 @@ class SystemTest(unittest.TestCase):
                     model.load(Path("nowhere") / "meaning")
                 load.assert_not_called()
                 pip.assert_not_called()
+
+    def test_pip_works_in_a_folder_of_ours_that_is_gone_afterwards(self):
+        """On Windows a file that is moved keeps the rights of the place it comes from, and with Python 3.11 others
+        could change the packages when they could change the temp folder."""
+        given = tempfile.TemporaryDirectory()
+        self.addCleanup(given.cleanup)
+        folder = Path(given.name)
+        for exit_code in (0, 1):
+            with self.subTest(exit_code), mock.patch("model.PACKAGES", {"here": {"numpy==1.0": "0" * 64}}), \
+                    mock.patch("model.find_system", return_value="here"), mock.patch("subprocess.run") as pip:
+                def run(command, env, **_):
+                    place, = {env[name] for name in ("TEMP", "TMP", "TMPDIR")}
+                    self.assertEqual((folder, []), (Path(place).parent, os.listdir(place)))
+                    self.assertEqual(os.environ["PATH"], env["PATH"])
+                    (Path(place) / "unpacked").mkdir()
+                    (folder / "packages").mkdir()
+                    self.left = Path(place)
+                    return mock.Mock(returncode=exit_code, stderr="no way")
+
+                pip.side_effect = run
+                if exit_code:
+                    # A step that was killed has left something there.
+                    self.left.mkdir()
+                    (self.left / "from before").touch()
+                    self.assertRaisesRegex(Refusal, "no way", model.load_packages, folder, "here")
+                else:
+                    model.load_packages(folder, "here")
+                self.assertFalse(self.left.exists())
 
     def test_the_certificates_of_pip_count_too(self):
         """The Python of python.org finds none on a Mac until somebody runs a program that comes with it."""

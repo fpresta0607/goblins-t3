@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import backup
 from files import Busy, Refusal, command, is_id, lock, read_json, write_json
 from private import make_private
 
@@ -115,7 +116,8 @@ class Home:
                 f"{command('restore', self.newest_backup() or '<backup>')}")
 
     def newest_backup(self):
-        return max(self.backups.glob("*.db"), default=None)
+        """By their times, because every name that the owner gives one comes after ours."""
+        return max(self.backups.glob("*.db"), key=backup.time_of, default=None)
 
     def key_file(self, role, project):
         """The member's keys are for the chats on this PC. No step for chats reads one of an owner."""

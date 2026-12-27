@@ -138,7 +138,7 @@ def refuse_left_out(home, name, entry, projects, unknown):
 
 
 def close_there(home, store, settings, arguments):
-    """First the machine, then the settings, then the database: after a kill the same command finishes it."""
+    """First the machine, then its log, the settings and the database: after a kill the same command finishes it."""
     name = arguments.machine
     machine = settings["machines"].get(name)
     if machine is None:
@@ -158,11 +158,10 @@ def close_there(home, store, settings, arguments):
         for project in arguments.project:
             del machine["keys"][project]
     else:
+        when_free(lambda: (home.data / f"link-{name}.log").unlink(missing_ok=True))
         del settings["machines"][name]
     follow(home, store, settings)
     print(f"{', '.join(arguments.project) or 'Everything'} is closed to {name}.\n{said}")
-    if not arguments.project:
-        when_free(lambda: (home.data / f"link-{name}.log").unlink(missing_ok=True))
 
 
 def close_folder(home, store, settings, arguments, machine):

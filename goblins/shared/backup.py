@@ -1,6 +1,8 @@
 """Copies of the main database: made whole, looked at, and put in its place whole or not at all."""
 
 import contextlib
+import hashlib
+import json
 import re
 import shutil
 import sqlite3
@@ -13,14 +15,41 @@ from files import Busy, Refusal, command, is_id, is_name, lock, replace_file, wa
 from store import look_into, open_to_write
 
 ANSWER_SECONDS = 60
+# So many of those that the program makes by itself stay, one for each day. With 0 it makes none.
+DAILY_KEPT = 7
+TIME = "%Y%m%d-%H%M%S-%f"
 # What SQLite lays beside a database.
 ENDS = ("", "-wal", "-shm", "-journal")
+OURS = r"\d{8}-\d{6}-\d{6}Z"
+# Of any other name nobody knows whether somebody else is still copying it there.
+PART = rf"{OURS}(-daily)?\.db\.part({'|'.join(ENDS)})"
 
 
 def new_name():
-    """The time of Greenwich, and the Z says so: the newest backup is the one with the last name, also when the clocks
+    """The time of Greenwich, and the Z says so: of ours the newest is the one with the last name, also when the clocks
     go back or the PC travels."""
-    return f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}Z"
+    return f"{datetime.now(timezone.utc):{TIME}}Z"
+
+
+def time_of(backup):
+    """From its name, because a copy may have a new time. One that the owner has named has only that."""
+    try:
+        return datetime.strptime(backup.name.partition("Z")[0], TIME).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return datetime.fromtimestamp(backup.stat().st_mtime, timezone.utc)
+
+
+def daily_ones(home):
+    """The last one at the end. What the owner has named never counts as one, whatever its end."""
+    return sorted(file for file in home.backups.glob("*.db") if re.fullmatch(rf"{OURS}-daily\.db", file.name))
+
+
+def remove_old_daily_ones(home, made):
+    """When the clock was set back, the one just made may be the first of all. One that another program still reads goes
+    the next day."""
+    for old in [one for one in daily_ones(home) if one.name != made][:1 - DAILY_KEPT]:
+        with contextlib.suppress(OSError):
+            old.unlink()
 
 
 def save(store, home, name):
@@ -37,7 +66,8 @@ def save(store, home, name):
     try:
         with refuse_damaged(not_kept):
             store.back_up(part)
-            with contextlib.closing(look_into(part)) as copy:
+            # Some versions of SQLite look at a search table by writing to it.
+            with contextlib.closing(open_to_write(part)) as copy:
                 check_whole(copy)
         replace_file(part, home.backups / name)
     finally:
@@ -47,8 +77,8 @@ def save(store, home, name):
 
 def clear_parts(backups):
     """Also what a killed one has left. One that another program still reads goes with the next backup."""
-    for end in ENDS:
-        for left in backups.glob(f"*.db.part{end}"):
+    for left in backups.iterdir():
+        if re.fullmatch(PART, left.name):
             with contextlib.suppress(OSError):
                 left.unlink()
 
@@ -57,6 +87,36 @@ def check_whole(database):
     found = database.execute("PRAGMA integrity_check").fetchone()[0]
     if found != "ok":
         raise sqlite3.DatabaseError(found)
+    check_entries(database)
+
+
+def check_entries(database):
+    """SQLite looks only at the form of its pages. What a chat has written stands in an entry too, and each entry has the
+    checksum of all before it. Everything is read as bytes, because damaged ones may be no text any more."""
+    said = {"versions": {}, "tasks": {}}
+    project = None
+    for name, number, right, content in database.execute(
+            "SELECT CAST(project AS BLOB), number, CAST(checksum AS BLOB), CAST(content AS BLOB) FROM entries"
+            " ORDER BY project, number"):
+        if name != project:
+            project, last, previous = name, 0, digest(name)
+        if number != last + 1 or right != digest(previous + content):
+            raise sqlite3.DatabaseError("an entry does not match its checksum")
+        last, previous = number, right
+        for field, value in json.loads(content)["fields"].items():
+            if field.startswith("task:"):
+                said["tasks"][value["id"]] = [value[column] for column in ("title", "state", "handoff", "result")]
+            elif field != "project":
+                said["versions"][value["version"]] = [value["text"], value["date"], value.get("out_of_use")]
+    for table, columns in (("versions", ("text", "date", "out_of_use")), ("tasks", ("title", "state", "handoff", "result"))):
+        there = {row[0]: list(row[1:]) for row in database.execute(
+            f"SELECT {', '.join(f'CAST({column} AS BLOB)' for column in ('id', *columns))} FROM {table}")}
+        if there != {key.encode(): [None if value is None else value.encode() for value in row] for key, row in said[table].items()}:
+            raise sqlite3.DatabaseError(f"what stands in {table} is not what its entries say")
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest().encode()
 
 
 @contextlib.contextmanager

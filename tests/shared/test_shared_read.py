@@ -1,6 +1,8 @@
 """What a chat reads: enough to work rightly, and no more at the start of a big project than of a small one."""
 
+import argparse
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -10,9 +12,11 @@ import unittest
 from datetime import datetime
 
 from test_shared_chat import ProgramCase
+from test_shared_store import StoreCase
 
+from chat import Chat, Refusal, add_steps, run
 from files import local_time, now
-from store import Store
+from store import FOLDER, MEMBER, Store
 
 
 class ReadCase(ProgramCase):
@@ -298,6 +302,19 @@ class ChangedFactTest(ReadCase):
         self.one("search", "gate")
         self.assertNotIn("gone_facts", self.one("read"))
 
+    def test_a_fact_that_a_second_restore_brings_back_is_watched_again_once_the_chat_has_read_it(self):
+        before = self.world.backup()
+        late = self.one("add-fact", "The gate is new")
+        after = self.world.backup()
+        for backup, *command in ((before, "read"), (after, "search", "gate")):
+            self.world.kill()
+            self.world.step("restore", backup)
+            self.world.start()
+            self.one(*command)
+        self.one("read", late["item"], chat="chat-2")
+        self.one("change-fact", late["version"], "The gate is old", chat="chat-2")
+        self.assertEqual(["The gate is old"], [fact["text"] for fact in self.one("read").get("changed_facts", ())])
+
 
 class FinishTest(ReadCase):
     """`finish` looks once more whether the facts that this chat has read still hold."""
@@ -367,6 +384,114 @@ class FinishTest(ReadCase):
         self.assertEqual("unknown", self.finish(wait=0.2)["state"])
         self.world.start()
         self.assertEqual("saved", self.finish()["state"])
+
+
+class StoreDoor:
+    """The store itself answers, at once."""
+    pause = 0
+
+    def __init__(self, store, key):
+        self.store, self.key, self.answers = store, key, {}
+
+    def hand_in(self, request_id, number, body):
+        self.answers[request_id] = json.dumps(self.store.handle(self.key, FOLDER, request_id, body.encode()))
+
+    def answer(self, request_id, number):
+        return json.loads(self.answers[request_id])
+
+    def forget(self, request_id):
+        del self.answers[request_id]
+
+
+class LostAnswerTest(StoreCase):
+    """A tool may cut off any answer that shows a fact. Then the page says: `read`, or the same command again. A result
+    counts only when the chat has been shown what holds now, and it does count then."""
+    first, later = "One berth costs 45 crowns", "One berth costs 60 crowns"
+
+    def begin(self, name):
+        self.key = self.store.add_project(name, "Ada", "desk")[MEMBER]
+        self.ways[self.key] = FOLDER
+        folder = self.folder / name
+        folder.mkdir()
+        self.chat = Chat(folder, "chat-1", show=lambda op, answer: self.printed.append(answer))
+        self.chat.door = StoreDoor(self.store, self.key)
+        self.parser = argparse.ArgumentParser()
+        add_steps(self.parser.add_subparsers(dest="step"))
+        # What the chat has really been shown, by the ID of the fact.
+        self.mind = {}
+        self.rules = self.give("read")["rules"]
+        self.claim = self.give("claim", self.give("add-task", "Write the bill")["task"])["claim"]
+        self.fact = self.saved(self.key, "add_fact", chat="chat-2", text=self.first, rules=[])
+
+    def look(self, part):
+        if isinstance(part, dict):
+            if part.get("kind") == "fact" and "text" in part and "outdated" not in part:
+                self.mind[part["id"]] = part["version"]
+            part = list(part.values())
+        for one in part if isinstance(part, list) else ():
+            self.look(one)
+
+    def give(self, *words, is_lost=False):
+        self.printed = []
+        try:
+            run(self.chat, self.parser.parse_args([words[0], "--project", "x", *words[1:]]))
+        except Refusal as refusal:
+            self.printed.append({"state": "refused", "reason": str(refusal)})
+        if not is_lost:
+            self.look(self.printed)
+        return self.printed[-1]
+
+    def change(self, way):
+        """By another chat."""
+        what = {"text": self.later} if way == "change_fact" else {"reason": "Sold"}
+        self.saved(self.key, way, chat="chat-2", item=self.fact["item"], version=self.fact["version"], rules=[], **what)
+
+    def assert_that_a_result_needs_what_holds_now(self):
+        """The rules did not change, so the chat may name their ID without another look."""
+        if self.give("finish", self.claim, "--rules", self.rules, "--result", "The bill")["state"] == "refused":
+            self.give("read")
+            self.assertEqual("saved", self.give(
+                "finish", self.claim, "--rules", self.rules, "--result", "The bill")["state"])
+        version, = self.store.connection.execute(
+            "SELECT version FROM texts WHERE id=?", (self.fact["item"],)).fetchone()
+        self.assertEqual(version, self.mind.get(self.fact["item"], version))
+
+    def ways_to_be_shown(self):
+        item, version = self.fact["item"], self.fact["version"]
+        return {"read": ["read"], "one": ["read", item], "all": ["read", "--all"], "history": ["read", item, "--history"],
+                "search": ["search", "berth"], "search all": ["search", "berth", "--all"],
+                "similar": ["add-fact", "One berth costs 50 crowns"],
+                "change": ["change-fact", version, "One berth costs 46 crowns"], "retire": ["retire-fact", version, "Torn"]}
+
+    def test_whichever_answer_was_lost(self):
+        self.begin("names")
+        ways = list(self.ways_to_be_shown())
+        for number, (lost, before, change, is_same_again) in enumerate(itertools.product(
+                ways, ("just now", "earlier"), ("change_fact", "retire_fact", None), (True, False))):
+            with self.subTest(lost, seen=before, then=change, is_same_again=is_same_again):
+                self.begin(f"project-{number}")
+                self.give("read", self.fact["item"])
+                if before == "earlier":
+                    self.give("search", "crane")
+                if change:
+                    self.change(change)
+                command = self.ways_to_be_shown()[lost]
+                self.give(*command, is_lost=True)
+                self.give(*(command if is_same_again else ["read"]))
+                self.assert_that_a_result_needs_what_holds_now()
+
+    def test_when_the_first_answer_of_all_that_shows_the_fact_was_lost(self):
+        self.begin("names")
+        ways = [way for way in self.ways_to_be_shown() if way not in ("read", "change", "retire")]
+        for number, (lost, change, is_same_again) in enumerate(itertools.product(
+                ways, ("change_fact", "retire_fact"), (True, False))):
+            with self.subTest(lost, then=change, is_same_again=is_same_again):
+                self.begin(f"project-{number}")
+                command = self.ways_to_be_shown()[lost]
+                self.give(*command, is_lost=True)
+                self.change(change)
+                self.give(*(command if is_same_again else ["read"]))
+                self.assert_that_a_result_needs_what_holds_now()
 
 
 class QuotesTest(ReadCase):

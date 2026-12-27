@@ -427,7 +427,7 @@ class LockTest(ProgramCase):
         self.assertLess(time.monotonic() - killed, 10)
         with self.assertRaises(RuntimeError) as stopped:
             self.world.start()
-        self.assertIn("the program is running, or another step is", str(stopped.exception))
+        self.assertIn("the program runs already, or a step is at work", str(stopped.exception))
         self.world.process = second
 
 

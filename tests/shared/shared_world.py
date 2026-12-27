@@ -84,7 +84,8 @@ class World:
         self.settings_file = self.root / "settings.json"
         self.data = self.root / "data"
         self.program = program
-        self.constants = {"store.CLAIM_SECONDS": claim_minutes * 60}
+        # Without the backup of the day, because few tests are about it and all would wait for it.
+        self.constants = {"store.CLAIM_SECONDS": claim_minutes * 60, "backup.DAILY_KEPT": 0}
         self.more_variables = {}
         self.process = None
         self.keys = []

@@ -148,16 +148,21 @@ def print_start(home):
 
 
 def run(home, arguments):
+    """Beside another one it ends well, because a Mac that starts the program at sign-in tries again after a refusal."""
     home.check()
-    # The one that was stopped a moment ago may still need a little.
-    with home.locked(seconds=10):
-        # Only now nobody else changes them, such as a `link` that was still at work.
-        settings = home.check()
-        program = sync.SyncProgram(home, open_in_line(home, settings), settings)
-        if settings.get("meaning"):
-            print("The model for the search by meaning starts first. That can take a minute.", flush=True)
-            program.store.search.start_model(home.meaning)
-        program.run()
+    home.data.mkdir(exist_ok=True)
+    try:
+        # The one that was stopped a moment ago may still need a little.
+        with lock(home.data / "lock", 10):
+            # Only now nobody else changes them, such as a `link` that was still at work.
+            settings = home.check()
+            program = sync.SyncProgram(home, open_in_line(home, settings), settings)
+            if settings.get("meaning"):
+                print("The model for the search by meaning starts first. That can take a minute.", flush=True)
+                program.store.search.start_model(home.meaning)
+            program.run()
+    except Busy:
+        print("This `run` has ended, because the program runs already, or a step is at work.")
 
 
 def back_up(home, arguments):
@@ -187,10 +192,17 @@ def waiting_requests(home, store):
 def print_waiting(waiting):
     for project, name, words in waiting:
         if words is None:
-            print(f"Waits in {project}, from the chat {name}: start the program once, and it counts.")
+            print(f"Waits in {project}, from the chat {quoted(name)}: start the program once, and it counts.")
         else:
-            print(f"Waits in {project}, and the chat {name} has not handed it in. Its next command does. These are its "
-                  f"words: {json.dumps(words, ensure_ascii=False)}")
+            print(f"Waits in {project}, and the chat {quoted(name)} has not handed it in. Its next command does. These "
+                  f"are its words: {quoted(words)}")
+
+
+def quoted(written):
+    """What a chat has written, in one line, so nothing in it looks like a line of ours. JSON leaves some line breaks
+    as they are, and signs that steer the window."""
+    return "".join(sign if sign.isprintable() else ascii(sign)[1:-1]
+                   for sign in json.dumps(written, ensure_ascii=False))
 
 
 def restore(home, arguments):
@@ -328,8 +340,8 @@ def off(home, arguments):
         settings = home.check()
         with open_in_line(home, settings) as store:
             for claim in store.open_claims():
-                print(f"Still open in {claim['name']}: {claim['title']}, held by the chat {claim['chat']} on "
-                      f"{claim['machine']}")
+                print(f"Still open in {claim['name']}: {quoted(claim['title'])}, held by the chat "
+                      f"{quoted(claim['chat'])} on {claim['machine']}")
             print_waiting(waiting_requests(home, store))
         for machine in settings["machines"]:
             print(f"On {machine} our folder ~/.goblins-shared/home-{settings['home']} stays and gets no more answers. "

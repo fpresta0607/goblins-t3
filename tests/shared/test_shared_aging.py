@@ -3,6 +3,7 @@
 import json
 import unicodedata
 import unittest
+from unittest import mock
 
 from shared_world import World
 from test_shared_owner import RuleTest
@@ -10,7 +11,8 @@ from test_shared_read import ReadCase
 from test_shared_search import SearchCase
 from test_shared_store import StoreCase
 
-from store import FOLDER, MEMBER, MOST_FOR_RULES
+import store as store_module
+from store import FOLDER, MEMBER, MOST_FOR_RULES, Store
 
 
 class AgingCase(ReadCase):
@@ -166,6 +168,16 @@ class OutOfUseTest(AgingCase):
         self.retire(first)
         (_, again), = chat.settle([lost])
         self.assertEqual("It was sold", again["current"][f"fact:{first['item']}"]["out_of_use"])
+
+    def test_a_refused_change_of_one_rule_shows_that_one_and_the_others_still_count_as_read(self):
+        rules = self.world.chat(self.owner, "rules")
+        rules.read()
+        first, _ = (rules.ask("add_rule", text=f"Rule {number}") for number in (1, 2))
+        self.rule("--change", first["version"], "Rule 1 is new")
+        late = rules.request("change_rule", item=first["item"], version=first["version"], text="Rule 1 is old")
+        for (_, refused), in (list(rules.send([late])), rules.settle([late])):
+            self.assertEqual(["Rule 1 is new"], [rule["text"] for rule in refused["current"].values()])
+        self.assertEqual("saved", rules.ask("add_fact", text="The pier is red")["state"])
 
     def test_a_restored_backup_knows_what_was_out_of_use_and_why(self):
         red = self.fact("The pier is red")
@@ -343,8 +355,18 @@ class SimilarInTheStoreTest(SearchCase):
         self.assertEqual(["The ferries leave the harbor at seven, or later.", "At seven the ferry leaves.",
                           "A ferry leaves at nine."], self.similar("The ferry leaves the harbor at seven"))
         self.assertEqual(6, len(self.fields()) - 1)
-        # One of three words is less than half.
+        # One of three words is less than half, and a word that is there again is still one word.
         self.assertEqual([], self.similar("The crane is blue and heavy"))
+        self.assertEqual(["The harbor opens at seven."], self.similar("Crane, crane, crane, harbor")[:1])
+
+    def test_one_out_of_use_stands_among_the_three_by_its_words_and_once_after_it_came_back(self):
+        *_, best = self.add("A ferry leaves.", "One ferry leaves late.", "Some ferry leaves early.", "The green ferry leaves.")
+        gone = self.saved(self.member, "retire_fact", item=best["item"], version=best["version"], reason="Sold", rules=[])
+        shown = self.add("The green ferry leaves")[0]["similar"]
+        self.assertEqual((3, best["item"], "Sold"), (len(shown), shown[0]["id"], shown[0]["out_of_use"]))
+        self.saved(self.member, "change_fact", item=best["item"], version=gone["version"], text="The green tug", rules=[])
+        shown = [one["id"] for one in self.add("A green tug")[0]["similar"]]
+        self.assertEqual((best["item"], 1), (shown[0], shown.count(best["item"])))
 
     def test_the_same_sentence_is_never_saved_twice_without_a_word(self):
         """Whatever it is made of. A sentence of common words alone has no others that could count."""
@@ -354,14 +376,42 @@ class SimilarInTheStoreTest(SearchCase):
                 self.assertNotIn(text, self.similar(text))
                 self.assertIn(text, self.similar(text))
 
+    def test_the_same_sentence_comes_first_among_those_that_hold_as_many_of_its_words(self):
+        """Or three others would hide it."""
+        longer = "The red crane at the pier is new", "A red pier needs a coat of paint", "The pier got a red lamp"
+        shorter = "pier red", "red pier", "Red: pier"
+        for name, others in (("longer", longer), ("shorter", shorter)):
+            for is_in_use in (True, False):
+                with self.subTest(name, is_in_use=is_in_use):
+                    sender = self.store.add_project(f"{name}-{is_in_use}", "Ada", "desk")[MEMBER]
+                    self.ways[sender] = FOLDER
+                    *_, same = self.add(*others, "The pier is red", sender=sender)
+                    if not is_in_use:
+                        self.saved(sender, "retire_fact", item=same["item"], version=same["version"], reason="x", rules=[])
+                    shown = self.add("The pier is red", sender=sender)[0]["similar"]
+                    self.assertEqual((3, same["item"], not is_in_use),
+                                     (len(shown), shown[0]["id"], "out_of_use" in shown[0]))
+
+    def test_among_those_that_hold_as_many_words_the_shortest_comes_first(self):
+        self.add("The red crane at the pier is new", "The pier got a red lamp", "A red pier")
+        self.assertEqual(["A red pier", "The pier got a red lamp", "The red crane at the pier is new"],
+                         self.similar("The pier is red"))
+
     def test_a_text_without_a_word_is_saved_like_any_other(self):
         for text in ("!!!", "_", "\u2713"):
             with self.subTest(text):
                 self.assertEqual([], self.similar(text))
 
-    def test_a_separate_accent_cuts_no_word_in_two(self):
-        self.add("Müller mends nets")
-        self.assertEqual(["Müller mends nets"], self.similar(unicodedata.normalize("NFD", "Müller mends sails")))
+    def test_a_word_whose_signs_come_in_parts_is_the_same_word(self):
+        """Whichever of the two forms the older fact has, and it is shown as it was saved."""
+        for word in ("Müller", "ガラス", "서울"):
+            in_parts = unicodedata.normalize("NFD", word)
+            for older, newer in ((word, in_parts), (in_parts, word), (in_parts, in_parts)):
+                with self.subTest(ascii(older), newer=ascii(newer)):
+                    sender = self.store.add_project(f"{ascii(older)} {ascii(newer)}", "Ada", "desk")[MEMBER]
+                    self.ways[sender] = FOLDER
+                    self.add(older, sender=sender)
+                    self.assertEqual([older], self.similar(newer, sender=sender))
 
     def test_common_words_make_nothing_similar(self):
         self.add("What is the plan for the day?")
@@ -517,6 +567,13 @@ class OutOfUseOnTheSecondMachineTest(ReadCase):
 
 
 class OutOfUseInTheStoreTest(StoreCase):
+    def test_a_finished_task_has_the_date_of_its_end(self):
+        task = self.saved(self.member, "add_task", title="Paint the pier", rules=[])["task"]
+        claim = self.saved(self.member, "claim", task=task, rules=[])["claim"]
+        with mock.patch.object(store_module, "now", lambda: "2046-12-27T00:00:00+00:00"):
+            self.saved(self.member, "finish", claim=claim, result="Red", rules=[])
+        self.assertEqual("2046-12-27T00:00:00+00:00", self.fields()[f"task:{task}"]["date"])
+
     def test_each_version_and_each_entry_knows_which_chat_wrote_it(self):
         far = self.add_key()
         fact = self.saved(self.member, "add_fact", text="One", rules=[], chat="chat-1")
@@ -529,6 +586,26 @@ class OutOfUseInTheStoreTest(StoreCase):
         entries = [json.loads(entry["content"]) for entry in self.entries()[-3:]]
         self.assertEqual(wrote, [(entry["key"], entry["chat"]) for entry in entries])
         self.assertNotIn("chat-3", json.dumps([fact, self.fields()]))
+
+    def test_nothing_expires_merges_or_goes_away_by_itself(self):
+        """The same sentence stands there twice, and each older version too, also twenty years and a new start later."""
+        def everything():
+            versions = self.store.connection.execute("SELECT * FROM versions ORDER BY rowid").fetchall()
+            return self.fields(), [tuple(row) for row in versions], [tuple(row) for row in self.entries()]
+
+        first, _ = (self.saved(self.member, "add_fact", text="The pier is red", rules=[]) for _ in range(2))
+        self.saved(self.member, "change_fact", item=first["item"], version=first["version"], text="The pier is blue", rules=[])
+        self.saved(self.owner, "add_rule", text="Only blue")
+        before = everything()
+        self.store.close()
+        with mock.patch.object(store_module, "now", lambda: "2046-12-27T00:00:00+00:00"):
+            self.store = Store(self.folder / "main.db", 60)
+            self.assertEqual(2, len(self.send(self.member, "search", text="pier")["hits"]))
+            self.saved(self.member, "add_fact", text="The pier is red", rules=self.rules())
+            after = everything()
+        self.assertEqual(before[0], {name: after[0][name] for name in before[0]})
+        self.assertEqual(len(before[0]) + 1, len(after[0]))
+        self.assertEqual(before[1:], (after[1][:-1], after[2][:-1]))
 
     def test_what_the_command_never_sends_is_refused_too(self):
         fact = self.saved(self.member, "add_fact", text="The pier is red", rules=[])

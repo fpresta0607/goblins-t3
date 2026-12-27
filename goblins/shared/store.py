@@ -10,7 +10,7 @@ import secrets
 import sqlite3
 
 from chat import ABOUT_ONE_RULE, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
-from files import Refusal, now
+from files import Refusal, flush_drive, now
 from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search
 
 MEMBER, OWNER = "member", "owner"
@@ -240,6 +240,8 @@ class Store:
     def __init__(self, path, claim_seconds=None):
         check_form(path)
         self.connection = connect(path)
+        self.flushed = path.with_name("flushed")
+        self.requests_seen = 0
         self.claim_seconds = CLAIM_SECONDS if claim_seconds is None else claim_seconds
         self.search = Search(self.connection)
 
@@ -354,6 +356,7 @@ class Store:
     # One request, whatever way it came
 
     def handle(self, key_id, way, request_id, body):
+        self.requests_seen += 1
         key = self._one("SELECT * FROM keys WHERE id=? AND way=? AND NOT taken_back", key_id, way)
         if key is None:
             return refused("this key is not valid or was taken back")
@@ -366,6 +369,7 @@ class Store:
         if earlier:
             if earlier["checksum"] != content_checksum:
                 return refused("this request ID was used before with other content")
+            flush_drive(self.flushed)
             return self._answer_again(key, request, json.loads(earlier["answer"]))
         if request["op"] in QUESTIONS:
             try:
@@ -385,7 +389,9 @@ class Store:
                       key_id, request_id, content_checksum, canonical(answer), evidence)
             return self._with_text(answer)
 
-        return self._transaction(work)
+        answer = self._transaction(work)
+        flush_drive(self.flushed)
+        return answer
 
     def _with_text(self, answer):
         """A saved answer shows what it is about as it stands now. The first one shows the text as it was saved, because
