@@ -238,14 +238,16 @@ class PageTest(unittest.TestCase):
             self.last("Ada", "change-fact", self.last("Ada", "search", "slip")["hits"][0]["version"], text)
             self.last("Ben", "search", "slip")
             is_shown.append(any("changed_facts" in self.last("Ben", *each) for each in (words, ["read"])))
-        self.sentence("because your tool was cut off: it may count already. Give plain `read`, with no ID and no `--all`, "
-                      "before you give the command again. If that answer is lost too, just give it once more: until you give "
-                      "another command, it shows the same changes again. Any other command first can let a changed fact go by. "
+        self.last("Ada", "retire-fact", self.last("Ada", "search", "slip")["hits"][0]["version"], "It was filled in")
+        is_shown += ["changed_facts" in self.last("Ben", *words) for words in (["read"], ["read", "--all"], ["read"])]
+        self.sentence("because your tool cut it off: your command may count already, and a changed fact that you did not see may "
+                      "count as read. Give plain `read`, with no ID and no `--all`, before any other command. If that answer is "
+                      "lost too, just give it once more: until you give another command, it shows the same changes again. "
                       "After a lost `add-fact` search for its words too, because `read` only counts the facts.",
                       self.states(after) == [("add_fact", "saved"), ("read", "read")],
                       "slip" not in json.dumps(after[1]), slip["text"] == "The harbor has a slip",
                       [fact["text"] for fact in lost] == ["The harbor has two slips"], again == lost, is_unchanged,
-                      is_shown == [True, False])
+                      is_shown == [True, False, True, False, True])
 
     def while_holding(self):
         task, claim = self.held, self.claim["claim"]

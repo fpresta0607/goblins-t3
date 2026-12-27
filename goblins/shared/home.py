@@ -12,7 +12,6 @@ import sys
 import time
 from pathlib import Path
 
-import backup
 from chat import BY_HAND, FORM, FolderDoor, Unreachable
 from files import Busy, Refusal, command, is_id, lock, read_json, try_to_lock, write_json
 from private import make_private
@@ -155,6 +154,7 @@ class Home:
 
     def newest_backup(self):
         """By their times, because every name that the owner gives one comes after ours."""
+        import backup  # With it comes the whole database, and a command of a chat needs none of that.
         return max(self.backups.glob("*.db"), key=backup.time_of, default=None)
 
     def key_file(self, role, project):

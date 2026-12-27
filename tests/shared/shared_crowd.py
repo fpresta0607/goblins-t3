@@ -265,7 +265,7 @@ class Crowd:
         self.lock = threading.Lock()
         self.marks = itertools.count()
         self.count = 0
-        self.commands, self.strange, self.unknown, self.kills = [], [], [], []
+        self.commands, self.strange, self.unknown, self.kills, self.searches = [], [], [], [], []
         self.waiting_at_kills = self.saved_at_kills = 0
         self.is_over = False
         # Nobody chooses these moments: after so many commands of all chats together, and a little later.
@@ -345,6 +345,12 @@ class Crowd:
         """Between "saved" and its answer. That is over so quickly that hardly any kill falls into it by itself. So the
         program stands still at one moment after the other, and goes on when it was another one."""
         self.wait_until(self.look_if_ready)
+        search = [time.perf_counter(), float("inf")]
+        self.searches.append(search)
+        self.search(chance)
+        search[1] = time.perf_counter()
+
+    def search(self, chance):
         give_up = time.perf_counter() + 5
         while time.perf_counter() < give_up and not self.is_over:
             if self.look_if_ready() and next(self.world.data.glob("keys/*/inbox/*.json"), None):

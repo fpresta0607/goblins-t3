@@ -448,7 +448,8 @@ class OtherWorldsTest(unittest.TestCase):
         """`off` gives a kill when it cannot read what was chosen."""
         world = World()
         self.addCleanup(world.close)
-        world.constants |= {"service.IS_MAC": True, "service.domain": "gui/501"}
+        # Most people on a Mac are number 501, and this has to harm nobody even when the real one is asked.
+        world.constants |= {"service.IS_MAC": True, "service.domain": "gui/99501"}
         world.step(*FIRST)
         (world.root / "chosen.json").write_text("{", encoding="utf-8")
         world.step("off")

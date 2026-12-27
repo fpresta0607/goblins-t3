@@ -93,6 +93,20 @@ class CommandTest(ProgramCase):
                         parser.parse_args(step)
                     self.assertIn("required: --project", said.getvalue())
 
+    def test_no_command_of_a_chat_loads_what_only_the_owner_needs(self):
+        """From one file Python compiles every part again each time, and with 15 chats at once each one waits for that."""
+        self.world.start()
+        script = ("import runpy, sys; sys.argv = sys.argv[1:]\n"
+                  "try: runpy.run_path(sys.argv[0], run_name='__main__')\n"
+                  "except SystemExit: print(*sys.modules)")
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", script, str(self.world.root / "shared.pyz"), "read", "--project", "harbor"],
+            capture_output=True, encoding="utf-8", env=self.world.variables(T3CODE_THREAD_ID="chat-1"))
+        answer, loaded = done.stdout.splitlines()
+        self.assertEqual("read", json.loads(answer)["state"], done.stderr)
+        self.assertEqual({"chat", "files", "home", "page", "private", "program"},
+                         {path.stem for path in SHARED.glob("*.py")} & set(loaded.split()) - {"__main__"})
+
     def test_in_a_normal_window_everybody_can_read_and_search_and_only_a_chat_does_more(self):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):

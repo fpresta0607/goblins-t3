@@ -1,16 +1,11 @@
 """Every step on the home PC: those of the owner, and those for chats."""
 
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 
 import chat
-import check
-import link
 import page
-import start
-import steps
 from files import Refusal, a_folder, hide_ids_in_errors, plain_name, without_ids
 from home import Home
 
@@ -34,12 +29,10 @@ def make_parser():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     every = parser.add_subparsers(dest="step", required=True, metavar="step")
 
-    def add(step, work):
-        one = every.add_parser(step, help=HELP[step], allow_abbrev=False)
-        one.set_defaults(work=work)
-        return one
+    def add(step):
+        return every.add_parser(step, help=HELP[step], allow_abbrev=False)
 
-    on = add("on", steps.on)
+    on = add("on")
     on.add_argument("--project", type=plain_name)
     on.add_argument("--person", help="whose project it is")
     on.add_argument("--machine", type=plain_name, help="the name of this PC")
@@ -49,27 +42,27 @@ def make_parser():
     on.add_argument("--codex", type=a_folder, action="append", default=[], metavar="HOME",
                     help="a home of Codex, such as ~/.codex, whose new chats are asked to look for it")
     on.add_argument("--at-sign-in", action="store_true", help="this Mac starts the program at each sign-in")
-    add("start", lambda home, arguments: start.main())
-    add("run", steps.run).add_argument("--at-sign-in", action="store_true", help=argparse.SUPPRESS)
-    add("check", check.check).add_argument(
+    add("start")
+    add("run").add_argument("--at-sign-in", action="store_true", help=argparse.SUPPRESS)
+    add("check").add_argument(
         "--first-run", action="store_true", help="try the memory in an invented home, before any real note goes in")
-    add("backup", steps.back_up)
-    add("restore", steps.restore).add_argument("backup", type=Path)
-    second = add("link", link.link)
+    add("backup")
+    add("restore").add_argument("backup", type=Path)
+    second = add("link")
     second.add_argument("--machine", type=plain_name, help="the name of the second machine")
     second.add_argument("--ssh", metavar="ENTRY", help="how you name it after ssh")
     second.add_argument("--project", type=plain_name, action="append", default=[])
     second.add_argument("--off", action="store_true", help="close this project, or everything without --project")
     second.add_argument("--anyway", action="store_true", help="even if work that waits there is lost")
-    add("meaning", steps.meaning).add_argument("--off", action="store_true", help="search by words only again")
-    add("off", steps.off)
-    rule = add("rule", steps.rule)
+    add("meaning").add_argument("--off", action="store_true", help="search by words only again")
+    add("off")
+    rule = add("rule")
     rule.add_argument("--project", type=plain_name, required=True)
     either = rule.add_mutually_exclusive_group()
     either.add_argument("--change", metavar="VERSION")
     either.add_argument("--retire", metavar="VERSION")
     rule.add_argument("text", help="the rule, or with --retire why it goes")
-    end = add("end-claim", steps.rule)
+    end = add("end-claim")
     end.add_argument("--project", type=plain_name, required=True)
     end.add_argument("task")
     chat.add_steps(every)
@@ -82,18 +75,20 @@ def key_folder(project):
     return home.key_folder(project)
 
 
-def main():
-    hide_ids_in_errors()
-    # A file name may hold anything, and what is printed must never stop the program.
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    arguments = make_parser().parse_args()
-    if arguments.step == "page":
-        return page.show(arguments.project, key_folder)
-    if "work" not in arguments:
-        chat.run_step(arguments, key_folder)
+def do_as_owner(arguments):
+    # Python compiles each part again at every start, and a command of a chat needs none of these.
+    import sqlite3
+
+    import check
+    import link
+    import start
+    import steps
+
+    work = {"on": steps.on, "start": lambda home, arguments: start.main(), "run": steps.run, "check": check.check,
+            "backup": steps.back_up, "restore": steps.restore, "link": link.link, "meaning": steps.meaning,
+            "off": steps.off, "rule": steps.rule, "end-claim": steps.rule}[arguments.step]
     try:
-        arguments.work(Home(), arguments)
+        work(Home(), arguments)
     except Refusal as refusal:
         sys.exit(str(refusal))
     except (OSError, sqlite3.Error) as error:
@@ -102,3 +97,16 @@ def main():
         if arguments.step != "run":
             sys.exit("ended before it was done, and the same command finishes it")
         print("ended")
+
+
+def main():
+    hide_ids_in_errors()
+    # A file name may hold anything, and what is printed must never stop the program.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    arguments = make_parser().parse_args()
+    if arguments.step == "page":
+        return page.show(arguments.project, key_folder)
+    if arguments.step in HELP:
+        return do_as_owner(arguments)
+    chat.run_step(arguments, key_folder)
