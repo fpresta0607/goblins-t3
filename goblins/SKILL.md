@@ -1,6 +1,6 @@
 ---
 name: goblins
-description: Set up, check or update Goblins in T3 Code, switch shared work between chats on or off, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
+description: Set up, check or update Goblins in T3 Code, set up, check or switch off shared work between chats, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
 ---
 
 # Goblins for T3 Code

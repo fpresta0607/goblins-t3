@@ -35,6 +35,7 @@ One command installs it, and you can remove it whenever you like.
 ## Install
 
 You’ll need T3 Code, a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
+A Mac with Apple silicon needs no Python: the installer brings its own.
 
 **Windows · PowerShell**
 
@@ -60,6 +61,7 @@ Set up Goblins
 ```
 
 Setup shows you a preview and applies only what you approve.
+If your chats should also share what they know, say **“Set up Goblins with shared work”** instead. It’s [one question more](GUIDE.md#switch-it-on).
 Start with one request, such as **“What’s blocking this project? Show me the checks and the decisions that need me.”**
 
 <details>

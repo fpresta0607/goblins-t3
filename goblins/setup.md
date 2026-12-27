@@ -10,6 +10,7 @@ Offer PR visibility separately from routing and explain the scope of reverse lin
 Offer the private Global CEO inbox, optional routing, fallback accounts and schedules separately, all opt-in.
 Offer safe public issue reporting as a separate, revocable setup choice, off by default.
 Offer [shared work](#shared-work) once, off by default, for a project in which several chats keep needing the same facts.
+“Set up Goblins with shared work” has asked for it already, so go straight to its [one question](#one-question-for-shared-work) and offer the rest afterwards.
 Offer [issue updates](SKILL.md#keep-issues-in-step) for each project, off by default, because they write to GitHub and may create the “in progress” label.
 Record only an explicit grant in an approved private location, check scope at use and ask again if uncertain.
 Save approved projects as `issue_projects` and linked machines the checker may compare as `machines`, by ID, in `~/.goblins-inbox.json`, and remove revoked ones.
@@ -171,12 +172,12 @@ Repeat the preview for no changes and verify installed versions, files, receipt,
 Report skips and failures, reconcile partial effects before retrying and never replay approval.
 For rollback preview `python -B install.py --rollback <verified old folder>` from the new package.
 This short form takes back every recorded agent with its own bundle and leaves a copy alone that is older than that folder.
-For one agent alone add `--agent <agent> --bundle <original bundle>`, which also brings an older copy up to that folder.
+For one agent alone add `--agent <agent> --bundle <original bundle>`, and only when its copy is newer than that folder.
 Only with separate approval append `--apply`, then replace it with `--verify` and compare with the backup.
 
 Use the new installer for managed copies and the guide's verified `--previous` procedure separately for manual copies.
 Never rerun setup, change routing or renew grants as part of an update, and offer a [changed routing line](#optional-routing-in-t3) on its own afterwards.
-If `~/.goblins-shared/shared.pyz` exists, go on with the update row of [Shared work](#shared-work).
+If `~/.goblins-shared/shared.pyz` exists, name its step in the preview and go on with the update row of [Shared work](#shared-work).
 
 ### Optional routing in T3
 
@@ -230,17 +231,41 @@ T3 Code is only reported, because its restart stops every project's work.
 
 An optional program on the owner's first computer, through which the chats of a project share facts, rules, tasks, claims and handoffs.
 The chapter “Shared work” in the guide of this release describes it.
-`on`, `run`, `link`, `rule`, `end-claim`, `backup`, `restore`, `meaning` and `off` are the owner's steps.
-Give one only when the owner asked for exactly that step in this chat, and never start the program in the background or by itself.
+`on`, `run`, `check`, `link`, `rule`, `end-claim`, `backup`, `restore`, `meaning` and `off` are the owner's steps, given in the Goblins folder as `python -B shared <step>`.
+Give one only when the owner asked for exactly that step in this chat or said yes to the question below.
+Never start the program from a chat, also not in the background, because T3 ends it together with that chat.
 Apply the first matching row.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
-| Asked to switch it on | Preview | Show the `on` command from the guide with this installation's folder, a short name for the project, the person and the computer filled in. Give it after a yes to exactly that command, then show the command for the window that the owner opens. |
-| Told that it is on for this project | List | Run the printed command with `page --project <name>`. If the page comes, show the entry below and write it after a yes. Then show the line from the guide for the project's `AGENTS.md` and `CLAUDE.md`, and never write it there unasked. |
-| Told that it is off | Unlist | After a yes remove the entry of each project it was switched off for. The data stays in `~/.goblins-shared`. |
-| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Remind | Say once that the owner stops the program, gives `on` from the new Goblins folder and starts it again. The linked machine needs nothing. |
-| Goblins goes back to a release before 0.9.0 | Remind | Say before it that the owner gives `off` first. |
+| “Set up Goblins with shared work”, or asked to switch it on | Ask once | Go through [one question](#one-question-for-shared-work). |
+| “Switch it on for <project> too” | Ask once | The same question for that project alone, then `on` with `--project`, `--person`, `--machine` and `--folder`. |
+| “Check shared work” | Report | Give `check` and show its lines. Where one says `look`, name the way out that stands beside it, and take it only after a yes. |
+| “Use shared work” | Join | Run the `command` of the entry below with `page --project <name>` and follow that page. If there is no entry for this project, say so. |
+| “Switch shared work off” | Ask once | Say that the program, its start and the entries for Claude and Codex go and that the notes stay. After a yes give `off`, show what it could not take out, and remove the entries below. |
+| Told that it was switched on or off in a terminal | List | After a yes write or remove the entry below for each of these projects. |
+| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
+| Goblins goes back to a release before 0.9.0 | Remind | Say before it that `off` comes first. |
+
+#### One question for shared work
+
+1. **Look, and write nothing.**
+   For each project the owner named, take its folder from T3 and a short name of a to z, 0 to 9 and hyphens.
+   The homes of Claude are the folder in `CLAUDE_CONFIG_DIR` or `~/.claude`, and one more for each further Claude account in T3. Those lie beside it, begin with `.claude` too, such as `~/.claude_work`, and hold a `settings.json` or a folder `projects`.
+   The home of Codex is the folder in `CODEX_HOME` or `~/.codex`, if it is there. When it has no `AGENTS.md` and T3 has a second Codex account with one of its own, leave Codex out, because T3 would not start that account any more.
+   Show no content of these files, because they can hold keys.
+2. **Show in the chat what a yes writes,** each with its full path: the folder `~/.goblins-shared`, on a Mac the start file in `~/Library/LaunchAgents`, one entry in the `settings.json` of each Claude home, a few lines in the `AGENTS.md` of each Codex home, and the entry below.
+   The owner can strike out any of them.
+3. **Ask one question,** with the projects and the kind of computer filled in:
+   “Switch on shared work for my-shop and harbor? Your chats on this Mac then share facts, rules and tasks. A small program starts now and at each sign-in, Claude Code gets one start hook and Codex a few lines in its instructions. No password, no open port, and everything stays on this Mac.”
+   On Windows and Linux it says instead that the owner opens one window for the program and leaves it open.
+   The answers are “Yes (Recommended)”, “Yes, with search by meaning” and “No”. The second one loads 1.2 GB and uses 1.8 GB of memory while the program runs, and stands there only where the guide says that this search can run.
+4. **After a yes prove it first:** `check --first-run`, about two minutes, in an invented home that it removes. If a line fails, stop here, say which one, and nothing is switched on.
+5. **Then switch it on:** `on` for the first project with `--project`, `--person`, `--machine`, `--folder`, every `--claude` and every `--codex`, and one more `on` for each further project.
+   On a Mac `on --at-sign-in` is the last of these, so the program starts once, and it is the Mac that starts it. Elsewhere show the owner the command for the window.
+   With the second answer `meaning` comes after that, because it loads for some minutes and the chats can work meanwhile.
+6. **Give `check`,** write the entry below for each project, and end with this, filled in:
+   “Shared work is on for my-shop and harbor. Open a new chat in one of them and start working. Chats that are open now join when you say “Use shared work”. To look: “Check shared work”. To remove: “Switch shared work off”.”
 
 The entry goes into `~/.goblins-inbox.json` on the computer where the chat runs, by the ID that T3 gives the project there.
 `command` is everything that stands before `page` in the printed command, and on a linked machine that is the command from `link`.
