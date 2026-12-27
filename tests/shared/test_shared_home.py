@@ -153,8 +153,11 @@ class FolderTest(ProgramCase):
         self.command("add-fact", "One")
         self.assertEqual({"inbox", "answers", "chats"}, {one.name for one in Path(self.member["folder"]).iterdir()})
         outside = [one for one in self.world.root.rglob("*") if one.is_file() and self.world.data / "keys" not in one.parents]
-        self.assertEqual({"shared.pyz", "settings.json", "chosen.json", "lock", "report.log", "main.db", "main.db-wal",
-                          "main.db-shm", "harbor.json"}, {one.name for one in outside})
+        expected = {"shared.pyz", "settings.json", "chosen.json", "lock", "report.log", "main.db", "main.db-wal",
+                    "main.db-shm", "harbor.json"}
+        if sys.platform == "darwin":
+            expected.add("flushed")
+        self.assertEqual(expected, {one.name for one in outside})
 
     def test_a_key_whose_folder_is_gone_was_closed_and_its_folder_is_not_made_again(self):
         self.world.start()
@@ -204,8 +207,20 @@ class FolderTest(ProgramCase):
         world.user = world.folder / ("x" * (259 - 100 - len(str(world.folder))))
         world.user.mkdir()
         result = world.step("on", "--project", "harbor", "--person", "Ada", "--machine", "desk", is_checked=False)
-        self.assertIn("lies too deep", result.stderr)
-        self.assertEqual([], list(world.user.iterdir()))
+        if self.allows_long_paths(world.user):
+            self.assertEqual((0, ""), (result.returncode, result.stderr))
+        else:
+            self.assertIn("lies too deep", result.stderr)
+            self.assertEqual([], list(world.user.iterdir()))
+
+    @staticmethod
+    def allows_long_paths(folder):
+        """A setting of Windows: off on most computers, and on at GitHub."""
+        try:
+            (folder / ("x" * 200)).touch()
+        except OSError:
+            return False
+        return True
 
     def test_the_longest_name_is_as_long_as_the_program_says(self):
         self.world.start()

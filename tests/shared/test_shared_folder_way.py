@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import shutil
+import sys
 import tempfile
 import time
 import unittest
@@ -132,7 +133,8 @@ class TurnTest(FolderCase):
 
     def test_a_folder_whose_name_is_no_id_is_left_alone(self):
         """Such a name can be one that no text can hold, and the database would refuse even the question for it."""
-        for name in ("notes", "\udcff"):
+        # The disk of a Mac takes no such name.
+        for name in ("notes", *(["\udcff"] if sys.platform != "darwin" else [])):
             (self.folder / "keys" / name / "inbox").mkdir(parents=True)
             self.put("read", key=name, ids=[])
         self.do("add_fact", text="One", rules=[])

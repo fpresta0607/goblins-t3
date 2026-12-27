@@ -9,6 +9,7 @@ The names go to the file STEPS.
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 from pathlib import Path
 
@@ -93,6 +94,11 @@ def patch():
     replace, copy, unlink, write_text = os.replace, shutil.copy2, Path.unlink, Path.write_text
     sync, mkdir = os.fsync, os.mkdir
     os.fsync = lambda file: around("sync", sync, file)
+    if sys.platform == "darwin":
+        import fcntl
+        ask = fcntl.fcntl
+        fcntl.fcntl = lambda file, wish, *more: around_change(
+            wish == fcntl.F_FULLFSYNC, "sync", ask, file, wish, *more)
     os.mkdir = lambda folder, *arguments, **options: around_change(
         not os.path.isdir(folder), "mkdir", mkdir, folder, *arguments, **options)
     shutil.copy2 = lambda source, target: around("copy", copy, source, target)

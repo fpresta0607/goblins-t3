@@ -13,6 +13,7 @@ come back before the program is gone. In its folder:
     program.pid, starts.txt, variables.json    what it has started
 """
 
+import ctypes
 import json
 import os
 import plistlib
@@ -27,6 +28,12 @@ RUN = Path(__file__).with_name("shared_run.py")
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 # Nothing that a test starts goes on after it for long, also when the test is killed.
 LONGEST_SECONDS = 1800
+
+
+def process(process_id):
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    return ctypes.c_void_p(kernel.OpenProcess(0x00100000, False, process_id))
 
 
 class Mac:
@@ -121,9 +128,14 @@ def launchctl(folder, *words):
     elif step == "kill":
         assert place == "SIGKILL"
         try:
-            os.kill(int((folder / "program.pid").read_text(encoding="utf-8")), KILL)
+            number = int((folder / "program.pid").read_text(encoding="utf-8"))
+            handle = os.name == "nt" and process(number)
+            os.kill(number, KILL)
         except (OSError, ValueError):
             return fail(3, "No process to signal.")
+        # Windows frees the lock of a killed program a moment before its mapped memory, and SQLite needs both.
+        if handle:
+            ctypes.WinDLL("kernel32").WaitForSingleObject(handle, 60_000)
     elif step == "kickstart":
         (folder / "kick").touch()
     return 0

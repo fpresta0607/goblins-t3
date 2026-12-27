@@ -178,17 +178,19 @@ class SlowLineTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
 
     def test_a_long_answer_is_sent_as_long_as_it_moves(self):
-        there = self.line_to("while not heard.endswith(b'\\n'):\n    heard += sys.stdin.buffer.read1(4096)\n"
-                             "    time.sleep(0.03)\nprint(len(heard) > 300_000, flush=True)")
-        with mock.patch("line.SILENT_SECONDS", 1):
+        # It hears the same amount before each pause, however much a pipe holds on this system.
+        there = self.line_to("while not heard.endswith(b'\\n'):\n    heard += sys.stdin.buffer.readline(16_384)\n"
+                             "    time.sleep(0.1)\nprint(len(heard) > 600_000, flush=True)")
+        with mock.patch("line.SILENT_SECONDS", 2):
             started = time.monotonic()
-            there.say("x" * 300_000)
+            there.say("x" * 600_000)
             self.assertEqual("True\n", there._read())
-            self.assertGreater(time.monotonic() - started, 1.5)
+            self.assertGreater(time.monotonic() - started, 2.5)
 
     def test_the_helper_there_waits_for_the_rest_of_an_answer_that_still_arrives(self):
         source = pack.SOURCES["far_side.py"].decode().replace("NO_ANSWER_SECONDS = 30", "NO_ANSWER_SECONDS = 1")
-        self.assertIn("NO_ANSWER_SECONDS = 1\n", source)
+        # Git on Windows may have given the file other line ends.
+        self.assertIn("NO_ANSWER_SECONDS = 1", source.splitlines())
         orders = json.dumps(link_way.orders("serve", {"home": "a" * 32, "installation": "b" * 32})) + "\n"
         script = line.START.split('exec "$p" -I -c "')[1].split('"')[0]
         # The line dies before the first piece, or in the middle.
