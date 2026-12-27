@@ -37,6 +37,8 @@ if [[ $system == Darwin
     if [[ $installed != "$version $checksum" ]] || ! "$python" -I -B -c pass 2>/dev/null; then
         temporary=$(mktemp -d "${TMPDIR:-/tmp}/goblins-python.XXXXXX")
         trap 'rm -rf "$temporary"' EXIT
+        # Without this, the bash of a Mac skips the line above after Ctrl+C.
+        trap 'exit 130' INT
         echo "Downloading Python $version for Goblins (23 MB) into a temporary folder."
         code=0
         # Skip the personal curl settings because they can turn off certificate checks.
