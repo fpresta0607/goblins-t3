@@ -2,6 +2,7 @@
 
 import builtins
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -85,7 +86,7 @@ class SlowTest(StartCase):
 
     def slow(self, folder, *slow, how="always"):
         began = time.monotonic()
-        shown = self.start(folder, before=("-c", SLOW_STAT), after=(how, *map(str, slow)))
+        shown = self.start(folder, before=("-c", SLOW_STAT), after=(how, *(start.on_disk(str(one)) for one in slow)))
         self.assertLess(time.monotonic() - began, 5)
         return shown
 
@@ -120,7 +121,8 @@ class AwayTest(unittest.TestCase):
 
     def only_here(self, real):
         def ask(path, *arguments, **options):
-            if str(path).replace("\\", "/").startswith("//"):
+            # In the long form of Windows a drive of this computer begins with //?/ as well.
+            if re.match(r"//(?!\?/[a-z]:/)", str(path).replace("\\", "/"), re.IGNORECASE):
                 self.asked.append(path)
                 raise FileNotFoundError(path)
             return real(path, *arguments, **options)

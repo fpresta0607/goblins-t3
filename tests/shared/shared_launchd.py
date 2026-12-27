@@ -115,6 +115,9 @@ def launchctl(folder, *words):
         return fail(3 if step == "bootout" else 113, "Could not find service in domain for user gui: 501")
     if step == "bootout":
         remove(loaded)
+        # A Mac removes the log that the program still has open, and Windows does not.
+        while os.name == "nt" and serving.exists():
+            time.sleep(0.02)
     elif step == "kill":
         assert place == "SIGKILL"
         try:

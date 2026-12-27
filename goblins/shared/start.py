@@ -93,10 +93,11 @@ def project_of(folder, chosen):
 
 
 def seen(folder):
-    """What the disk has there. None when nothing is there, and when a link has taken its place, because that leads to a
-    folder that nobody has chosen. A branch can bring such a link."""
+    """What the disk has there. None when no folder is there, and when a link has taken its place, because that leads to
+    one that nobody has chosen. A branch can bring such a link."""
     try:
-        return os.stat(folder) if in_words(real(folder)) == in_words(folder) else None
+        there = on_disk(folder)
+        return os.stat(there) if os.path.isdir(there) and in_words(real(folder)) == in_words(folder) else None
     except (OSError, ValueError):
         return None
 
@@ -109,8 +110,18 @@ def is_same(folder, here, other, there):
 
 
 def real(folder):
-    """Its real path, always without the \\\\?\\ that some programs on Windows write in front of one."""
-    return os.path.realpath(folder).replace("\\\\?\\UNC\\", "\\\\", 1).removeprefix("\\\\?\\")
+    """Its real path as people write it: without the \\\\?\\ that some programs on Windows write in front of one."""
+    return os.path.realpath(on_disk(folder)).replace("\\\\?\\UNC\\", "\\\\", 1).removeprefix("\\\\?\\")
+
+
+def on_disk(path):
+    """For every look at the disk: only with \\\\?\\ in front does Windows find a path of more than 259 signs."""
+    if os.name != "nt":
+        return path
+    path = os.path.abspath(path)
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    return f"\\\\?\\UNC{path[1:]}" if path.startswith("\\\\") else f"\\\\?\\{path}"
 
 
 def in_words(path):
@@ -137,7 +148,7 @@ def up_to_repository(folder):
     while True:
         yield folder
         above = os.path.dirname(folder)
-        if above == folder or os.path.lexists(os.path.join(folder, ".git")) and not is_submodule(folder):
+        if above == folder or os.path.lexists(on_disk(os.path.join(folder, ".git"))) and not is_submodule(folder):
             return
         folder = above
 
@@ -149,13 +160,13 @@ def is_submodule(folder):
     if place is None or place.split("/")[-2] == "worktrees":
         return False
     around = os.path.dirname(folder)
-    while not os.path.lexists(os.path.join(around, ".git")):
+    while not os.path.lexists(on_disk(os.path.join(around, ".git"))):
         if around == os.path.dirname(around):
             return False
         around = os.path.dirname(around)
     git = place_of_git(around) or os.path.join(around, ".git")
-    modules = os.path.join(os.path.realpath(git), "modules", "")
-    return os.path.normcase(os.path.realpath(place)).startswith(os.path.normcase(modules))
+    modules = os.path.join(real(git), "modules", "")
+    return os.path.normcase(real(place)).startswith(os.path.normcase(modules))
 
 
 def main_copy(folder):
@@ -168,9 +179,10 @@ def main_copy(folder):
     if (git, worktrees) != (".git", "worktrees"):
         return None
     try:
-        with open(os.path.join(place, "gitdir"), encoding="utf-8") as file:
+        with open(on_disk(os.path.join(place, "gitdir")), encoding="utf-8") as file:
             back = os.path.join(place, file.read(LONGEST_PLACE).strip())
-        is_known = not leads_away(back, os.path.realpath(folder)) and os.path.samefile(back, os.path.join(folder, ".git"))
+        is_known = not leads_away(back, real(folder)) and os.path.samefile(
+            on_disk(back), on_disk(os.path.join(folder, ".git")))
     except (OSError, ValueError):
         return None
     return real(main) if is_known else None
@@ -179,13 +191,13 @@ def main_copy(folder):
 def place_of_git(folder):
     """Where a file .git points to, with / as in Git. None when it is a folder, not there, or leads away."""
     try:
-        with open(os.path.join(folder, ".git"), encoding="utf-8") as file:
+        with open(on_disk(os.path.join(folder, ".git")), encoding="utf-8") as file:
             name, _, place = file.read(LONGEST_PLACE).strip().partition(": ")
     except (OSError, ValueError):
         return None
     if name != "gitdir":
         return None
-    folder = os.path.realpath(folder)
+    folder = real(folder)
     place = os.path.normpath(os.path.join(folder, place)).replace(os.sep, "/")
     return None if leads_away(place, folder) else place
 

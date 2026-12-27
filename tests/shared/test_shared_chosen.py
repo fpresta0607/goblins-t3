@@ -256,14 +256,20 @@ class ChosenTest(ProgramCase):
                     self.assertEqual("pier", start.project_of(str(there / "docs"), self.folders()))
                     remove_link(self.shop / "docs")
 
-    def test_a_folder_that_was_moved_and_left_a_link_is_named_by_on_and_check(self):
+    def test_a_file_or_a_link_in_the_place_of_a_chosen_folder_is_named_by_on_and_check(self):
         self.on("--folder", self.shop)
         moved = self.shop.rename(self.world.folder / "moved")
-        link_to_folder(self.shop, moved)
-        self.assertIn(f"This folder of harbor is not there now, or a link has taken its place, so it only counts in a worktree "
-                      f"that has it: {self.shop}", self.world.step("on").stdout)
-        self.assertIn(f"harbor lies in a folder that is not there now, or a link has taken its place: {self.shop}. ",
-                      self.world.step("check", is_checked=False).stdout)
+        for is_link in False, True:
+            with self.subTest(is_link=is_link):
+                if is_link:
+                    self.shop.unlink()
+                    link_to_folder(self.shop, moved)
+                else:
+                    self.shop.write_text("another branch has a file here", encoding="utf-8")
+                self.assertIn(f"This folder of harbor is not there now, or a link has taken its place, so it only counts in a "
+                              f"worktree that has it: {self.shop}", self.world.step("on").stdout)
+                self.assertIn(f"harbor lies in a folder that is not there now, or a link has taken its place: {self.shop}. ",
+                              self.world.step("check", is_checked=False).stdout)
         self.on("--folder", self.shop)
         self.assertEqual("harbor", start.project_of(str(moved), self.folders()))
 
@@ -278,7 +284,7 @@ class ChosenTest(ProgramCase):
             self.assertEqual("harbor", start.project_of(str(self.shop), chosen))
             self.assertIsNone(start.project_of(str(self.new_folder("other")), chosen))
 
-    @unittest.skipUnless(os.name == "nt", "only Windows knows this form of a path")
+    @unittest.skipUnless(os.name == "nt", "only Windows does that")
     def test_a_folder_named_by_the_long_form_of_its_path_is_the_same_one(self):
         """Some programs write each path like that, and without it Windows opens none of more than 259 signs."""
         main, there = self.new_folder("main " + "m" * 40), self.world.folder / "t"
@@ -293,12 +299,37 @@ class ChosenTest(ProgramCase):
                     os.mkdir(long_form)
                     shown = self.on("--folder", named, project=project).stdout
                     self.assertEqual(before is not None, f"This folder belonged to {before} until now: {main / name}" in shown)
+                    self.assertIn(f"A new chat in this folder belongs to {project}: {main / name}", shown)
                     for is_there in True, False:
                         if not is_there:
                             os.rmdir(long_form)
                         for chat in there / name, f"\\\\?\\{there / name}":
                             self.assertEqual(project, start.project_of(str(chat), self.folders()))
                 self.assertEqual("harbor", start.project_of(f"\\\\?\\{there}", self.folders()))
+
+    @unittest.skipUnless(os.name == "nt", "only Windows does that")
+    def test_a_repository_is_found_however_long_its_path_is(self):
+        """The one inside a chosen folder, and the main copy of a worktree. The parts of Git make their paths longer still."""
+        def long_form(path):
+            return Path(f"\\\\?\\{path}")
+
+        there, main = self.world.folder / "t", self.world.folder / ("m" * (239 - len(str(self.world.folder))))
+        self.addCleanup(shutil.rmtree, long_form(main), ignore_errors=True)
+        make_worktree(long_form(main), there, place=(main / ".git" / "worktrees" / "topic").as_posix())
+        self.on("--folder", main, project="pier")
+        for chat in there, main:
+            self.assertEqual("pier", start.project_of(str(chat), self.folders()))
+        self.on("--folder", self.shop, project="castle")
+        for length in 230, 254, 255, 258, 270:
+            inner = self.shop / ("r" * (length - 1 - len(str(self.shop))))
+            self.addCleanup(shutil.rmtree, long_form(inner), ignore_errors=True)
+            long_form(inner).mkdir()
+            for project in "castle", None:
+                with self.subTest(length=len(str(inner)), project=project):
+                    for chat in inner, long_form(inner):
+                        self.assertEqual(project, start.project_of(str(chat), self.folders()))
+                    if project:
+                        (long_form(inner) / ".git").mkdir()
 
     def test_a_share_named_by_the_long_form_of_its_path_is_the_same_one(self):
         for path in r"\\?\UNC\desk\shop\docs", r"\\desk\shop\docs":
