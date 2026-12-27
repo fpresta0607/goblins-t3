@@ -3486,7 +3486,7 @@ try {{
             with self.subTest(arguments=arguments):
                 result = self.run_command("update", *arguments, success=False)
                 if not arguments:
-                    self.assertIn("--previous", result.stderr)
+                    self.assertIn("move that folder away", result.stderr)
                 self.assertEqual(self.snapshot(), original)
         self.run_command("update", "--previous", old)
         self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 1)
