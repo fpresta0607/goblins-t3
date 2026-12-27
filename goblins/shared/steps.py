@@ -72,9 +72,10 @@ def on(home, arguments):
         # Only now, because `off` has to know every place outside this folder, also after a kill.
         put_in = agents.put_in_all(chosen, home)
         if chosen["at_sign_in"]:
-            # One that somebody has changed stays, and print_start names it.
-            with contextlib.suppress(Refusal):
+            try:
                 service.lay_file(home)
+            except Refusal as refusal:
+                blocked.append(str(refusal))
     print(f"Shared work is switched on. Its data lies in {home.root}")
     for line in [*moved, *put_in]:
         print(line)
@@ -88,7 +89,8 @@ def on(home, arguments):
         print(f"The text for it, up to date while the program runs: {home.new_chats_file}")
     for missing in agents.what_new_chats_miss(chosen, names, home):
         print(missing)
-    blocked += print_start(home)
+    # What keeps the start file from being laid may have been said already.
+    blocked += [trouble for trouble in print_start(home) if trouble not in blocked]
     if arguments.project:
         print(f"{for_chats_on('this PC')}\n{command('page', '--project', arguments.project, program=home.program)}")
     refuse_blocked(home, blocked)

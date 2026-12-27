@@ -390,8 +390,11 @@ class OffTest(MacCase):
         for spoil in (lambda: None, lambda: chosen.unlink(missing_ok=True), lambda: chosen.write_bytes(b"{"),
                       lambda: shutil.rmtree(self.world.root)):
             self.world.step(*FIRST, "--claude", self.world.user)
-            with mock.patch.dict(os.environ, self.world.variables()), mock.patch.object(
-                    files, "wait_for_drive", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+            # It asks the Mac first, and in this process that must not be the real one.
+            with mock.patch.dict(os.environ, self.world.variables()), mock.patch.multiple(
+                    service, LAUNCHCTL=self.world.constants["service.LAUNCHCTL"], domain=lambda: "gui/501"), mock.patch.object(
+                    files, "wait_for_drive", side_effect=OSError(28, "No space left")), self.assertRaisesRegex(
+                    Refusal, "could not be written: .*No space left"):
                 service.lay_file(Home())
             self.assertEqual(2, len(list(folder.iterdir())))
             spoil()
@@ -416,12 +419,39 @@ class OffTest(MacCase):
                 self.mac.start_file.unlink()
                 self.world.step("on", "--at-sign-in")
 
+    def test_a_start_file_that_cannot_be_written_is_named_and_the_one_before_runs(self):
+        self.switch_on()
+        # The same Python under another name.
+        before = os.path.join(os.path.dirname(PYTHON), ".", os.path.basename(PYTHON))
+        enter_python(self.mac, before)
+        blocked = self.mac.start_file.with_name("goblins-shared.plist.part")
+        blocked.mkdir()
+        shown = self.refused("on")
+        self.assertEqual(1, shown.count(f"the start file {self.mac.start_file} could not be written"), shown)
+        self.assertIn("this does what is left", shown)
+        self.assertEqual(before, plistlib.loads(self.mac.start_file.read_bytes())["ProgramArguments"][0])
+        self.assert_runs()
+        self.mac.start_file.unlink()
+        self.assertEqual(1, self.refused("on").count("could not be written"))
+        blocked.rmdir()
+        self.assertIn(RUNS, self.world.step("on").stdout)
+
     def test_a_start_file_that_somebody_has_changed_still_runs_after_a_step(self):
         self.switch_on()
         entry = {**plistlib.loads(self.mac.start_file.read_bytes()), "Nice": 5}
         self.mac.start_file.write_bytes(plistlib.dumps(entry))
         self.refused("on")
         self.assert_runs()
+
+
+def enter_python(mac, python):
+    """The Mac has an entry with this one, and it stands in the start file too."""
+    assert mac.give("bootout", "gui/501/goblins-shared") == 0
+    mac.world.wait_for(lambda: not (mac.folder / "is_serving").exists())
+    entry = plistlib.loads(mac.start_file.read_bytes())
+    entry["ProgramArguments"][0] = python
+    mac.start_file.write_bytes(plistlib.dumps(entry))
+    assert mac.give("bootstrap", "gui/501", str(mac.start_file)) == 0
 
 
 class KilledTest(unittest.TestCase):
@@ -448,6 +478,29 @@ class KilledTest(unittest.TestCase):
             self.assertTrue(world.answers())
 
         self.assertGreater(self.kill(*FIRST, "--at-sign-in", before=(), after=runs), 10)
+
+    def test_after_a_kill_the_same_command_brings_another_python_into_the_mac_too(self):
+        """The one before is gone, as after an update of Python by hand, and the Mac still has the entry with it."""
+        def kill_at(number):
+            world = World()
+            mac = Mac(world)
+            try:
+                world.step(*FIRST, "--at-sign-in")
+                enter_python(mac, "/gone/python3")
+                is_through = world.step_killed_at(number, "on")
+                done = world.step("on", is_checked=False)
+                last = (world.folder / "steps.txt").read_text(encoding="utf-8").splitlines()[-1]
+                self.assertEqual(0, done.returncode, f"{last}\n{done.stdout}{done.stderr}")
+                for entry in (plistlib.loads(mac.start_file.read_bytes()),
+                              json.loads((mac.folder / "loaded.json").read_text(encoding="utf-8"))):
+                    self.assertEqual(PYTHON, entry["ProgramArguments"][0], last)
+                self.assertTrue(mac.program() and world.answers(), last)
+            finally:
+                mac.close()
+                world.close()
+            return is_through
+
+        self.assertGreater(kills(kill_at), 10)
 
     def test_the_same_command_finishes_an_off_that_was_killed(self):
         def is_gone(world, mac):

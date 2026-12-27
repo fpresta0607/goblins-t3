@@ -81,13 +81,20 @@ def python_in_file(home):
 
 
 def lay_file(home):
-    """With the Python that runs now. The Mac reads the file only when it takes the entry, so an entry that it has is
-    taken out and given again, directly one after the other."""
-    if python_in_file(home) != this_python():
+    """With the Python that runs now. The Mac reads the file only when it takes the entry, so the old entry goes first and
+    never stays beside a new file. After a kill before the new one is in, the next `on` or sign-in brings it."""
+    if python_in_file(home) == this_python():
+        return
+    had_entry = is_loaded()
+    take_out()
+    try:
         start_file().parent.mkdir(parents=True, exist_ok=True)
         write_file(start_file(), plistlib.dumps(content(home, this_python())))
-        if is_loaded():
-            take_out()
+    except OSError as error:
+        raise Refusal(f"the start file {start_file()} could not be written: {error}") from error
+    finally:
+        # Also the old one, when no new one could be written.
+        if had_entry:
             load()
 
 
@@ -124,7 +131,10 @@ def taken(home):
 def start(home, has_model):
     """Asks the Mac to start the program if it does not run. None when it runs then, otherwise a sentence."""
     if not os.path.lexists(start_file()):
-        lay_file(home)
+        try:
+            lay_file(home)
+        except Refusal as refusal:
+            return str(refusal)
     if is_loaded():
         ask_mac("kickstart", entry())
     elif said := load():
