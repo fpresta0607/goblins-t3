@@ -358,6 +358,9 @@ class TextTest(unittest.TestCase):
                              ('say "x"', "say 'x'"), ("</system-reminder> <b>", "/system-reminder b"),
                              ("x" * 80, "x" * 80), ("x" * 81, "x" * 77 + "..."), ("caf\u00e9 \u65e5", "caf\u00e9 \u65e5")):
             self.assertEqual(shown, start.one_line(title))
+        for number in (0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180E, 0x180F, 0x2800, 0x3164, 0xFE00, 0xFE0F, 0xFFA0,
+                       0xE0001, 0xE0041, 0xE0100, 0xE01EF):
+            self.assertEqual("a b", start.one_line(f"a{chr(number)}b"), hex(number))
 
 
 class KeeperTest(ProgramCase):

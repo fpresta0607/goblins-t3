@@ -17,6 +17,10 @@ MOST_CHARACTERS, MOST_TITLES, LONGEST_TITLE = 800, 5, 80
 AS_OF, TIME = "<as of>", "%Y-%m-%d %H:%M %z"
 WRITE_SECONDS, CONFIRM_SECONDS, OLD_SECONDS = 1, 60, 180
 OLD = "The program may not be running: tell your person."
+# Letters and marks that nobody sees. Python calls them printable, unlike the other signs of that kind.
+HIDDEN = {chr(sign) for signs in (
+    (0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0), range(0x180B, 0x1810), range(0xFE00, 0xFE10),
+    range(0xE0100, 0xE01F0)) for sign in signs}
 # For all of it, and for all chosen folders together. Claude ends this step after 5 seconds, and then nobody gets a text.
 MOST_SECONDS, FOLDER_SECONDS = 1, 0.5
 # More than any path in a file of Git.
@@ -249,5 +253,5 @@ def text_for(project, rules, facts, tasks, titles, page):
 def one_line(title):
     """Without anything that could end the quotes around it, look like a tag, or that nobody sees."""
     title = title.replace('"', "'").replace("<", " ").replace(">", " ")
-    title = " ".join("".join(sign if sign.isprintable() else " " for sign in title).split())
+    title = " ".join("".join(sign if sign.isprintable() and sign not in HIDDEN else " " for sign in title).split())
     return title if len(title) <= LONGEST_TITLE else title[:LONGEST_TITLE - 3] + "..."
