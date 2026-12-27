@@ -2,6 +2,7 @@
 
 import os
 import stat
+import sys
 
 from files import Refusal
 
@@ -97,12 +98,28 @@ if os.name == "nt":
         """Also a junction, which is a folder for everybody who does not look twice."""
         return bool(about.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 else:
+    def only_the_mode_counts(folder):
+        """A Mac knows rights beside the mode, and they are stronger. A new folder takes them over from the one above it."""
+        if sys.platform != "darwin":
+            return True
+        import subprocess  # On Linux a command of a chat needs none
+
+        def is_free():
+            """`ls` gives one line for the folder and one more for each such right. Looking is allowed to every chat."""
+            shown = subprocess.run(["/bin/ls", "-lde", folder], capture_output=True, check=False).stdout
+            return len(shown.splitlines()) == 1
+
+        if is_free():
+            return True
+        subprocess.run(["/bin/chmod", "-N", folder], capture_output=True, check=False)
+        return is_free()
+
     def limit(folder, about):
         if about.st_uid != os.getuid():
             raise Refusal(f"{folder} belongs to somebody else")
         if about.st_mode & 0o777 != 0o700:
             os.chmod(folder, 0o700)
-        return os.lstat(folder).st_mode & 0o777 == 0o700
+        return os.lstat(folder).st_mode & 0o777 == 0o700 and only_the_mode_counts(folder)
 
     def is_link(about):
         return stat.S_ISLNK(about.st_mode)
@@ -118,4 +135,5 @@ def make_private(folder):
     except OSError as error:
         raise Refusal(f"{folder} cannot be made readable for this user only: {error}") from error
     if not is_limited:
-        raise Refusal(f"{folder} cannot be made readable for this user only, because its disk does not keep rights")
+        raise Refusal(f"{folder} cannot be made readable for this user only: its disk does not keep rights, or this "
+                      "program may not change them")

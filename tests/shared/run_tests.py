@@ -40,6 +40,8 @@ def run_group(suite, strict):
         print(f"SKIP {test.id()}: {reason}")
         if sys.version_info < (3, 11) and reason == "the step needs Python 3.11 or newer, with pip":
             continue
+        if sys.platform != "darwin" and reason == "only a Mac has rights beside the mode":
+            continue
         if test.id().startswith("test_shared_meaning.RealModelTest.") and "SHARED_REAL_MODEL" not in os.environ:
             continue
         if test.id().startswith("test_shared_sign_in.RealLaunchctlTest.") and os.getenv("SHARED_REAL_LAUNCHD") != "1":

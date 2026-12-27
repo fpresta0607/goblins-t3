@@ -45,6 +45,40 @@ class PrivateTest(unittest.TestCase):
         private.make_private(self.folder)
         self.assertEqual(0o700, self.folder.stat().st_mode & 0o777)
 
+    @unittest.skipUnless(sys.platform == "darwin", "only a Mac has rights beside the mode")
+    def test_rights_that_a_mac_passes_on_from_the_folder_above_are_gone(self):
+        """Who shares the folder above gives them to everything new in it."""
+        def shown(file):
+            return subprocess.run(["/bin/ls", "-lde", file], capture_output=True, text=True, check=True).stdout
+
+        given = "everyone allow list,search,read,file_inherit,directory_inherit"
+        subprocess.run(["/bin/chmod", "+a", given, self.folder], capture_output=True, check=True)
+        ours = self.folder / "ours"
+        ours.mkdir(mode=0o700)
+        self.assertIn("everyone inherited allow", shown(ours))
+        private.make_private(ours)
+        (ours / "new.txt").write_text("x", encoding="utf-8")
+        for file in (ours, ours / "new.txt"):
+            self.assertNotIn("everyone", shown(file))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no modes")
+    def test_a_mac_takes_them_off_only_when_there_are_some_and_refuses_a_folder_that_keeps_them(self):
+        """With a stand-in for its two commands. A chat may look at the folder, but perhaps not change it."""
+        itself = b"drwx------+ 3 ada staff 96 Dec 27 12:43 shared\n"
+        with_right = itself + b" 0: group:everyone inherited allow list,search\n"
+        look, take_off = ["/bin/ls", "-lde", self.folder], ["/bin/chmod", "-N", self.folder]
+        for what, answers, asked in (("none there", [itself], [look]),
+                                     ("taken off", [with_right, b"", itself], [look, take_off, look]),
+                                     ("kept", [with_right, b"", with_right], [look, take_off, look]),
+                                     ("no answer", [b"", b"", b""], [look, take_off, look])):
+            with self.subTest(what), mock.patch.object(sys, "platform", "darwin"), mock.patch(
+                    "subprocess.run", side_effect=[mock.Mock(stdout=answer) for answer in answers]) as run:
+                if what in ("kept", "no answer"):
+                    self.assertIn("cannot be made readable for this user only", self.refused(self.folder))
+                else:
+                    private.make_private(self.folder)
+                self.assertEqual(asked, [call.args[0] for call in run.call_args_list])
+
     def refused(self, folder):
         with self.assertRaises(files.Refusal) as refusal:
             private.make_private(folder)
