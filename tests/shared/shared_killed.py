@@ -42,6 +42,12 @@ def around(name, work, *arguments, **options):
     return result
 
 
+def around_change(is_change, name, work, *arguments, **options):
+    """While the program waits it does again and again what changes nothing. As steps these would move the numbers of all
+    others with the time."""
+    return around(name, work, *arguments, **options) if is_change else work(*arguments, **options)
+
+
 class Input:
     """What the helper hears: a step before and after each answer, which may come in pieces."""
 
@@ -87,8 +93,9 @@ def patch():
     replace, copy, unlink, write_text = os.replace, shutil.copy2, Path.unlink, Path.write_text
     sync, mkdir = os.fsync, os.mkdir
     os.fsync = lambda file: around("sync", sync, file)
-    os.mkdir = lambda *arguments, **options: around("mkdir", mkdir, *arguments, **options)
+    os.mkdir = lambda folder, *arguments, **options: around_change(
+        not os.path.isdir(folder), "mkdir", mkdir, folder, *arguments, **options)
     shutil.copy2 = lambda source, target: around("copy", copy, source, target)
     os.replace = lambda source, target: around("move", replace, source, target)
-    Path.unlink = lambda self, **options: around("remove", unlink, self, **options)
+    Path.unlink = lambda self, **options: around_change(os.path.lexists(self), "remove", unlink, self, **options)
     Path.write_text = lambda self, *arguments, **options: around("write", write_text, self, *arguments, **options)
