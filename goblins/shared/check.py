@@ -4,6 +4,8 @@ import contextlib
 import os
 import re
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import agents
@@ -12,7 +14,8 @@ import first_run
 import service
 from chat import WAIT_SECONDS
 from files import Refusal, command, local_time
-from sync import FROM_MAC
+from start import OLD_SECONDS
+from sync import FROM_MAC, still_wrong
 
 # The program makes one a day, and a computer may sleep over one.
 OLD_BACKUP = timedelta(days=2)
@@ -31,7 +34,12 @@ def check(home, arguments):
 
 def parts(home, settings):
     """Whether each part works, and a text that names the way out when it does not."""
-    seconds = home.seconds_to_answer(WAIT_SECONDS)
+    is_running, projects = home.is_locked(0), sorted({file.stem for file in home.key_files()})
+    answers = dict.fromkeys(projects)
+    if is_running:
+        with ThreadPoolExecutor() as pool:
+            answers = dict(zip(projects, pool.map(lambda project: home.seconds_to_answer(WAIT_SECONDS, project), projects)))
+    seconds = min((answer for answer in answers.values() if answer is not None), default=None)
     said = said_since_start(home)
     is_from_mac = FROM_MAC in said
     chosen, unreadable = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}, None
@@ -42,13 +50,22 @@ def parts(home, settings):
     if seconds is not None:
         who = "this Mac has started it" if is_from_mac else "in a window"
         yield True, f"The program runs, {who}, and has answered in {seconds:.2f} seconds."
-    elif home.is_locked(0):
+    elif is_running:
         yield False, ("The program does not answer. Its start may still go on, which takes a minute with the model, or a "
-                      "step is at work. Look again in a minute.")
+                      f"step is at work. Look again in a minute. If it says this then too, this puts it right:\n{command('on')}")
     elif chosen["at_sign_in"]:
         yield False, f"The program does not run. {service.last_words(home)}\nThis starts it again:\n{command('on')}"
     else:
         yield False, f"The program does not run. This starts it in a window:\n{command('run', program=home.program)}"
+    if is_running:
+        for trouble in still_wrong(said):
+            yield False, f"The program has reported: {trouble}"
+    if seconds is not None:
+        for project in (project for project in projects if answers[project] is None):
+            yield False, f"The chats of {project} get no answer. This puts it right:\n{command('on')}"
+        if chosen["folders"] and not is_kept(home.new_chats_file):
+            yield False, (f"The text for new chats is an old one, or it is missing: {home.new_chats_file}. The program "
+                          f"says why in {home.data / 'report.log'}")
     if unreadable:
         yield False, unreadable
     if service.IS_MAC and chosen["at_sign_in"]:
@@ -63,25 +80,35 @@ def parts(home, settings):
         trouble = agent.trouble()
         yield not trouble, trouble or agent.described()
     if not unreadable:
-        yield from folders(home, chosen)
+        yield from folders(home, chosen, projects)
     for name, machine in settings["machines"].items():
         yield link_to(home, name, machine, said if seconds is not None else None)
     yield newest_backup(home)
 
 
+def is_kept(file):
+    """The program confirms it every minute while it runs."""
+    with contextlib.suppress(OSError):
+        return time.time() - file.stat().st_mtime < OLD_SECONDS
+    return False
+
+
 def said_since_start(home):
-    """What the program has reported since its last start, without the time in front."""
+    """What the program has reported since its last start, without the time in front. A text of several lines has it only
+    in front of the first."""
     said = []
     with contextlib.suppress(OSError):
         for line in (home.data / "report.log").read_text(encoding="utf-8", errors="replace").splitlines():
             text = re.sub(r"^[\d-]{10} [\d:]{8} [+-]\d{4} ", "", line)
-            said = [] if text == "started" else [*said, text]
+            if text == line and said:
+                said[-1] += f"\n{line}"
+            else:
+                said = [] if text == "started" else [*said, text]
     return said
 
 
-def folders(home, chosen):
+def folders(home, chosen, projects):
     """Without one that exists a new chat of this project gets nothing at its start."""
-    projects = sorted(file.stem for file in home.root.glob("keys/*.json"))
     for project in projects:
         named = chosen["folders"].get(project, [])
         if there := [folder for folder in named if os.path.isdir(folder)]:
@@ -102,7 +129,7 @@ def link_to(home, name, machine, said):
         return False, f"{name}: only the program can say how it reaches this machine, and it does not run."
     last = None
     for line in said:
-        if found := re.fullmatch(rf"(trouble with )?the link to {re.escape(name)}([ ,].*)", line):
+        if found := re.fullmatch(rf"(trouble with )?the link to {re.escape(name)}([ ,].*)", line, re.DOTALL):
             last = found
     if last is None:
         return False, f"{name}: the program has not reached it yet. Look again in a minute."

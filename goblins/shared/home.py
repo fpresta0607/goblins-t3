@@ -174,14 +174,14 @@ class Home:
             raise Refusal(f"shared work is not switched on for {project} on this PC")
         return self.keys / key
 
-    def seconds_to_answer(self, longest):
+    def seconds_to_answer(self, longest, project=None):
         """Asks the running program something that changes nothing. None when no answer comes, and then nothing is left of
-        the question."""
+        the question. Without a project any one will do."""
         request = secrets.token_hex(16)
         body = json.dumps({"form": FORM, "request": request, "chat": BY_HAND, "op": "read", "ids": ["none"]})
-        for file in self.root.glob("keys/*.json"):
+        for name in [project] if project else [file.stem for file in self.root.glob("keys/*.json")]:
             with contextlib.suppress(Refusal, Unreachable):
-                door = FolderDoor(self.key_folder(file.stem))
+                door = FolderDoor(self.key_folder(name))
                 started = time.monotonic()
                 door.hand_in(request, 1, body)
                 break

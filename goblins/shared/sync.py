@@ -2,6 +2,7 @@
 
 import contextlib
 import queue
+import re
 import sqlite3
 import threading
 import time
@@ -16,6 +17,7 @@ from start import ForNewChats
 
 # In the report behind "started". Without it the program runs in a window.
 FROM_MAC = "this Mac has started it"
+DATABASE = "the main database or a folder"
 IDLE_SECONDS = 0.02
 # Nobody asks for hours, and looking that often costs a laptop its battery.
 REST_AFTER_SECONDS = 10
@@ -51,6 +53,23 @@ class Report:
                 with open(self.path, "a", encoding="utf-8", errors="backslashreplace") as file:
                     file.write("".join(self.waiting))
                 self.waiting.clear()
+
+
+def still_wrong(said):
+    """What the program has reported and what has not come right since. On a Mac no window shows it. The links are not
+    among it, because `check` has a line for each."""
+    for goes_wrong, goes_right in ((r"backup \S+ failed: ", "backup saved: "),
+                                   (f"trouble with {DATABASE}, ", f"{DATABASE} works again"),
+                                   # It stays off until the next start.
+                                   ("the search by meaning does not work", None)):
+        last = None
+        for text in said:
+            if re.match(goes_wrong, text):
+                last = text
+            elif goes_right and text.startswith(goes_right):
+                last = None
+        if last:
+            yield last
 
 
 def keep_running(name, turn, report, pause, longest_pause=0, describe=lambda error: type(error).__name__,
@@ -104,7 +123,7 @@ class SyncProgram:
             self.report(FROM_MAC)
             # What the start says goes to a file, and it would grow as long as the program runs.
             self.report.is_shown = False
-        keep_running("the main database or a folder", self.turn, self.report, IDLE_SECONDS, describe=repr)
+        keep_running(DATABASE, self.turn, self.report, IDLE_SECONDS, describe=repr)
 
     def start_parts(self):
         """The parts that wait for the network. They reach the database only through ask()."""

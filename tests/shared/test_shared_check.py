@@ -1,12 +1,15 @@
 """The steps `check` and `check --first-run`: what they say, and that nothing is different after them."""
 
 import contextlib
+import json
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
 import unittest
 
+import shared_packages
 from shared_launchd import Mac
 from shared_world import SHARED, World
 from test_shared_owner import FIRST
@@ -108,6 +111,73 @@ class CheckTest(CheckCase):
         self.assertIn("The program runs", works)
         self.assertIn("chosen.json cannot be read", look)
         self.assertNotIn("New chats", look)
+
+    def test_the_chats_of_each_project_are_asked_for(self):
+        self.world.add_project("river")
+        self.world.start()
+        river = self.world.root / "keys" / "river.json"
+        key = json.loads(river.read_text(encoding="utf-8"))["key"]
+        for damage in (lambda: river.write_text("{", encoding="utf-8"), river.unlink,
+                       lambda: shutil.rmtree(self.world.data / "keys" / key)):
+            damage()
+            with self.subTest(river.exists() and river.read_text(encoding="utf-8")):
+                works, look = self.check()
+                self.assertIn("The program runs", works)
+                self.assertRegex(look, r"The chats of river get no answer.*\n.* on\n")
+                self.assertNotIn("The chats of harbor", look)
+            self.world.kill()
+            self.world.step("on")
+            self.world.start()
+            self.assertNotIn("get no answer", self.check()[1])
+
+    def test_a_search_by_meaning_that_does_not_work_is_named(self):
+        self.world.constants |= shared_packages.lay(self.world.folder / "sources")
+        self.world.more_variables["LOADED"] = str(self.world.folder / "loaded.txt")
+        self.world.step("meaning")
+        (self.world.root / "meaning/model/onnx/model_quantized.onnx").write_bytes(b"x")
+        self.world.start()
+        self.world.wait_for(lambda: "the search by meaning does not work" in self.world.report())
+        self.assertRegex(self.check()[1], r"the search by meaning does not work.*\n.* meaning\n")
+
+    def test_a_database_that_is_damaged_is_named(self):
+        self.world.backup()
+        self.world.start()
+        chat = self.world.chat({"folder": self.world.data / "keys" / dict(self.world.key_files("harbor"))["member"]})
+        chat.read()
+        self.assertEqual("saved", chat.ask("add_fact", text="NEEDLE" + "x" * 9000)["state"])
+        self.world.kill()
+        main = self.world.data / "main.db"
+        with contextlib.closing(sqlite3.connect(main)) as database:
+            database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        content = bytearray(main.read_bytes())
+        page = content.index(b"NEEDLE") // 4096 * 4096
+        content[page:page + 4096] = b"\xff" * 4096
+        main.write_bytes(content)
+        self.world.constants["backup.DAILY_KEPT"] = 7
+        self.world.start()
+        self.world.wait_for(lambda: "-daily.db failed" in self.world.report())
+        self.assertRegex(self.check()[1], r"backup \S+ failed: the database is damaged.*\n(.*\n)*.* restore ")
+
+    def test_a_backup_that_failed_is_named_until_one_has_come_through(self):
+        self.world.start()
+        backups = self.world.data / "backups"
+        shutil.rmtree(backups, ignore_errors=True)
+        backups.write_bytes(b"")
+        self.assertNotEqual(0, self.world.step("backup", is_checked=False).returncode)
+        self.assertRegex(self.check()[1], r"The program has reported: backup \S+ failed")
+        backups.unlink()
+        self.world.backup()
+        self.assertNotIn("has reported", self.check()[1])
+
+    def test_a_text_for_new_chats_that_nobody_keeps_is_named(self):
+        place = self.world.folder / "harbor"
+        place.mkdir()
+        self.world.step("on", "--project", "harbor", "--folder", place)
+        self.world.start()
+        file = self.world.root / "for-new-chats.json"
+        self.assertNotIn("The text for new chats", self.check()[1])
+        os.utime(file, (0, 0))
+        self.assertIn("The text for new chats", self.check()[1])
 
     def test_an_old_backup_needs_a_look(self):
         backup = self.world.backup()
