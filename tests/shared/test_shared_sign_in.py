@@ -392,13 +392,15 @@ class OffTest(MacCase):
     def test_a_start_file_that_somebody_has_changed_is_named_and_stays(self):
         self.switch_on()
         entry = {**plistlib.loads(self.mac.start_file.read_bytes()), "Nice": 5}
-        for changed in (plistlib.dumps(entry), b"<plist><dict>", b"", plistlib.dumps([1])):
+        for changed in (plistlib.dumps(entry), b"<plist><dict>", b"", plistlib.dumps([1]),
+                        b"<plist><date>x</date></plist>"):
             with self.subTest(changed[-60:]):
                 self.mac.start_file.write_bytes(changed)
-                # The broken ones are never taken, however long it tries.
-                self.world.constants["service.AGAIN_SECONDS"] = 1
+                # The Mac takes the first one. The broken ones it never takes, however long the step tries.
+                if b"Nice" not in changed:
+                    self.world.constants["service.AGAIN_SECONDS"] = 1
                 self.assertIn(f"has changed the start file {self.mac.start_file}", self.refused("on"))
-                del self.world.constants["service.AGAIN_SECONDS"]
+                self.world.constants.pop("service.AGAIN_SECONDS", None)
                 self.assertIn(f"{self.mac.start_file} stays, because", self.world.step("off").stdout)
                 self.assertEqual(changed, self.mac.start_file.read_bytes())
                 self.assertFalse(self.mac.is_loaded())

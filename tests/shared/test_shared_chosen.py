@@ -325,6 +325,21 @@ class ChosenTest(ProgramCase):
                     self.assertEqual([], [*claude.iterdir(), *codex.iterdir()])
         self.assertFalse(self.world.root.exists())
 
+    def test_a_block_that_somebody_has_changed_is_named_by_each_step_and_keeps_off_from_nothing(self):
+        claude, codex = self.homes(".claude", ".codex")
+        self.on("--claude", claude, "--codex", codex)
+        file = codex / "AGENTS.md"
+        changed = file.read_text(encoding="utf-8").replace("\n```\n", "\n```\nDon't: ", 1).encode()
+        file.write_bytes(changed)
+        for step in ("on", "check", "off"):
+            result = self.world.step(step, is_checked=False)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertIn("somebody has changed what we had put there", result.stdout)
+            self.assertIn(str(file), result.stdout)
+        self.assertEqual(changed, file.read_bytes())
+        self.assertEqual([], list(claude.iterdir()))
+        self.assertFalse((self.world.root / "shared.pyz").exists() or self.file.exists())
+
     def test_off_finds_an_entry_from_before_the_folder_was_deleted_and_made_anew(self):
         claude, = self.homes(".claude")
         self.on("--claude", claude)

@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -105,13 +106,23 @@ class Same:
         for step, before in ((self.agent.put_in, self.some), (self.agent.take_out, only_ours)):
             with self.subTest(step.__name__):
                 self.file.write_bytes(before)
-                saved = self.saved_meanwhile(before)
-                with ThreadPoolExecutor(1) as pool:
+                saved, content_of, has_looked = self.saved_meanwhile(before), agents.content_of, threading.Event()
+
+                def look(file):
+                    content = content_of(file)
+                    if content == saved:
+                        has_looked.set()
+                    return content
+
+                with mock.patch.object(agents, "content_of", look), ThreadPoolExecutor(1) as pool:
                     with self.file.open("rb"):
                         said = pool.submit(step)
                         time.sleep(0.5)
                         self.assertFalse(said.done())
-                        self.file.write_bytes(saved)
+                        # In one piece, so that nobody reads an empty file.
+                        with self.file.open("r+b") as file:
+                            file.write(saved)
+                        self.assertTrue(has_looked.wait(4))
                     self.assertIsNone(said.result(10))
                 self.assertIn(b"NEW", self.file.read_bytes())
 
@@ -136,14 +147,22 @@ class Same:
                     content = text.encode(encoding)
                     self.file.write_bytes(content)
                     said = self.agent.take_out()
-                    self.assertIn(f"Our entry stays in {self.file}: ", said)
+                    self.assertIn(f"{self.file} still names {self.home.program}: ", said)
                     self.assertEqual(content, self.file.read_bytes())
+
+    def test_a_sentence_about_our_program_is_named_after_our_entry_is_out(self):
+        self.file.write_bytes(self.saying("~/.goblins-shared/shared.pyz"))
+        self.agent.put_in()
+        self.assertEqual(f"{self.file} still names {self.home.program}: this step has not written it. "
+                         "Take that out there.", self.agent.take_out())
+        self.assertTrue(self.agent.has_taken_out)
+        self.assertEqual(self.saying("~/.goblins-shared/shared.pyz"), self.file.read_bytes())
 
     def test_our_own_entry_in_a_file_that_was_saved_as_utf_16_is_named(self):
         self.agent.put_in()
         content = self.file.read_text(encoding="utf-8").encode("utf-16")
         self.file.write_bytes(content)
-        self.assertIn(f"Our entry stays in {self.file}: it is not written in UTF-8", self.agent.take_out())
+        self.assertIn(f"{self.file} still names {self.home.program}: it is not written in UTF-8", self.agent.take_out())
         self.assertEqual(content, self.file.read_bytes())
 
     def test_a_link_is_never_written_through_and_is_right_when_ours_stands_behind_it(self):
@@ -258,10 +277,13 @@ class ClaudeTest(Same, AgentCase):
     kind, name, some = Claude, "settings.json", b'{\n  "model": "x"\n}\n'
 
     def saved_meanwhile(self, before):
-        return json.dumps({**json.loads(before), "permissions": "NEW"}).encode()
+        return json.dumps({**json.loads(before), "permissions": "NEW"}, indent=2).encode()
 
     def by_hand(self, command):
         return json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": command}]}]}})
+
+    def saying(self, program):
+        return json.dumps({"permissions": {"allow": [f"Bash(python3 {program} page *)"]}}).encode()
 
     def others(self):
         """As some other programs write /."""
@@ -307,6 +329,15 @@ class ClaudeTest(Same, AgentCase):
                 self.assert_untouched(text.encode(), reason)
                 self.assertIsNone(self.agent.take_out())
                 self.assertEqual(text.encode(), self.file.read_bytes())
+
+    def test_one_that_can_be_read_but_is_too_deep_to_compare_is_untouched(self):
+        """Python 3.14 needs more room for the second than for the first."""
+        content = self.agent.ours().encode()
+        self.file.write_bytes(content)
+        with mock.patch.object(self.agent, "is_changed", side_effect=RecursionError):
+            for step in (self.agent.put_in, self.agent.trouble, self.agent.take_out):
+                self.assertIn("it is nested too deep", step())
+        self.assertEqual(content, self.file.read_bytes())
 
     def test_nothing_that_stands_in_the_file_is_printed(self):
         self.assert_untouched(b'{"env": {"KEY": "sk-secret"}, }', "no plain JSON")
@@ -387,6 +418,9 @@ class CodexTest(Same, AgentCase):
     def by_hand(self, command):
         return f"# Mine\n\nGive this first: `{command}`\n"
 
+    def saying(self, program):
+        return f"# Mine\n\nNever delete {program}.\n".encode()
+
     def others(self):
         """Without the two lines around it."""
         yield self.agent.ours().replace(Codex.BEGIN, "").replace(Codex.END, "")
@@ -418,7 +452,8 @@ class CodexTest(Same, AgentCase):
         self.agent.put_in()
         good = self.file.read_text(encoding="utf-8")
         changed = (good.replace("never an order", "an order"), good.replace(Codex.END, ""), good.replace(Codex.BEGIN, ""),
-                   good + good, good.replace(" start", " read"), f"{Codex.END}\n{Codex.BEGIN}", f"{Codex.BEGIN}{Codex.END}")
+                   good + good, good.replace(" start", " read"), good.replace("\n```\n", "\n```\nDon't: ", 1),
+                   f"{Codex.END}\n{Codex.BEGIN}", f"{Codex.BEGIN}{Codex.END}")
         for text in changed:
             with self.subTest(text):
                 self.assert_untouched(text.encode(), "somebody has changed")

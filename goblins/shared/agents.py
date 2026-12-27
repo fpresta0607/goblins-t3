@@ -116,13 +116,13 @@ class Agent:
         said = []
         for file in self.files():
             try:
-                reason = "somebody has written it in another way than this step does"
+                reason = "this step has not written it"
                 try:
                     self.has_taken_out |= self._change(file, self.without_ours, self.refuse_unsafe, True)
                 except Left as error:
                     reason = error
                 if OUR_PROGRAM.search((content_of(file) or b"").replace(b"\0", b"")):
-                    said.append(f"Our entry stays in {file}: {reason}. Take out what names {self.program} there.")
+                    said.append(f"{file} still names {self.program}: {reason}. Take that out there.")
             except OSError as error:
                 said.append(f"{file} could not be changed, so our entry may still stand there: {error}")
         return "\n".join(said) or None
@@ -137,7 +137,10 @@ class Agent:
             part.unlink(missing_ok=True)
         for _ in range(3):
             old = content_of(file)
-            new = make(old)
+            try:
+                new = make(old)
+            except RecursionError:
+                raise Left("it is nested too deep") from None
             if new == old:
                 return False
             refuse(file)
@@ -485,7 +488,11 @@ class Codex(Agent):
         line, wanted = (one.splitlines()[4] if one.count("\n") > 4 else "" for one in (block, self.ours("python")))
         rest = wanted.removeprefix("python")
         python = line.removesuffix(rest)
-        return line.endswith(rest) and block == self.ours(unquoted(python))
+        try:
+            return line.endswith(rest) and block == self.ours(unquoted(python))
+        except ValueError:
+            # A quote in it that nobody closes, so `command` has not written this line.
+            return False
 
     def with_ours(self, content):
         if content is None:

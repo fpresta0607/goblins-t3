@@ -71,7 +71,7 @@ def python_in_file(home):
     file = start_file()
     if not os.path.lexists(file):
         return None
-    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, ExpatError):
+    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError, ExpatError):
         there = plistlib.loads(file.read_bytes())
         named = there["ProgramArguments"][0]
         if not file.is_symlink() and isinstance(named, str) and there == content(home, named):
