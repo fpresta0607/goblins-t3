@@ -9,6 +9,7 @@ import shlex
 import shutil
 import stat
 import sys
+import time
 from base64 import b64decode, b64encode
 from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
@@ -126,6 +127,8 @@ PYTHON_MARK = "goblins-python.txt"
 NOTE = ".goblins-setup.json"
 # Files wait in folders of this name, so the next setup knows what a kill has left.
 STAGING = f".goblins-setup-{token_hex(8)}"
+# Seconds for another setup in the same home, which may ask somebody a question.
+LONGEST_WAIT = 60
 ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
@@ -172,6 +175,63 @@ SHARED_WORK_FILES = (
 CORE_FILES = (*REVIEW_CORE, *SHARED_WORK_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
+
+
+@contextmanager
+def only_setup(home):
+    """Let one setup at a time work in a home. The system lets go of it after a kill too."""
+    if os.name == "nt":
+        import ctypes
+
+        system = ctypes.WinDLL("kernel32")
+        system.CreateMutexW.restype = ctypes.c_void_p
+        name = sha256(os.fsencode(os.path.normcase(home))).hexdigest()
+        lock = ctypes.c_void_p(
+            system.CreateMutexW(None, False, f"Global\\goblins-setup-{name}")
+        )
+
+        def is_free():
+            return system.WaitForSingleObject(lock, 0) != 0x102  # WAIT_TIMEOUT
+
+        def let_go():
+            system.ReleaseMutex(lock)
+            system.CloseHandle(lock)
+
+    else:
+        import fcntl
+
+        folder = os.open(home, os.O_RDONLY)
+
+        def is_free():
+            try:
+                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            except OSError:
+                # Some network drives know no lock. A setup works there without one.
+                pass
+            return True
+
+        def let_go():
+            os.close(folder)
+
+    try:
+        end = None
+        while not is_free():
+            if end is None:
+                print(
+                    "Another setup is running in this home. Waiting for it.", flush=True
+                )
+                end = time.monotonic() + LONGEST_WAIT
+            if time.monotonic() > end:
+                raise SetupFailure(
+                    "Another setup is still running in this home, and nothing was changed now. "
+                    "It may be waiting for an answer. End it and run the same command again."
+                )
+            time.sleep(0.1)
+        yield
+    finally:
+        let_go()
 
 
 class InstallerParser(argparse.ArgumentParser):
@@ -2113,7 +2173,8 @@ def main():
         args.bundle = args.bundle or "essentials"
     home = Path.home().resolve()
     try:
-        install(home, args)
+        with only_setup(home):
+            install(home, args)
     except KeyboardInterrupt:
         sys.exit("Setup stopped: Interrupted. Check files and receipt before retrying.")
     except (ValueError, OSError, KeyError, TypeError) as error:
