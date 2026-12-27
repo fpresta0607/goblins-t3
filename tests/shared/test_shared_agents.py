@@ -66,10 +66,12 @@ class AgentCase(unittest.TestCase):
         self.assertIsNone(self.agent.put_in())
         self.assertEqual(there, self.file.read_bytes())
         with mock.patch.object(sys, "executable", str(self.user / "new python" / "python3")):
-            self.assertIn("puts it right", self.agent.trouble())
+            self.assertIsNone(self.agent.trouble())
             self.assertIsNone(self.agent.put_in())
             self.assertIn(b"new python", self.file.read_bytes())
-            self.assertIsNone(self.agent.trouble())
+        said = self.agent.trouble()
+        self.assertIn("names a Python that is not there any more: ", said)
+        self.assertIn("new python/python3. The step `on` puts it right", said)
         self.assertIsNone(self.agent.take_out())
         self.assertEqual(content, self.file.read_bytes())
         self.assertIsNone(self.agent.take_out())
@@ -89,6 +91,24 @@ class Same:
         self.assertEqual([self.name], self.names())
         if os.name != "nt":
             self.assertEqual(0o600, stat.S_IMODE(self.file.stat().st_mode))
+        self.assertIsNone(self.agent.take_out())
+        self.assertEqual([], self.names())
+
+    def test_an_entry_with_another_python_that_works_is_right_and_on_writes_its_own(self):
+        """A Mac can have two, and `check` may be given by the other one."""
+        self.agent.put_in()
+        there = self.file.read_bytes()
+        (self.user / "folder").mkdir()
+        for other in (self.user / "gone", self.user / "folder"):
+            with mock.patch.object(sys, "executable", str(other)):
+                self.assertIsNone(self.agent.trouble())
+                self.assertEqual(there, self.file.read_bytes())
+                self.assertIsNone(self.agent.put_in())
+            self.assertIn(f"not there any more: {other.as_posix()}. ", self.agent.trouble())
+            self.assertIsNone(self.agent.put_in())
+            self.assertEqual(there, self.file.read_bytes())
+        with mock.patch.object(sys, "executable", str(self.user / "gone")):
+            self.agent.put_in()
         self.assertIsNone(self.agent.take_out())
         self.assertEqual([], self.names())
 

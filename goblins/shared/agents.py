@@ -104,7 +104,8 @@ class Agent:
         try:
             is_missing = self._change(file, self.with_ours, self.refuse, is_writing)
             if is_missing and not is_writing:
-                return f"Our entry does not stand in {file} yet, or an older one. The step `on` puts it right."
+                gone = f"names a Python that is not there any more: {', '.join(self.pythons)}"
+                return f"Our entry in {file} {gone if self.pythons else 'is missing'}. The step `on` puts it right."
             return self.hindrance(file)
         except (Left, OSError) as error:
             return f"Nothing was written into {file}: {error}. This belongs there:\n{self.ours()}"
@@ -137,12 +138,14 @@ class Agent:
             # One that was killed has left it, and it may hold keys.
             part.unlink(missing_ok=True)
         for _ in range(3):
-            old = content_of(file)
+            old, self.pythons = content_of(file), set()
             try:
                 new = make(old)
             except RecursionError:
                 raise Left("it is nested too deep") from None
-            if new == old:
+            # Only `on` changes the Python, because a Mac can have two that work.
+            if new == old or not is_writing and self.pythons and all(
+                    os.path.isfile(python) and os.access(python, os.X_OK) for python in self.pythons):
                 return False
             refuse(file)
             if not is_writing:
@@ -251,10 +254,12 @@ class Claude(Agent):
 
     def is_ours(self, entry):
         """In every word but the Python in front."""
-        try:
-            return entry == self.entry(entry["hooks"][0]["command"])
-        except (LookupError, TypeError):
-            return False
+        with contextlib.suppress(LookupError, TypeError):
+            python = entry["hooks"][0]["command"]
+            if isinstance(python, str) and entry == self.entry(python):
+                self.pythons.add(python)
+                return True
+        return False
 
     def described(self):
         return ("A new Claude chat gets the text of its project at its start. The entry for it stands in "
@@ -277,7 +282,7 @@ class Claude(Agent):
         if [entries[number] for number in found] == [self.wanted()]:
             return content
         if found:
-            text = text_of(self.without_ours(content) or b"{}")
+            return self.with_ours(self.without_ours(content))
         return self.add(text, self.wanted()).encode()
 
     def is_changed(self, settings, found):
@@ -488,12 +493,13 @@ class Codex(Agent):
         block = block.replace("\r\n", "\n")
         line, wanted = (one.splitlines()[4] if one.count("\n") > 4 else "" for one in (block, self.ours("python")))
         rest = wanted.removeprefix("python")
-        python = line.removesuffix(rest)
-        try:
-            return line.endswith(rest) and block == self.ours(unquoted(python))
-        except ValueError:
-            # A quote in it that nobody closes, so `command` has not written this line.
-            return False
+        # With a quote in it that nobody closes, `command` has not written this line.
+        with contextlib.suppress(ValueError):
+            python = unquoted(line.removesuffix(rest))
+            if line.endswith(rest) and block == self.ours(python):
+                self.pythons.add(python)
+                return True
+        return False
 
     def with_ours(self, content):
         if content is None:
