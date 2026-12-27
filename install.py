@@ -9,11 +9,11 @@ import shlex
 import shutil
 import stat
 import sys
-import tempfile
 from base64 import b64decode, b64encode
 from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
+from secrets import token_hex
 from zlib import crc32
 
 ROOT = Path(__file__).resolve().parent
@@ -122,6 +122,10 @@ RECEIPT = ".goblins-install.json"
 # On a Mac install.sh brings a Python and marks it with its version and checksum.
 OWN_PYTHON = ".goblins-python"
 PYTHON_MARK = "goblins-python.txt"
+# Says what stood here before, from before the first change of a setup until its end.
+NOTE = ".goblins-setup.json"
+# Files wait in folders of this name, so the next setup knows what a kill has left.
+STAGING = f".goblins-setup-{token_hex(8)}"
 ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
@@ -177,6 +181,10 @@ class InstallerParser(argparse.ArgumentParser):
 
 class SetupFailure(ValueError):
     """A receipt or recovery failure that needs manual review."""
+
+
+class RollbackFailure(SetupFailure):
+    """The files are between two states, so the note about them has to stay."""
 
 
 def ask(prompt):
@@ -387,6 +395,7 @@ def write_change(path, before, after, linked_file=None):
                     raise OSError("Incomplete write")
                 file.truncate()
                 file.flush()
+                os.fsync(file.fileno())
             except (Exception, KeyboardInterrupt):
                 file.seek(0)
                 file.write(before)
@@ -422,11 +431,12 @@ def write_change(path, before, after, linked_file=None):
                     staged.unlink()
                 directory.rmdir()
             except (OSError, ValueError) as error:
-                raise SetupFailure(ROLLBACK_FAILURE) from error
+                raise RollbackFailure(ROLLBACK_FAILURE) from error
 
         with ExitStack() as recovery:
             recovery.callback(remove_stage)
-            directory = Path(tempfile.mkdtemp(dir=path.parent))
+            directory = path.parent / STAGING
+            os.mkdir(directory, 0o700)
             directory_info = directory.lstat()
             staged = directory / path.name
             file = create(staged)
@@ -436,6 +446,8 @@ def write_change(path, before, after, linked_file=None):
                     record_creation(path, file, staged_info)
                 if file.write(after) != len(after):
                     raise OSError("Incomplete write")
+                file.flush()
+                os.fsync(file.fileno())
             if before is not None and not is_private:
                 staged.chmod(info.st_mode & 0o777)
             if before is None:
@@ -1357,7 +1369,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 for destination in attempted:
                     rollback.callback(restore, destination)
         except (Exception, KeyboardInterrupt) as error:
-            raise SetupFailure(ROLLBACK_FAILURE) from error
+            raise RollbackFailure(ROLLBACK_FAILURE) from error
         if isinstance(failure, KeyboardInterrupt):
             raise SetupFailure("Interrupted. Changes rolled back.") from None
         if path == receipt and not isinstance(failure, SetupFailure):
@@ -1369,7 +1381,207 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         handles.close()
 
 
-def remove_legacy_rule(home, key, entry, records):
+def sync_folder(folder):
+    if os.name == "posix":
+        descriptor = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def sync_drive(file):
+    """Wait for the drive itself. On a Mac fsync leaves the data in its cache."""
+    if sys.platform == "darwin":
+        import fcntl
+
+        with suppress(OSError):
+            fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
+            return
+    os.fsync(file.fileno())
+
+
+def describe_change(before, after, aliases=()):
+    return {
+        "before": None if before is None else b64encode(before).decode("ascii"),
+        "after": None if after is None else sha256(after).hexdigest(),
+        "size": None if after is None else len(after),
+        "aliases": list(aliases),
+    }
+
+
+def write_note(home, note):
+    staged = home / f"{NOTE}.new"
+    for path in (home / NOTE, staged):
+        checked_path(home, path)
+    if staged.exists():
+        staged.unlink()
+
+    def open_private(name, flags):
+        return os.open(name, flags, 0o600)
+
+    try:
+        with open(staged, "xb", opener=open_private) as file:
+            file.write(json.dumps(note).encode())
+            file.flush()
+            sync_drive(file)
+        os.replace(staged, home / NOTE)
+    except (Exception, KeyboardInterrupt):
+        if staged.exists():
+            staged.unlink()
+        raise
+    sync_folder(home)
+
+
+def remove_note(home, note):
+    """The files have to be on the drive before the note about them goes."""
+    folders = {home, *((home / key).parent for key in note["files"])}
+    for folder in folders:
+        if folder.is_dir():
+            sync_folder(folder)
+    with (home / NOTE).open("r+b") as file:
+        sync_drive(file)
+    (home / NOTE).unlink()
+    sync_folder(home)
+
+
+@contextmanager
+def noted_setup(home, plan, new_folders):
+    """Keep a note on the drive while files change, so the next command can take them back."""
+    note = {
+        "files": {
+            path.relative_to(home).as_posix(): describe_change(before, after)
+            for path, (before, after) in plan.items()
+            if before != after
+        },
+        "folders": sorted(new_folders),
+        "staging": [STAGING],
+    }
+    if not note["files"]:
+        yield note
+        return
+    write_note(home, note)
+    try:
+        yield note
+    except RollbackFailure:
+        raise
+    except Exception:
+        remove_note(home, note)
+        raise
+    remove_note(home, note)
+
+
+def read_note(home):
+    path = home / NOTE
+    if not checked_path(home, path):
+        return None
+    skills = [folder for folder, _ in PROVIDERS.values()]
+    others = {RECEIPT, *LEGACY_INSTRUCTIONS, *LEGACY_ALIASES}
+
+    def is_ours(key):
+        return not {"", ".", ".."} & set(re.split(r"[/\\:]", key)) and (
+            key in others or any(key.startswith(folder + "/") for folder in skills)
+        )
+
+    try:
+        note = json.loads(path.read_bytes())
+        if (
+            set(note) != {"files", "folders", "staging"}
+            or not all(
+                is_ours(key)
+                and all(is_ours(alias) for alias in entry["aliases"])
+                and isinstance(entry["before"], (str, type(None)))
+                and b64decode(entry["before"] or "", validate=True) is not None
+                and (
+                    entry["after"] is None
+                    or re.fullmatch("[a-f0-9]{64}", entry["after"])
+                    and entry["size"] >= 0
+                )
+                for key, entry in note["files"].items()
+            )
+            or not all(
+                is_ours(folder)
+                or any(f"{skill}/".startswith(f"{folder}/") for skill in skills)
+                for folder in note["folders"]
+            )
+            or not all(
+                re.fullmatch(r"\.goblins-setup-[a-f0-9]{16}", name)
+                for name in note["staging"]
+            )
+        ):
+            raise ValueError
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise SetupFailure(
+            f"An earlier setup was cut off, and its note {path} is damaged. Review it manually."
+        ) from None
+    return note
+
+
+def read_noted(home, path, entry, staging):
+    """The content of a file of a cut-off setup. A kill can leave its second name in our folder."""
+    if entry["aliases"]:
+        legacy_identity(home, [home / alias for alias in entry["aliases"]])
+        return path.read_bytes()
+    info = checked_path(home, path, linked=True)
+    if not info:
+        return None
+    names = [path.parent / name / path.name for name in staging]
+    ours = [name for name in names if name.exists() and path.samefile(name)]
+    if info.st_nlink != 1 + len(ours):
+        raise ValueError(f"Review hardlinks to {path} before continuing.")
+    return path.read_bytes()
+
+
+def take_back(home, note):
+    """Bring back what stood here before a setup was cut off, or touch nothing at all."""
+    plan = {}
+    linked = []
+    changed = []
+    for key, entry in note["files"].items():
+        path = home / key
+        before = None if entry["before"] is None else b64decode(entry["before"])
+        current = read_noted(home, path, entry, note["staging"])
+        if current == before:
+            continue
+        size = entry["size"]
+        # Shared instructions are written in place, so their old end can still be there.
+        if current is None or (
+            size is not None
+            and sha256(current[:size]).hexdigest() == entry["after"]
+            and (len(current) == size or current[size:] == (before or b"")[size:])
+        ):
+            if entry["aliases"]:
+                aliases = [home / alias for alias in entry["aliases"]]
+                linked.append(({path: (current, before)}, aliases))
+            else:
+                plan[path] = (current, before)
+        else:
+            changed.append(str(path))
+    if changed:
+        raise SetupFailure(
+            f"An earlier setup was cut off, and these files were changed after that: {', '.join(changed)}. "
+            "Nothing was touched. Move them to another folder and run the command again."
+        )
+    # A second kill leaves a folder of this run too.
+    note["staging"].append(STAGING)
+    write_note(home, note)
+    for path in (home / key for key in note["files"]):
+        for name in note["staging"]:
+            folder = path.parent / name
+            if checked_path(home, folder, directory=True):
+                if checked_path(home, folder / path.name, linked=True):
+                    (folder / path.name).unlink()
+                with suppress(OSError):
+                    folder.rmdir()
+    for change, aliases in linked:
+        apply_changes(home, change, aliases=aliases)
+    apply_changes(home, plan)
+    remove_folders(home, note["folders"])
+    remove_note(home, note)
+    print("An earlier setup was cut off. Took it back first.")
+
+
+def remove_legacy_rule(home, key, entry, records, note):
     if not isinstance(entry, dict) or set(entry) != {
         "aliases",
         "rule",
@@ -1455,6 +1667,11 @@ def remove_legacy_rule(home, key, entry, records):
         restored.encode() if restored or prior is not None or len(paths) > 1 else None
     )
     check_write(home, path, linked=len(paths) > 1)
+    linked = [alias.relative_to(home).as_posix() for alias in paths]
+    note["files"][key] = describe_change(
+        before, after, linked if len(paths) > 1 else ()
+    )
+    write_note(home, note)
     apply_changes(home, {path: (before, after)}, aliases=paths)
 
 
@@ -1509,6 +1726,15 @@ def check_newer_release(home, saved, custom_claude):
 
 
 def install(home, args):
+    note = read_note(home)
+    if note:
+        if args.preview or not (args.command or args.apply):
+            way = "without the preview" if args.command else "with --apply"
+            raise ValueError(
+                "An earlier setup was cut off, and nothing was changed now. "
+                f"Run the same command {way}. It takes that setup back first and then goes on."
+            )
+        take_back(home, note)
     receipt = home / RECEIPT
     try:
         info = checked_path(home, receipt)
@@ -1689,32 +1915,33 @@ def install(home, args):
         print("Preview only. No changes made.")
         return
 
-    with bring_python(home, new_python):
-        apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
-    if args.uninstall:
-        legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
-        removed = folders - legacy_folders
-        # Retry blocked folders after the rules, so none can stop that cleanup.
-        remove_folders(home, removed)
-        try:
-            for key, entry in legacy.items():
-                try:
-                    remove_legacy_rule(home, key, entry, legacy)
-                    removed |= legacy_folders & {Path(key).parent.as_posix()}
-                except SetupFailure as error:
-                    raise SetupFailure(
-                        f"Legacy cleanup failed after updating the receipt. {error}"
-                    ) from None
-                except (OSError, ValueError, RuntimeError):
-                    print(
-                        f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
-                    )
-        finally:
+    with noted_setup(home, plan, new_folders) as note:
+        with bring_python(home, new_python):
+            apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
+        if args.uninstall:
+            legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
+            removed = folders - legacy_folders
+            # Retry blocked folders after the rules, so none can stop that cleanup.
+            remove_folders(home, removed)
+            try:
+                for key, entry in legacy.items():
+                    try:
+                        remove_legacy_rule(home, key, entry, legacy, note)
+                        removed |= legacy_folders & {Path(key).parent.as_posix()}
+                    except SetupFailure as error:
+                        raise type(error)(
+                            f"Legacy cleanup failed after updating the receipt. {error}"
+                        ) from None
+                    except (OSError, ValueError, RuntimeError):
+                        print(
+                            f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
+                        )
+            finally:
+                finish_folders(home, removed)
+                describe_shared_work(home)
+                describe_own_python(home)
+        else:
             finish_folders(home, removed)
-            describe_shared_work(home)
-            describe_own_python(home)
-    else:
-        finish_folders(home, removed)
     if args.command:
         print("Verified the installed files.")
         if new_python:
