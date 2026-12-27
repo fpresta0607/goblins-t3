@@ -1496,7 +1496,7 @@ The chat shows what it would write and where, and asks one question. After your 
 3. New Claude chats in them get [a short text](#what-a-new-chat-sees) at their start, through one entry in Claude Code's `settings.json`. Codex gets a few lines in its `AGENTS.md` that ask it to look.
 4. On a Mac the program starts now, and by itself each time you sign in. macOS may tell you that a background item was added: that is this program. On Windows and Linux the chat gives you one command, and you leave its window open.
 
-No password, no account, no server and no open port. Your notes lie in `.goblins-shared` in your home folder, and Goblins sends them to nobody.
+No password, no account, no server and no open port. Your notes lie in `.goblins-shared` in your home folder, and Goblins sends them to nobody. Only a second machine that you link yourself gets the projects you open to it.
 What a chat reads of them goes to its AI provider, like everything else it reads.
 Open a new chat in one of these projects and start working. A chat that is open already joins when you say “Use shared work”.
 Where your chats ask you before each command, they ask for these too.
@@ -1703,7 +1703,7 @@ Say “Switch shared work off”. In a terminal, stop a program that runs in a w
 <shared> off
 ```
 
-It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, it leaves that one and names it. If a file cannot be written at that moment, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
+It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, or its file is read-only or a link, it leaves that one and names it, and you take it out by hand. If writing fails, for example because the disk is full, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
 Then it names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
 If you did it in a terminal, tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
 If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too.
