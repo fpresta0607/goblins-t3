@@ -32,6 +32,12 @@ class Enough(Exception):
     """This chat has given all its commands."""
 
 
+def give_as_printed(world, *words, **variables):
+    """The command that the page prints. The way over shared_run.py would load more than a real chat ever waits for."""
+    return subprocess.run([PYTHON, str(world.root / "shared.pyz"), *words], capture_output=True, encoding="utf-8",
+                          timeout=300, env=world.variables(**variables))
+
+
 class Command:
     """One command of a chat. Given again after "unknown" it is still the same one."""
 
@@ -97,9 +103,7 @@ class CrowdChat:
 
     def call(self, command):
         started = time.perf_counter()
-        variables = {"T3CODE_THREAD_ID": self.name} if self.name else {}
-        result = self.crowd.world.step(command.step, "--project", self.project, *command.arguments, is_checked=False,
-                                       timeout=300, **variables)
+        result = self.run_command(command.step, "--project", self.project, *command.arguments)
         ended = time.perf_counter()
         command.calls.append((started, ended))
         try:
@@ -115,6 +119,9 @@ class CrowdChat:
             self.take(command, answer, answered, (started, ended))
         if command not in answered and command.answer is None:
             self.crowd.strange.append(f"{command} said nothing about itself: {result.stdout}")
+
+    def run_command(self, *words):
+        return give_as_printed(self.crowd.world, *words, T3CODE_THREAD_ID=self.name)
 
     def take(self, command, answer, answered, call):
         """First come the answers to what was open, the oldest first, then that to the renewal and to the command."""
@@ -243,6 +250,9 @@ class Owner(CrowdChat):
     def text(self):
         text, mark = super().text()
         return f"Rule: {text}", mark
+
+    def run_command(self, *words):
+        return self.crowd.world.step(*words, is_checked=False, timeout=300)
 
     def run(self):
         version = None

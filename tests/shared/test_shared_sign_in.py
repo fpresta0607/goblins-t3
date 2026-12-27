@@ -543,7 +543,7 @@ class ManyTest(unittest.TestCase):
                 run.communicate()
 
 
-@unittest.skipUnless("SHARED_REAL_LAUNCHD" in os.environ, "SHARED_REAL_LAUNCHD=1 tries the real launchctl of a Mac")
+@unittest.skipUnless(os.getenv("SHARED_REAL_LAUNCHD") == "1", "SHARED_REAL_LAUNCHD=1 tries the real launchctl of a Mac")
 class RealLaunchctlTest(unittest.TestCase):
     """In an invented home and with an entry of its own, which goes again whatever happens."""
 

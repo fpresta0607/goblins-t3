@@ -27,6 +27,13 @@ class RunnerTest(unittest.TestCase):
                     self.assertEqual(is_enabled, run_group(unittest.TestSuite([case]), strict=True))
                 self.assertIn(f"SKIP {name}: needs launchctl", log.getvalue())
 
+    def test_the_real_launchctl_is_tried_only_with_a_one(self):
+        runner = Path(__file__).with_name("run_tests.py")
+        test = "test_shared_sign_in.RealLaunchctlTest.test_it_starts_comes_back_and_leaves_nothing"
+        result = subprocess.run([sys.executable, "-B", runner, test], env={**os.environ, "SHARED_REAL_LAUNCHD": "0"},
+                                check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        self.assertIn(f"SKIP {test}: SHARED_REAL_LAUNCHD=1", result.stdout)
+
     def test_the_model_skip_is_named_and_allowed_outside_its_own_job(self):
         runner = Path(__file__).with_name("run_tests.py")
         test = "test_shared_meaning.RealModelTest.test_other_words_are_found_with_the_real_model"

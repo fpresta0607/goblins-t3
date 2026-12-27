@@ -169,15 +169,17 @@ class OutOfUseTest(AgingCase):
         (_, again), = chat.settle([lost])
         self.assertEqual("It was sold", again["current"][f"fact:{first['item']}"]["out_of_use"])
 
-    def test_a_refused_change_of_one_rule_shows_that_one_and_the_others_still_count_as_read(self):
+    def test_a_refused_step_about_one_rule_shows_that_one_and_the_others_still_count_as_read(self):
         rules = self.world.chat(self.owner, "rules")
         rules.read()
         first, _ = (rules.ask("add_rule", text=f"Rule {number}") for number in (1, 2))
         self.rule("--change", first["version"], "Rule 1 is new")
-        late = rules.request("change_rule", item=first["item"], version=first["version"], text="Rule 1 is old")
-        for (_, refused), in (list(rules.send([late])), rules.settle([late])):
-            self.assertEqual(["Rule 1 is new"], [rule["text"] for rule in refused["current"].values()])
-        self.assertEqual("saved", rules.ask("add_fact", text="The pier is red")["state"])
+        for op, what in (("change_rule", {"text": "Rule 1 is old"}), ("retire_rule", {"reason": "Nobody paints"})):
+            with self.subTest(op):
+                late = rules.request(op, item=first["item"], version=first["version"], **what)
+                for (_, refused), in (list(rules.send([late])), rules.settle([late])):
+                    self.assertEqual(["Rule 1 is new"], [rule["text"] for rule in refused["current"].values()])
+                self.assertEqual("saved", rules.ask("add_fact", text=f"The pier is red after {op}")["state"])
 
     def test_a_restored_backup_knows_what_was_out_of_use_and_why(self):
         red = self.fact("The pier is red")

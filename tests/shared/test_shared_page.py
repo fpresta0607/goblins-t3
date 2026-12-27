@@ -94,6 +94,7 @@ class PageTest(unittest.TestCase):
         self.no_answer()
         self.while_holding()
         self.in_order()
+        self.gone()
         for line in self.left.splitlines():
             line = re.sub(r"^\s*(- )?(\*\*[a-z ,]+:?\*\* ?)?", "", line).strip()
             if line and line not in HEADINGS and not line.startswith("`<shared>"):
@@ -332,6 +333,21 @@ class PageTest(unittest.TestCase):
                       shown["out_of_use"].startswith("All of it"), back["state"] == "saved",
                       "The second hoist is blue" in str(self.last("Ada", "search", "hoist")["hits"]),
                       [version["written_by"]["chat"] for version in history] == ["Ada", "Ada"])
+
+    def gone(self):
+        backup = self.world.backup()
+        buoy = self.last("Ada", "add-fact", "The buoy is green")
+        self.last("Ben", "read", buoy["item"])
+        self.world.kill()
+        self.world.step("restore", backup)
+        self.world.start()
+        read = self.last("Ben", "read")
+        missing = self.last("Ben", "read", buoy["item"])["not_found"]
+        again = self.last("Ben", "add-fact", "The buoy is green")
+        self.sentence("**`gone_facts`** beside the open tasks are IDs of facts that you have read and that are not there any more, "
+                      "because your person went back to an older backup. Do not rely on them, and add again what you know still "
+                      "holds.", read["gone_facts"] == [buoy["item"]] == missing, "open_tasks" in read,
+                      again["state"] == "saved" and again["item"] != buoy["item"])
 
 
 if __name__ == "__main__":
