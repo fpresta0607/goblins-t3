@@ -348,9 +348,9 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(["unknown", "refused", "unknown", "the home of this project needs a newer program",
                           "this machine was linked from another PC", "this is another machine than the linked one",
                           'trouble with the link to laptop, trying again", with "Permission denied',
-                          "the database is damaged", "the search by meaning does not work"],
+                          "the database is damaged", "disk I/O error", "the search by meaning does not work"],
                          [message or word for message, word in said])
-        for number, file in ((3, "store.py"), (7, "backup.py"), (8, "sync.py")):
+        for number, file in ((3, "store.py"), (7, "backup.py"), (9, "sync.py")):
             self.assertIn(said[number][0], (SHARED / file).read_text(encoding="utf-8"))
         self.assertIn(said[4][0], self.old.report())
         self.world.constants["check.WAIT_SECONDS"] = 1
