@@ -1,18 +1,23 @@
 """The step `meaning`: what it loads and from where, and that nothing but the search by meaning ever depends on it."""
 
+import contextlib
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from pathlib import Path
 from unittest import mock
 
 import shared_model
 import shared_packages
-from shared_world import World
+from shared_world import PYTHON, RUN, World
 
 import model
 import packages
@@ -86,9 +91,9 @@ class StepTest(MeaningCase):
     def test_after_the_step_facts_from_before_are_found_by_meaning_too(self):
         self.write_facts()
         self.assert_words_go_on()
-        self.assertIn("the program is running", self.refused())
+        shown = self.meaning(is_checked=False).stdout
         self.world.kill()
-        shown = self.meaning().stdout
+        self.meaning()
         for text in ("Qwen3-Embedding-0.6B", "Apache 2.0", "huggingface.co", "numpy, onnxruntime, tokenizers", "pypi.org",
                      "1.2 GB", "1.8 GB of memory", str(self.place), "can take a minute"):
             self.assertIn(text, shown)
@@ -171,6 +176,7 @@ class StepTest(MeaningCase):
                 "nothing there": (lambda: shutil.rmtree(self.place), "its packages are missing"),
                 "no packages": (lambda: shutil.rmtree(self.place / "packages"), "its packages are missing"),
                 "another machine code": (damage(code, b"other code"), "its packages are missing, damaged"),
+                "a list of packages that nobody can read": (damage("packages.json", b"{"), "its packages are missing, damaged"),
                 "a package that does not load": (damage("packages/onnxruntime/__init__.py", b"("), "SyntaxError"),
                 "a package without its function": (damage("packages/tokenizers/__init__.py", b""), "ImportError"),
                 "no model": ((self.place / "model/onnx/model_quantized.onnx").unlink, "model_quantized.onnx"),
@@ -192,7 +198,8 @@ class StepTest(MeaningCase):
                 if what == "another Python":
                     here, = self.world.constants["model.PACKAGES"].values()
                     self.world.constants["model.PACKAGES"] = {"there": here}
-                shutil.rmtree(self.place / "packages", ignore_errors=True)
+                if reason in ("SyntaxError", "ImportError"):
+                    self.assertIn("The same command loads the packages anew", self.refused())
                 self.meaning()
         self.world.start()
         self.wait_until_all_is_read_in()
@@ -248,6 +255,89 @@ class StepTest(MeaningCase):
             self.assertGreater(step, 5 if is_on else 2)
             self.assertEqual(is_on, "meaning" in self.world.settings())
             self.assertEqual(is_on, self.place.exists())
+
+
+@needs_packages
+class WhileItLoadsTest(MeaningCase):
+    @contextlib.contextmanager
+    def loading(self):
+        """`meaning` is at work and waits for the model, which comes only when this ends. Then the step ends too."""
+        asked, may_come, files = threading.Event(), threading.Event(), self.sources / "model"
+
+        class Source(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.set()
+                may_come.wait()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write((files / self.path[1:]).read_bytes())
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Source)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(may_come.set)
+        address = f"http://127.0.0.1:{server.server_port}"
+        with mock.patch.dict(self.world.constants, {"model.MODEL_ADDRESS": address}):
+            step = subprocess.Popen([PYTHON, str(RUN), str(self.world.program), "meaning"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, encoding="utf-8", env=self.world.variables())
+        self.addCleanup(step.communicate)
+        self.addCleanup(step.kill)
+        self.world.wait_for(lambda: asked.is_set() or step.poll() is not None)
+        self.assertTrue(asked.is_set(), step.poll() is not None and step.communicate()[1])
+        yield step
+        self.assertIsNone(step.poll())
+        may_come.set()
+        step.out, step.errors = step.communicate(timeout=60)
+        self.assertNotIn("Traceback", step.errors)
+
+    def test_the_program_goes_on_and_only_the_switch_needs_it_stopped(self):
+        chat = self.write_facts()
+        with self.loading() as step:
+            self.assert_words_go_on()
+            self.assertEqual("saved", chat.ask("add_fact", text="The gate is green.")["state"])
+        self.assertEqual(1, step.returncode)
+        self.assertIn("Everything is loaded and works", step.out)
+        self.assertIn("the program is running", step.errors)
+        self.assertNotIn("meaning", self.world.settings())
+        self.assert_words_go_on()
+        self.world.kill()
+        self.world.constants |= {"model.PACKAGES_ADDRESS": "file:///nothing", "model.MODEL_ADDRESS": "file:///nothing"}
+        self.meaning()
+        self.world.start()
+        self.wait_until_all_is_read_in()
+        self.assertEqual([(FACTS[1], "by meaning")], self.ways(QUESTION)[0][:1])
+
+    def test_what_other_steps_change_meanwhile_stays_and_a_second_one_is_refused(self):
+        with self.loading() as step:
+            for arguments in ((), ("--off",)):
+                self.assertEqual("another `meaning` is at work, so this one has changed nothing\n", self.refused(*arguments))
+            self.write_facts()
+            self.world.kill()
+            self.world.new_key(self.owner)
+            before = self.world.settings()
+        self.assertEqual((0, ""), (step.returncode, step.errors))
+        self.assertEqual({**before, "meaning": True}, self.world.settings())
+
+    def test_when_shared_work_was_switched_off_meanwhile_it_stays_off(self):
+        with self.loading() as step:
+            self.world.step("off")
+        self.assertIn("switched off on this PC", step.errors)
+        self.world.step("on")
+        self.assertNotIn("meaning", self.world.settings())
+
+    def test_a_repair_loads_only_while_the_program_is_stopped(self):
+        self.meaning()
+        (self.place / "model/onnx/model_quantized.onnx").unlink()
+        with self.loading() as step:
+            result = self.world.step("on", is_checked=False)
+            self.assertIn("the program is running, or another step is", result.stderr)
+        self.assertEqual((0, ""), (step.returncode, step.errors))
+        self.world.start()
+        self.assertIn("the program is running", self.refused())
 
 
 @needs_packages
@@ -328,6 +418,34 @@ class SystemTest(unittest.TestCase):
                     model.load(Path("nowhere") / "meaning")
                 load.assert_not_called()
                 pip.assert_not_called()
+
+    def test_pip_works_in_a_folder_of_ours_that_is_gone_afterwards(self):
+        """On Windows a file that is moved keeps the rights of the place it comes from, and with Python 3.11 others
+        could change the packages when they could change the temp folder."""
+        given = tempfile.TemporaryDirectory()
+        self.addCleanup(given.cleanup)
+        folder = Path(given.name)
+        for exit_code in (0, 1):
+            with self.subTest(exit_code), mock.patch("model.PACKAGES", {"here": {"numpy==1.0": "0" * 64}}), \
+                    mock.patch("model.find_system", return_value="here"), mock.patch("subprocess.run") as pip:
+                def run(command, env, **_):
+                    place, = {env[name] for name in ("TEMP", "TMP", "TMPDIR")}
+                    self.assertEqual((folder, []), (Path(place).parent, os.listdir(place)))
+                    self.assertEqual(os.environ["PATH"], env["PATH"])
+                    (Path(place) / "unpacked").mkdir()
+                    (folder / "packages").mkdir()
+                    self.left = Path(place)
+                    return mock.Mock(returncode=exit_code, stderr="no way")
+
+                pip.side_effect = run
+                if exit_code:
+                    # A step that was killed has left something there.
+                    self.left.mkdir()
+                    (self.left / "from before").touch()
+                    self.assertRaisesRegex(Refusal, "no way", model.load_packages, folder, "here")
+                else:
+                    model.load_packages(folder, "here")
+                self.assertFalse(self.left.exists())
 
     def test_the_certificates_of_pip_count_too(self):
         """The Python of python.org finds none on a Mac until somebody runs a program that comes with it."""

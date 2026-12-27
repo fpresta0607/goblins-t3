@@ -6,15 +6,19 @@ import sys
 from pathlib import Path
 
 import chat
+import check
 import link
 import page
+import start
 import steps
-from files import Refusal, hide_ids_in_errors, plain_name, without_ids
+from files import Refusal, a_folder, hide_ids_in_errors, plain_name, without_ids
 from home import Home
 
 HELP = {
     "on": "switch shared work on, update it, repair it, or add a project",
+    "start": "what a new chat gets at its start in this folder",
     "run": "start the program in this window, Ctrl+C ends it",
+    "check": "look whether every part works, and change nothing",
     "backup": "write a backup now",
     "restore": "bring a backup back, here or on another PC",
     "link": "open a project to a second machine, close it with --off, or list what is open",
@@ -39,7 +43,16 @@ def make_parser():
     on.add_argument("--project", type=plain_name)
     on.add_argument("--person", help="whose project it is")
     on.add_argument("--machine", type=plain_name, help="the name of this PC")
-    add("run", steps.run)
+    on.add_argument("--folder", type=a_folder, action="append", default=[], help="where this project lies on this PC")
+    on.add_argument("--claude", type=a_folder, action="append", default=[], metavar="HOME",
+                    help="a home of Claude, such as ~/.claude, whose new chats get a short text")
+    on.add_argument("--codex", type=a_folder, action="append", default=[], metavar="HOME",
+                    help="a home of Codex, such as ~/.codex, whose new chats are asked to look for it")
+    on.add_argument("--at-sign-in", action="store_true", help="this Mac starts the program at each sign-in")
+    add("start", lambda home, arguments: start.main())
+    add("run", steps.run).add_argument("--at-sign-in", action="store_true", help=argparse.SUPPRESS)
+    add("check", check.check).add_argument(
+        "--first-run", action="store_true", help="try the memory in an invented home, before any real note goes in")
     add("backup", steps.back_up)
     add("restore", steps.restore).add_argument("backup", type=Path)
     second = add("link", link.link)

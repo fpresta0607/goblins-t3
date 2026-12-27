@@ -31,10 +31,15 @@ CREATE TABLE vectors(item TEXT PRIMARY KEY, project TEXT NOT NULL, vector BLOB N
 """
 
 
+def in_one_form(text):
+    """Names of files on a Mac carry an accent as a sign of its own, and that would cut a word in two or make it another
+    one."""
+    return unicodedata.normalize("NFC", text)
+
+
 def words_in(text, most=None):
-    """The common ones count only when there are no others. Names of files on a Mac carry an accent as a sign of its
-    own, and that would cut a word in two."""
-    words = re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())[:most]
+    """The common ones count only when there are no others."""
+    words = re.findall(r"\w+", in_one_form(text).lower())[:most]
     return [word for word in words if word not in COMMON] or words
 
 
@@ -64,11 +69,11 @@ class Search:
 
     def add(self, project, item, text):
         """The model reads it later, so nobody waits for that."""
-        self.connection.execute("INSERT INTO found VALUES(?,?,?)", (text, item, project))
+        self.connection.execute("INSERT INTO found VALUES(?,?,?)", (in_one_form(text), item, project))
         self.is_all_read_in = False
 
     def set_aside(self, project, item, kind, text):
-        self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (text, item, project, kind))
+        self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (in_one_form(text), item, project, kind))
 
     def remove(self, item):
         """SQLite has to look at each text for that, so only what changes a text does it."""
@@ -136,8 +141,9 @@ class Search:
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
 
     def similar(self, project, text):
-        """The facts that hold at least half of its words, the most words first, and those out of use too. It goes by
-        words also with the model, because whoever saves a fact waits for this."""
+        """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with
+        as many words the same text comes first and then the shortest, so three others never hide the same sentence. It
+        goes by words also with the model, because whoever saves a fact waits for this."""
         words = list(dict.fromkeys(words_in(text, MOST_WORDS)))
         if not words:
             return []
@@ -145,10 +151,11 @@ class Search:
         for table, only in (("found", ""), ("aside", "AND kind='fact'")):
             each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
             most += self.connection.execute(
-                f"SELECT item, held FROM (SELECT place, count(*) AS held FROM ({each}) GROUP BY place)"
-                f" JOIN {table} ON {table}.rowid=place WHERE 2*held>=? AND project=? {only}"
-                f" ORDER BY held DESC, place LIMIT {SIMILAR}", (*(f'"{word}"' for word in words), len(words), project))
-        return [item for item, _ in sorted(most, key=lambda pair: -pair[1])[:SIMILAR]]
+                f"SELECT item, -held, text!=?, length(text) FROM (SELECT place, count(*) AS held FROM ({each})"
+                f" GROUP BY place) JOIN {table} ON {table}.rowid=place WHERE 2*held>=? AND project=? {only}"
+                f" ORDER BY 2, 3, 4, place LIMIT {SIMILAR}",
+                (in_one_form(text), *(f'"{word}"' for word in words), len(words), project))
+        return [item for item, *order in sorted(most, key=lambda one: one[1:])[:SIMILAR]]
 
     def _by_meaning(self, project, question):
         asked = self._embed(BEFORE_QUESTION + question)

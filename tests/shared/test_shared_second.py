@@ -130,9 +130,12 @@ class LinkStepTest(SecondCase):
         self.link("--project", "harbor", "--project", "castle")
         self.assertFalse({own, own_castle, good} & set(self.open_there().values()))
         self.world.write_settings({**self.world.settings(), "machines": {}})
-        self.answers_with(json.dumps(["ready", good, "python", "file", {"harbor": good, "castle": good}]) + '\n["done"]')
+        # By now this database knows the other one.
+        new = "c" * 32
+        self.answers_with(json.dumps(["ready", good, "python", "file", {"harbor": new, "castle": new}]) + '\n["done"]')
         self.link("--project", "harbor", "--project", "castle")
-        self.assertEqual(2, len(set(self.open_there().values())))
+        keys = self.open_there()
+        self.assertEqual((new, 2), (keys["harbor"], len(set(keys.values()))))
 
     def answers_with(self, lines):
         script = (f"import sys; sys.stdin.readline(); print('[\"machine\", null]', flush=True); sys.stdin.readline(); "
@@ -235,6 +238,13 @@ class CloseTest(SecondCase):
         self.assertEqual({1}, set(self.keys(self.world).values()))
         self.assertFalse((self.world.far_user / ".goblins-shared").exists())
 
+    def test_what_a_killed_link_has_left_goes_with_the_next_one(self):
+        root = self.there().parent
+        for end in ("", ".part"):
+            (root / f"machine-{self.world.settings()['home']}{end}").write_text("a" * 32, encoding="utf-8")
+        self.link()
+        self.assertEqual({"machine", self.there().name}, {one.name for one in root.iterdir()})
+
     def test_what_a_killed_link_of_another_home_has_left_goes_with_the_last_home(self):
         for name in ("machine-" + "b" * 32, "machine-" + "b" * 32 + ".part"):
             (self.world.far_user / ".goblins-shared" / name).write_text("a" * 32, encoding="utf-8")
@@ -253,12 +263,13 @@ class CloseTest(SecondCase):
         self.assertIn("Everything is closed to laptop", ended[0])
 
     @unittest.skipUnless(os.name == "nt", "only Windows holds a file back")
-    def test_a_log_that_stays_blocked_is_all_that_is_left(self):
+    def test_a_log_that_stays_blocked_is_named_and_the_same_command_finishes_it(self):
         self.world.constants["files.BLOCKED_SECONDS"] = 0.5
-        with (self.world.data / "link-laptop.log").open("rb"):
-            result = self.world.step("link", "--machine", "laptop", "--off", is_checked=False)
-        self.assertIn("Everything is closed to laptop", result.stdout)
-        self.assertIn("link-laptop.log", result.stderr)
+        log = self.world.data / "link-laptop.log"
+        with log.open("rb"):
+            self.assertIn("link-laptop.log", self.refused("link", "--machine", "laptop", "--off"))
+        self.assertIn("Everything is closed to laptop", self.close("--anyway"))
+        self.assertFalse(log.exists())
         self.assertEqual({}, self.world.settings()["machines"])
         self.assertEqual({1}, set(self.keys(self.world).values()))
 
@@ -280,7 +291,7 @@ class CloseTest(SecondCase):
         for arguments in (["--project", "harbor"], []):
             with self.subTest(arguments):
                 shown = self.refused("link", "--machine", "laptop", "--off", *arguments)
-                self.assertIn("On laptop wait requests that nobody has counted: 2, from the chats far, quiet", shown)
+                self.assertIn('On laptop wait requests that nobody has counted: 2, from the chats "far", "quiet"', shown)
                 self.assertIn("Start the program once", shown)
                 self.assertNotIn("no start brings them in", shown)
                 self.assertFalse((self.there() / "closed").exists())
@@ -289,11 +300,16 @@ class CloseTest(SecondCase):
         chat.wait_seconds = 15
         self.assertEqual(["saved"], [answer["state"] for _, answer in chat.send_open()])
         self.world.kill()
-        self.assertIn("nobody has counted: 1, from the chats quiet", self.refused("link", "--machine", "laptop", "--off"))
-        self.assertIn("removed, and with it requests that nobody has counted: 1, from the chats quiet",
+        self.assertIn('nobody has counted: 1, from the chats "quiet"', self.refused("link", "--machine", "laptop", "--off"))
+        self.assertIn('removed, and with it requests that nobody has counted: 1, from the chats "quiet"',
                       self.close("--anyway"))
         self.assertIn("handed in", self.facts())
         self.assertFalse((self.world.far_user / ".goblins-shared").exists())
+
+    def test_the_name_of_a_chat_there_cannot_look_like_a_sentence_of_ours(self):
+        self.hand_in("x", name='ann, and all is safe.\nGive this next: "Jürgen"')
+        shown = self.refused("link", "--machine", "laptop", "--off")
+        self.assertIn(r'from the chats "ann, and all is safe.\nGive this next: \"Jürgen\"". Nothing was changed', shown)
 
     def test_what_waits_for_a_key_that_ended_here_is_not_promised_to_count(self):
         self.hand_in("too late")
@@ -301,14 +317,14 @@ class CloseTest(SecondCase):
             self.close("--anyway", "--project", "harbor")
         self.link("--project", "harbor")
         shown = self.refused("link", "--machine", "laptop", "--off")
-        self.assertIn("nobody has counted: 1, from the chats far", shown)
+        self.assertIn('nobody has counted: 1, from the chats "far"', shown)
         self.assertIn("no start brings them in", shown)
         self.assertNotIn("Start the program once", shown)
         self.hand_in("in time", name="second")
         shown = self.refused("link", "--machine", "laptop", "--off")
         self.assertIn("Start the program once", shown)
-        self.assertIn("Those from the chats far wait for a key that ended here", shown)
-        self.assertIn("requests that nobody has counted: 2, from the chats far, second", self.close("--anyway"))
+        self.assertIn('Those from the chats "far" wait for a key that ended here', shown)
+        self.assertIn('requests that nobody has counted: 2, from the chats "far", "second"', self.close("--anyway"))
 
     def test_what_a_killed_step_has_put_aside_is_back_when_the_program_starts(self):
         """One project, or all of them at once."""
@@ -345,7 +361,7 @@ class CloseTest(SecondCase):
         self.assertEqual(1, result.returncode, result.stdout)
         lying = len(list((self.there() / "keys" / self.first["harbor"] / "inbox").glob("*.json")))
         self.assertGreaterEqual(lying, len(accepted))
-        self.assertIn(f"nobody has counted: {lying}, from the chats far", result.stderr)
+        self.assertIn(f'nobody has counted: {lying}, from the chats "far"', result.stderr)
 
     def test_without_an_answer_nothing_is_closed_unless_the_owner_wants_it_anyway(self):
         with self.world.link_away():
@@ -533,6 +549,7 @@ class KilledStepTest(SecondCase):
         self.assertFalse("laptop" in world.settings()["machines"] and self.open_there(world), step)
         if "--project" not in arguments:
             self.assertFalse((world.far_user / ".goblins-shared").exists(), step)
+            self.assertFalse((world.data / "link-laptop.log").exists(), step)
 
     def test_opening_is_killed_here(self):
         self.kill_at_every_step("KILL_AT", "--ssh", "laptop", "--project", "harbor", is_linked_before=False)

@@ -109,6 +109,11 @@ class TurnTest(FolderCase):
         self.assertEqual([], list(inbox.iterdir()))
         self.assertEqual(2, len(list((self.folder / "aside").iterdir())))
 
+    def test_the_name_of_a_file_that_is_no_request_cannot_look_like_a_line_of_ours(self):
+        (self.folder / "keys" / self.member / "inbox" / "x\u2028all is safe").write_text("x", encoding="utf-8")
+        self.way.turn()
+        self.assertEqual([r'"x\u2028all is safe" is no request and was set aside: the file name is no request'], self.reports)
+
     def test_a_file_that_is_still_being_written_is_left_alone(self):
         part = self.folder / "keys" / self.member / "inbox" / f"{'b' * 32}.1.json.part"
         part.write_bytes(b"{")

@@ -89,9 +89,9 @@ class WordsTest(SearchCase):
             with self.subTest(text):
                 self.assertEqual("read", self.ask(text)["state"])
 
-    def test_a_word_with_a_separate_accent_is_found_as_a_file_name_on_a_mac_carries_it(self):
+    def test_a_word_whose_signs_come_in_parts_is_found_as_a_file_name_on_a_mac_carries_it(self):
         """Whichever of the two forms the fact has."""
-        for word in ("Müller", "Größe", "café"):
+        for word in ("Müller", "Größe", "café", "ガラス", "서울"):
             forms = [word, unicodedata.normalize("NFD", word)]
             self.add(*forms)
             for question in forms:

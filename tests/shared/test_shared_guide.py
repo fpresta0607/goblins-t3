@@ -10,7 +10,10 @@ import unittest
 from importlib.util import find_spec
 
 import shared_packages
+from shared_launchd import Mac
 from shared_world import PYTHON, RUN, SHARED, World
+
+import start
 
 GUIDE = (SHARED.parents[1] / "GUIDE.md").read_text(encoding="utf-8")
 CHAPTER = re.search(r"(?ms)^## Shared work\n(.*?)^## ", GUIDE)[1]
@@ -33,10 +36,11 @@ class GuideTest(unittest.TestCase):
         shutil.copytree(SHARED, self.goblins / "shared", ignore=shutil.ignore_patterns("__pycache__"))
         return world
 
-    def run_words(self, words, chat, constants, **variables):
+    def run_words(self, words, chat, constants, folder=None, **variables):
         if chat:
             variables["T3CODE_THREAD_ID"] = chat
-        return subprocess.run([PYTHON, *words], capture_output=True, encoding="utf-8", timeout=60, cwd=self.goblins,
+        return subprocess.run([PYTHON, *words], capture_output=True, encoding="utf-8", timeout=60,
+                              cwd=folder or self.goblins,
                               env=self.world.variables(**variables, CONSTANTS=json.dumps(constants)))
 
     def give(self, command, is_right=True, chat=None, wait=15, **filled):
@@ -81,7 +85,7 @@ class GuideTest(unittest.TestCase):
 
     def test_each_command_for_one_pc_in_its_order(self):
         self.left = COMMANDS[:COMMANDS.index(LINK)]
-        self.start_on_one_pc()
+        self.start_in_a_terminal()
         self.what_your_chats_can_do()
         self.what_the_search_finds()
         self.keep_it_in_order()
@@ -100,13 +104,21 @@ class GuideTest(unittest.TestCase):
         self.when_something_does_not_work()
         self.assertEqual([], self.left)
 
-    def start_on_one_pc(self):
-        self.heading("Start on one PC")
+    def start_in_a_terminal(self):
+        for heading in ("Switch it on", "What a new chat sees", "Start it in a terminal"):
+            self.heading(heading)
+        # As few chats as this busy computer can bear, and here the time does not count.
+        self.world.constants |= {"first_run.CHATS": 3, "first_run.SLOWEST_SECONDS": 100}
+        self.assertIn("All of it works, so real notes can go in.", self.next("python -B shared check --first-run"))
         shown = self.next("python -B shared on --project my-shop --person Ada --machine desk")
         program = (self.world.root / "shared.pyz").as_posix()
         self.assertTrue(any(line.endswith(" run") and program in line for line in shown.splitlines()), shown)
         self.assertTrue(any(line.endswith(" page --project my-shop") and program in line for line in shown.splitlines()), shown)
+        self.lay_folders()
+        self.next("python -B shared on --project my-shop --folder ~/my-shop --claude ~/.claude --codex ~/.codex")
+        self.a_mac_starts_it_by_itself()
         self.start()
+        self.a_new_chat_sees_it()
         self.assertIn("# Working on a shared project", self.give("<shared> page --project my-shop", chat="one"))
         self.chat("one", "read")
         self.world.kill()
@@ -114,6 +126,54 @@ class GuideTest(unittest.TestCase):
         self.assertEqual("unknown", self.chat("one", 'add-fact "The gate is green"', is_right=False, wait=1)["state"])
         self.start()
         self.world.wait_for(lambda: "The gate is green" in self.give("<shared> read --all --project my-shop"))
+
+    def lay_folders(self):
+        for name in ("my-shop", ".claude", ".codex"):
+            (self.world.user / name).mkdir()
+
+    def a_new_chat_sees_it(self):
+        """The text in the guide is what the program writes for these numbers, and the entry of Claude shows it."""
+        titles = ["Find out what the rear bumper costs", "Write the text for the spring sale"]
+        *shown, _ = start.text_for("my-shop", 3, 41, 2, titles, "<the command>").splitlines()
+        sample = re.search(r"a Claude chat in one of these projects gets a text like this:\n\n```text\n(.*?)\n```", CHAPTER, re.DOTALL)[1]
+        self.assertEqual("\n".join(shown).replace(start.AS_OF, "2026-12-27 10:42 -0600"), sample)
+        most, longest = re.search(r"At most (\w+) titles show, and the whole text never has more than (\d+) characters", CHAPTER).groups()
+        self.assertEqual(("five", start.MOST_TITLES, start.MOST_CHARACTERS), (most, 5, int(longest)))
+        entry = json.loads((self.world.user / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        hook, = entry["hooks"]["SessionStart"][0]["hooks"]
+        for folder, begin in (("my-shop", sample.splitlines()[0]), (".", "")):
+            shown = self.run_words([str(RUN), *hook["args"][1:]], None, {}, self.world.user / folder).stdout
+            self.assertEqual(begin, shown.partition("\n")[0])
+        self.assertIn(hook["args"][1], (self.world.user / ".codex" / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def a_mac_starts_it_by_itself(self):
+        """In a home of its own, and with a stand-in for what the Mac does."""
+        before, self.world = (self.world, self.goblins), self.home()
+        self.lay_folders()
+        mac = Mac(self.world)
+        self.addCleanup(mac.close)
+        self.give("python -B shared on --project my-shop --person Ada --machine desk")
+        self.give("python -B shared on --project my-shop --folder ~/my-shop --claude ~/.claude --codex ~/.codex")
+        shown = self.next("python -B shared on --at-sign-in")
+        self.assertIn("The program runs, and this Mac starts it at each sign-in.", shown)
+        self.assertTrue(self.world.answers())
+        self.give("<shared> off")
+        self.assert_all_is_taken_out(mac)
+        self.assertIn("Saved: ", self.give("python -B shared backup"))
+        self.give("python -B shared on --project my-shop --folder ~/my-shop --claude ~/.claude --codex ~/.codex --at-sign-in")
+        # Whoever deletes the folder ends the program first, or some of it is made anew.
+        self.world.wait_for(mac.program)
+        self.give("<shared> backup")
+        mac.give("bootout", "gui/501/goblins-shared")
+        self.world.wait_for(lambda: not mac.program())
+        shutil.rmtree(self.world.root)
+        self.give("python -B shared off")
+        self.assert_all_is_taken_out(mac)
+        self.world, self.goblins = before
+
+    def assert_all_is_taken_out(self, mac):
+        self.assertEqual((False, False, None), (mac.is_loaded(), mac.start_file.exists(), mac.program()))
+        self.assertEqual([], [*(self.world.user / ".claude").iterdir(), *(self.world.user / ".codex").iterdir()])
 
     def what_your_chats_can_do(self):
         self.heading("What your chats can do")
@@ -148,17 +208,21 @@ class GuideTest(unittest.TestCase):
             self.chat("one", f'add-fact "The pier has lamp {number}"')
         found = self.chat("one", "search pier")
         self.assertEqual(6, len(found["hits"]) + found["more_facts"])
-        self.world.kill()
         if sys.version_info < (3, 11) or not find_spec("pip"):
             del self.left[:2]
-            self.start()
             with self.subTest("the search by meaning"):
                 self.skipTest("the step needs Python 3.11 or newer, with pip")
             return
         # The step loads a small stand-in from a folder instead of the model from the internet.
         self.world.constants |= shared_packages.lay(self.world.folder / "sources")
         self.world.more_variables["LOADED"] = str(self.world.folder / "loaded.txt")
-        self.next("<shared> meaning")
+        # The chats go on while it loads, and only the switch needs the program stopped.
+        shown = self.next("<shared> meaning", is_right=False)
+        self.assertIn("Everything is loaded and works", shown)
+        self.assertIn("the program is running", shown)
+        self.world.kill()
+        self.world.constants |= {"model.PACKAGES_ADDRESS": "file:///nothing", "model.MODEL_ADDRESS": "file:///nothing"}
+        self.give("<shared> meaning")
         self.start()
         self.world.wait_for(lambda: any(hit["found"] == "by meaning" and "ferry" in hit["text"] for hit in
                                         self.chat("one", 'search "departure of the boat"')["hits"]))
@@ -255,7 +319,7 @@ class GuideTest(unittest.TestCase):
         self.chat("one", f"claim {task}")
         self.world.kill()
         shown = self.next("<shared> off")
-        self.assertIn("Still open in my-shop: Wash the van", shown)
+        self.assertIn('Still open in my-shop: "Wash the van", held by the chat ', shown)
         self.assertIn("On laptop our folder ", shown)
         self.assertFalse((self.world.root / "shared.pyz").exists())
         self.assertTrue((self.world.data / "main.db").exists())
@@ -274,6 +338,8 @@ class GuideTest(unittest.TestCase):
         for number, file in ((3, "store.py"), (7, "backup.py"), (8, "sync.py")):
             self.assertIn(said[number][0], (SHARED / file).read_text(encoding="utf-8"))
         self.assertIn(said[4][0], self.old.report())
+        self.world.constants["check.WAIT_SECONDS"] = 1
+        self.assertRegex(self.next("<shared> check", is_right=False), r"(?m)^look   The program does not run\. This starts it")
         self.link()
         # The machine was set up anew.
         shutil.rmtree(self.world.far_user / ".goblins-shared")

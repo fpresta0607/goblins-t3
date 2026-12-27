@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from shared_world import SHARED, World
 from test_shared_chat import ProgramCase
@@ -23,6 +24,11 @@ class PackTest(ProgramCase):
     def test_the_file_holds_every_part_of_the_program(self):
         self.assertEqual({file.name for file in SHARED.iterdir() if file.is_file()}, set(pack.FOR_HOME))
         self.assertEqual(pack.HOME_PROGRAM, self.file.read_bytes())
+
+    def test_another_python_makes_the_same_file_of_the_same_sources(self):
+        """Each has its own zlib, and one that packs in another way must not make another version of it."""
+        with mock.patch("zlib.compressobj", side_effect=AssertionError("not the same everywhere")):
+            self.assertEqual(self.file.read_bytes(), pack.pack(pack.SOURCES))
 
     def test_a_program_whose_files_are_replaced_while_it_runs_goes_on_with_its_own(self):
         """Also the file and the helper that it sends to the other machine."""

@@ -1,37 +1,51 @@
 """The steps of the owner on the home PC. Each says what it did and prints the next one."""
 
 import contextlib
-import json
+import math
+import os
 import secrets
 import shutil
 import sys
+import time
 
+import agents
 import backup
 import chat
 import model
 import pack
+import service
+import start
 import sync
-from files import Busy, Refusal, command, lock, read_json, when_free, without_ids, write_file, write_json
+from files import Busy, Refusal, command, lock, quoted, read_json, when_free, without_ids, write_file, write_json
 from folder_way import waiting_in
-from home import computer
+from home import AtWork, computer
 from store import FOLDER, MEMBER, OWNER, Store, check_form, check_search, create, is_empty
+
+
+TOGETHER = "a new project needs --project, --person and --machine together"
 
 
 def on(home, arguments):
     """The first start, an update and a repair in one. After a kill at any point the same command finishes it."""
     new = arguments.project, arguments.person, arguments.machine
-    if any(new) and not all(new):
-        raise Refusal("a new project needs --project, --person and --machine together")
+    if arguments.folder and not arguments.project:
+        raise Refusal("--folder says where a project lies, so it needs --project")
+    # For a folder of a project that is here already, its name is enough.
+    if any(new) and not all(new) and not (arguments.folder and new == (arguments.project, None, None)):
+        raise Refusal(TOGETHER)
+    if arguments.at_sign_in and not service.IS_MAC:
+        raise Refusal("only a Mac starts the program at sign-in. Give this without --at-sign-in, and it names the command "
+                      "that starts the program in a window")
     check_search()
     home.make()
-    with home.locked():
+    with service.taken(home):
         settings = home.settings()
         with whole(home):
             is_first = is_empty(home.main)
         if is_first:
             if home.key_files() or home.newest_backup():
                 raise Refusal(home.lost("there are keys or backups here, but no database"))
-            if not any(new):
+            if not all(new):
                 raise Refusal(f"nothing is here yet, so name the first project:\n"
                               f"{command('on', '--project', '<name>', '--person', '<you>', '--machine', '<this PC>')}")
             settings = settings or {"installation": secrets.token_hex(16), "home": secrets.token_hex(16),
@@ -43,15 +57,35 @@ def on(home, arguments):
             raise Refusal(home.lost("the settings are missing", True))
         refuse_name_of_linked(settings, arguments.machine)
         with open_store(home) as store:
-            if not any(new) and not store.projects():
+            if not all(new) and not store.projects():
                 raise Refusal("there is no project yet, so name the first one: --project, --person and --machine")
-            is_new = any(new) and is_new_project(home, store, *new)
+            is_new = all(new) and is_new_project(home, store, *new)
+            chosen, moved = choose(home, store, arguments)
             write_program(home)
             if is_new:
                 store.add_project(*new)
             blocked = bring_in_line(home, store, settings)
+            if chosen != home.chosen():
+                home.write_chosen(chosen)
+            start.ForNewChats(home, store, None, None).write()
+        # Only now, because `off` has to know every place outside this folder, also after a kill.
+        put_in = agents.put_in_all(chosen, home)
+        if chosen["at_sign_in"]:
+            # One that somebody has changed stays, and print_start names it.
+            with contextlib.suppress(Refusal):
+                service.lay_file(home)
     print(f"Shared work is switched on. Its data lies in {home.root}")
-    print_start(home)
+    for line in [*moved, *put_in]:
+        print(line)
+    for project, folders in chosen["folders"].items():
+        for folder in folders:
+            if not os.path.isdir(folder):
+                print(f"This folder of {project} is not there any more: {folder}")
+            elif project == arguments.project and arguments.folder:
+                print(f"A new chat in this folder belongs to {project}: {folder}")
+    if arguments.folder:
+        print(f"The text for it, up to date while the program runs: {home.new_chats_file}")
+    blocked += print_start(home)
     if arguments.project:
         print(f"{for_chats_on('this PC')}\n{command('page', '--project', arguments.project, program=home.program)}")
     refuse_blocked(blocked)
@@ -89,6 +123,40 @@ def is_new_project(home, store, project, person, machine):
         raise Refusal(f"there is a key for another project with the name {project} already, and this database does not "
                       f"know it: {home.key_file(MEMBER, project)}")
     return True
+
+
+def choose(home, store, arguments):
+    """What was chosen before and what this command adds, and which folder moves here from another project, as sentences.
+    A project that a `restore` took out has no folder any more."""
+    chosen = home.chosen()
+    names = {project["name"] for project in store.projects()}
+    if arguments.project and not arguments.person and arguments.project not in names:
+        raise Refusal(f"there is no project {arguments.project} here yet, and {TOGETHER}")
+    chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if name in names}
+    moved = []
+    for folder in arguments.folder:
+        folder = start.main_copy(folder) or folder
+        if is_among(folder, [home.root.parent, *home.root.parent.parents]):
+            raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
+        for name, folders in chosen["folders"].items():
+            if name != arguments.project and is_among(folder, folders):
+                moved.append(f"This folder belonged to {name} until now: {folder}")
+                folders[:] = [one for one in folders if not is_among(folder, [one])]
+        folders = chosen["folders"].setdefault(arguments.project, [])
+        if not is_among(folder, folders):
+            folders.append(folder)
+    chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if folders}
+    for kind in ("claude", "codex"):
+        for folder in getattr(arguments, kind):
+            if not is_among(folder, chosen[kind]):
+                chosen[kind].append(folder)
+    chosen["at_sign_in"] |= arguments.at_sign_in
+    return chosen, moved
+
+
+def is_among(path, paths):
+    """Also under another name. One that is gone is none of them."""
+    return any(os.path.exists(one) and os.path.samefile(path, one) for one in paths)
 
 
 def write_program(home):
@@ -142,22 +210,56 @@ def refuse_blocked(blocked):
 
 
 def print_start(home):
-    more = " Its start can take a minute, because of the model." if home.read_settings().get("meaning") else ""
+    """What keeps the Mac from it comes back as sentences."""
+    has_model = home.read_settings().get("meaning", False)
+    if service.IS_MAC and home.chosen()["at_sign_in"]:
+        if trouble := service.start(home, has_model) or service.trouble(home):
+            return [trouble]
+        print(f"The program {'starts' if has_model else 'runs'}, and this Mac starts it at each sign-in."
+              + (" It answers in about a minute, because of the model." if has_model else ""))
+        return []
+    more = " Its start can take a minute, because of the model." if has_model else ""
     print(f"Start the program in a window of its own and leave it open. Ctrl+C ends it.{more}\n"
           f"{command('run', program=home.program)}")
+    if service.IS_MAC:
+        print(f"Or this Mac starts it, now and at each sign-in, and no window is needed:\n"
+              f"{command('on', '--at-sign-in', program=home.program)}")
+    return []
 
 
 def run(home, arguments):
-    home.check()
-    # The one that was stopped a moment ago may still need a little.
-    with home.locked(seconds=10):
+    """In a window it ends well beside another one. The one that the Mac has started waits until it is alone."""
+    if not arguments.at_sign_in:
+        home.check()
+        try:
+            # The one that was stopped a moment ago may still need a little.
+            return serve(home, seconds=10)
+        except AtWork:
+            print("This `run` has ended, because the program runs already, or a step is at work.")
+            return None
+    service.begin_log(home)
+    try:
+        home.enter()
+        serve(home, True, seconds=math.inf, while_waiting=lambda: time.sleep(1))
+    except Refusal as refusal:
+        # A step settles it, or it was only for a moment. After a failed end the Mac starts it again.
+        print(refusal, flush=True)
+        time.sleep(service.REFUSED_SECONDS)
+        sys.exit(1)
+
+
+def serve(home, is_from_mac=False, **how_long):
+    with home.locked(**how_long):
         # Only now nobody else changes them, such as a `link` that was still at work.
         settings = home.check()
+        if home.program.read_bytes() != pack.HOME_PROGRAM:
+            sys.exit(f"another version of the program was put in its place meanwhile. This starts that one:\n"
+                     f"{command('run', program=home.program)}")
         program = sync.SyncProgram(home, open_in_line(home, settings), settings)
         if settings.get("meaning"):
             print("The model for the search by meaning starts first. That can take a minute.", flush=True)
             program.store.search.start_model(home.meaning)
-        program.run()
+        program.run(is_from_mac)
 
 
 def back_up(home, arguments):
@@ -187,10 +289,10 @@ def waiting_requests(home, store):
 def print_waiting(waiting):
     for project, name, words in waiting:
         if words is None:
-            print(f"Waits in {project}, from the chat {name}: start the program once, and it counts.")
+            print(f"Waits in {project}, from the chat {quoted(name)}: start the program once, and it counts.")
         else:
-            print(f"Waits in {project}, and the chat {name} has not handed it in. Its next command does. These are its "
-                  f"words: {json.dumps(words, ensure_ascii=False)}")
+            print(f"Waits in {project}, and the chat {quoted(name)} has not handed it in. Its next command does. These "
+                  f"are its words: {quoted(words)}")
 
 
 def restore(home, arguments):
@@ -200,7 +302,7 @@ def restore(home, arguments):
         raise Refusal(f"there is no file {arguments.backup}")
     check_form(arguments.backup)
     home.make()
-    with home.locked():
+    with service.taken(home):
         prepared = home.data / "restore-prepared.db"
         backup.remove_database(prepared)
         try:
@@ -234,8 +336,7 @@ def restore(home, arguments):
         print("Open each linked machine again before you start the program, with the name that you use after ssh:")
         for machine in settings["machines"]:
             print(command("link", "--machine", machine, "--ssh", "<name>", program=home.program))
-    print_start(home)
-    refuse_blocked(blocked)
+    refuse_blocked(blocked + print_start(home))
 
 
 def settings_there(home):
@@ -300,36 +401,75 @@ def remove_other_key_files(home, store):
 
 
 def meaning(home, arguments):
-    """The setting comes last and goes first, so after a kill at any point the search by words works."""
+    """Only one at a time, because a second one would take away what the first is loading."""
     home.check()
-    with home.locked():
+    try:
+        with lock(home.root / "meaning.lock", 0):
+            switch_meaning(home, arguments.off)
+    except Busy:
+        raise Refusal("another `meaning` is at work, so this one has changed nothing") from None
+    refuse_blocked(print_start(home))
+
+
+def switch_meaning(home, is_off):
+    """The setting comes last and goes first, so after a kill at any point the search by words works.
+
+    The first time the program goes on while 1.2 GB are loaded, because it does not use that folder yet.
+    """
+    is_first = not is_off and not home.check().get("meaning")
+    if is_first:
+        model.load(home.meaning)
+        print("Everything is loaded and works. To switch it on, the program must not run for a moment. If it still does, "
+              "the same command does that later and loads nothing again.", flush=True)
+    with service.taken(home):
+        # As they are now, because another step may have changed them during the load.
         settings = home.check()
         settings.pop("meaning", None)
-        if arguments.off:
+        if is_off:
             home.write_settings(settings)
             if home.meaning.exists():
                 shutil.rmtree(home.meaning)
             print("The search goes by words only, and the model is not here any more.")
         else:
-            model.load(home.meaning)
+            if not is_first:
+                model.load(home.meaning)
             home.write_settings({**settings, "meaning": True})
             print("The model works. From the next start on search finds by meaning too, in every project.")
-    print_start(home)
+
+
+def take_out(home):
+    for line in agents.take_out_all(home):
+        print(line)
+    if said := service.remove(home):
+        print(said)
 
 
 def off(home, arguments):
-    """No network, and no other machine is touched."""
-    home.enter()
-    if not home.program.exists():
-        print(f"Shared work is switched off already. Its data lies in {home.root}")
+    """No network, and no other machine is touched. What was chosen for this computer goes first, also when the settings
+    or the database are damaged, and the program goes last. So after a kill the same command finishes it."""
+    if not os.path.lexists(home.root):
+        # Whoever deletes the folder by hand still has our entries, and they call a file that is not there.
+        take_out(home)
+        print(f"Shared work was never switched on here, or somebody has deleted its folder: there is no {home.root}")
         return
-    home.check()
-    with home.locked():
-        settings = home.check()
-        with open_in_line(home, settings) as store:
+    home.enter()
+    with service.taken(home):
+        take_out(home)
+        for file in (home.chosen_file, home.new_chats_file):
+            when_free(lambda file=file: file.unlink(missing_ok=True))
+        if not home.program.exists():
+            print(f"Shared work is switched off already. Its data lies in {home.root}")
+            return
+        try:
+            settings = home.check()
+            store = open_in_line(home, settings)
+        except Refusal as refusal:
+            raise Refusal(f"Outside of {home.root} everything of ours is taken out, but for what is named above. The rest "
+                          f"stays as it is, because {refusal}") from refusal
+        with store:
             for claim in store.open_claims():
-                print(f"Still open in {claim['name']}: {claim['title']}, held by the chat {claim['chat']} on "
-                      f"{claim['machine']}")
+                print(f"Still open in {claim['name']}: {quoted(claim['title'])}, held by the chat "
+                      f"{quoted(claim['chat'])} on {claim['machine']}")
             print_waiting(waiting_requests(home, store))
         for machine in settings["machines"]:
             print(f"On {machine} our folder ~/.goblins-shared/home-{settings['home']} stays and gets no more answers. "

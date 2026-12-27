@@ -138,11 +138,14 @@ REVIEW_FILES = ("review.md",)
 REVIEW_CORE = (*SHIPPING_CORE, *REVIEW_FILES)
 SHARED_WORK_FILES = (
     "shared/__main__.py",
+    "shared/agents.py",
     "shared/backup.py",
     "shared/chat.py",
+    "shared/check.py",
     "shared/far_program.py",
     "shared/far_side.py",
     "shared/files.py",
+    "shared/first_run.py",
     "shared/folder_way.py",
     "shared/home.py",
     "shared/line.py",
@@ -156,6 +159,8 @@ SHARED_WORK_FILES = (
     "shared/private.py",
     "shared/program.py",
     "shared/search.py",
+    "shared/service.py",
+    "shared/start.py",
     "shared/steps.py",
     "shared/store.py",
     "shared/sync.py",

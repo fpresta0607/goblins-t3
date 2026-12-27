@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import errno
 import json
 import os
 import re
@@ -78,11 +79,25 @@ def wait_for_drive(handle):
     """Until this open file or folder is really stored. On a Mac `fsync` comes back while it still lies in the memory of
     the drive, and a power loss takes it away."""
     if sys.platform == "darwin":
-        # A drive that does not know this, such as one in the network, says so.
-        with contextlib.suppress(OSError):
+        try:
             fcntl.fcntl(handle, fcntl.F_FULLFSYNC)
             return
+        except OSError as error:
+            # A drive that does not know this, such as one in the network, says so. After a real error
+            # the usual question would only hide it.
+            if error.errno == errno.EIO:
+                raise
     os.fsync(handle)
+
+
+def flush_drive(file):
+    """Apple's own SQLite may leave a commit in the memory of the drive. What waits there goes to the disk together, so
+    one small file of our own is enough. The database itself is not opened for that: closing it would end the locks
+    that SQLite has on it in this program."""
+    if sys.platform == "darwin":
+        with open(file, "wb", 0) as written:
+            written.write(b"x")
+            wait_for_drive(written.fileno())
 
 
 def replace_file(part, path):
@@ -129,10 +144,17 @@ def local_time(saved=None):
     return f"{datetime.fromisoformat(saved or now()).astimezone():%Y-%m-%d %H:%M:%S %z}"
 
 
-def command(*arguments, program=None):
+def this_python():
+    """The one that runs now. The one of Goblins without its number, so a later version of it breaks nothing."""
+    of_goblins = Path.home() / ".goblins-python" / "bin" / "python3"
+    is_that_one = of_goblins.exists() and os.path.samefile(of_goblins, sys.executable)
+    return str(of_goblins) if is_that_one else sys.executable
+
+
+def command(*arguments, program=None, python=None):
     """Ready to paste, and without `program` for the one that runs. On Windows one line with / works in cmd, PowerShell
     and Git Bash. With a space in a path PowerShell needs its own, with a sign in front of a program in quotes."""
-    words = [Path(sys.executable), program or Path(__file__).resolve().parent, *arguments]
+    words = [Path(python or this_python()), program or Path(__file__).resolve().parent, *arguments]
     words = [word.as_posix() if isinstance(word, Path) else word for word in words]
     if os.name != "nt":
         return shlex.join(words)
@@ -152,6 +174,13 @@ def without_ids(text):
     return re.sub("[0-9a-f]{32}", "<ID>", str(text))
 
 
+def quoted(written):
+    """What a chat has written, in one line, so nothing in it looks like a line of ours. JSON leaves some line breaks
+    as they are, and signs that steer the window."""
+    return "".join(sign if sign.isprintable() else ascii(sign)[1:-1]
+                   for sign in json.dumps(written, ensure_ascii=False))
+
+
 def hide_ids_in_errors():
     """Also in those that nobody expected."""
     sys.excepthook = lambda *error: print(without_ids("".join(traceback.format_exception(*error))), file=sys.stderr)
@@ -169,3 +198,11 @@ def plain_name(text):
         raise argparse.ArgumentTypeError(
             f"{text!r} is no name: use a to z, 0 to 9 and hyphens, at most 40, and none of Windows, such as con")
     return text
+
+
+def a_folder(text):
+    """For the command line. Not every shell on Windows knows what ~ is."""
+    folder = os.path.abspath(os.path.expanduser(text))
+    if not os.path.isdir(folder):
+        raise argparse.ArgumentTypeError(f"there is no folder {folder}")
+    return folder

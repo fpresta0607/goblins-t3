@@ -4,11 +4,12 @@ import contextlib
 import secrets
 import shlex
 
+import service
 from chat import FOLDER
-from files import Refusal, command, is_id, local_time, when_free
-from line import Line, plain
+from files import Refusal, command, is_id, local_time, quoted, when_free, without_ids
+from line import LONGEST_QUOTE, Line, plain
 from link_way import orders
-from steps import bring_in_line, for_chats_on, open_in_line, print_start
+from steps import bring_in_line, for_chats_on, open_in_line, print_start, refuse_blocked
 
 
 def link(home, arguments):
@@ -20,11 +21,11 @@ def link(home, arguments):
     if arguments.anyway and not arguments.off:
         raise Refusal("--anyway belongs to --off")
     arguments.project = list(dict.fromkeys(arguments.project))
-    with home.locked():
+    with service.taken(home):
         settings = home.check()
         with open_in_line(home, settings) as store:
             (close_there if arguments.off else open_there)(home, store, settings, arguments)
-    print_start(home)
+    refuse_blocked(print_start(home))
 
 
 def print_linked(settings):
@@ -138,7 +139,7 @@ def refuse_left_out(home, name, entry, projects, unknown):
 
 
 def close_there(home, store, settings, arguments):
-    """First the machine, then the settings, then the database: after a kill the same command finishes it."""
+    """First the machine, then its log, the settings and the database: after a kill the same command finishes it."""
     name = arguments.machine
     machine = settings["machines"].get(name)
     if machine is None:
@@ -158,11 +159,10 @@ def close_there(home, store, settings, arguments):
         for project in arguments.project:
             del machine["keys"][project]
     else:
+        when_free(lambda: (home.data / f"link-{name}.log").unlink(missing_ok=True))
         del settings["machines"][name]
     follow(home, store, settings)
     print(f"{', '.join(arguments.project) or 'Everything'} is closed to {name}.\n{said}")
-    if not arguments.project:
-        when_free(lambda: (home.data / f"link-{name}.log").unlink(missing_ok=True))
 
 
 def close_folder(home, store, settings, arguments, machine):
@@ -185,7 +185,7 @@ def close_folder(home, store, settings, arguments, machine):
         while state == "waits":
             key, request, chat = more
             if not store.knows(key, request):
-                (waiting if key in open_here else too_late).append(plain(chat))
+                (waiting if key in open_here else too_late).append(quoted(without_ids(chat)[:LONGEST_QUOTE]))
             state, *more = line.hear()
         if state == "gone":
             return "Our folder there was gone already."

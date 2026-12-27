@@ -1,0 +1,324 @@
+"""What the owner sets up on this computer with `on`, and `off` that takes it out again."""
+
+import json
+import os
+import shutil
+import subprocess
+import unittest
+
+from shared_steps import kills
+from shared_world import World
+from test_shared_chat import ProgramCase
+from test_shared_owner import FIRST, everything
+
+NOTHING = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}
+
+
+def link_to_folder(link, folder):
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(folder)], capture_output=True, check=True)
+    else:
+        link.symlink_to(folder)
+
+
+def make_worktree(main, folder, name="topic", place=None, back=None):
+    """As `git worktree add` leaves both, without Git."""
+    there = main / ".git" / "worktrees" / name
+    there.mkdir(parents=True)
+    folder.mkdir(parents=True)
+    (folder / ".git").write_text(f"gitdir: {place or there.as_posix()}\n", encoding="utf-8")
+    (there / "gitdir").write_text(f"{back or (folder / '.git').as_posix()}\n", encoding="utf-8")
+
+
+class ChosenTest(ProgramCase):
+    def setUp(self):
+        super().setUp()
+        self.file = self.world.root / "chosen.json"
+        self.shop = self.new_folder("shop")
+
+    def new_folder(self, *names):
+        folder = self.world.folder.joinpath("work", *names)
+        folder.mkdir(parents=True)
+        return folder
+
+    def on(self, *arguments, project="harbor", **options):
+        return self.world.step("on", "--project", project, *FIRST[3:], *arguments, **options)
+
+    def refused(self, *arguments, **options):
+        result = self.on(*arguments, is_checked=False, **options)
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stderr
+
+    def chosen(self):
+        chosen = json.loads(self.file.read_text(encoding="utf-8"))
+        return chosen
+
+    def folders(self):
+        return self.chosen()["folders"]
+
+    def test_without_these_words_nothing_is_chosen(self):
+        self.on()
+        self.world.step("on")
+        self.assertFalse(self.file.exists())
+
+    def test_each_folder_adds_to_those_before_and_on_alone_changes_nothing(self):
+        other, castle = self.new_folder("other"), self.new_folder("castle")
+        self.assertIn(f"A new chat in this folder belongs to harbor: {self.shop}", self.on("--folder", self.shop).stdout)
+        self.on("--folder", other, "--folder", self.shop)
+        self.on("--folder", castle, project="castle")
+        self.assertEqual({**NOTHING, "folders": {"harbor": [str(self.shop), str(other)], "castle": [str(castle)]}},
+                         self.chosen())
+        before = self.file.read_bytes()
+        self.world.step("on")
+        self.assertEqual(before, self.file.read_bytes())
+
+    def test_the_name_is_enough_for_a_project_that_is_there_already(self):
+        self.world.step("on", "--project", "harbor", "--folder", self.shop)
+        self.assertEqual({"harbor": [str(self.shop)]}, self.folders())
+        before = everything(self.world), self.file.read_bytes()
+        for words in (["castle"], ["castle", "--person", "Ada"], ["harbor", "--machine", "desk"]):
+            result = self.world.step("on", "--folder", self.new_folder(*words), "--project", *words, is_checked=False)
+            self.assertIn("a new project needs --project, --person and --machine together", result.stderr)
+        self.assertEqual(before, (everything(self.world), self.file.read_bytes()))
+
+    def test_a_folder_has_to_exist_and_needs_its_project(self):
+        (self.world.folder / "a file").touch()
+        for name in ("nowhere", "a file"):
+            self.assertIn("there is no folder", self.refused("--folder", self.world.folder / name))
+        result = self.world.step("on", "--folder", self.shop, is_checked=False)
+        self.assertIn("needs --project", result.stderr)
+        self.assertFalse(self.file.exists())
+
+    def test_a_folder_that_is_named_for_another_project_moves_there_and_on_says_so(self):
+        link_to_folder(self.world.folder / "link", self.shop)
+        other = self.new_folder("other")
+        self.on("--folder", self.shop, "--folder", other)
+        for project, before, name in (("castle", "harbor", self.world.folder / "link"),
+                                      ("harbor", "castle", f"{self.shop}{os.sep}..{os.sep}shop")):
+            shown = self.on("--folder", name, project=project).stdout
+            self.assertIn(f"This folder belonged to {before} until now: ", shown)
+            self.assertEqual([project], [one for one, folders in self.folders().items()
+                                         if any(os.path.samefile(folder, self.shop) for folder in folders)])
+        self.assertEqual({"harbor": [str(other), str(self.shop)]}, self.folders())
+
+    def test_the_home_folder_and_what_lies_above_it_are_refused(self):
+        for folder in (self.world.user, self.world.folder, self.world.folder.anchor):
+            self.assertIn("more than one project", self.refused("--folder", folder))
+        self.assertFalse(self.file.exists())
+
+    def test_a_folder_that_is_gone_is_named_and_stops_nothing(self):
+        self.on("--folder", self.shop)
+        self.shop.rmdir()
+        self.on("--folder", self.new_folder("other"))
+        self.assertIn(f"This folder of harbor is not there any more: {self.shop}", self.world.step("on").stdout)
+        self.assertEqual(2, len(self.folders()["harbor"]))
+
+    def test_the_sign_for_the_home_folder_works_without_a_shell(self):
+        (self.world.user / "shop").mkdir()
+        self.on("--folder", "~/shop")
+        self.assertEqual({"harbor": [str(self.world.user / "shop")]}, self.folders())
+
+    def test_a_worktree_counts_as_its_main_copy_and_a_submodule_as_itself(self):
+        make_worktree(self.shop, self.world.folder / "worktrees" / "topic")
+        make_worktree(self.shop, self.shop / "inside", "inside", "../.git/worktrees/inside", "../../../inside/.git")
+        self.on("--folder", self.world.folder / "worktrees" / "topic", "--folder", self.shop / "inside")
+        self.assertEqual([str(self.shop)], [os.path.normpath(folder) for folder in self.folders()["harbor"]])
+        submodule = self.new_folder("shop", "part")
+        (submodule / ".git").write_text("gitdir: ../.git/modules/part\n", encoding="utf-8")
+        self.on("--folder", submodule, project="castle")
+        self.assertEqual([str(submodule)], self.folders()["castle"])
+
+    def test_a_project_that_a_restore_took_out_keeps_no_folder(self):
+        backup = self.world.backup()
+        self.on("--folder", self.shop, project="castle")
+        self.world.step("restore", backup)
+        self.on("--folder", self.shop)
+        self.assertEqual({"harbor": [str(self.shop)]}, self.folders())
+
+    def test_a_file_that_cannot_be_read_is_named_with_the_way_out_and_stays(self):
+        self.on("--folder", self.shop)
+        good = json.loads(self.file.read_text(encoding="utf-8"))
+        damaged = "{", "[]", *(json.dumps({**good, **wrong}) for wrong in (
+            {"folders": []}, {"folders": {"harbor": "x"}}, {"claude": [5]}, {"at_sign_in": 1}, {"more": 1}))
+        for text in damaged:
+            with self.subTest(text):
+                self.file.write_text(text, encoding="utf-8")
+                self.assertIn("Give the step `off`, and then name it all again", self.refused())
+                self.assertEqual(text, self.file.read_text(encoding="utf-8"))
+        self.world.step("off")
+        self.on("--folder", self.shop)
+        self.assertEqual({"harbor": [str(self.shop)]}, self.folders())
+
+    def test_off_forgets_all_of_it_also_when_settings_or_database_are_damaged(self):
+        for damaged in (None, self.world.settings_file, self.world.data / "main.db"):
+            with self.subTest(damaged):
+                self.world.step("on")
+                self.on("--folder", self.shop)
+                backup = self.world.backup()
+                if damaged:
+                    damaged.write_bytes(b"damaged" * 1000)
+                result = self.world.step("off", is_checked=False)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(self.file.exists())
+                self.assertEqual(bool(damaged), (self.world.root / "shared.pyz").exists())
+                if damaged:
+                    self.assertIn("restore", result.stderr)
+                    self.world.step("restore", backup)
+
+    def test_off_forgets_all_of_it_also_in_a_folder_from_another_computer(self):
+        self.on("--folder", self.shop)
+        self.world.constants["home.system_id"] = "another one"
+        self.assertIn("comes from another computer", self.world.step("off", is_checked=False).stderr)
+        self.assertFalse(self.file.exists())
+
+    def homes(self, *names):
+        for name in names:
+            (self.world.user / name).mkdir()
+        return [self.world.user / name for name in names]
+
+    def test_on_says_what_a_new_chat_gets_and_where_it_was_written_and_off_takes_it_out(self):
+        claude, second, codex = self.homes(".claude", ".claude-2", ".codex")
+        before = b'{\n  "model": "x"\n}\n'
+        (claude / "settings.json").write_bytes(before)
+        shown = self.on("--claude", claude, "--claude", "~/.claude-2", "--codex", codex, "--claude", claude).stdout
+        for part in (f"A new Claude chat gets the text of its project at its start. The entry for it stands in {claude / 'settings.json'}",
+                     str(second / "settings.json"), f"The request stands in {codex / 'AGENTS.md'}", "second account"):
+            self.assertIn(part, shown)
+        self.assertEqual(([str(claude), str(second)], [str(codex)]), (self.chosen()["claude"], self.chosen()["codex"]))
+        files = [claude / "settings.json", second / "settings.json", codex / "AGENTS.md"]
+        there = [file.read_bytes() for file in files]
+        self.world.step("on")
+        self.assertEqual(there, [file.read_bytes() for file in files])
+        files[1].unlink()
+        self.world.step("on")
+        self.assertEqual(there, [file.read_bytes() for file in files])
+        shown = self.world.step("off").stdout
+        self.assertEqual(3, shown.count("Our entry is taken out of"))
+        self.assertNotIn("no list here", shown)
+        self.assertEqual((before, False, False), (files[0].read_bytes(), files[1].exists(), files[2].exists()))
+        self.world.step("on")
+        self.assertEqual(before, files[0].read_bytes())
+
+    def test_a_home_that_does_not_exist_is_refused_and_one_that_is_gone_stops_nothing(self):
+        self.assertIn("there is no folder", self.refused("--claude", self.world.user / ".claude"))
+        claude, codex = self.homes(".claude", ".codex")
+        self.on("--claude", claude, "--codex", codex)
+        (claude / "settings.json").unlink()
+        claude.rmdir()
+        self.assertIn("this folder is not there any more", self.world.step("on").stdout)
+        shown = self.world.step("off").stdout
+        self.assertIn(f"{claude} is not there any more", shown)
+        self.assertEqual([], list(codex.iterdir()))
+
+    def test_two_homes_that_share_one_file_are_both_right_and_both_free_again(self):
+        first, second = self.homes(".claude", ".claude-2")
+        try:
+            (first / "settings.json").symlink_to(second / "settings.json")
+        except OSError:
+            self.skipTest("this Windows lets nobody make a link to a file")
+        shown = self.on("--claude", first, "--claude", second).stdout
+        self.assertNotIn("Nothing was written", shown)
+        shown = self.world.step("off").stdout
+        self.assertIn(f"Nothing of ours is left in {first}\nOur entry is taken out of {second}\n", shown)
+        self.assertFalse((second / "settings.json").exists())
+
+    def test_off_takes_everything_out_also_with_a_damaged_list_settings_or_computer(self):
+        claude, codex = self.homes(".claude", ".codex")
+        for damaged in ("chosen.json", "settings.json", "data/main.db", "computer"):
+            with self.subTest(damaged):
+                self.on("--claude", claude, "--codex", codex)
+                backup = self.world.backup()
+                if damaged == "computer":
+                    self.world.constants["home.system_id"] = "another one"
+                else:
+                    (self.world.root / damaged).write_bytes(b"damaged" * 1000)
+                result = self.world.step("off", is_checked=False)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual([], [*claude.iterdir(), *codex.iterdir()])
+                self.assertEqual(damaged == "chosen.json", result.returncode == 0)
+                if damaged == "chosen.json":
+                    self.assertIn("or it cannot be read, so this looked only in", result.stdout)
+                    self.world.step("on")
+                else:
+                    self.assertIn("everything of ours is taken out", result.stderr)
+                    self.world.step("restore", backup)
+
+    def test_off_takes_everything_out_also_when_somebody_has_deleted_the_program_or_the_whole_folder(self):
+        claude, codex = self.homes(".claude", ".codex")
+        for deleted, words in (("shared.pyz", "switched off already"), ("", "somebody has deleted its folder")):
+            for has_list in (True, False) if deleted else (False,):
+                with self.subTest(deleted=deleted, has_list=has_list):
+                    self.on("--claude", claude, "--codex", codex)
+                    if not deleted:
+                        shutil.rmtree(self.world.root)
+                    else:
+                        (self.world.root / deleted).unlink()
+                        if not has_list:
+                            self.file.unlink()
+                    shown = self.world.step("off").stdout
+                    self.assertIn(words, shown)
+                    self.assertEqual(2, shown.count("Our entry is taken out of"))
+                    self.assertEqual(not has_list, "this looked only in" in shown)
+                    self.assertEqual([], [*claude.iterdir(), *codex.iterdir()])
+        self.assertFalse(self.world.root.exists())
+
+    def test_off_finds_an_entry_from_before_the_folder_was_deleted_and_made_anew(self):
+        claude, = self.homes(".claude")
+        self.on("--claude", claude)
+        shutil.rmtree(self.world.root)
+        self.on("--folder", self.shop)
+        self.assertIn(f"Our entry is taken out of {claude}", self.world.step("off").stdout)
+        self.assertEqual([], list(claude.iterdir()))
+
+    def test_off_says_nothing_about_homes_when_none_was_ever_named(self):
+        self.homes(".claude", ".codex")
+        shown = self.world.step("off").stdout
+        self.assertNotIn("this looked only in", shown)
+        self.assertNotIn(".codex", shown)
+
+    def test_a_kill_of_on_leaves_no_entry_that_off_does_not_find(self):
+        def kill_at(step):
+            world = World()
+            try:
+                homes = [world.user / ".claude-2", world.user / ".codex-2"]
+                for home in homes:
+                    home.mkdir()
+                (homes[0] / "settings.json").write_bytes(b'{"a": 1}')
+                is_through = world.step_killed_at(step, *FIRST, "--claude", homes[0], "--codex", homes[1])
+                if (world.root / "shared.pyz").exists():
+                    world.step("off", is_checked=False)
+                self.assertEqual(([homes[0] / "settings.json"], []), tuple(list(home.iterdir()) for home in homes), step)
+                self.assertEqual(b'{"a": 1}', (homes[0] / "settings.json").read_bytes(), step)
+            finally:
+                world.close()
+            return is_through
+
+        self.assertGreater(kills(kill_at), 20)
+
+    def test_off_beside_the_running_program_changes_nothing(self):
+        self.on("--folder", self.shop)
+        self.world.start()
+        self.assertIn("the program is running", self.world.step("off", is_checked=False).stderr)
+        self.assertTrue(self.file.exists())
+
+    def test_the_same_command_finishes_a_killed_off(self):
+        def kill_at(step):
+            world = World()
+            try:
+                shop = world.folder / "shop"
+                shop.mkdir()
+                world.step(*FIRST, "--folder", shop)
+                is_through = world.step_killed_at(step, "off")
+                world.step("off")
+                self.assertFalse((world.root / "chosen.json").exists(), step)
+                self.assertFalse((world.root / "shared.pyz").exists(), step)
+            finally:
+                world.close()
+            return is_through
+
+        self.assertGreater(kills(kill_at), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

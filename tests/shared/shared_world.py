@@ -25,6 +25,9 @@ PYTHON = getattr(sys, "_base_executable", sys.executable) if os.name == "nt" els
 RUN = Path(__file__).with_name("shared_run.py")
 OTHER_MACHINE = Path(__file__).with_name("shared_other_machine.py")
 PYTHON_VARIABLES = {"__PYVENV_LAUNCHER__": sys.executable} if PYTHON != sys.executable else {}
+# Takes the place of `launchctl` and knows no program. The real one would end the program of whoever runs the tests on
+# their Mac, because it has the same name there. `Mac` in shared_launchd.py brings one that can do something.
+NO_LAUNCHCTL = [sys.executable, "-I", "-c", "raise SystemExit(1)"]
 
 
 def process(process_id):
@@ -84,7 +87,9 @@ class World:
         self.settings_file = self.root / "settings.json"
         self.data = self.root / "data"
         self.program = program
-        self.constants = {"store.CLAIM_SECONDS": claim_minutes * 60}
+        # Without the backup of the day, because few tests are about it and all would wait for it.
+        self.constants = {"store.CLAIM_SECONDS": claim_minutes * 60, "backup.DAILY_KEPT": 0,
+                          "service.LAUNCHCTL": NO_LAUNCHCTL}
         self.more_variables = {}
         self.process = None
         self.keys = []

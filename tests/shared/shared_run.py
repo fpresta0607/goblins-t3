@@ -17,7 +17,13 @@ if __name__ == "__main__":
     sys.path.insert(0, sys.argv[0])
     sys.dont_write_bytecode = True
     import program
-    for name, value in json.loads(os.environ["CONSTANTS"]).items():
+    constants = json.loads(os.environ["CONSTANTS"])
+    if "watched" in constants:
+        # The start file of a Mac says -I, and with that this folder is not among those where Python looks.
+        sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+        import shared_watched
+        shared_watched.patch(constants.pop("watched"))
+    for name, value in constants.items():
         module, constant = name.split(".")
         module = importlib.import_module(module)
         is_function = callable(getattr(module, constant))

@@ -148,7 +148,8 @@ class OrdersTest(SecondCase):
         waiting = sorted(name for name, (project, _) in self.waiting.items() if step == "off" or project == "harbor")
         if waiting:
             shown = self.refused(*arguments)
-            self.assertIn(f"nobody has counted: {len(waiting)}, from the chats {', '.join(waiting)}.", shown)
+            names = ", ".join(f'"{name}"' for name in waiting)
+            self.assertIn(f"nobody has counted: {len(waiting)}, from the chats {names}.", shown)
             self.check_state()
             if step == "off":
                 self.assertIn("--anyway", shown)

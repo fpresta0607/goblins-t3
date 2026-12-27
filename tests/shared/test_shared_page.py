@@ -231,13 +231,21 @@ class PageTest(unittest.TestCase):
         self.last("Ada", "change-fact", after[0]["version"], "The harbor has two slips")
         lost, again = (self.last("Ben", "read")["changed_facts"] for _ in range(2))
         self.last("Ben", "search", "slip")
-        self.sentence("because your tool was cut off: it may count already. Give `read` before you give the command again, and "
-                      "after a lost `read` just give it once more: until you give another command, it shows the same changes "
-                      "again. After a lost `add-fact` search for its words too, because `read` only counts the facts.",
+        is_unchanged = "changed_facts" not in self.last("Ben", "read")
+        crane, = self.last("Ben", "search", "crane")["hits"]
+        is_shown = []
+        for text, words in (("The harbor has three slips", ["read"]), ("The harbor has four slips", ["read", crane["id"]])):
+            self.last("Ada", "change-fact", self.last("Ada", "search", "slip")["hits"][0]["version"], text)
+            self.last("Ben", "search", "slip")
+            is_shown.append(any("changed_facts" in self.last("Ben", *each) for each in (words, ["read"])))
+        self.sentence("because your tool was cut off: it may count already. Give plain `read`, with no ID and no `--all`, "
+                      "before you give the command again. If that answer is lost too, just give it once more: until you give "
+                      "another command, it shows the same changes again. Any other command first can let a changed fact go by. "
+                      "After a lost `add-fact` search for its words too, because `read` only counts the facts.",
                       self.states(after) == [("add_fact", "saved"), ("read", "read")],
                       "slip" not in json.dumps(after[1]), slip["text"] == "The harbor has a slip",
-                      [fact["text"] for fact in lost] == ["The harbor has two slips"], again == lost,
-                      "changed_facts" not in self.last("Ben", "read"))
+                      [fact["text"] for fact in lost] == ["The harbor has two slips"], again == lost, is_unchanged,
+                      is_shown == [True, False])
 
     def while_holding(self):
         task, claim = self.held, self.claim["claim"]

@@ -152,7 +152,10 @@ def about_packages(folder):
 
 
 def are_packages_right(folder):
-    return read_json(folder / "packages.json", None) == about_packages(folder)
+    try:
+        return read_json(folder / "packages.json", None) == about_packages(folder)
+    except (OSError, ValueError):
+        return False
 
 
 def is_file_right(folder, name):
@@ -188,22 +191,30 @@ def load(folder):
     try:
         Model(folder)
     except Broken as error:
-        raise Refusal(f"the search by meaning does not work here, and search goes by words: {error}") from error
+        # The model itself was just looked at, and of the packages only the machine code.
+        (folder / "packages.json").unlink(missing_ok=True)
+        raise Refusal(f"the search by meaning does not work here, and search goes by words: {error}\n"
+                      f"The same command loads the packages anew") from error
 
 
 def load_packages(folder, system):
-    """pip takes exactly these ready-made files, and it builds nothing."""
-    place, wanted = folder / "packages", folder / "packages.txt"
+    """pip takes exactly these ready-made files, and it builds nothing. It unpacks them in a folder of ours, because on
+    Windows a file that is moved keeps the rights of the place it comes from."""
+    place, wanted, temp = folder / "packages", folder / "packages.txt", folder / "temp"
     (folder / "packages.json").unlink(missing_ok=True)
-    if place.exists():
-        shutil.rmtree(place)
+    for left in (place, temp):
+        if left.exists():
+            shutil.rmtree(left)
+    temp.mkdir()
     write_file(wanted, "".join(
         f"{package} --hash=sha256:{right}\n" for package, right in PACKAGES[system].items()).encode())
     done = subprocess.run(
         [sys.executable, "-P", "-m", "pip", "install", "--quiet", "--isolated", "--no-input", "--no-deps",
          "--disable-pip-version-check", "--no-cache-dir", "--only-binary=:all:", "--require-hashes",
          "--index-url", PACKAGES_ADDRESS, "--target", str(place), "--requirement", str(wanted)],
-        capture_output=True, encoding="utf-8", errors="replace")
+        capture_output=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)})
+    shutil.rmtree(temp, ignore_errors=True)
     if done.returncode:
         shutil.rmtree(place, ignore_errors=True)
         raise Refusal(f"pip did not load the packages, and nothing of them is used:\n{done.stderr.strip()}\n"

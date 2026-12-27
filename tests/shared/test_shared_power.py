@@ -1,7 +1,9 @@
 """What is called saved lies on the drive itself, so a power loss takes nothing of it away."""
 
 import contextlib
+import errno
 import io
+import json
 import os
 import sqlite3
 import tempfile
@@ -11,10 +13,13 @@ from pathlib import Path
 from unittest import mock
 
 from shared_world import World
+from test_shared_folder_way import FolderCase
 
 import files
 import steps
+from chat import FOLDER, Chat
 from home import Home
+from store import Store, create
 
 FULL = 51
 
@@ -59,6 +64,15 @@ class FileTest(unittest.TestCase):
             files.write_file(self.file, b"{}")
         self.assertEqual(self.expected(["full", "sync"]), self.done)
 
+    def test_a_real_error_of_the_drive_on_a_mac_is_none_that_the_usual_question_hides(self):
+        def broken(*_):
+            raise OSError(errno.EIO, "Input/output error")
+
+        with self.watched("darwin", broken), self.assertRaisesRegex(OSError, "Input/output error"):
+            files.write_file(self.file, b"{}")
+        self.assertEqual(["full"], self.done)
+        self.assertFalse(self.file.exists())
+
     def test_everywhere_else_the_usual_question_is_enough(self):
         with self.watched("linux"):
             files.write_file(self.file, b"{}")
@@ -93,7 +107,8 @@ class DatabaseTest(unittest.TestCase):
                 sqlite3, "connect", lambda *arguments, **options: connect(*arguments, factory=Watched, **options)):
             home = Home()
             self.assertEqual(world.root, home.root)
-            steps.on(home, Namespace(project="harbor", person="Ada", machine="desk"))
+            steps.on(home, Namespace(project="harbor", person="Ada", machine="desk", folder=[], claude=[], codex=[],
+                                     at_sign_in=False))
             steps.back_up(home, None)
             backup = home.newest_backup()
             for is_damaged in (False, True):
@@ -103,6 +118,87 @@ class DatabaseTest(unittest.TestCase):
         names = {name for name, *_ in Watched.ended}
         self.assertEqual({"main.db", f"{backup.name}.part", "restore-prepared.db"}, names)
         self.assertEqual({(2, 1)}, {tuple(row) for _, *row in Watched.ended})
+
+
+class CommitTest(unittest.TestCase):
+    """Apple's own SQLite may leave a commit in the memory of the drive."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.done = done = []
+
+        class Told(sqlite3.Connection):
+            def execute(self, sql, *values):
+                result = super().execute(sql, *values)
+                if sql == "COMMIT":
+                    done.append("commit")
+                return result
+
+        connect = sqlite3.connect
+        create(self.folder / "main.db", "a" * 32, "b" * 32)
+        with mock.patch.object(sqlite3, "connect", lambda *arguments, **options: connect(
+                *arguments, factory=Told, **options)):
+            self.store = Store(self.folder / "main.db")
+        self.addCleanup(self.store.close)
+        self.key = self.store.add_project("harbor", "Ada", "desk")["member"]
+        done.clear()
+
+    def asked(self, file, wish):
+        """Something of ours was just written, and it is not the database: to close that would end SQLite's locks."""
+        written, = (one for one in self.folder.iterdir() if os.path.samestat(os.fstat(file), one.stat()))
+        self.assertFalse(written.name.startswith("main.db"))
+        self.assertEqual(FULL, wish)
+        self.assertGreater(os.fstat(file).st_size, 0)
+        self.done.append("wait")
+
+    def answer(self, platform, number, op, way=FOLDER, **fields):
+        self.done.clear()
+        request = f"{number:032x}"
+        body = json.dumps({"form": 1, "request": request, "chat": "chat-1", "op": op, **fields}).encode()
+        with mock.patch.object(files.sys, "platform", platform), mock.patch.object(
+                files, "fcntl", mock.Mock(F_FULLFSYNC=FULL, fcntl=self.asked), create=True):
+            state = self.store.handle(self.key, way, request, body)["state"]
+        return [*self.done, state]
+
+    def test_on_a_mac_an_answer_waits_for_the_drive_after_its_commit_and_a_question_for_nothing(self):
+        fact = {"text": "The pier is red", "rules": []}
+        self.assertEqual(["commit", "wait", "saved"], self.answer("darwin", 1, "add_fact", **fact))
+        self.assertEqual(["commit", "wait", "refused"], self.answer("darwin", 2, "claim", task="none", rules=[]))
+        for op, more in (("read", {"ids": []}), ("overview", {}), ("search", {"text": "pier"})):
+            self.assertEqual(["read"], self.answer("darwin", 3, op, **more))
+        # The program may have ended between the commit and the wait.
+        self.assertEqual(["wait", "saved"], self.answer("darwin", 1, "add_fact", **fact))
+
+    def test_everywhere_else_it_waits_for_nothing_more(self):
+        for number, platform in enumerate(("win32", "linux")):
+            self.assertEqual(["commit", "saved"], self.answer(platform, number, "add_fact", text="x", rules=[]))
+        self.assertEqual([], [file.name for file in self.folder.iterdir() if not file.name.startswith("main.db")])
+
+
+class BrokenDriveTest(FolderCase):
+    def test_a_note_that_a_mac_could_not_store_is_not_called_saved_and_counts_once_when_it_can(self):
+        def turn(*_):
+            control = mock.Mock(F_FULLFSYNC=FULL, fcntl=mock.Mock(side_effect=self.error))
+            with mock.patch.object(files.sys, "platform", "darwin"), mock.patch.object(
+                    files, "fcntl", control, create=True), mock.patch.object(files.os, "fsync"):
+                self.way.turn()
+
+        folder, self.error = self.folder / "keys" / self.member, None
+        chat = Chat(folder, "chat-1", 0.3)
+        with mock.patch("time.sleep", turn):
+            chat.read()
+            self.error = OSError(errno.EIO, "Input/output error")
+            self.assertEqual("unknown", chat.ask("add_fact", text="The pier is red")["state"])
+            (_, answer), = chat.send_open()
+            self.assertEqual("unknown", answer["state"])
+            self.assertEqual(1, len({file.name[:32] for file in (folder / "inbox").iterdir()}))
+            self.assertIn("a request of harbor is blocked and is tried again: [Errno 5]", self.reports[0])
+            self.error = None
+            (_, answer), = chat.send_open()
+        self.assertEqual("saved", answer["state"])
+        self.assertEqual(1, len(self.store._all("SELECT * FROM versions")))
 
 
 if __name__ == "__main__":

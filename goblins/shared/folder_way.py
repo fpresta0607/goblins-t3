@@ -7,7 +7,7 @@ import secrets
 import time
 
 from chat import FOLDER, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
-from files import read_json
+from files import quoted, read_json
 
 BLOCKED_SECONDS = 60
 ROUND_SECONDS = 1
@@ -97,7 +97,7 @@ class FolderWay:
                     self._write_answer(key, path.name, refused(f"this is no request: {error}"))
                 self.set_aside_folder.mkdir(exist_ok=True)
                 os.replace(path, self.set_aside_folder / f"{secrets.token_hex(8)}-{path.name}")
-                self.report(f"{path.name} is no request and was set aside: {error}")
+                self.report(f"{quoted(path.name)} is no request and was set aside: {error}")
                 return
             self._write_answer(key, path.name, answer)
             self.answered.add(path)
