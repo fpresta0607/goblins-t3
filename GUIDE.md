@@ -1555,7 +1555,7 @@ The owner of this computer has switched this on. Before you work here, give this
 ```
 
 The command itself stands at the end. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
-In every other folder it gets nothing. A Git worktree counts as the repository it was made from, so `on` names the folder there. Another repository inside a chosen folder does not belong to it, so name that one too.
+In every other folder it gets nothing. A Git worktree counts as the repository it was made from, so `on` shows the path in that repository. Another repository inside a chosen folder does not belong to it, so name that one too.
 A Claude chat outside T3, such as in a plain terminal, gets the text too, but it can only read and search.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
@@ -1773,6 +1773,7 @@ Say “Check shared work” first, or give this. Each line begins with `works`, 
 | "this is another machine than the linked one" | The SSH name leads to another machine now, or that one was set up anew | Lead the name back to the right machine. If it was set up anew, give `link --machine laptop --off --anyway`, then link it again |
 | "trouble with the link to laptop, trying again", with "Permission denied" | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
 | "the database is damaged" | This backup was not kept. The older ones are all still there | Stop the program and give the `restore` command that stands next to it |
+| "disk I/O error" on Windows, right after you closed the window of the program | Windows was still clearing the old program away. Nothing is lost | Give the same command again. If it says so every time, check the disk |
 | "the search by meaning does not work" | A file of the model or of its packages is damaged. Everything else works, and search goes by words | With the program stopped give `meaning`, then start it again. If `meaning` refuses, give it once more: it then loads the packages anew |
 
 ## Report a Goblins issue
