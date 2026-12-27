@@ -235,7 +235,12 @@ class RuleTextTests(unittest.TestCase):
             r" report says which",
             r"never another reviewer's points in the first review",
             r"repeated by someone other than the finder",
+            r"It counts only if work is lost or hidden, a right, hold or check is skipped,"
+            r" private text gets out, or it happens with names, files and answers as they"
+            r" really occur",
             r"After three rounds stop and tell the manager",
+            r"nobody patches it a third time: the manager makes it simpler, or leaves the"
+            r" case out and names it",
             r"never a vote of agents",
             r"“not reviewed”, never “passed”",
         ):

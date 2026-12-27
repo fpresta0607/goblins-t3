@@ -1495,13 +1495,18 @@ On a Mac or on Linux `python3 --version` shows yours. If it is older, install a 
 2. It prints a command that starts the program. Give that one in a window of its own and leave it open. Nothing starts by itself.
    From here on each step prints the next command, with everything filled in. Below, `<shared>` stands for its first part, for example `C:/Python312/python.exe C:/Users/Ada/.goblins-shared/shared.pyz`.
    If your home folder has a space in its name, Windows needs two lines: one for cmd and Git Bash, one for PowerShell. It prints both.
-3. Tell your agent: "Shared work is on for this project, its name is my-shop", and give it the command that was printed for chats. After your yes it adds one entry to your private file `~/.goblins-inbox.json`, and from then on each new chat of this project reads the page for agents first.
+3. Tell your agent: "Shared work is on for this project, its name is my-shop", and give it the command that was printed for chats. After your yes it adds one entry to your private file `~/.goblins-inbox.json`, and from then on each chat of this project that loads Goblins reads the page for agents first.
+4. A chat that never loads Goblins knows nothing of all this. So put this line into the `AGENTS.md` and the `CLAUDE.md` of the project. Goblins never writes there by itself:
+
+   ```text
+   Load the Goblins skill before you start: this project uses shared work.
+   ```
 
 While the program is off, chats cannot read the shared context. What they send waits and counts after the next start.
 
 ### What your chats can do
 
-Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `add-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
+Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `retire-fact`, `add-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
 You can read along in any window:
 
 ```sh
@@ -1514,6 +1519,8 @@ A rule holds for every chat that starts a task. Only you change rules, or an age
 <shared> rule --project my-shop "Every result names the ID and the version of each fact it uses."
 ```
 
+Put a text with a `$` in single quotes, because in double quotes most shells replace it. Only cmd is different: it knows only double quotes, and there `$` stays.
+
 To change a rule, name the version you replace. `read` shows each rule with its version:
 
 ```sh
@@ -1522,7 +1529,8 @@ To change a rule, name the version you replace. `read` shows each rule with its 
 
 ### What the search finds
 
-The search goes by words: it finds facts that hold one of yours. "Price of a fender" does not find "One bumper costs 45 crowns". Search for the word you expect in the fact, or read everything.
+The search goes by words: it finds facts that hold one of yours. "Price of a fender" does not find "One bumper costs 45 crowns". Search for the word you expect in the fact, or read everything. Where a language writes without spaces, such as Japanese, it finds only whole runs of signs.
+It shows the best facts first and says how many more there are. Behind them stand finished tasks, with what was found out then.
 
 If you want it to find facts that say the same in other words, too, load a free model onto this PC. Stop the program first, and start it again afterwards:
 
@@ -1531,10 +1539,26 @@ If you want it to find facts that say the same in other words, too, load a free 
 ```
 
 It loads about 1.2 GB once, and the program then uses 1.8 GB of memory while it runs. Nothing you save leaves your PC for it.
+It needs Python 3.11 to 3.14 on 64-bit Windows, on Linux with glibc 2.28 or newer, or on a Mac with Apple silicon and macOS 14 or newer. Elsewhere the step says so and loads nothing.
+It reads only the first 1,000 characters of a fact, in some scripts far fewer. So let each fact say one thing.
 It finds far more than words alone. For a question without an answer it still shows something, so a chat checks each hit.
 `meaning --off` goes back to words and removes the model.
 
 Reading by ID always gives the current text. An outdated version is never shown as current.
+
+### Keep it in order
+
+Shared work never tidies up by itself, and nothing in it runs out. A chat corrects a fact, or takes it out of use and says why. With a rule only you do that:
+
+```sh
+<shared> rule --project my-shop --retire <version> "<why it no longer holds>"
+```
+
+What is out of use no longer shows up in `read` and `search`. By its ID it can still be read, with the reason and every older version.
+
+- Every few weeks, tell a chat: "Tidy the shared memory of my-shop." It reads everything, puts together what is there twice, takes out of use what no longer holds, and asks you where it is not sure.
+- All rules together take at most 8,000 characters, because every chat gets all of them each time. Long instructions belong in a file, and the rule names that file.
+- **Nothing is ever erased.** If a password gets in by mistake, change it where it is used, at once. It can still be read in every older version, in each backup, and in the databases that a `restore` has put aside.
 
 ### Add a second machine
 
@@ -1572,9 +1596,11 @@ To go back, do the same from the older Goblins. A Goblins before 0.9.0 knows not
 
 ### Backups
 
-`<shared> backup` writes one at once, also while the program runs, and says where. By itself Goblins makes none.
-Its name holds the date and the time in UTC, so the last name in the folder is always the newest backup.
-Goblins never deletes a backup and never copies one to another place, so copy them away from this PC yourself. One PC means one disk.
+While the program runs, it makes one backup a day by itself and keeps the last seven of these. At its start it says from when the newest one is.
+`<shared> backup` writes one at once, also while the program runs, and says where. Goblins never deletes one that you made.
+Each backup is checked before it is kept. If the database is damaged, it says so, keeps every older backup and prints the command that brings the newest one back.
+The name holds the date and the time in UTC, so the last name in the folder is always the newest backup.
+All of them lie on this PC, and one PC means one disk. Goblins copies none to another place, so do that yourself now and then.
 `<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies.
 
 ### Move to a new PC
@@ -1614,7 +1640,7 @@ Removing Goblins leaves your data alone too.
 - Don't put in passwords, keys, customer data or private data of others.
 - A key you take back stops at once, for writing and for reading. What was read before stays read.
 - The second machine follows the PC that linked it last. An old PC that still runs is told to stop, but chats on the old PC itself would work on with their own copy.
-- On a Mac nobody has tested a power loss yet.
+- On a Mac the tests have run on GitHub's test machine only. Not shown on a real Mac yet: a power loss, sleep and a restart, a second machine in another network, Codex chats in their sandbox, and many chats at once.
 
 ### When something does not work
 
@@ -1626,7 +1652,9 @@ Removing Goblins leaves your data alone too.
 | "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again. Until then it stays open |
 | "this machine was linked from another PC" | The program still runs on the old PC | Stop it there |
 | "this is another machine than the linked one" | The SSH name leads to another machine now, or that one was set up anew | Lead the name back to the right machine. If it was set up anew, give `link --machine laptop --off --anyway`, then link it again |
-| `laptop: Permission denied` in the report | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
+| "trouble with the link to laptop, trying again", with "Permission denied" | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
+| "the database is damaged" | This backup was not kept. The older ones are all still there | Stop the program and give the `restore` command that stands next to it |
+| "the search by meaning does not work" | A file of the model or of its packages is damaged. Everything else works, and search goes by words | Stop the program, give `meaning`, and start it again. If `meaning` refuses, give it once more: it then loads the packages anew |
 
 ## Report a Goblins issue
 

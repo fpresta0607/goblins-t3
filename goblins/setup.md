@@ -237,7 +237,7 @@ Apply the first matching row.
 | Situation | Action | Next step |
 | --- | --- | --- |
 | Asked to switch it on | Preview | Show the `on` command from the guide with this installation's folder, a short name for the project, the person and the computer filled in. Give it after a yes to exactly that command, then show the command for the window that the owner opens. |
-| Told that it is on for this project | List | Run the printed command with `page --project <name>`. If the page comes, show the entry below and write it after a yes. |
+| Told that it is on for this project | List | Run the printed command with `page --project <name>`. If the page comes, show the entry below and write it after a yes. Then show the line from the guide for the project's `AGENTS.md` and `CLAUDE.md`, and never write it there unasked. |
 | Told that it is off | Unlist | After a yes remove the entry of each project it was switched off for. The data stays in `~/.goblins-shared`. |
 | Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Remind | Say once that the owner stops the program, gives `on` from the new Goblins folder and starts it again. The linked machine needs nothing. |
 | Goblins goes back to a release before 0.9.0 | Remind | Say before it that the owner gives `off` first. |

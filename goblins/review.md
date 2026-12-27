@@ -34,11 +34,13 @@ A size goes up during the work, never down.
    Never anyone's opinion of the work, and never another reviewer's points in the first review.
    Each one names the commit it checked.
 4. **What blocks.** A test or exact steps that fail on this commit, repeated by someone other than the finder.
+   It counts only if work is lost or hidden, a right, hold or check is skipped, private text gets out, or it happens with names, files and answers as they really occur.
    A doubt about security or about the request goes to the manager.
    Everything else is a note.
 5. **Fix.** Only what blocks, each with a test that failed before.
    Then the programs run again, and a recheck covers those points and the changed lines.
    After three rounds stop and tell the manager.
+   When two rounds find a fault in the same rule or step, of a plan or of the code, nobody patches it a third time: the manager makes it simpler, or leaves the case out and names it.
 6. **Merge.** A program compares commit, checks, open points and permission.
    The project's [merge answer](SKILL.md#one-merge-answer) decides, never a vote of agents.
 

@@ -84,6 +84,7 @@ class GuideTest(unittest.TestCase):
         self.start_on_one_pc()
         self.what_your_chats_can_do()
         self.what_the_search_finds()
+        self.keep_it_in_order()
         self.assertEqual([], self.left)
 
     def test_each_command_from_the_second_machine_on_in_its_order(self):
@@ -117,8 +118,8 @@ class GuideTest(unittest.TestCase):
     def what_your_chats_can_do(self):
         self.heading("What your chats can do")
         steps = re.search(r"Each chat uses one command: (.*?)\. With `page`", CHAPTER)[1]
-        self.assertEqual(["read", "search", "add-fact", "change-fact", "add-task", "claim", "release", "finish"],
-                         re.findall(r"`(.+?)`", steps))
+        self.assertEqual(["read", "search", "add-fact", "change-fact", "retire-fact", "add-task", "claim", "release",
+                          "finish"], re.findall(r"`(.+?)`", steps))
         self.fact = self.chat("one", 'add-fact "One bumper costs 44 crowns"')
         self.chat("one", f"""change-fact {self.fact['version']} "One bumper costs 45 crowns" """)
         self.assertEqual(1, len(self.chat("two", "search bumper")["hits"]))
@@ -142,6 +143,11 @@ class GuideTest(unittest.TestCase):
         self.chat("one", 'add-fact "The ferry leaves every day at seven."')
         self.assertEqual([], self.chat("one", 'search "price of a fender"')["hits"])
         self.assertEqual([], self.chat("one", 'search "departure of the boat"')["hits"])
+        self.assertEqual("Ordered", self.chat("one", "search bumpers")["finished_tasks"][0]["result"])
+        for number in range(6):
+            self.chat("one", f'add-fact "The pier has lamp {number}"')
+        found = self.chat("one", "search pier")
+        self.assertEqual(6, len(found["hits"]) + found["more_facts"])
         self.world.kill()
         if sys.version_info < (3, 11) or not find_spec("pip"):
             del self.left[:2]
@@ -161,6 +167,23 @@ class GuideTest(unittest.TestCase):
         self.assertFalse((self.world.root / "meaning").exists())
         self.start()
         self.assertEqual([], self.chat("one", 'search "departure of the boat"')["hits"])
+
+    def keep_it_in_order(self):
+        self.heading("Keep it in order")
+        fact = self.chat("one", 'add-fact "The yard buys old rope"')
+        self.chat("one", f"""retire-fact {fact['version']} "The yard has closed" """)
+        self.assertEqual([], self.chat("one", "search yard")["hits"])
+        self.assertNotIn("old rope", self.give("<shared> read --all --project my-shop"))
+        versions = self.chat("one", f"read {fact['item']} --history")["history"]
+        self.assertEqual(["The yard buys old rope"] * 2, [version["text"] for version in versions])
+        self.assertEqual("The yard has closed", versions[-1]["out_of_use"])
+        rule, = self.chat("one", "read")["rule_texts"]
+        self.next('<shared> rule --project my-shop --retire <version> "<why it no longer holds>"',
+                  version=rule["version"], why_it_no_longer_holds="Nobody needs it")
+        self.assertEqual([], self.chat("one", "read")["rule_texts"])
+        most = re.search(r"All rules together take at most ([\d,]+) characters", CHAPTER)[1]
+        long = "x" * int(most.replace(",", ""))
+        self.assertIn(f"at most {most} fit", self.give(f'<shared> rule --project my-shop "{long}"', is_right=False))
 
     def add_a_second_machine(self):
         self.heading("Add a second machine")
@@ -242,11 +265,14 @@ class GuideTest(unittest.TestCase):
     def when_something_does_not_work(self):
         self.heading("When something does not work")
         table = CHAPTER.split("### When something does not work\n")[1]
-        said = re.findall(r'^\| (?:"(.+?)"|`(.+?)`) ', table, re.MULTILINE)
+        said = re.findall(r'^\| (?:"(.+)"|`(.+?)`) ', table, re.MULTILINE)
         self.assertEqual(["unknown", "refused", "unknown", "the home of this project needs a newer program",
                           "this machine was linked from another PC", "this is another machine than the linked one",
-                          "laptop: Permission denied"], [message or word for message, word in said])
-        self.assertIn(said[3][0], (SHARED / "store.py").read_text(encoding="utf-8"))
+                          'trouble with the link to laptop, trying again", with "Permission denied',
+                          "the database is damaged", "the search by meaning does not work"],
+                         [message or word for message, word in said])
+        for number, file in ((3, "store.py"), (7, "backup.py"), (8, "sync.py")):
+            self.assertIn(said[number][0], (SHARED / file).read_text(encoding="utf-8"))
         self.assertIn(said[4][0], self.old.report())
         self.link()
         # The machine was set up anew.
@@ -258,7 +284,8 @@ class GuideTest(unittest.TestCase):
         self.link()
         self.world.constants["line.find_ssh"] = [PYTHON, "-c", "raise SystemExit('ada@laptop: Permission denied (publickey).')"]
         self.start()
-        self.world.wait_for(lambda: said[6][1] in self.world.report())
+        self.world.wait_for(lambda: any(all(part in line for part in said[6][0].split('", with "'))
+                                        for line in self.world.report().splitlines()))
 
 
 if __name__ == "__main__":
