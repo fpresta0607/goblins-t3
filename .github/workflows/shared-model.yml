@@ -3,16 +3,20 @@ name: Shared search with the real model
 on:
   pull_request:
     paths:
+      - goblins/shared/files.py
       - goblins/shared/model.py
       - goblins/shared/packages.py
       - goblins/shared/search.py
+      - tests/shared/test_shared_meaning.py
       - .github/workflows/shared-model.yml
   push:
     branches: [main]
     paths:
+      - goblins/shared/files.py
       - goblins/shared/model.py
       - goblins/shared/packages.py
       - goblins/shared/search.py
+      - tests/shared/test_shared_meaning.py
       - .github/workflows/shared-model.yml
 
 permissions:
