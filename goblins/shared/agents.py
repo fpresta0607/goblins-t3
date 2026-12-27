@@ -33,6 +33,25 @@ def put_in_all(chosen, home):
     return [agent.put_in() or agent.described() for agent in homes]
 
 
+def what_new_chats_miss(chosen, projects, home):
+    """Why new chats hear nothing at their start, as sentences with the command that changes it. Somebody may want it so."""
+    settings = "where Claude Code and Codex keep their settings"
+    homes, hint = (), ""
+    if not chosen["claude"] and not chosen["codex"]:
+        homes = "--claude", "<such as ~/.claude>", "--codex", "<such as ~/.codex>"
+        hint = " Leave out --claude or --codex if you do not use it."
+
+    def said(whose, unknown, *words):
+        return (f"New chats{whose} hear nothing of shared work at their start, because this computer does not know "
+                f"{unknown}.{hint} This names it:\n{command('on', *words, *homes, program=home.program)}")
+
+    without = [project for project in projects if project not in chosen["folders"]]
+    if homes and not without:
+        return [said("", settings)]
+    unknown = f"its folder, nor {settings}" if homes else "its folder"
+    return [said(f" of {project}", unknown, "--project", project, "--folder", "<its folder>") for project in without]
+
+
 def take_out_all(home):
     """What was taken out and what stays, as sentences. It also looks in the usual places, because somebody may have
     deleted the list, or it cannot be read."""

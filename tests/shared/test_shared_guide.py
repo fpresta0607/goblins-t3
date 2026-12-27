@@ -305,6 +305,11 @@ class GuideTest(unittest.TestCase):
         shown = self.next("python -B shared restore <the file>", the_file=file)
         line, = (line for line in shown.splitlines() if " link --machine laptop --ssh " in line)
         self.give(f"<shared> {line[line.index('link --machine'):]}", name="laptop")
+        self.lay_folders()
+        line, = (line for line in shown.splitlines() if " on --project my-shop --folder " in line)
+        self.assertIn("A new chat in this folder belongs to my-shop: ", self.give(
+            f"<shared> {line[line.index('on --project'):]}",
+            **{"its_folder": "~/my-shop", "such_as_~/.claude": "~/.claude", "such_as_~/.codex": "~/.codex"}))
         self.start()
         self.world.wait_for(lambda: "The key is with Dana" in self.give("<shared> read --all --project my-shop"))
         self.old.start()
@@ -323,7 +328,7 @@ class GuideTest(unittest.TestCase):
         self.assertIn("On laptop our folder ", shown)
         self.assertFalse((self.world.root / "shared.pyz").exists())
         self.assertTrue((self.world.data / "main.db").exists())
-        self.give("python -B shared on")
+        self.assertIn(" on --project my-shop --folder ", self.give("python -B shared on"))
         self.next("link --machine laptop --off")
 
     def when_something_does_not_work(self):

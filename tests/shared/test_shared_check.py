@@ -88,7 +88,7 @@ class CheckTest(CheckCase):
         look = self.check()[1]
         self.assertIn(str(claude), look)
         self.assertIn("harbor lies in a folder that is not there any more", look)
-        self.assertRegex(look, r"No folder is named for castle.*\n.* on --project castle --folder")
+        self.assertRegex(look, r"New chats of castle hear nothing .*\n.* on --project castle --folder")
         self.assertEqual("{}", (claude / "settings.json").read_text(encoding="utf-8"))
 
     def test_a_folder_that_is_gone_needs_no_look_when_the_project_has_another_one(self):
@@ -107,6 +107,7 @@ class CheckTest(CheckCase):
         works, look = self.check()
         self.assertIn("The program runs", works)
         self.assertIn("chosen.json cannot be read", look)
+        self.assertNotIn("New chats", look)
 
     def test_an_old_backup_needs_a_look(self):
         backup = self.world.backup()

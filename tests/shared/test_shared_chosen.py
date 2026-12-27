@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import unittest
@@ -141,6 +142,59 @@ class ChosenTest(ProgramCase):
         backup = self.world.backup()
         self.on("--folder", self.shop, project="castle")
         self.world.step("restore", backup)
+        self.on("--folder", self.shop)
+        self.assertEqual({"harbor": [str(self.shop)]}, self.folders())
+
+    def missed(self, *step, world=None):
+        """The projects whose new chats hear nothing, or "all" without any home, as this step says it."""
+        shown = (world or self.world).step(*step, is_checked=False).stdout
+        said, *_ = shown.partition("Start the program in a window")
+        self.assertEqual(shown.count("New chats"), said.count("New chats"))
+        found = re.findall(r"(?m)^(?:look   )?New chats(?: of (\w+))? hear nothing .*\n.* on (.*)$", said)
+        self.assertEqual(said.count("New chats"), len(found))
+        for project, words in found:
+            self.assertEqual((bool(project), not self.has_home), ("--folder" in words, "--claude" in words and "--codex" in words))
+        return sorted(project or "all" for project, _ in found)
+
+    def test_on_and_check_say_what_new_chats_miss_until_a_folder_and_a_home_are_named(self):
+        self.world.constants["check.WAIT_SECONDS"] = 0.1
+        claude, = self.homes(".claude")
+        castle = self.new_folder("castle")
+        for step, missed in ((("--project", "harbor", *FIRST[3:]), ["harbor"]),
+                             (("--project", "harbor", "--folder", self.shop), ["all"]),
+                             (("--claude", claude), []),
+                             (("--project", "castle", *FIRST[3:]), ["castle"]),
+                             (("--project", "castle", "--folder", castle), [])):
+            with self.subTest(step):
+                self.has_home = claude in step or "castle" in step
+                self.assertEqual((missed, missed), (self.missed("on", *step), self.missed("check")))
+        self.world.step("off")
+        self.has_home = False
+        self.assertEqual((["castle", "harbor"],) * 2, (self.missed("on"), self.missed("check")))
+
+    def test_restore_says_after_a_move_what_new_chats_miss(self):
+        self.on()
+        self.has_home = False
+        self.assertEqual([], self.missed("restore", self.world.backup()))
+        self.on("--folder", self.shop, "--claude", *self.homes(".claude"))
+        self.on("--folder", self.new_folder("castle"), project="castle")
+        other = World()
+        self.addCleanup(other.close)
+        other.constants["home.system_id"] = "the new PC"
+        self.assertEqual(["castle", "harbor"], self.missed("restore", self.world.backup(), world=other))
+        other.step("on", "--project", "harbor", "--folder", self.shop)
+        self.assertEqual(["castle"], self.missed("restore", self.world.backup(), world=other))
+        # Back on the first computer everything is still named.
+        self.assertEqual([], self.missed("restore", other.backup()))
+
+    def test_a_file_that_cannot_be_read_does_not_end_a_restore_after_a_move(self):
+        self.on("--folder", self.shop)
+        self.world.constants["home.system_id"] = "the new PC"
+        self.file.write_text("{", encoding="utf-8")
+        shown = self.world.step("restore", self.world.backup()).stdout
+        self.assertIn("Restored: ", shown)
+        self.assertIn("Give the step `off`, and then name it all again", shown)
+        self.world.step("off")
         self.on("--folder", self.shop)
         self.assertEqual({"harbor": [str(self.shop)]}, self.folders())
 

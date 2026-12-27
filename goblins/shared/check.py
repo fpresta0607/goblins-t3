@@ -34,11 +34,11 @@ def parts(home, settings):
     seconds = home.seconds_to_answer(WAIT_SECONDS)
     said = said_since_start(home)
     is_from_mac = FROM_MAC in said
-    chosen, trouble = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}, None
+    chosen, unreadable = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}, None
     try:
         chosen = home.chosen()
     except Refusal as refusal:
-        trouble = str(refusal)
+        unreadable = str(refusal)
     if seconds is not None:
         who = "this Mac has started it" if is_from_mac else "in a window"
         yield True, f"The program runs, {who}, and has answered in {seconds:.2f} seconds."
@@ -49,8 +49,8 @@ def parts(home, settings):
         yield False, f"The program does not run. {service.last_words(home)}\nThis starts it again:\n{command('on')}"
     else:
         yield False, f"The program does not run. This starts it in a window:\n{command('run', program=home.program)}"
-    if trouble:
-        yield False, trouble
+    if unreadable:
+        yield False, unreadable
     if service.IS_MAC and chosen["at_sign_in"]:
         if trouble := service.trouble(home):
             yield False, trouble
@@ -59,12 +59,11 @@ def parts(home, settings):
                           "Mac takes over by itself.")
         else:
             yield True, "This Mac starts it at each sign-in."
-    homes = agents.every(chosen, home)
-    for agent in homes:
+    for agent in agents.every(chosen, home):
         trouble = agent.trouble()
         yield not trouble, trouble or agent.described()
-    if homes:
-        yield from folders(home, chosen["folders"])
+    if not unreadable:
+        yield from folders(home, chosen)
     for name, machine in settings["machines"].items():
         yield link_to(home, name, machine, said if seconds is not None else None)
     yield newest_backup(home)
@@ -82,16 +81,16 @@ def said_since_start(home):
 
 def folders(home, chosen):
     """Without one that exists a new chat of this project gets nothing at its start."""
-    for project in sorted(file.stem for file in home.root.glob("keys/*.json")):
-        named = chosen.get(project, [])
-        there = [folder for folder in named if os.path.isdir(folder)]
-        name_it = f"This names it:\n{command('on', '--project', project, '--folder', '<its folder>')}"
-        if there:
+    projects = sorted(file.stem for file in home.root.glob("keys/*.json"))
+    for project in projects:
+        named = chosen["folders"].get(project, [])
+        if there := [folder for folder in named if os.path.isdir(folder)]:
             yield True, f"{project} lies in {', '.join(there)}"
         elif named:
-            yield False, f"{project} lies in a folder that is not there any more: {', '.join(named)}. {name_it}"
-        else:
-            yield False, f"No folder is named for {project}, so a new chat there does not hear of it. {name_it}"
+            yield False, (f"{project} lies in a folder that is not there any more: {', '.join(named)}. This names it:\n"
+                          f"{command('on', '--project', project, '--folder', '<its folder>')}")
+    for missing in agents.what_new_chats_miss(chosen, projects, home):
+        yield False, missing
 
 
 def link_to(home, name, machine, said):

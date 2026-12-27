@@ -38,6 +38,11 @@ class PrintedTest(unittest.TestCase):
         self.folder = self.world.folder / "My Goblins" / "shared"
         shutil.copytree(SHARED, self.folder, ignore=shutil.ignore_patterns("__pycache__"))
 
+    def new_folder(self, name):
+        folder = self.world.folder / name
+        folder.mkdir()
+        return folder.as_posix()
+
     def step(self, *arguments, program=None):
         """The program itself, without anything of these tests around it."""
         result = subprocess.run([sys.executable, "-B", str(program or self.folder), *map(str, arguments)],
@@ -79,7 +84,8 @@ class PrintedTest(unittest.TestCase):
         first = self.step("on")
         self.assert_works(first.replace("<name>", "harbor").replace("<you>", "Ada").replace("<this PC>", "desk"),
                           "Shared work is switched on")
-        start, page = self.step(*FIRST).split("A chat on this PC starts with this command. It says how to work there:\n")
+        chosen = "--folder", self.new_folder("my shop"), "--claude", self.new_folder("claude")
+        start, page = self.step(*FIRST, *chosen).split("A chat on this PC starts with this command. It says how to work there:\n")
         self.assert_works(page, "# Working on a shared project")
         self.assertIn("page --project castle", self.step(*FIRST[:2], "castle", *FIRST[3:]))
         self.assertNotIn("A chat on this PC", self.step("on"))
@@ -131,6 +137,25 @@ class PrintedTest(unittest.TestCase):
         # Here too it ends by itself as soon as it is reached, so no line to anywhere is tried.
         self.assert_works(shown.replace("<name>", "laptop"), "a restore has not come to its end")
 
+    def test_the_commands_for_what_new_chats_miss_work_as_they_are_printed(self):
+        blanks = {"<its folder>": "my shop", "<such as ~/.claude>": "claude", "<such as ~/.codex>": "codex"}
+        blanks = {blank: self.new_folder(name) for blank, name in blanks.items()}
+
+        def filled(shown):
+            lines = [line for line in shown.splitlines() if "--claude" in line and "hear nothing" not in line]
+            return re.sub("|".join(blanks), lambda blank: blanks[blank[0]], "\n".join(lines))
+
+        self.step(*FIRST)
+        self.assert_works(filled(self.step(*FIRST[:3], "--folder", blanks["<its folder>"])), "A new Codex chat is asked")
+        self.step("off")
+        self.step("on")
+        self.assert_works(filled(self.step("check")), "A new chat in this folder belongs to harbor")
+        shown = self.step("check")
+        self.assertIn("works  A new Claude chat gets", shown)
+        self.assertIn("works  A new Codex chat is asked", shown)
+        self.assertIn("works  harbor lies in ", shown)
+        self.assertNotIn("New chats", shown)
+
     def test_the_command_that_repairs_the_search_by_meaning_works_as_it_is_printed(self):
         self.step(*FIRST)
         self.world.write_settings({**self.world.settings(), "meaning": True})
@@ -148,7 +173,7 @@ class PrintedTest(unittest.TestCase):
         self.addCleanup(world.close)
         self.world = world
         self.folder = SHARED
-        shown = self.step(*FIRST)
+        shown = self.step(*FIRST, "--folder", self.new_folder("shop"), "--claude", self.new_folder("claude"))
         # One starts the program, and one is for the chats.
         self.assertEqual(2, sum(Path(sys.executable).as_posix() in line for line in shown.splitlines()), shown)
         self.assert_works(self.step("backup"), "Restored:")

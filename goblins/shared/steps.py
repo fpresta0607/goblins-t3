@@ -68,6 +68,7 @@ def on(home, arguments):
             if chosen != home.chosen():
                 home.write_chosen(chosen)
             start.ForNewChats(home, store, None, None).write()
+            names = [project["name"] for project in store.projects()]
         # Only now, because `off` has to know every place outside this folder, also after a kill.
         put_in = agents.put_in_all(chosen, home)
         if chosen["at_sign_in"]:
@@ -85,6 +86,8 @@ def on(home, arguments):
                 print(f"A new chat in this folder belongs to {project}: {folder}")
     if arguments.folder:
         print(f"The text for it, up to date while the program runs: {home.new_chats_file}")
+    for missing in agents.what_new_chats_miss(chosen, names, home):
+        print(missing)
     blocked += print_start(home)
     if arguments.project:
         print(f"{for_chats_on('this PC')}\n{command('page', '--project', arguments.project, program=home.program)}")
@@ -333,11 +336,22 @@ def restore(home, arguments):
             write_program(home)
             remove_other_key_files(home, store)
             blocked = bring_in_line(home, store, settings)
+            names = [project["name"] for project in store.projects()]
     print(f"Restored: {arguments.backup}\nEvery claim has ended, so a chat that held a task takes it again.")
     if is_move and settings["machines"]:
         print("Open each linked machine again before you start the program, with the name that you use after ssh:")
         for machine in settings["machines"]:
             print(command("link", "--machine", machine, "--ssh", "<name>", program=home.program))
+    try:
+        chosen = home.chosen()
+    except Refusal as unreadable:
+        # The notes are back all the same. The way out that it names ends with `on`, and `on` prints the start.
+        print(unreadable)
+        return refuse_blocked(blocked)
+    if is_move:
+        # A backup holds no path of the computer that it comes from.
+        for missing in agents.what_new_chats_miss(chosen, names, home):
+            print(missing)
     refuse_blocked(blocked + print_start(home))
 
 

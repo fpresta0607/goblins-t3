@@ -1683,7 +1683,8 @@ All of them lie on this PC, and one PC means one disk. Goblins copies none to an
    ```
 
 4. If you have a second machine, it prints one `link` command for it, which opens all its projects again. Fill in the SSH name and give it. What waited there is handled then.
-5. Start the program with the command that was printed. If you used the search by meaning, give `meaning` again first.
+5. Name the folder of each project again, and where Claude Code and Codex keep their settings, with the command that was printed. A backup does not hold that, and without it new chats on this PC hear nothing of shared work.
+6. Start the program with the command that was printed. If you used the search by meaning, give `meaning` again first.
 
 Every claim ends with the move, so a chat that held a task takes it again. Moving back later goes the same way.
 If the old PC is gone, the newest backup you have copied away does it too. When it is older than your second machine, no `link` command is printed: link the machine as in the chapter above.
@@ -1698,7 +1699,7 @@ Say “Switch shared work off”. In a terminal, stop a program that runs in a w
 <shared> off
 ```
 
-It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, it leaves that one and names it.
+It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, it leaves that one and names it. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
 Then it names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
 If you did it in a terminal, tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
 If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too.
