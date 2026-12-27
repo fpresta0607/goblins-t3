@@ -1523,7 +1523,7 @@ The owner of this computer has switched this on. Before you work here, give this
 ```
 
 The command itself stands at the end. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
-In every other folder it gets nothing. A Git worktree counts as the repository it was made from. Another repository inside a chosen folder does not belong to it, so name that one too.
+In every other folder it gets nothing. A Git worktree counts as the repository it was made from, so `on` names the folder there. Another repository inside a chosen folder does not belong to it, so name that one too.
 A Claude chat outside T3, such as in a plain terminal, gets the text too, but it can only read and search.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
@@ -1695,7 +1695,8 @@ All of them lie on this PC, and one PC means one disk. Goblins copies none to an
 Every claim ends with the move, so a chat that held a task takes it again. Moving back later goes the same way.
 If the old PC is gone, the newest backup you have copied away does it too. When it is older than your second machine, no `link` command is printed: link the machine as in the chapter above.
 
-A copy of the whole folder does not run on another computer. It tells you these steps instead. When your whole home folder was copied, such as with Apple's Migration Assistant, what you had chosen has come along and counts on the new computer too. `restore` says so, and `off` takes it out.
+A copy of the folder `.goblins-shared` does not run on another computer. It names these steps instead.
+When your whole home folder was copied, such as with Apple's Migration Assistant, you need `restore` all the same. What you had chosen for new chats has come along then: `restore` prints one command that brings it in line with the new computer, and one that takes it out.
 
 ### Switch it off
 
@@ -1705,7 +1706,7 @@ Say “Switch shared work off”. In a terminal, stop a program that runs in a w
 <shared> off
 ```
 
-It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, or its file is a link, it leaves that one and names it, and you take it out by hand. If a file is read-only, or writing fails, for example because the disk is full, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
+It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, or its file is a link, it leaves that one and names it, and you take it out by hand. If a file is read-only, or writing fails, for example because the disk is full, `off` is not finished: it says why and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
 Then it names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
 If you did it in a terminal, tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
 If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too. The list of the folders you had named is gone with `.goblins-shared`, so it looks only in `~/.claude` and `~/.codex`. It says so, and names the words to look for in the settings of any other account.
