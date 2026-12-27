@@ -12,6 +12,7 @@ Check the capabilities available in this session before choosing a tool, model o
 If one is missing, say once in one line what is missing and what you will use instead.
 Continue independent work without bypassing an approval or silently substituting a provider.
 Goblins cannot intercept system dialogs or watch chats while agents are idle.
+On a Mac with `~/.goblins-python`, every `python` in these pages is `~/.goblins-python/bin/python3`.
 
 ## Start with the request
 

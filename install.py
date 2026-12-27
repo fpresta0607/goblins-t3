@@ -11,7 +11,7 @@ import stat
 import sys
 import tempfile
 from base64 import b64decode, b64encode
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from zlib import crc32
@@ -119,6 +119,9 @@ EXTRAS = {
     "tstack": ["catch-up", "file-pr", "leaving-pr-comments", "modernize"],
 }
 RECEIPT = ".goblins-install.json"
+# On a Mac install.sh brings a Python and marks it with its version and checksum.
+OWN_PYTHON = ".goblins-python"
+PYTHON_MARK = "goblins-python.txt"
 ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
@@ -748,7 +751,7 @@ def describe_unrecorded(home, core):
     )
 
 
-def plan_setup(home, args, records, custom_claude, shared, folders):
+def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
     preserved = []
     has_custom_afk = False
     replacements = set()
@@ -1087,13 +1090,13 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
         noun = "file" if len(preserved) == 1 else "files"
         print(f"Kept {len(preserved)} custom companion {noun}.")
     label = "Goblins " + dotted(version)
+    has_additions = any(
+        plan[path][0] is None and path.name == "SKILL.md" for path in changed
+    )
     if not changed:
         print(f"{label} is already up to date.")
     else:
         names = ", ".join(PROVIDER_TOOLS[client][0] for client in args.clients)
-        has_additions = any(
-            plan[path][0] is None and path.name == "SKILL.md" for path in changed
-        )
         action = "Install" if fresh else "Update"
         check_write(home, home / RECEIPT)
         for path in changed:
@@ -1104,18 +1107,20 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
             skills = len({name.split("/")[0] for name in requested.values()})
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
-        if not args.preview and (fresh or has_additions):
-            prompt = "Apply these changes? [yes], [details], [N] cancel "
+    if new_python:
+        print(describe_new_python(home, new_python))
+    if not args.preview and (fresh or has_additions or new_python):
+        prompt = "Apply these changes? [yes], [details], [N] cancel "
+        answer = ask(prompt)
+        if answer in ("d", "details"):
+            show_details(plan, preserved)
             answer = ask(prompt)
-            if answer in ("d", "details"):
-                show_details(plan, preserved)
-                answer = ask(prompt)
-            if answer not in ("y", "yes"):
-                print("Cancelled. No changes made.")
-                return
+        if answer not in ("y", "yes"):
+            print("Cancelled. No changes made.")
+            return
     if args.preview:
         print("Preview only. No changes made.")
-    if changed and not args.preview:
+    elif changed or new_python:
         return plan, changed, not fresh
 
 
@@ -1182,6 +1187,96 @@ def describe_shared_work(home):
         names = []
     linked = f" It is still linked to {', '.join(names)}." if names else ""
     print(f"Your shared work stays in {folder}.{linked}")
+
+
+def python_version(folder):
+    """The version of a Python that install.sh has marked, or None for any other folder."""
+    try:
+        if not checked_path(folder.parent, folder / PYTHON_MARK):
+            return None
+        return (folder / PYTHON_MARK).read_text(encoding="ascii").split()[0]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def check_python_folder(folder):
+    if os.path.lexists(folder) and not python_version(folder):
+        raise ValueError(
+            f"{folder} is not from Goblins. Rename it and run the command again."
+        )
+
+
+def find_new_python(home):
+    """The folder of the Python that runs this, when it is ours and not in its place yet."""
+    source = Path(sys.prefix)
+    place = home / OWN_PYTHON
+    if not python_version(source):
+        return None
+    check_python_folder(place)
+    return None if place.exists() and source.samefile(place) else source
+
+
+def describe_new_python(home, source):
+    place = home / OWN_PYTHON
+    files = (path for path in source.rglob("*") if not path.is_symlink())
+    size = round(sum(path.stat().st_size for path in files if path.is_file()) / 1e6)
+    name = f"Python {python_version(source)}"
+    action = f"Put {name} for Goblins in {place}"
+    if place.exists():
+        action = f"Replace Python {python_version(place)} in {place} with {name}"
+    return f"{action} ({size} MB). It runs as ~/{OWN_PYTHON}/bin/python3."
+
+
+@contextmanager
+def bring_python(home, source):
+    """Copy our Python beside its place, and name it only after the block has worked."""
+    if not source:
+        yield
+        return
+    place = home / OWN_PYTHON
+    # The running Python stays where it is, because a moved one no longer finds its files.
+    part = home / f"{OWN_PYTHON}.part"
+    with suppress(OSError):
+        # A kill can leave it empty and without its mark.
+        part.rmdir()
+    check_python_folder(part)
+    try:
+        try:
+            if part.exists():
+                shutil.rmtree(part)
+            part.mkdir()
+            shutil.copyfile(source / PYTHON_MARK, part / PYTHON_MARK)
+            shutil.copytree(source, part / "new", symlinks=True)
+        except OSError:
+            raise SetupFailure(
+                f"Could not copy Python to {part}. Check the disk space. No changes made."
+            ) from None
+        yield
+        try:
+            check_python_folder(place)
+            if place.exists():
+                place.rename(part / "old")
+            try:
+                (part / "new").rename(place)
+            except (OSError, KeyboardInterrupt):
+                if (part / "old").exists():
+                    (part / "old").rename(place)
+                raise
+        except (OSError, ValueError) as error:
+            raise SetupFailure(
+                f"The skills are installed, but Python is not in {place}: {error}"
+            ) from None
+    finally:
+        shutil.rmtree(part, ignore_errors=True)
+
+
+def describe_own_python(home):
+    folder = home / OWN_PYTHON
+    if python_version(folder):
+        print(
+            f"The Python that Goblins brought stays in {folder}. "
+            "You can delete that folder once shared work is off."
+        )
 
 
 def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
@@ -1394,10 +1489,13 @@ def check_newer_release(home, saved, custom_claude):
     message = describe_newer(newest, own)
     # The newer installer stops at the same damage, so then no way back is promised.
     if recorded:
-        command = f'python -B install.py --rollback "{ROOT}" --apply'
+        python = "python"
+        if python_version(home / OWN_PYTHON):
+            python = f"~/{OWN_PYTHON}/bin/python3"
+        command = f'{python} -B install.py --rollback "{ROOT}" --apply'
         if {"$", "`"} & set(str(ROOT)):
             # Between double quotes PowerShell and Bash replace $ and `, and cmd knows no other quotes.
-            command = f"python -B install.py --rollback '{ROOT}' --apply\nIn cmd run this instead: {command}"
+            command = f"{python} -B install.py --rollback '{ROOT}' --apply\nIn cmd run this instead: {command}"
         message += (
             f"\nTo go back to {dotted(own)}, run this in the folder of Goblins {dotted(newest)}: {command}\n"
             f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
@@ -1501,7 +1599,10 @@ def install(home, args):
             legacy.pop(".claude/CLAUDE.md", None)
             if not records and not legacy:
                 raise ValueError("No eligible provider selected.")
-    setup = plan_setup(home, args, records, custom_claude, shared, folders)
+    new_python = find_new_python(home) if args.command else None
+    setup = plan_setup(
+        home, args, records, custom_claude, shared, folders, new_python
+    )
     if not setup:
         return
     plan, changed, is_upgrade = setup
@@ -1579,10 +1680,12 @@ def install(home, args):
             for key in legacy:
                 print(f"Remove the old Goblins rule if unchanged: {key}")
             describe_shared_work(home)
+            describe_own_python(home)
         print("Preview only. No changes made.")
         return
 
-    apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
+    with bring_python(home, new_python):
+        apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
     if args.uninstall:
         legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
         removed = folders - legacy_folders
@@ -1604,10 +1707,13 @@ def install(home, args):
         finally:
             finish_folders(home, removed)
             describe_shared_work(home)
+            describe_own_python(home)
     else:
         finish_folders(home, removed)
     if args.command:
         print("Verified the installed files.")
+        if new_python:
+            print(f"Python {python_version(home / OWN_PYTHON)} is in {home / OWN_PYTHON}.")
         if is_upgrade:
             print("Existing Goblins rules were left unchanged.")
         print(NEXT_STEP)

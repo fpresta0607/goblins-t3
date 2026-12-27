@@ -10,10 +10,11 @@ RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
 # accounts about 460, the last-call rule for a question card about 120, leaving a
-# shipping run's chats alone about 240 and shared work between chats about 320.
+# shipping run's chats alone about 240, shared work between chats about 320 and the
+# Python of a Mac about 100.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_920),
-    "manager": (("SKILL.md", "fallback.md"), 39_950),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 59_020),
+    "manager": (("SKILL.md", "fallback.md"), 40_050),
 }
 
 
