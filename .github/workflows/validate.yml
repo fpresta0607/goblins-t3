@@ -35,7 +35,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: windows-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.13.18"
+          - os: macos-latest
+            python: "3.15"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -43,15 +51,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        if: runner.os != 'macOS'
         with:
-          python-version: ${{ runner.os == 'Linux' && '3.10' || '3.13' }}
+          python-version: ${{ matrix.python }}
+      - name: Use the installer's Python
+        if: matrix.python == '3.13.18'
+        run: bash .github/mac-python.sh
+      - name: Check the runner's own Python
+        if: matrix.python == '3.15'
+        run: python3 -I -B -c 'import sys; print(sys.version); assert sys.version_info[:2] == (3, 15)'
       - name: Provide the SSH server for the loopback tests
         if: runner.os == 'macOS'
         run: |
           brew install openssh
           echo "SSHD=$(brew --prefix openssh)/sbin/sshd" >> "$GITHUB_ENV"
       - name: Test shared work
-        run: python -B tests/shared/run_tests.py --strict
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B tests/shared/run_tests.py --strict
         env:
           PYTHONUTF8: "1"
           TMPDIR: ${{ runner.temp }}

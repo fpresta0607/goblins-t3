@@ -31,9 +31,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        if: runner.os == 'Linux'
         with:
           python-version: "3.13"
+      - name: Use the installer's Python
+        if: runner.os == 'macOS'
+        run: bash .github/mac-python.sh
       - name: Download and test the 1.2 GB model (up to 20 minutes)
-        run: python -B tests/shared/run_tests.py --strict test_shared_meaning.RealModelTest
+        run: python3 -B tests/shared/run_tests.py --strict test_shared_meaning.RealModelTest
         env:
           SHARED_REAL_MODEL: ""
