@@ -115,16 +115,16 @@ def taken(home):
     """Holds the lock, for a step that needs the program stopped. The end of the program is a kill, which loses nothing.
     One in a window stays, and then this is refused."""
     with contextlib.ExitStack() as held:
-        if is_set_up(home):
-            ask_mac("kill", "SIGKILL", entry())
-        try:
-            held.enter_context(home.locked())
-        except AtWork:
-            if not is_set_up(home):
-                raise
-            # The next one was faster. After this the Mac waits ten seconds.
-            ask_mac("kill", "SIGKILL", entry())
-            held.enter_context(home.locked(seconds=3))
+        for is_last in (False, False, False, True):
+            if is_set_up(home):
+                ask_mac("kill", "SIGKILL", entry())
+            try:
+                held.enter_context(home.locked())
+                break
+            except AtWork:
+                # The next one was faster, or another step has just started one. After a kill the Mac waits ten seconds.
+                if is_last or not is_set_up(home):
+                    raise
         yield
 
 

@@ -477,6 +477,20 @@ class OffTest(MacCase):
                 self.assert_nothing_is_left()
                 self.world.step("on", "--at-sign-in")
 
+    def test_a_program_that_another_step_starts_after_two_kills_is_killed_too(self):
+        """Such as an `off` beside an `on`: the first kills find no program, and then it is faster than the step."""
+        self.switch_on()
+        ask, kills = service.ask_mac, []
+
+        def ask_too_early(*words):
+            if words[0] == "kill":
+                kills.append(words)
+            return ask(*words) if words[0] != "kill" or len(kills) > 2 else None
+
+        with self.as_a_mac(ask_mac=ask_too_early), service.taken(Home()):
+            self.assertEqual(3, len(kills))
+        self.assert_runs()
+
     def test_an_off_that_waits_in_vain_for_another_step_has_taken_nothing_out(self):
         self.world.step(*FIRST, "--at-sign-in", "--claude", self.world.user)
         files_of_ours = [self.mac.start_file, self.world.user / "settings.json",
