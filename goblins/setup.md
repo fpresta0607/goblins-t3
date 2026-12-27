@@ -242,25 +242,25 @@ Apply the first matching row.
 | “Switch it on for <project> too” | Ask once | The same question for that project alone, then `on` with `--project`, `--person`, `--machine` and `--folder`. |
 | “Check shared work” | Report | Give `check` and show its lines. Where one says `look`, name the way out that stands beside it, and take it only after a yes. |
 | “Use shared work” | Join | Run the `command` of the entry below with `page --project <name>` and follow that page. If there is no entry for this project, say so. |
-| “Switch shared work off” | Ask once | Say that the program, its start and the entries for Claude and Codex go and that the notes stay. After a yes give `off`, show what it could not take out, and remove the entries below. |
-| Told that it was switched on or off in a terminal | List | After a yes write or remove the entry below for each of these projects. |
+| “Switch shared work off” | Ask once | Say that the program, its start and the entries for Claude and Codex go and that the notes stay. After a yes give `off`. If it says that shared work is not switched off yet, do what it says and give it again. Then show what it could not take out, and remove the entries below. |
+| Told that it was switched on or off in a terminal, or has moved to this computer | List | After a yes write or remove the entry below for each of these projects. |
 | Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
 | Goblins goes back to a release before 0.9.0 | Remind | Say before it that `off` comes first. |
 
 #### One question for shared work
 
 1. **Look, and write nothing.**
-   For each project the owner named, take its folder from T3 and a short name of a to z, 0 to 9 and hyphens.
+   For each project the owner named, take its folder from T3 and a short name of a to z, 0 to 9 and hyphens. A Git repository inside that folder counts as another folder, so name the one that the chats work in.
    The homes of Claude are the folder in `CLAUDE_CONFIG_DIR` or `~/.claude`, and one more for each further Claude account in T3. Those lie beside it, begin with `.claude` too, such as `~/.claude_work`, and hold a `settings.json` or a folder `projects`.
    The home of Codex is the folder in `CODEX_HOME` or `~/.codex`, if it is there. When it has no `AGENTS.md` and T3 has a second Codex account with one of its own, leave Codex out, because T3 would not start that account any more.
    Show no content of these files, because they can hold keys.
 2. **Show in the chat what a yes writes,** each with its full path: the folder `~/.goblins-shared`, on a Mac the start file in `~/Library/LaunchAgents`, one entry in the `settings.json` of each Claude home, a few lines in the `AGENTS.md` of each Codex home, and the entry below.
    The owner can strike out any of them.
 3. **Ask one question,** with the projects and the kind of computer filled in:
-   “Switch on shared work for my-shop and harbor? Your chats on this Mac then share facts, rules and tasks. A small program starts now and at each sign-in, Claude Code gets one start hook and Codex a few lines in its instructions. No password, no open port, and everything stays on this Mac.”
+   “Switch on shared work for my-shop and harbor? Your chats on this Mac then share facts, rules and tasks. A small program starts now and at each sign-in, Claude Code gets one start hook and Codex a few lines in its instructions. No password and no open port. Your notes stay on this Mac, and what a chat reads of them goes to its AI provider, like everything it reads.”
    On Windows and Linux it says instead that the owner opens one window for the program and leaves it open.
    The answers are “Yes (Recommended)”, “Yes, with search by meaning” and “No”. The second one loads 1.2 GB and uses 1.8 GB of memory while the program runs, and stands there only where the guide says that this search can run.
-4. **After a yes prove it first:** `check --first-run`, about two minutes, in an invented home that it removes. If a line fails, stop here, say which one, and nothing is switched on.
+4. **After a yes prove it first:** `check --first-run`, about two minutes, in an invented home that it removes. Give it five minutes, because many tools end a command after two. If a line fails, stop here, say which one, and nothing is switched on.
 5. **Then switch it on:** `on` for the first project with `--project`, `--person`, `--machine`, `--folder`, every `--claude` and every `--codex`, and one more `on` for each further project.
    On a Mac `on --at-sign-in` is the last of these, so the program starts once, and it is the Mac that starts it. Elsewhere show the owner the command for the window.
    With the second answer `meaning` comes after that, because it loads for some minutes and the chats can work meanwhile.

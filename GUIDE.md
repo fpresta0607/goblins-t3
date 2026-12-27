@@ -1494,15 +1494,18 @@ The chat shows what it would write and where, and asks one question. After your 
 1. It proves on your computer that the memory works. That takes about two minutes and uses invented notes that it removes again. If something fails, nothing is switched on.
 2. It switches shared work on for the projects you have chosen.
 3. New Claude chats in them get [a short text](#what-a-new-chat-sees) at their start, through one entry in Claude Code's `settings.json`. Codex gets a few lines in its `AGENTS.md` that ask it to look.
-4. On a Mac the program starts now, and by itself each time you sign in. On Windows and Linux the chat gives you one command, and you leave its window open.
+4. On a Mac the program starts now, and by itself each time you sign in. macOS may tell you that a background item was added: that is this program. On Windows and Linux the chat gives you one command, and you leave its window open.
 
-No password, no account, no server and no open port. Everything lies in `.goblins-shared` in your home folder.
+No password, no account, no server and no open port. Your notes lie in `.goblins-shared` in your home folder, and Goblins sends them to nobody.
+What a chat reads of them goes to its AI provider, like everything else it reads.
 Open a new chat in one of these projects and start working. A chat that is open already joins when you say “Use shared work”.
+Where your chats ask you before each command, they ask for these too.
 
 Later you can say:
 
 | You say | What happens |
 | --- | --- |
+| “Save this for all chats: the rear bumper is out of stock” | The chat saves it as a fact, and the other chats of the project find it |
 | “Check shared work” | It names what works and what needs a look, and changes nothing |
 | “Switch shared work on for harbor too” | One more project joins |
 | “Switch shared work off” | The program, its start and both entries go. [Your notes stay](#switch-it-off) |
@@ -1519,7 +1522,7 @@ Shared work for my-shop, as of 2026-12-27 10:42 -0600. Rules: 3, facts: 41, open
 The owner of this computer has switched this on. Before you work here, give this command, it says how:
 ```
 
-The command itself stands in the last line. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
+The command itself stands at the end. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
 In every other folder it gets nothing. A Git repository inside a chosen folder counts as another folder, so name that one too.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
@@ -1541,7 +1544,7 @@ On a Mac with Apple silicon the installer has brought one: write `~/.goblins-pyt
    python -B shared check --first-run
    ```
 
-   That takes a minute or two and uses invented notes that it removes again. Go on when each line begins with `works`.
+   That takes a minute or two and uses invented notes that it removes again. Go on when the last line says `All of it works, so real notes can go in.`
    In an unpacked release write `goblins/shared` instead of `shared`. If your system says `python3`, use that.
 2. Switch it on for one project. The name uses a to z, 0 to 9 and hyphens.
 
@@ -1562,6 +1565,7 @@ On a Mac with Apple silicon the installer has brought one: write `~/.goblins-pyt
    ```sh
    python -B shared on --at-sign-in
    ```
+5. Tell your agent in T3 that shared work is on for my-shop, so that chats which are open already can join when you say “Use shared work”.
 
 From here on each step prints the next command, with everything filled in. Below, `<shared>` stands for its first part, for example `C:/Python312/python.exe C:/Users/Ada/.goblins-shared/shared.pyz`.
 If your home folder has a space in its name, Windows needs two lines: one for cmd and Git Bash, one for PowerShell. It prints both.
@@ -1699,7 +1703,7 @@ Say “Switch shared work off”. In a terminal, stop a program that runs in a w
 <shared> off
 ```
 
-It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, it leaves that one and names it. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
+It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, it leaves that one and names it. If a file cannot be written at that moment, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
 Then it names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
 If you did it in a terminal, tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
 If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too.
@@ -1718,7 +1722,7 @@ Removing Goblins leaves your data alone too.
 
 ### When something does not work
 
-Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and the way out:
+Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and what is wrong, mostly with the way out:
 
 ```sh
 <shared> check
