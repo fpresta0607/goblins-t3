@@ -5,7 +5,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from shared_steps import kills
 from shared_world import World
@@ -114,7 +117,8 @@ class ChosenTest(ProgramCase):
         self.on("--folder", self.shop)
         self.shop.rmdir()
         self.on("--folder", self.new_folder("other"))
-        self.assertIn(f"This folder of harbor is not there any more: {self.shop}", self.world.step("on").stdout)
+        self.assertIn(f"This folder of harbor is not there now, so it only counts in a worktree that has it: {self.shop}",
+                      self.world.step("on").stdout)
         self.assertEqual(2, len(self.folders()["harbor"]))
 
     def test_the_sign_for_the_home_folder_works_without_a_shell(self):
@@ -132,29 +136,30 @@ class ChosenTest(ProgramCase):
         self.on("--folder", submodule, project="castle")
         self.assertEqual([str(submodule)], self.folders()["castle"])
 
-    def test_a_folder_in_a_worktree_is_chosen_in_the_main_copy_when_it_is_there(self):
+    def test_a_folder_in_a_worktree_is_chosen_in_the_main_copy_whether_that_has_it_or_not(self):
         there, inside = self.world.folder / "worktrees" / "topic", self.new_folder("shop", "packages", "a")
         make_worktree(self.shop, there)
         for names in (("packages", "a"), ("only here",)):
             there.joinpath(*names).mkdir(parents=True)
-        self.on("--folder", there / "packages" / "a", "--folder", there / "only here")
-        self.assertEqual([str(inside), str(there / "only here")], self.folders()["harbor"])
+        shown = self.on("--folder", there / "packages" / "a", "--folder", there / "only here").stdout
+        self.assertEqual([str(inside), str(self.shop / "only here")], self.folders()["harbor"])
+        self.assertIn(f"A new chat in this folder belongs to harbor: {inside}", shown)
+        self.assertIn(f"This folder of harbor is not there now, so it only counts in a worktree that has it: "
+                      f"{self.shop / 'only here'}", shown)
 
-    def test_a_folder_in_a_worktree_moves_also_when_the_main_copy_got_it_only_later(self):
-        for number, (before, after, is_topic) in enumerate((
-                ("pier", "castle", True), ("castle", "pier", True), ("pier", "castle", False), ("castle", "pier", False))):
-            with self.subTest(before=before, is_topic=is_topic):
+    def test_a_folder_in_a_worktree_moves_whether_the_main_copy_has_it_or_not(self):
+        for number, (is_there, is_topic) in enumerate(((False, True), (True, True), (True, False))):
+            with self.subTest(is_there=is_there, is_topic=is_topic):
                 main, there = self.new_folder(f"main {number}"), self.world.folder / "worktrees" / str(number)
                 make_worktree(main, there)
                 (there / "docs").mkdir()
-                self.on("--folder", there / "docs", project=before)
-                (main / "docs").mkdir()
-                self.world.step("on")
-                self.assertIn(str(there / "docs"), self.folders()[before])
-                shown = self.on("--folder", (there if is_topic else main) / "docs", project=after).stdout
-                self.assertIn(f"This folder belonged to {before} until now: {main / 'docs'}", shown)
+                self.on("--folder", there / "docs", project="pier")
+                if is_there:
+                    (main / "docs").mkdir()
+                shown = self.on("--folder", (there if is_topic else main) / "docs", project="castle").stdout
+                self.assertIn(f"This folder belonged to pier until now: {main / 'docs'}", shown)
                 for folder in (there, main):
-                    self.assertEqual(after, start.project_of(str(folder / "docs"), self.folders()))
+                    self.assertEqual("castle", start.project_of(str(folder / "docs"), self.folders()))
 
     def test_a_folder_in_a_worktree_moves_also_while_another_branch_has_none(self):
         there = self.world.folder / "worktrees" / "topic"
@@ -182,35 +187,61 @@ class ChosenTest(ProgramCase):
                         self.assertEqual(project, start.project_of(str(folder.joinpath(*names)), self.folders()))
 
     def test_a_chat_in_a_worktree_gets_its_project_also_while_the_main_copy_has_not_that_folder(self):
+        """However the folder was written when somebody named it."""
+        for number, spelling in enumerate(("worktrees/{}", "work/main {}", "link {}", "WORK/MAIN {}")):
+            main, there = self.new_folder(f"main {number}"), self.world.folder / "worktrees" / str(number)
+            make_worktree(main, there)
+            link_to_folder(self.world.folder / f"link {number}", main)
+            for folder in (there, main):
+                (folder / "all" / "a").mkdir(parents=True)
+            named = self.world.folder / spelling.format(number) / "all" / "a"
+            if named.exists():
+                with self.subTest(spelling):
+                    self.on("--folder", main, project="castle")
+                    self.on("--folder", named, project="pier")
+                    shutil.rmtree(main / "all")
+                    for names, project in (("all", "a"), "pier"), (("all",), "castle"):
+                        self.assertEqual(project, start.project_of(str(there.joinpath(*names)), self.folders()))
+
+    def test_the_inner_folder_counts_first_also_when_the_outer_one_was_named_while_the_main_copy_had_neither(self):
         there = self.world.folder / "worktrees" / "topic"
         make_worktree(self.shop, there)
         for folder in (there, self.shop):
             (folder / "all" / "a").mkdir(parents=True)
-        self.on("--folder", self.shop, project="castle")
         self.on("--folder", there / "all" / "a", project="pier")
         shutil.rmtree(self.shop / "all")
-        for names, project in (("all", "a"), "pier"), (("all",), "castle"):
-            self.assertEqual(project, start.project_of(str(there.joinpath(*names)), self.folders()))
+        self.on("--folder", there / "all", project="castle")
+        for is_back in (False, True):
+            if is_back:
+                (self.shop / "all" / "a").mkdir(parents=True)
+            for names, project in (("all", "a"), "pier"), (("all",), "castle"):
+                self.assertEqual(project, start.project_of(str(there.joinpath(*names)), self.folders()))
 
-    def test_on_says_so_when_the_folders_of_two_branches_have_become_one(self):
+    def test_one_folder_on_two_branches_belongs_to_the_project_that_was_named_last(self):
         topics = [self.world.folder / "worktrees" / name for name in ("a", "b")]
         for topic, project in zip(topics, ("castle", "pier")):
             make_worktree(self.shop, topic, topic.name)
             (topic / "docs").mkdir()
-            self.on("--folder", topic / "docs", project=project)
-        self.assertEqual({"castle": [str(topics[0] / "docs")], "pier": [str(topics[1] / "docs")]}, self.folders())
-        (self.shop / "docs").mkdir()
-        self.assertNotIn("until now", self.world.step("on").stdout)
-        other = self.new_folder("other")
-        self.assertIn(f"This folder belonged to castle until now: {self.shop / 'docs'}", self.on("--folder", other).stdout)
-        self.assertEqual({"pier": [str(self.shop / "docs")], "harbor": [str(other)]}, self.folders())
+            shown = self.on("--folder", topic / "docs", project=project).stdout
+        self.assertIn(f"This folder belonged to castle until now: {self.shop / 'docs'}", shown)
+        self.assertEqual({"pier": [str(self.shop / "docs")]}, self.folders())
+        for topic in topics:
+            self.assertEqual("pier", start.project_of(str(topic / "docs"), self.folders()))
+
+    def test_large_and_small_letters_of_a_folder_that_is_not_there_are_told_apart_only_on_linux(self):
+        there = self.world.folder / "worktrees" / "topic"
+        make_worktree(self.shop, there)
+        chosen = {"castle": [str(self.shop)], "pier": [str(self.shop / "Docs")]}
+        for system, project in (("darwin", "pier"), (sys.platform, "castle" if sys.platform == "linux" else "pier")):
+            with self.subTest(system=system), mock.patch.object(start.sys, "platform", system):
+                self.assertEqual(project, start.project_of(str(there / "docs"), chosen))
 
     def test_a_folder_that_is_gone_stays_with_its_project_when_another_one_is_named(self):
         gone = self.new_folder("gone")
         self.on("--folder", gone, project="castle")
         gone.rmdir()
         shown = self.on("--folder", self.shop).stdout
-        self.assertIn(f"This folder of castle is not there any more: {gone}", shown)
+        self.assertIn(f"This folder of castle is not there now, so it only counts in a worktree that has it: {gone}", shown)
         self.assertEqual({"castle": [str(gone)], "harbor": [str(self.shop)]}, self.folders())
 
     def test_a_project_that_a_restore_took_out_keeps_no_folder(self):

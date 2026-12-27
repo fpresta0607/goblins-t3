@@ -360,7 +360,7 @@ def read_settings(text):
     if not isinstance(hooks, dict) or not all(
             is_list_of_objects(entries) and all(is_list_of_objects(entry.get("hooks")) for entry in entries)
             for entries in hooks.values()):
-        # Of any event, because Claude leaves out the whole file then, and our entry would never run.
+        # Of any event, because an older Claude leaves out the whole file then, and our entry would never run.
         raise Left("its hooks have an unusual form")
     return settings, hooks.get("SessionStart", [])
 

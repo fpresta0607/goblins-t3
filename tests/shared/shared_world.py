@@ -80,7 +80,7 @@ class World:
     """`constants` replace those of the program, such as {"store.CLAIM_SECONDS": 3}, and nothing else differs."""
 
     def __init__(self, claim_minutes=60, is_linked=False, program=SHARED, machines=None, user="home"):
-        self.folder = Path(tempfile.mkdtemp(prefix="shared-"))
+        self.folder = Path(os.path.realpath(tempfile.mkdtemp(prefix="shared-")))
         self.user = self.folder / user
         self.user.mkdir()
         self.root = self.user / ".goblins-shared"

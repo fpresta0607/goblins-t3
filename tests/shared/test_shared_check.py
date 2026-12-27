@@ -94,7 +94,7 @@ class CheckTest(CheckCase):
         self.world.start()
         look = self.check()[1]
         self.assertIn(str(claude), look)
-        self.assertIn("harbor lies in a folder that is not there any more", look)
+        self.assertIn(f"harbor lies in a folder that is not there now: {place}. Only a worktree that has it still counts.", look)
         self.assertRegex(look, r"New chats of castle hear nothing .*\n.* on --project castle --folder")
         self.assertEqual("{}", (claude / "settings.json").read_text(encoding="utf-8"))
 

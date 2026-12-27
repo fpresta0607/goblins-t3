@@ -82,33 +82,34 @@ def open_ready(path):
 
 def project_of(folder, chosen):
     """The first folder that was chosen, from this one upwards. Another spelling or a link is the same folder. One that
-    does not answer in time, or that the main copy does not have on its branch, counts only in the same words."""
+    does not answer in time, or that the branch in the main copy does not have, is known by its words."""
     known = [(one, project) for project, folders in chosen.items() for one in folders]
     found = answers([lambda one=one: os.stat(one) for one, _ in known], FOLDER_SECONDS)
-    for place in upwards(os.path.realpath(folder)):
+    for place in upwards(folder):
         try:
             here = os.stat(place)
         except OSError:
             here = None
         for (one, project), there in zip(known, found):
-            if os.path.samestat(here, there) if here and there else os.path.normcase(one) == os.path.normcase(place):
+            if os.path.samestat(here, there) if here and there else in_words(one) == in_words(place):
                 return project
     return None
 
 
+def in_words(path):
+    """The same for each spelling of one path. Windows and a Mac do not tell large letters from small ones."""
+    path = os.path.normcase(path)
+    return path.casefold() if sys.platform == "darwin" else path
+
+
 def upwards(folder):
-    """At most to the first repository, because one inside a chosen folder can belong to somebody else. From a worktree
-    the way goes on in its main copy, from the same folder there."""
-    while folder:
-        yield from up_to_repository(folder)
-        folder = in_main_copy(folder)
-
-
-def in_main_copy(folder):
-    """The same folder in the main copy, whether it is there or not. None for one that lies in no worktree."""
-    *_, top = up_to_repository(folder)
+    """This folder and those above it, at most to the first repository, because one inside a chosen folder can belong to
+    somebody else. A worktree comes and goes, so for one these are the folders of its main copy, whether the branch there
+    has them or not. What was chosen stands in the list in the same way."""
+    places = [*up_to_repository(os.path.realpath(folder))]
+    top = places[-1]
     main = main_copy(top)
-    return main and os.path.normpath(os.path.join(main, os.path.relpath(folder, top)))
+    return [os.path.normpath(os.path.join(main, os.path.relpath(place, top))) for place in places] if main else places
 
 
 def up_to_repository(folder):
@@ -152,7 +153,7 @@ def main_copy(folder):
         is_known = not leads_away(back, os.path.realpath(folder)) and os.path.samefile(back, os.path.join(folder, ".git"))
     except (OSError, ValueError):
         return None
-    return os.path.normpath(main) if is_known else None
+    return os.path.realpath(main) if is_known else None
 
 
 def place_of_git(folder):

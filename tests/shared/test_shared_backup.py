@@ -388,7 +388,8 @@ class DailyTest(ProgramCase):
     def test_the_program_makes_one_at_its_start_and_no_other_one_on_that_day(self):
         del self.world.constants["backup.DAILY_KEPT"]
         self.world.start()
-        made, = self.world.wait_for(self.daily)
+        self.world.wait_for(lambda: "backup saved" in self.world.report())
+        made, = self.daily()
         self.world.restart()
         time.sleep(1)
         by_hand = self.world.backup()

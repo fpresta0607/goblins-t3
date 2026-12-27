@@ -88,7 +88,7 @@ def on(home, arguments):
     for project, folders in chosen["folders"].items():
         for folder in folders:
             if not os.path.isdir(folder):
-                print(f"This folder of {project} is not there any more: {folder}")
+                print(f"This folder of {project} is not there now, so it only counts in a worktree that has it: {folder}")
             elif project == arguments.project and arguments.folder:
                 print(f"A new chat in this folder belongs to {project}: {folder}")
     if arguments.folder:
@@ -144,23 +144,18 @@ def choose(home, store, arguments):
     if arguments.project and not arguments.person and arguments.project not in names:
         raise Refusal(f"there is no project {arguments.project} here yet, and {TOGETHER}")
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if name in names}
-    new, moved = [where_it_counts(folder) for folder in arguments.folder], []
-    for folder in new:
+    moved = []
+    for folder in (start.upwards(one)[0] for one in arguments.folder):
         if is_among(folder, [home.root.parent, *home.root.parent.parents]):
             raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
-    if new:
-        # The old ones anew too, because the main copy may have got the folder of a worktree since.
-        old, chosen["folders"] = chosen["folders"], {}
-        for project, folder in [*((name, where_it_counts(one)) for name, folders in old.items() for one in folders),
-                                *((arguments.project, one) for one in new)]:
-            for name, folders in chosen["folders"].items():
-                others = [one for one in folders if not is_among(folder, [one])]
-                if name != project and others != folders:
-                    moved.append(f"This folder belonged to {name} until now: {folder}")
-                    folders[:] = others
-            folders = chosen["folders"].setdefault(project, [])
-            if not is_among(folder, folders):
-                folders.append(folder)
+        for name, folders in chosen["folders"].items():
+            others = [one for one in folders if not is_among(folder, [one])]
+            if name != arguments.project and others != folders:
+                moved.append(f"This folder belonged to {name} until now: {folder}")
+                folders[:] = others
+        folders = chosen["folders"].setdefault(arguments.project, [])
+        if not is_among(folder, folders):
+            folders.append(folder)
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if folders}
     for kind in ("claude", "codex"):
         for folder in getattr(arguments, kind):
@@ -170,15 +165,10 @@ def choose(home, store, arguments):
     return chosen, moved
 
 
-def where_it_counts(folder):
-    """The same folder in the main copy when it is there, because a worktree comes and goes."""
-    in_main_copy = start.in_main_copy(os.path.realpath(folder))
-    return in_main_copy if in_main_copy and os.path.isdir(in_main_copy) else folder
-
-
 def is_among(path, paths):
-    """Also under another name. One that is gone is none of them."""
-    return os.path.exists(path) and any(os.path.exists(one) and os.path.samefile(path, one) for one in paths)
+    """Also under another name. One that is not there is known by its words."""
+    return any(os.path.samefile(path, one) if os.path.exists(path) and os.path.exists(one)
+               else start.in_words(path) == start.in_words(one) for one in paths)
 
 
 def write_program(home):

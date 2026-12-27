@@ -117,7 +117,8 @@ def folders(home, chosen, projects):
         if there := [folder for folder in named if os.path.isdir(folder)]:
             yield True, f"{project} lies in {', '.join(there)}"
         elif named:
-            yield False, (f"{project} lies in a folder that is not there any more: {', '.join(named)}. This names it:\n"
+            yield False, (f"{project} lies in a folder that is not there now: {', '.join(named)}. Only a worktree that has it "
+                          f"still counts. If it lies somewhere else now, this names it:\n"
                           f"{command('on', '--project', project, '--folder', '<its folder>')}")
     for missing in agents.what_new_chats_miss(chosen, projects, home):
         yield False, missing
