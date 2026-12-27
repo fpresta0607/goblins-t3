@@ -537,6 +537,44 @@ class CutOffTests(unittest.TestCase):
                 self.assertTrue((self.home / "goblins-old-2-agents/SKILL.md").is_file())
                 self.assertIsNone(self.run_setup("install", *CORE)[1])
 
+    def test_a_removal_gives_back_the_files_from_before_that_are_gone(self):
+        core = ".agents/skills/goblins"
+        files = self.packages[self.older].items()
+        by_hand = self.untouched | {core: None}
+        by_hand |= {f"{core}/{name}": content for name, content in files}
+        write_home(self.home, by_hand)
+        upgrade = ("install", *CORE, "--previous", str(self.older))
+        self.assertIsNone(self.run_setup(*upgrade)[1])
+        upgraded = read_home(self.home)
+        self.away = self.base / "moved"
+        self.away.mkdir()
+        self.addCleanup(shutil.rmtree, self.away)
+        (self.home / core / "setup.md").write_bytes(b"My own words\n")
+        _, stop = self.run_setup("--uninstall", "--apply")
+        self.assertIn(f"Local edits in {self.home / core / 'setup.md'}.", stop)
+        self.do_what_it_says(stop, 0)
+        self.assertIsNone(self.run_setup("--uninstall", "--apply")[1])
+        self.assertEqual(read_home(self.home), by_hand)
+        # The receipt holds only what the upgrade has changed. The rest lies where the folder went.
+        moved = {
+            key: content
+            for key, content in upgraded.items()
+            if key != core and not key.startswith(core + "/")
+        }
+        end = {k: v for k, v in by_hand.items() if k != f"{core}/cleanup.md"}
+        removal = (moved, ("--uninstall", "--apply"))
+        with patch.dict(self.commands, {"removal without the folder": removal}):
+            states, last = self.cut_off("removal without the folder")
+            self.assertEqual(last, end)
+            for number, state in enumerate(states):
+                with self.subTest(number=number):
+                    self.finish("removal without the folder", state, end)
+                    if install.NOTE in state:
+                        write_home(self.home, state)
+                        _, stop = self.run_setup("update")
+                        self.assertIn("Missing Goblins for codex.", stop)
+                        self.assertEqual(read_home(self.home), moved)
+
     def do_what_it_says(self, stop, number):
         """Follow the way out of a message, word for word."""
         if stop.endswith(" Use the install command to install it."):

@@ -223,5 +223,6 @@ class ReferenceTests(unittest.TestCase):
         personal = path.with_name("personal.md")
         personal.write_bytes(b"Personal notes\r\n")
         self.run_install("--uninstall", "--apply")
-        # Somebody deleted this file, so the one of the older release stays away on purpose.
-        self.assertEqual(self.snapshot(), {personal: b"Personal notes\r\n"})
+        self.assertEqual(
+            self.snapshot(), {path: prior, personal: b"Personal notes\r\n"}
+        )

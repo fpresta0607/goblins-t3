@@ -524,9 +524,8 @@ def write_change(path, before, after, linked_file=None):
 
 
 def undo(path, content, entry):
-    if content is None:
-        return None
-    if sha256(content).hexdigest() != entry["digest"]:
+    """What stood here before the setup, also for a file that is gone."""
+    if content is not None and sha256(content).hexdigest() != entry["digest"]:
         raise ValueError(
             f"Local edits in {path}. Reconcile before removal. "
             "Move that file to another folder and run the command again."
@@ -1042,7 +1041,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
     for path, name in requested.items():
         before = path.read_bytes() if checked_path(home, path) else None
         key = path.relative_to(home).as_posix()
-        # A removal has nothing to do for a file that is gone.
+        # A removal goes on without a file that is gone.
         if (
             key in records
             and before is None
@@ -2007,6 +2006,13 @@ def install(home, args):
 
     verify_roots()
     new_folders = set()
+    for path, (before, after) in plan.items():
+        if before is None and after is not None:
+            new_folders.update(
+                p.relative_to(home).as_posix()
+                for p in path.parents
+                if home in p.parents and not checked_path(home, p, directory=True)
+            )
     if args.uninstall:
         for path in plan:
             del state["files"][path.relative_to(home).as_posix()]
@@ -2029,13 +2035,6 @@ def install(home, args):
             in ("afk", "rea-design", "goblins-design", "workflows", "shared")
         }
         folders -= removed
-        for path, (before, after) in plan.items():
-            if before is None and after is not None:
-                new_folders.update(
-                    p.relative_to(home).as_posix()
-                    for p in path.parents
-                    if home in p.parents and not checked_path(home, p, directory=True)
-                )
         state["folders"] = sorted(folders | new_folders)
     if not args.uninstall and not changed:
         updated = saved
