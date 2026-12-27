@@ -9,12 +9,16 @@ import json
 import secrets
 import sqlite3
 
-from chat import FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
+from chat import ABOUT_ONE_RULE, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
 from files import Refusal, now
 from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
+# So much of the result of a finished task the search shows.
+START_OF_RESULT = 500
+# All rules together, as `read` prints them: every chat gets all of them each time, and a tool cuts a long answer.
+MOST_FOR_RULES = 8000
 # Why a second claim of the chat that has the task is refused.
 HAS_TASK = "this chat has this task already"
 
@@ -33,10 +37,13 @@ CREATE TABLE requests(
 CREATE TABLE texts(
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, kind TEXT NOT NULL CHECK(kind IN ('fact', 'rule')),
     version TEXT NOT NULL REFERENCES versions DEFERRABLE INITIALLY DEFERRED);
-CREATE TABLE versions(id TEXT PRIMARY KEY, item TEXT NOT NULL REFERENCES texts, text TEXT NOT NULL);
+CREATE TABLE versions(
+    id TEXT PRIMARY KEY, item TEXT NOT NULL REFERENCES texts, text TEXT NOT NULL, date TEXT NOT NULL, out_of_use TEXT,
+    key TEXT NOT NULL REFERENCES keys, chat TEXT NOT NULL);
 CREATE TABLE tasks(
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, title TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'open', handoff TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '');
+    state TEXT NOT NULL DEFAULT 'open', handoff TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL);
 CREATE TABLE claims(
     id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks, key TEXT NOT NULL REFERENCES keys,
     chat TEXT NOT NULL, used REAL NOT NULL DEFAULT 0, ended TEXT);
@@ -50,10 +57,13 @@ CREATE TABLE entries(
 OPERATIONS = {
     "read": (MEMBER, {"ids"}),
     "read_all": (MEMBER, set()),
+    "history": (MEMBER, {"item"}),
     "overview": (MEMBER, set()),
     "search": (MEMBER, {"text"}),
+    "search_all": (MEMBER, {"text"}),
     "add_fact": (MEMBER, {"text", "rules"}),
     "change_fact": (MEMBER, {"item", "version", "text", "rules"}),
+    "retire_fact": (MEMBER, {"item", "version", "reason", "rules"}),
     "add_task": (MEMBER, {"title", "rules"}),
     "claim": (MEMBER, {"task", "rules"}),
     "renew": (MEMBER, {"claim"}),
@@ -61,6 +71,7 @@ OPERATIONS = {
     "finish": (MEMBER, {"claim", "result", "rules"}),
     "add_rule": (OWNER, {"text"}),
     "change_rule": (OWNER, {"item", "version", "text"}),
+    "retire_rule": (OWNER, {"item", "version", "reason"}),
     "end_claim": (OWNER, {"claim"}),
 }
 LISTS = {"ids", "rules"}
@@ -274,29 +285,33 @@ class Store:
         return number + 1
 
     def _text_field(self, item):
-        row = self._one(
-            "SELECT t.id, t.kind, t.version, v.text FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item)
-        return {f"{row['kind']}:{item}": dict(row)}
+        """A tool may cut a long answer, so the reason why it is out of use stands before the text."""
+        row = dict(self._one(
+            "SELECT t.id, t.kind, t.version, v.out_of_use, v.text, v.date"
+            " FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item))
+        if row["out_of_use"] is None:
+            del row["out_of_use"]
+        return {f"{row['kind']}:{item}": row}
 
     def _task_field(self, task):
-        row = dict(self._one("SELECT id, title, state, handoff, result FROM tasks WHERE id=?", task))
+        row = dict(self._one("SELECT id, title, state, handoff, result, date FROM tasks WHERE id=?", task))
         claim = self._one(
             "SELECT c.id, c.chat, k.person, k.machine FROM claims c JOIN keys k ON k.id=c.key"
             " WHERE c.task=? AND c.ended IS NULL", task)
         return {f"task:{task}": {**row, "claim": dict(claim) if claim else None}}
 
-    def _rule_fields(self, project):
+    def _in_use(self, project, kind):
         fields = {}
-        for row in self._all("SELECT id FROM texts WHERE project=? AND kind='rule'", project):
+        for row in self._all("SELECT t.id FROM texts t JOIN versions v ON v.id=t.version"
+                             " WHERE t.project=? AND t.kind=? AND v.out_of_use IS NULL", project, kind):
             fields |= self._text_field(row["id"])
         return fields
 
     def fields(self, project):
-        """Everything, and the rules first."""
-        fields = self._rule_fields(project)
+        """Everything but what is out of use, and the rules first."""
+        fields = self._in_use(project, "rule")
         fields["project"] = {"name": self._one("SELECT name FROM projects WHERE id=?", project)["name"]}
-        for row in self._all("SELECT id FROM texts WHERE project=? AND kind='fact'", project):
-            fields |= self._text_field(row["id"])
+        fields |= self._in_use(project, "fact")
         for row in self._all("SELECT id FROM tasks WHERE project=?", project):
             fields |= self._task_field(row["id"])
         return fields
@@ -372,8 +387,18 @@ class Store:
         a shell can change it on the way, and only the chat can see that."""
         if answer["state"] == "refused":
             return answer
-        return {**answer, "current": self._task_field(answer["task"]) if "task" in answer
-                else self._text_field(answer["item"])}
+        shown = {**answer, "current": self._task_field(answer["task"]) if "task" in answer
+                 else self._text_field(answer["item"])}
+        if "similar" in shown:
+            # Behind the own text, because a tool may cut a long answer.
+            shown["similar"] = [self._similar_fact(item) for item in shown.pop("similar")]
+        return shown
+
+    def _similar_fact(self, item):
+        """The text of one out of use may be what nobody should see any more, for example a password. So it stays out,
+        and without its version this does not count as read."""
+        fact, = self._text_field(item).values()
+        return {name: fact[name] for name in ("id", "out_of_use", "date")} if "out_of_use" in fact else fact
 
     def _answer_again(self, key, request, answer):
         """The saved answer, and "current" is what is now. But a saved claim, a saved renewal and HAS_TASK also say that
@@ -390,8 +415,8 @@ class Store:
         answer["current"] = {}
         for kind, item in shown:
             answer["current"] |= self._task_field(item) if kind == "task" else self._text_field(item)
-        if any(kind == "rule" for kind, _ in shown) and op != "change_rule":
-            answer["current"] |= self._rule_fields(key["project"])
+        if any(kind == "rule" for kind, _ in shown) and op not in ABOUT_ONE_RULE:
+            answer["current"] |= self._in_use(key["project"], "rule")
         return answer
 
     def _operate(self, key, request):
@@ -407,21 +432,23 @@ class Store:
         return answer
 
     def _save(self, key, request, fields, /, **details):
-        number = self._add_entry(
-            key["project"], request["op"], fields, key=key["id"], request=request["request"], **details)
+        number = self._add_entry(key["project"], request["op"], fields, key=key["id"], chat=request["chat"],
+                                 request=request["request"], **details)
         return {"state": "saved", "number": number, **details}
 
     # Checks by ID
 
     def _check_text(self, project, kind, item, version):
-        row = self._one("SELECT version FROM texts WHERE id=? AND project=? AND kind=?", item, project, kind)
-        if row is None:
+        if self._one("SELECT 1 FROM texts WHERE id=? AND project=? AND kind=?", item, project, kind) is None:
             raise Refused(f"this {kind} does not exist in this project")
-        if row["version"] != version:
-            raise Refused(f"this {kind} was changed since you read it", self._text_field(item))
+        field = self._text_field(item)
+        text, = field.values()
+        if text["version"] != version:
+            raise Refused(f"this {kind} was changed since you read it", field)
+        return text
 
     def _check_rules(self, project, rules):
-        current = self._rule_fields(project)
+        current = self._in_use(project, "rule")
         if sorted(rules) != sorted(rule["version"] for rule in current.values()):
             raise Refused("the rules changed since you read them", current)
 
@@ -450,9 +477,27 @@ class Store:
     def _do_read_all(self, key, request):
         return {"state": "read", "fields": self.fields(key["project"]), **self._last(key["project"])}
 
+    def _do_history(self, key, request):
+        """Every version of one fact or rule, the oldest first. Nothing else says who wrote it."""
+        project, item = key["project"], request["item"]
+        if self._one("SELECT 1 FROM texts WHERE id=? AND project=?", item, project) is None:
+            raise Refused("no fact and no rule of this project has this ID")
+        current, = self._text_field(item).values()
+        versions = []
+        for row in self._all("SELECT v.id, v.out_of_use, v.text, v.date, v.chat, k.person, k.machine FROM versions v"
+                             " JOIN keys k ON k.id=v.key WHERE v.item=? ORDER BY v.rowid", item):
+            versions.append({
+                "id": item, "kind": current["kind"], "version": row["id"],
+                **({} if row["id"] == current["version"] else {"outdated": True}),
+                **({} if row["out_of_use"] is None else {"out_of_use": row["out_of_use"]}),
+                "text": row["text"], "date": row["date"],
+                "written_by": {name: row[name] for name in ("chat", "person", "machine")}})
+        return {"state": "read", "history": versions, **self._last(project)}
+
     def _do_overview(self, key, request):
-        """The rules and the open tasks, and of the facts only their versions. The chat that holds a task sees it whole,
-        with its claim and the handoff that its release replaces, and nobody sees one of these without the other."""
+        """The rules and the open tasks, and of the facts only their versions, also of those out of use: a chat that has
+        read one has to hear of it. The chat that holds a task sees it whole, with its claim and the handoff that its
+        release replaces, and nobody sees one of these without the other."""
         project, tasks = key["project"], []
         for row in self._all("SELECT id FROM tasks WHERE project=? AND state='open'", project):
             task, = self._task_field(row["id"]).values()
@@ -461,70 +506,117 @@ class Store:
                     holder["chat"] == request["chat"]):
                 tasks.append(task)
             else:
-                tasks.append({"id": task["id"], "title": task["title"],
+                tasks.append({"id": task["id"], "title": task["title"], "date": task["date"],
                               "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
                               "handoff_waits": holder is None and task["handoff"] != ""})
-        facts = self._all("SELECT id, version FROM texts WHERE project=? AND kind='fact'", project)
+        facts = self._all("SELECT t.id, t.version, v.out_of_use IS NULL AS is_in_use FROM texts t"
+                          " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind='fact'", project)
         finished = self._one("SELECT count(*) AS count FROM tasks WHERE project=? AND state!='open'", project)["count"]
-        return {"state": "read", "rules": list(self._rule_fields(project).values()), "tasks": tasks,
-                "facts": {row["id"]: row["version"] for row in facts}, "finished": finished, **self._last(project)}
+        return {"state": "read", "rules": list(self._in_use(project, "rule").values()), "tasks": tasks,
+                "facts": {row["id"]: row["version"] for row in facts},
+                "facts_in_use": sum(row["is_in_use"] for row in facts), "finished": finished, **self._last(project)}
 
-    def _do_search(self, key, request):
-        if self.search.is_too_long(request["text"]):
+    def _do_search(self, key, request, is_all=False):
+        project, question = key["project"], request["text"]
+        if self.search.is_too_long(question):
             raise Refused(f"a question has at most {MOST_CHARACTERS} characters and {MOST_WORDS} words")
-        found, note = self.search.find(key["project"], request["text"])
-        hits = []
-        for item, way in found:
-            fact, = self._text_field(item).values()
-            hits.append({**fact, "found": way})
-        return {"state": "read", "number": self.last_entry(key["project"])[0], **({"note": note} if note else {}),
-                "hits": hits}
+        found, more_facts, note = self.search.find(project, question, is_all)
+        tasks, more_tasks = self.search.finished_tasks(project, question, is_all)
+        hits = [{**fact, "found": way} for item, way in found for fact in self._text_field(item).values()]
+        return {"state": "read", "number": self.last_entry(project)[0], **({"note": note} if note else {}),
+                "hits": hits, **({"more_facts": more_facts} if more_facts else {}),
+                **({"finished_tasks": [self._finished_task(task) for task in tasks]} if tasks else {}),
+                **({"more_finished_tasks": more_tasks} if more_tasks else {})}
+
+    def _do_search_all(self, key, request):
+        return self._do_search(key, request, is_all=True)
+
+    def _finished_task(self, task):
+        """A long result is cut, and says so."""
+        field, = self._task_field(task).values()
+        shown = {name: field[name] for name in ("id", "title", "state", "date", "result")}
+        length = len(shown["result"])
+        if length > START_OF_RESULT:
+            shown |= {"result": shown["result"][:START_OF_RESULT],
+                      "cut": f"the result has {length} characters, and read {task} shows all of them"}
+        return shown
 
     # Facts and rules
 
-    def _new_version(self, item, text):
-        version = new_id()
-        self._run("INSERT INTO versions VALUES(?,?,?)", version, item, text)
-        return version
-
     def _add_text(self, key, request, kind):
-        item, version = new_id(), new_id()
-        self._run("INSERT INTO texts VALUES(?,?,?,?)", item, key["project"], kind, version)
-        self._run("INSERT INTO versions VALUES(?,?,?)", version, item, request["text"])
-        return self._save_text(key, request, kind, item, version)
+        item = new_id()
+        self._run("INSERT INTO texts VALUES(?,?,?,'')", item, key["project"], kind)
+        return self._save_version(key, request, item, request["text"])
 
-    def _change_text(self, key, request, kind):
-        version = self._new_version(request["item"], request["text"])
-        self._run("UPDATE texts SET version=? WHERE id=?", version, request["item"])
-        return self._save_text(key, request, kind, request["item"], version)
-
-    def _save_text(self, key, request, kind, item, version):
-        if kind == "fact":
-            self.search.save(key["project"], item, request["text"])
+    def _save_version(self, key, request, item, text, out_of_use=None):
+        version = new_id()
+        self._run("INSERT INTO versions VALUES(?,?,?,?,?,?,?)",
+                  version, item, text, now(), out_of_use, key["id"], request["chat"])
+        self._run("UPDATE texts SET version=? WHERE id=?", version, item)
         return self._save(key, request, self._text_field(item), item=item, version=version)
+
+    def _retire(self, key, request, text):
+        """The text stays as it was and gets a new version with the reason, so nothing is ever taken away."""
+        if "out_of_use" in text:
+            raise Refused(f"this {text['kind']} is out of use already", self._text_field(text["id"]))
+        if not request["reason"].strip():
+            raise Refused(f"say why this {text['kind']} goes out of use")
+        return self._save_version(key, request, text["id"], text["text"], request["reason"])
 
     def _do_add_fact(self, key, request):
         self._check_rules(key["project"], request["rules"])
-        return self._add_text(key, request, "fact")
+        similar = self.search.similar(key["project"], request["text"])
+        answer = self._add_text(key, request, "fact")
+        self.search.add(key["project"], answer["item"], request["text"])
+        return {**answer, "similar": similar} if similar else answer
 
     def _do_change_fact(self, key, request):
-        self._check_text(key["project"], "fact", request["item"], request["version"])
+        """That of a fact out of use brings it back."""
+        fact = self._check_text(key["project"], "fact", request["item"], request["version"])
         self._check_rules(key["project"], request["rules"])
-        return self._change_text(key, request, "fact")
+        self.search.remove(fact["id"])
+        self.search.add(key["project"], fact["id"], request["text"])
+        return self._save_version(key, request, fact["id"], request["text"])
+
+    def _do_retire_fact(self, key, request):
+        fact = self._check_text(key["project"], "fact", request["item"], request["version"])
+        self._check_rules(key["project"], request["rules"])
+        answer = self._retire(key, request, fact)
+        self.search.remove(fact["id"])
+        self.search.set_aside(key["project"], fact["id"], "fact", fact["text"])
+        return answer
+
+    def _check_room(self, project, item, text):
+        """Whether this text of this rule fits in with the others."""
+        rules = self._in_use(project, "rule")
+        rules[f"rule:{item}"] = {"id": item, "kind": "rule", "version": new_id(), "text": text, "date": now()}
+        length = len(json.dumps(list(rules.values()), ensure_ascii=False))
+        if length > MOST_FOR_RULES:
+            raise Refused(f"all rules together would have {length:,} characters as `read` prints them, and at most"
+                          f" {MOST_FOR_RULES:,} fit: shorten one, or take one out of use")
 
     def _do_add_rule(self, key, request):
+        self._check_room(key["project"], new_id(), request["text"])
         return self._add_text(key, request, "rule")
 
     def _do_change_rule(self, key, request):
-        self._check_text(key["project"], "rule", request["item"], request["version"])
-        return self._change_text(key, request, "rule")
+        rule = self._check_text(key["project"], "rule", request["item"], request["version"])
+        if "out_of_use" in rule:
+            raise Refused("this rule is out of use, so add it again instead", self._text_field(rule["id"]))
+        self._check_room(key["project"], rule["id"], request["text"])
+        return self._save_version(key, request, rule["id"], request["text"])
+
+    def _do_retire_rule(self, key, request):
+        rule = self._check_text(key["project"], "rule", request["item"], request["version"])
+        return self._retire(key, request, rule)
 
     # Tasks and claims
 
     def _do_add_task(self, key, request):
         self._check_rules(key["project"], request["rules"])
         task = new_id()
-        self._run("INSERT INTO tasks(id, project, title) VALUES(?,?,?)", task, key["project"], request["title"])
+        self._run("INSERT INTO tasks(id, project, title, date) VALUES(?,?,?,?)",
+                  task, key["project"], request["title"], now())
         return self._save(key, request, self._task_field(task), task=task)
 
     def _do_claim(self, key, request):
@@ -551,15 +643,18 @@ class Store:
     def _do_release(self, key, request):
         claim = self._check_claim(key, request)
         self._run("UPDATE claims SET ended='released' WHERE id=?", claim["id"])
-        self._run("UPDATE tasks SET handoff=? WHERE id=?", request["handoff"], claim["task"])
+        self._run("UPDATE tasks SET handoff=?, date=? WHERE id=?", request["handoff"], now(), claim["task"])
         return self._save(key, request, self._task_field(claim["task"]), claim=claim["id"], task=claim["task"])
 
     def _do_finish(self, key, request):
         self._check_rules(key["project"], request["rules"])
         claim = self._check_claim(key, request)
         self._run("UPDATE claims SET ended='finished' WHERE id=?", claim["id"])
-        self._run("UPDATE tasks SET state='done', result=? WHERE id=?", request["result"], claim["task"])
-        return self._save(key, request, self._task_field(claim["task"]), claim=claim["id"], task=claim["task"])
+        self._run("UPDATE tasks SET state='done', result=?, date=? WHERE id=?", request["result"], now(), claim["task"])
+        task = self._task_field(claim["task"])
+        title = task[f"task:{claim['task']}"]["title"]
+        self.search.set_aside(key["project"], claim["task"], "task", f"{title}\n{request['result']}")
+        return self._save(key, request, task, claim=claim["id"], task=claim["task"])
 
     def _end_claims(self, claims, reason):
         for claim in claims:

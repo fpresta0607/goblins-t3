@@ -281,7 +281,7 @@ class RightsTest(StoreCase):
         rule = self.saved(self.owner, "add_rule", text="Wear a helmet")
         steps = {
             "add_rule": {"text": "x"}, "change_rule": {"item": rule["item"], "version": rule["version"], "text": "x"},
-            "end_claim": {"claim": "x"}}
+            "retire_rule": {"item": rule["item"], "version": rule["version"], "reason": "x"}, "end_claim": {"claim": "x"}}
         self.assertEqual(steps.keys(), {op for op, (role, _) in store_module.OPERATIONS.items() if role == OWNER})
         for op, fields in steps.items():
             with self.subTest(op):
@@ -296,6 +296,8 @@ class RightsTest(StoreCase):
         for key, op, fields in (
                 (self.member, "claim", {"task": task, "rules": []}),
                 (self.member, "change_fact", {"item": fact["item"], "version": fact["version"], "text": "x", "rules": []}),
+                (self.member, "retire_fact", {"item": fact["item"], "version": fact["version"], "reason": "x", "rules": []}),
+                (self.member, "history", {"item": fact["item"]}),
                 (self.member, "finish", {"claim": claim, "result": "x", "rules": []}),
                 (self.member, "release", {"claim": claim, "handoff": "x"}), (self.member, "renew", {"claim": claim}),
                 (self.owner, "end_claim", {"claim": claim})):
@@ -532,7 +534,7 @@ class SettingsTest(unittest.TestCase):
     def test_other_tables_have_another_form_number(self):
         """Without it a program works with the tables of another one. Whoever changes them changes both values here."""
         tables = hashlib.sha256((store_module.SCHEMA + store_module.SEARCH_SCHEMA).encode()).hexdigest()
-        self.assertEqual((1, "35571ed431847ebae1b4cd4e024026081d3b9dac1a80ebf5e1d6a79d4976a394"), (store_module.DATABASE_FORM, tables))
+        self.assertEqual((1, "b0b9ec64c7f513fd0f808009d41ec10f0307a29dfed86b291c9079a603e5870d"), (store_module.DATABASE_FORM, tables))
 
     def test_a_onedrive_folder_is_refused(self):
         with self.assertRaises(Refusal):

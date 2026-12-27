@@ -1,5 +1,6 @@
 """The real program is killed at every step of one request. Check 4 does the same with a whole job."""
 
+import contextlib
 import unittest
 
 from shared_steps import kill_at_every_step, kills
@@ -32,6 +33,68 @@ class KilledTest(unittest.TestCase):
         self.assertEqual(sorted(texts), sorted(field["text"] for field in fields.values() if field.get("kind") == "fact"))
         for step in ("before BEGIN", "before COMMIT", "after COMMIT", "after write", "after move", "after remove"):
             self.assertIn(step, kills)
+
+    def test_a_kill_at_any_step_takes_a_fact_out_of_use_and_brings_it_back_once(self):
+        world = World()
+        self.addCleanup(world.close)
+        _, member = world.add_project("harbor")
+        world.start()
+        chat = world.chat(member, "chat", wait=40)
+        chat.read()
+        facts = [chat.ask("add_fact", text=f"pier {number}") for number in range(40)]
+        world.kill()
+
+        def lies_in(table):
+            with contextlib.closing(world.database()) as database:
+                return sorted(row[0] for row in database.execute(f"SELECT text FROM {table}"))
+
+        for op, more, out_of_use in (("retire_fact", {"reason": "Sold"}, True), ("change_fact", {"text": "ours again"}, False)):
+            done = []
+
+            def job(step):
+                fact = facts[step]
+                saved = chat.request(op, item=fact["item"], version=fact["version"], **more)
+                (_, first), = chat.send([saved])
+                (_, again), = chat.send([saved])
+                self.assertEqual(("saved", first), (first["state"], again))
+                facts[step] = first
+                done.append(f"pier {step}")
+
+            killed = kill_at_every_step(world, job)
+            self.assertIn("before COMMIT", " ".join(killed))
+            others = [f"pier {number}" for number in range(40) if f"pier {number}" not in done]
+            if out_of_use:
+                self.assertEqual((sorted(done), sorted(others)), (lies_in("aside"), lies_in("found")))
+            else:
+                self.assertEqual(sorted([*others, *["ours again"] * len(done)]), sorted([*lies_in("aside"), *lies_in("found")]))
+        with contextlib.closing(world.database()) as database:
+            count, = database.execute("SELECT max(count) FROM (SELECT count(*) AS count FROM versions GROUP BY item)").fetchone()
+        self.assertEqual(3, count)
+
+    def test_a_kill_at_any_step_finishes_a_task_and_its_result_is_found_once(self):
+        world = World()
+        self.addCleanup(world.close)
+        _, member = world.add_project("harbor")
+        world.start()
+        chat = world.chat(member, "chat", wait=40)
+        chat.read()
+        tasks = [chat.ask("add_task", title=f"pier {number}")["task"] for number in range(40)]
+        claims = [chat.ask("claim", task=task)["claim"] for task in tasks]
+        world.kill()
+
+        def job(step):
+            saved = chat.request("finish", claim=claims[step], result=f"done {step}")
+            (_, first), = chat.send([saved])
+            (_, again), = chat.send([saved])
+            self.assertEqual(("saved", first), (first["state"], again))
+
+        killed = kill_at_every_step(world, job)
+        self.assertIn("before COMMIT", " ".join(killed))
+        with contextlib.closing(world.database()) as database:
+            found, done = (sorted(map(tuple, database.execute(rows))) for rows in (
+                "SELECT item, text FROM aside", "SELECT id, title || char(10) || result FROM tasks WHERE state='done'"))
+        self.assertGreater(len(done), 5)
+        self.assertEqual(done, found)
 
 
 class KilledHelperTest(unittest.TestCase):

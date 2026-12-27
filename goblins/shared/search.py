@@ -8,6 +8,7 @@ from model import Broken, Model, likeness
 
 BY_MEANING, BY_WORDS = "by meaning", "by words"
 HITS, HITS_BY_WORDS_BESIDE_MEANING = 3, 2
+SIMILAR, FINISHED_TASKS = 3, 2
 # Both were measured together with this model. When the best hit is under the limit, nothing is found by meaning.
 MEANING_LIMIT = 0.4494253396987915
 BEFORE_QUESTION = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
@@ -19,11 +20,20 @@ COMMON = set(
     " me must my no not of on or our should so than that the their them then there these they this those to us was we"
     " were what when where which who whom whose why will with would you your".split())
 
+# What lies aside is never a hit. It has a table of its own, because each text in a table changes the scores there.
 SCHEMA = """
 CREATE VIRTUAL TABLE found USING fts5(
     text, item UNINDEXED, project UNINDEXED, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE aside USING fts5(
+    text, item UNINDEXED, project UNINDEXED, kind UNINDEXED, tokenize='porter unicode61');
 CREATE TABLE vectors(item TEXT PRIMARY KEY, project TEXT NOT NULL, vector BLOB NOT NULL);
 """
+
+
+def words_in(text, most=None):
+    """The common ones count only when there are no others."""
+    words = re.findall(r"\w+", text.lower())[:most]
+    return [word for word in words if word not in COMMON] or words
 
 
 class Search:
@@ -48,12 +58,20 @@ class Search:
             self.model, self.trouble = None, str(error)
             return None
 
-    def save(self, project, item, text):
-        """Runs inside the transaction that saves the fact. The model reads it later, so nobody waits for that."""
-        self.connection.execute("DELETE FROM found WHERE item=?", (item,))
+    # These three run inside the transaction that saves the text.
+
+    def add(self, project, item, text):
+        """The model reads it later, so nobody waits for that."""
         self.connection.execute("INSERT INTO found VALUES(?,?,?)", (text, item, project))
-        self.connection.execute("DELETE FROM vectors WHERE item=?", (item,))
         self.is_all_read_in = False
+
+    def set_aside(self, project, item, kind, text):
+        self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (text, item, project, kind))
+
+    def remove(self, item):
+        """SQLite has to look at each text for that, so only what changes a text does it."""
+        for table in ("found", "aside", "vectors"):
+            self.connection.execute(f"DELETE FROM {table} WHERE item=?", (item,))
 
     def read_in_one(self):
         """Lets the model read one fact that it has not read yet, and of a long one only the start, because everybody
@@ -74,8 +92,9 @@ class Search:
         """One long question would hold up everybody."""
         return len(question) > MOST_CHARACTERS or len(re.findall(r"[^\W_]+", question)) > MOST_WORDS
 
-    def find(self, project, question):
-        """Each hit with the way it was found, and what the chat has to know about the way, or None."""
+    def find(self, project, question, is_all=False):
+        """Each hit with the way it was found, how many other facts hold one of the words, and what the chat has to know
+        about the way, or None."""
         missing = self._missing(project) if self.model else 0
         by_meaning = self._by_meaning(project, question) if self.model and not missing else []
         note = None
@@ -84,9 +103,16 @@ class Search:
                     "on the home PC repairs it")
         elif missing:
             note = f"facts of this project that the model has not read yet: {missing}. So this one went by words only"
-        most = HITS_BY_WORDS_BESIDE_MEANING if by_meaning else HITS
-        by_words = [item for item in self._by_words(project, question) if item not in by_meaning][:most]
-        return [*((item, BY_MEANING) for item in by_meaning), *((item, BY_WORDS) for item in by_words)], note
+        by_words = [item for item in self._by_words(project, question) if item not in by_meaning]
+        most = len(by_words) if is_all else HITS_BY_WORDS_BESIDE_MEANING if by_meaning else HITS
+        hits = [*((item, BY_MEANING) for item in by_meaning), *((item, BY_WORDS) for item in by_words[:most])]
+        return hits, len(by_words[most:]), note
+
+    def finished_tasks(self, project, question, is_all=False):
+        """Those that hold one of the words, the best first, and how many more there are."""
+        tasks = self._by_words(project, question, "aside", "AND kind='task'")
+        most = len(tasks) if is_all else FINISHED_TASKS
+        return tasks[:most], len(tasks[most:])
 
     def _missing(self, project):
         count, = self.connection.execute(
@@ -94,18 +120,33 @@ class Search:
             (project,)).fetchone()
         return count
 
-    def _by_words(self, project, question):
-        """Every fact that holds one of the words, the best first. A word that is there twice counts twice. SQLite is
-        asked for it once, because repeats make it very slow."""
-        words = re.findall(r"\w+", question.lower())
-        counts = Counter([word for word in words if word not in COMMON] or words)
+    def _by_words(self, project, question, table="found", only=""):
+        """Everything there that holds one of the words, the best first. A word that is there twice counts twice. SQLite
+        is asked for it once, because repeats make it very slow."""
+        counts = Counter(words_in(question))
         scores = Counter()
         for count in set(counts.values()):
             any_of = " OR ".join(f'"{word}"' for word in counts if counts[word] == count)
             for row, item, score in self.connection.execute(
-                    "SELECT rowid, item, -bm25(found) FROM found WHERE found MATCH ? AND project=?", (any_of, project)):
+                    f"SELECT rowid, item, -bm25({table}) FROM {table} WHERE {table} MATCH ? AND project=? {only}",
+                    (any_of, project)):
                 scores[row, item] += count * score
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
+
+    def similar(self, project, text):
+        """The facts that hold at least half of its words, the most words first, and those out of use too. It goes by
+        words also with the model, because whoever saves a fact waits for this."""
+        words = list(dict.fromkeys(words_in(text, MOST_WORDS)))
+        if not words:
+            return []
+        most = []
+        for table, only in (("found", ""), ("aside", "AND kind='fact'")):
+            each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
+            most += self.connection.execute(
+                f"SELECT item, held FROM (SELECT place, count(*) AS held FROM ({each}) GROUP BY place)"
+                f" JOIN {table} ON {table}.rowid=place WHERE 2*held>=? AND project=? {only}"
+                f" ORDER BY held DESC, place LIMIT {SIMILAR}", (*(f'"{word}"' for word in words), len(words), project))
+        return [item for item, _ in sorted(most, key=lambda pair: -pair[1])[:SIMILAR]]
 
     def _by_meaning(self, project, question):
         asked = self._embed(BEFORE_QUESTION + question)

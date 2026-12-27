@@ -97,7 +97,7 @@ class WordsTest(SearchCase):
     def test_the_longest_question_holds_up_nobody(self):
         self.store._run("BEGIN")
         for number in range(500):
-            self.store.search.save(self.project, str(number), "pier crane " * 500)
+            self.store.search.add(self.project, str(number), "pier crane " * 500)
         self.store._run("COMMIT")
         for text in ("pier " * 100, "pier " * 49 + "crane " * 51):
             seconds = []
@@ -165,6 +165,32 @@ class MeaningTest(SearchCase):
         self.assertIn("has not read yet: 1.", self.ask("boat")["note"])
         self.read_in()
         self.assertEqual([(FACTS[1], "by meaning")], self.found("departure of the boat"))
+
+    def test_a_fact_out_of_use_is_not_found_and_not_counted_as_unread_until_it_comes_back(self):
+        facts = self.add(*FACTS)
+        about = {name: facts[1][name] for name in ("item", "version")}
+        retired = self.saved(self.member, "retire_fact", **about, reason="No more ferry", rules=[])
+        self.switch_on()
+        self.assertNotIn(FACTS[1], self.store.search.model.texts)
+        self.assertNotIn(FACTS[1], str(self.found("departure of the boat")))
+        self.assertNotIn("note", self.ask("ferry"))
+        self.assertEqual([], [hit for hit in self.found("ferry") if hit[1] == "by words"])
+        about["version"] = self.saved(self.member, "change_fact", item=about["item"], version=retired["version"],
+                                      text=FACTS[1], rules=[])["version"]
+        self.assertIn("has not read yet: 1.", self.ask("ferry")["note"])
+        self.read_in()
+        self.assertEqual([(FACTS[1], "by meaning")], self.found("departure of the boat")[:1])
+        self.saved(self.member, "retire_fact", **about, reason="No more ferry", rules=[])
+        self.assertNotIn(FACTS[1], str(self.found("departure of the boat")))
+
+    def test_what_is_out_of_use_changes_no_score_of_the_others(self):
+        self.add(*FACTS, "The north pier is closed.", "The pier needs a new pier post.")
+        rows = "SELECT item, bm25(found) FROM found WHERE found MATCH 'pier' ORDER BY item"
+        before = [tuple(row) for row in self.store._all(rows)]
+        for number in range(20):
+            late, = self.add(f"The pier post {number} is loose.")
+            self.saved(self.member, "retire_fact", item=late["item"], version=late["version"], reason="Repaired", rules=[])
+        self.assertEqual(before, [tuple(row) for row in self.store._all(rows)])
 
     def test_nothing_of_another_project_is_found_in_either_way(self):
         other = self.store.add_project("secret", "Ada", "desk")[MEMBER]

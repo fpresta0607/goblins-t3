@@ -154,7 +154,8 @@ class FolderTest(ProgramCase):
         there.read()
         fact = there.ask("add_fact", text="The secret door")["item"]
         self.command("read")
-        for arguments in (["read"], ["read", fact], ["search", "secret door"]):
+        for arguments in (["read"], ["read", fact], ["read", fact, "--history"], ["search", "secret door"],
+                          ["search", "--all", "secret door"]):
             shown = self.command(*arguments)[1].out
             self.assertNotIn("The secret door", shown)
             if fact not in arguments:

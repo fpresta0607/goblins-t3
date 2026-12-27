@@ -24,6 +24,8 @@ FACTS = ("The crane on the north pier lifts two tons.", "The ferry leaves every 
          "Fresh paint needs a day to dry.")
 QUESTION = "departure of the boat"
 BY_WORDS = "does not work, and search goes by words"
+needs_packages = unittest.skipUnless(sys.version_info >= (3, 11) and find_spec("pip"),
+                                     "the step needs Python 3.11 or newer, with pip")
 
 
 class MeaningCase(unittest.TestCase):
@@ -79,7 +81,7 @@ class MeaningCase(unittest.TestCase):
             self.assertIn(note, said)
 
 
-@unittest.skipUnless(find_spec("pip"), "the step puts the packages in place with pip, and this Python has none")
+@needs_packages
 class StepTest(MeaningCase):
     def test_after_the_step_facts_from_before_are_found_by_meaning_too(self):
         self.write_facts()
@@ -248,7 +250,7 @@ class StepTest(MeaningCase):
             self.assertEqual(is_on, self.place.exists())
 
 
-@unittest.skipUnless(find_spec("pip"), "this Python has no pip")
+@needs_packages
 class FactsFromBeforeTest(MeaningCase):
     is_linked = True
 

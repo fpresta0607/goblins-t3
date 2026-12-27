@@ -105,7 +105,9 @@ class LinkTest(ProgramCase):
 
     def test_a_second_helper_of_the_same_home_waits_until_the_first_one_has_ended(self):
         first = self.world.link.helper()
-        self.enterContext(mock.patch("line.find_ssh", lambda: self.world.constants["line.find_ssh"]))
+        found = mock.patch("line.find_ssh", lambda: self.world.constants["line.find_ssh"])
+        found.start()
+        self.addCleanup(found.stop)
         second = LinkWay("laptop", self.world.settings(), mock.Mock(), None, self.world.folder, None, None)
         self.addCleanup(second.stop)
         start = threading.Thread(target=second._start)

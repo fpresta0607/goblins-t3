@@ -220,6 +220,43 @@ class RestoreTest(RestoreCase):
         self.assertIn("there is no file", self.world.step("restore", "nowhere.db", is_checked=False).stderr)
         self.assertEqual(before, everything(self.world))
 
+    def test_a_backup_whose_ids_or_names_were_changed_is_refused_and_nothing_happens(self):
+        """They become paths, here and on the second machine. With the first of these a file of the user's own was
+        overwritten."""
+        self.world.new_key(self.owner)
+        self.world.step("on")
+        self.world.close_project("harbor")
+        self.world.new_key(self.owner)
+        self.world.step("on")
+        good = self.world.backup()
+        there = World()
+        self.addCleanup(there.close)
+        own = there.user / "calendar.json"
+        own.write_text("my own", encoding="utf-8")
+        for change in ("UPDATE projects SET name='../../calendar'", "UPDATE projects SET name='con'",
+                       "UPDATE projects SET name=CAST('harbor' AS BLOB)",
+                       "UPDATE keys SET id='../../../elsewhere' WHERE role='member' AND way='folder'",
+                       "UPDATE keys SET id='../../../elsewhere' WHERE taken_back",
+                       "UPDATE keys SET way='ssh:../elsewhere' WHERE way!='folder' AND NOT taken_back",
+                       "UPDATE keys SET machine='../elsewhere' WHERE way!='folder' AND NOT taken_back",
+                       "UPDATE notes SET value='../elsewhere' WHERE name='home'",
+                       "UPDATE notes SET value='../elsewhere' WHERE name='installation'",
+                       "DELETE FROM notes WHERE name='home'",
+                       "CREATE TRIGGER later AFTER UPDATE ON notes BEGIN UPDATE projects SET name='../../calendar'; END"):
+            with self.subTest(change):
+                changed = shutil.copy2(good, self.world.folder / "changed.db")
+                with contextlib.closing(sqlite3.connect(changed)) as database:
+                    self.assertNotEqual(0, database.execute(change).rowcount)
+                    database.commit()
+                result = there.step("restore", changed, is_checked=False)
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertIn("was changed", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual("my own", own.read_text(encoding="utf-8"))
+                self.assertEqual({".goblins-shared", "calendar.json", "data", "lock"},
+                                 {file.name for file in there.user.rglob("*")})
+        there.step("restore", good)
+
     def test_a_good_backup_replaces_a_damaged_database_whose_files_are_kept(self):
         backup = self.filled()
         self.facts()

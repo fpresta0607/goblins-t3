@@ -20,7 +20,7 @@ HELP = {
     "link": "open a project to a second machine, close it with --off, or list what is open",
     "meaning": "load what the search by meaning needs, or remove it with --off",
     "off": "switch shared work off, the data stays",
-    "rule": "add a rule, or change the one with this version",
+    "rule": "add a rule, change the one with this version, or take it out of use and say why",
     "end-claim": "end the claim on a task",
 }
 
@@ -52,8 +52,10 @@ def make_parser():
     add("off", steps.off)
     rule = add("rule", steps.rule)
     rule.add_argument("--project", type=plain_name, required=True)
-    rule.add_argument("--change", metavar="VERSION")
-    rule.add_argument("text")
+    either = rule.add_mutually_exclusive_group()
+    either.add_argument("--change", metavar="VERSION")
+    either.add_argument("--retire", metavar="VERSION")
+    rule.add_argument("text", help="the rule, or with --retire why it goes")
     end = add("end-claim", steps.rule)
     end.add_argument("--project", type=plain_name, required=True)
     end.add_argument("task")

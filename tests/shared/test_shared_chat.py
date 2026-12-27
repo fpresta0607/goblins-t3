@@ -82,7 +82,8 @@ class CommandTest(ProgramCase):
 
     def test_every_step_of_a_chat_names_its_project(self):
         """Also when there is only one, or a chat of another client would land in it."""
-        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"],
+                 ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                  ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"])
         for parser in (program.make_parser(), far_program.make_parser()):
             for step in steps:
@@ -96,7 +97,7 @@ class CommandTest(ProgramCase):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):
             self.assertEqual("read", self.command(*arguments, chat=None)[0][0]["state"])
-        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                           ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"]):
             with self.subTest(arguments):
                 (answer,), result = self.command(*arguments, chat=None)
@@ -338,9 +339,9 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         other.read()
         item = other.ask("add_fact", text="The pier is red")["item"]
         self.command("search", "pier", before=broken)
-        self.assertNotIn(item, self.world.chat(self.member).seen()["fact"])
+        self.assertNotIn(item, self.world.chat(self.member).seen()["told"])
         self.command("search", "pier")
-        self.assertIn(item, self.world.chat(self.member).seen()["fact"])
+        self.assertIn(item, self.world.chat(self.member).seen()["told"])
 
 
 @unittest.skipUnless(os.name == "nt", "only Windows keeps a file that somebody reads")

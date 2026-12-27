@@ -213,6 +213,7 @@ def restore(home, arguments):
         try:
             backup.copy_whole(arguments.backup, prepared)
             with Store(prepared) as copy:
+                backup.refuse_changed(arguments.backup, copy)
                 if not copy.projects():
                     raise Refusal(f"{arguments.backup} holds no project")
                 before = settings_there(home)
@@ -257,7 +258,7 @@ def machines_left_out(home, before, settings, copy):
     known = {machine["id"] for machine in settings["machines"].values()}
     projects = {project["name"] for project in copy.projects()}
     said = []
-    for name, machine in before["machines"].items() if before else ():
+    for name, machine in (before["machines"] if before else backup.machines_in(home.main)).items():
         if machine["id"] not in known:
             said.append(f"{name} was linked, and this backup does not know it, so it gets no more answers.")
             words = [word for project in machine["keys"] if project in projects for word in ("--project", project)]
@@ -361,10 +362,14 @@ def fields_of_owner(owner, arguments):
         if claim is None:
             raise Refusal("nobody holds this task")
         return "end_claim", {"claim": claim["id"]}
-    if arguments.change is None:
+    version = arguments.retire if arguments.change is None else arguments.change
+    if version is None:
         return "add_rule", {"text": arguments.text}
     for field in context["fields"].values():
-        if field.get("kind") == "rule" and field["version"] == arguments.change:
+        if field.get("kind") == "rule" and field["version"] == version:
             owner.show("rule", {"state": "read", "old": field["text"]})
-            return "change_rule", {"item": field["id"], "version": field["version"], "text": arguments.text}
+            rule = {"item": field["id"], "version": version}
+            if arguments.change is None:
+                return "retire_rule", {**rule, "reason": arguments.text}
+            return "change_rule", {**rule, "text": arguments.text}
     raise Refusal("no rule has this version now: read shows each rule with its version")

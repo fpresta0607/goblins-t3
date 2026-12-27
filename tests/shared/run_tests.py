@@ -1,7 +1,9 @@
 """The whole suite, in small groups of which several run at the same time. Names as arguments run only those."""
 
+import argparse
+import io
 import itertools
-import re
+import os
 import subprocess
 import sys
 import time
@@ -10,8 +12,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-# Some tests measure seconds, so this many at once leave half of a PC with 16 cores free.
-AT_ONCE, IN_A_GROUP = 8, 4
+# Leave room for the programs that each test starts.
+AT_ONCE, IN_A_GROUP = min(8, max(2, (os.cpu_count() or 1) - 1)), 4
+WINDOWS_ONLY = {
+    "only Windows has these lists", "only Windows counts the whole path", "only Windows holds a file back",
+    "only Windows keeps a file that somebody reads", "only Windows does that", "elsewhere an open file can be removed",
+    "this needs a network path of Windows", "this is about Windows and a Python without a space in its path",
+}
+UNIX_ONLY = {
+    "Windows has no modes", "Windows moves no folder in which a file is open", "Windows has other rights",
+    "the other machine runs Linux or macOS", "there is no SSH server here",
+}
 
 
 def names(suite):
@@ -19,26 +30,60 @@ def names(suite):
         yield from names(test) if isinstance(test, unittest.TestSuite) else [test.id()]
 
 
-def run(group):
+def run_group(suite, strict):
+    output = io.StringIO()
+    result = unittest.TextTestRunner(stream=output).run(suite)
+    if not result.wasSuccessful():
+        print(output.getvalue())
+    has_failed = not result.wasSuccessful() or not result.testsRun
+    for test, reason in result.skipped:
+        print(f"SKIP {test.id()}: {reason}")
+        if sys.version_info < (3, 11) and reason == "the step needs Python 3.11 or newer, with pip":
+            continue
+        if test.id().startswith("test_shared_meaning.RealModelTest.") and "SHARED_REAL_MODEL" not in os.environ:
+            continue
+        if strict and reason not in (UNIX_ONLY if os.name == "nt" else WINDOWS_ONLY):
+            print(f"Unexpected skip on {sys.platform}: {test.id()}")
+            has_failed = True
+    return has_failed
+
+
+def run(group, strict):
     started = time.monotonic()
-    done = subprocess.run([sys.executable, "-B", "-m", "unittest", *group], cwd=TESTS, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    print(done.stdout if done.returncode else f"ok {len(group)} in {time.monotonic() - started:.0f} s: {group[0]}", flush=True)
-    left_out = re.search(r"skipped=(\d+)", done.stdout)
-    return done.returncode, int(left_out[1]) if left_out else 0
+    arguments = ["--strict"] if strict else []
+    done = subprocess.run([sys.executable, "-B", __file__, "--group", *arguments, *group], cwd=TESTS, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", check=False)
+    skipped = [line for line in done.stdout.splitlines() if line.startswith("SKIP ")]
+    if done.returncode:
+        print(done.stdout, flush=True)
+    else:
+        if len(skipped) < len(group):
+            print(f"ok {len(group) - len(skipped)} in {time.monotonic() - started:.0f} s: {group[0]}", flush=True)
+        if skipped:
+            print(*skipped, sep="\n", flush=True)
+    return done.returncode, len(skipped)
 
 
 if __name__ == "__main__":
     started = time.monotonic()
-    sys.path.insert(0, str(TESTS))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strict", action="store_true", help="fail on unexpected skips")
+    parser.add_argument("--group", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("tests", nargs="*")
+    options = parser.parse_args()
     loader = unittest.defaultTestLoader
-    found = list(names(loader.loadTestsFromNames(sys.argv[1:]) if sys.argv[1:] else loader.discover(str(TESTS))))
+    suite = loader.loadTestsFromNames(options.tests) if options.tests else loader.discover(str(TESTS))
+    if options.group:
+        sys.exit(run_group(suite, options.strict))
+    found = list(names(suite))
+    if not found:
+        sys.exit("No tests found")
     groups = []
     for _, tests in itertools.groupby(found, lambda name: name.rsplit(".", 1)[0]):
         tests = list(tests)
         groups += [tests[start:start + IN_A_GROUP] for start in range(0, len(tests), IN_A_GROUP)]
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        codes, left_out = zip(*pool.map(run, groups))
+        codes, left_out = zip(*pool.map(run, groups, itertools.repeat(options.strict)))
     print(f"{'FAILED' if any(codes) else 'OK'}: {len(found)} tests in {time.monotonic() - started:.0f} seconds, "
           f"{sum(left_out)} of them were left out")
     sys.exit(any(codes))

@@ -62,7 +62,7 @@ class SecondCase(ProgramCase):
     def hand_in(self, text, project="harbor", name="far"):
         """A chat there writes this down while nobody answers."""
         chat = self.far_chat(name, project, wait=0)
-        chat._see([], all_of=("fact", "rule"))
+        chat._see([])
         self.assertEqual("unknown", chat.ask("add_fact", text=text)["state"])
         return chat
 
@@ -208,7 +208,9 @@ class CloseTest(SecondCase):
         chat.read()
         chat.ask("claim", task=chat.ask("add_task", title="Paint")["task"])
         self.world.kill()
-        self.assertIn("Our folder there is removed", self.close("--project", "harbor"))
+        shown = self.close("--project", "harbor")
+        self.assertIn("The folder of harbor there is removed", shown)
+        self.assertNotIn("Our folder", shown)
         self.assertEqual({self.first["harbor"]: 1, self.first["castle"]: 0}, self.keys(self.world))
         self.assertEqual({self.first["castle"]}, {one.name for one in (self.there() / "keys").iterdir()})
         with self.assertRaises(Refusal):
@@ -633,6 +635,21 @@ class MoveTest(SecondCase):
         self.other.start()
         waited.wait_seconds = 15
         self.assertEqual(["saved"], [answer["state"] for _, answer in waited.send_open()])
+
+    def test_a_restore_without_good_settings_names_the_machine_that_it_closes(self):
+        """`on` prints this restore itself, and the newest backup may be older than the link."""
+        for left in (None, "{"):
+            with self.subTest(left):
+                self.world.settings_file.unlink()
+                if left:
+                    self.world.settings_file.write_text(left, encoding="utf-8")
+                advised = self.world.step("on", is_checked=False).stderr
+                shown = self.world.step(*shlex.split(advised.splitlines()[-1])[2:]).stdout
+                self.assertEqual({}, self.world.settings()["machines"])
+                self.assertIn("laptop was linked, and this backup does not know it", shown)
+                line = next(line for line in shown.splitlines() if "--machine laptop" in line)
+                self.world.step(*shlex.split(line.replace("<name>", "laptop"))[2:])
+                self.assertEqual({"harbor", "castle"}, set(self.open_there()))
 
     def test_a_key_that_the_database_knows_as_taken_back_is_never_taken_again(self):
         old = self.open_there()["harbor"]

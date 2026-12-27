@@ -1,5 +1,6 @@
 """What a chat reads: enough to work rightly, and no more at the start of a big project than of a small one."""
 
+import contextlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ from datetime import datetime
 
 from test_shared_chat import ProgramCase
 
+from files import local_time, now
 from store import Store
 
 
@@ -33,8 +35,8 @@ class OverviewTest(ReadCase):
                     "form": 1, "request": f"{number:032x}", "chat": "maker", "op": "add_fact", "rules": rules,
                     "text": f"Fact {number} of the harbor"}).encode())
             for number in range(tasks):
-                store._run("INSERT INTO tasks VALUES(?,?,?,'done','','painted')", f"{number:032x}", self.owner["project"],
-                           f"Finished {number}")
+                store._run("INSERT INTO tasks VALUES(?,?,?,'done','','painted',?)", f"{number:032x}", self.owner["project"],
+                           f"Finished {number}", now())
 
     def test_a_start_prints_no_more_with_500_facts_and_200_finished_tasks_than_with_none(self):
         self.world.start()
@@ -48,7 +50,7 @@ class OverviewTest(ReadCase):
         self.assertEqual((500, 200), tuple(json.loads(full)[name] for name in ("facts", "finished_tasks")))
 
         def without_numbers(printed):
-            return re.sub(r'"(facts|finished_tasks|number)": \d+|"time": "[^"]+"', "", printed)
+            return re.sub(r'"(facts|finished_tasks|number)": \d+|"(time|date)": "[^"]+"', "", printed)
 
         self.assertEqual(without_numbers(empty), without_numbers(full))
 
@@ -60,10 +62,12 @@ class OverviewTest(ReadCase):
         self.one("release", self.one("claim", waits)["claim"], "--handoff", "Dana has the key")
         self.one("claim", held, chat="chat-2")
         who = {"chat": "chat-2", "person": "Ada", "machine": "desk"}
+        shown = self.one("read")["open_tasks"]
+        self.assertTrue(all(task.pop("date") for task in shown))
         self.assertEqual([
             {"id": free, "title": "Paint", "holder": None, "handoff_waits": False},
             {"id": waits, "title": "Oil", "holder": None, "handoff_waits": True},
-            {"id": held, "title": "Sweep", "holder": who, "handoff_waits": False}], self.one("read")["open_tasks"])
+            {"id": held, "title": "Sweep", "holder": who, "handoff_waits": False}], shown)
 
     def test_the_chat_that_holds_a_task_finds_its_claim_and_the_handoff(self):
         """Its memory may have been shortened since it took the task."""
@@ -131,6 +135,40 @@ class OverviewTest(ReadCase):
             self.assertLess(abs((now - shown).total_seconds()), 60)
         self.assertRegex(self.world.report().splitlines()[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} started$")
 
+    def test_each_text_and_each_task_shows_when_it_was_changed_last(self):
+        """In every answer, and in the time of this machine like every other time."""
+        self.world.start()
+        self.one("read")
+        rule = self.ruler.ask("add_rule", text="Wear a helmet")
+        self.one("read")
+        fact, task, taken = (self.one(*words) for words in (
+            ["add-fact", "The pier is red"], ["add-task", "Paint it"], ["add-task", "Oil it"]))
+        dates = {rule["item"]: "2026-01-02T03:04:05+00:00", fact["item"]: "2026-02-03T04:05:06+00:00",
+                 task["task"]: "2026-03-04T05:06:07+00:00", taken["task"]: "2026-04-05T06:07:08+00:00"}
+        self.world.kill()
+        with contextlib.closing(self.world.database()) as database, database:
+            for item, date in dates.items():
+                database.execute("UPDATE versions SET date=? WHERE item=?", (date, item))
+                database.execute("UPDATE tasks SET date=? WHERE id=?", (date, item))
+        self.world.start()
+        dates = {item: local_time(date) for item, date in dates.items()}
+        claimed = self.one("claim", taken["task"])
+        read = self.one("read")
+        in_full = self.one("read", "--all")["fields"].values()
+        for shown in ([*claimed["current"].values(), *read["rule_texts"], *read["open_tasks"]],
+                      [field for field in in_full if "id" in field], self.one("search", "pier")["hits"],
+                      self.one("read", fact["item"])["fields"].values()):
+            self.assertTrue(shown)
+            self.assertEqual({one["id"]: dates[one["id"]] for one in shown}, {one["id"]: one["date"] for one in shown})
+        newer = self.one("change-fact", fact["version"], "The pier is blue")["current"][f"fact:{fact['item']}"]
+        ended = self.one("release", claimed["claim"], "--handoff", "x")["current"][f"task:{taken['task']}"]
+        again = self.one("claim", taken["task"])["claim"]
+        rules = self.one("read")["rules"]
+        finished = self.one("finish", again, "--rules", rules, "--result", "x")["current"][f"task:{taken['task']}"]
+        for one in (newer, ended, finished):
+            changed = datetime.strptime(one["date"], "%Y-%m-%d %H:%M:%S %z")
+            self.assertLess(abs((datetime.now().astimezone() - changed).total_seconds()), 60)
+
 
 class ChangedFactTest(ReadCase):
     def setUp(self):
@@ -153,7 +191,54 @@ class ChangedFactTest(ReadCase):
                 shown, = self.one("read", chat="chat-2")["changed_facts"]
                 self.assertEqual((self.red["item"], new["version"], f"The pier is blue, seen with {way[0]}"),
                                  (shown["id"], shown["version"], shown["text"]))
+                self.one("search", "crane", chat="chat-2")
+
+    def test_when_the_answer_to_read_was_lost_the_next_one_shows_the_same_changes(self):
+        """A tool cut it off, or a helper with the ID of this chat got it. Any other command says that it arrived."""
+        self.one("read", self.red["item"], chat="chat-3")
+        version = self.red["version"]
+        for way, command in ((["search", "pier"], ["search", "crane"]), (["read", "--all"], ["read", self.tall["item"]]),
+                             (["read", self.red["item"]], ["add-task", "Paint"])):
+            with self.subTest(way):
+                # Nothing stands between the command that showed the fact and the `read` that is lost.
+                self.one(*way, chat="chat-2")
+                version = self.one("change-fact", version, f"The pier is blue, {way[0]}", chat="chat-3")["version"]
+                for _ in range(3):
+                    shown = self.one("read", chat="chat-2")["changed_facts"]
+                    self.assertEqual([version], [fact["version"] for fact in shown])
+                self.one(*command, chat="chat-2")
                 self.assertNotIn("changed_facts", self.one("read", chat="chat-2"))
+
+    def test_two_changes_with_a_lost_answer_between_them_are_shown_as_the_newest_text(self):
+        self.one("read", self.red["item"], chat="chat-2")
+        blue = self.change(self.red, "The pier is blue")
+        self.one("read", chat="chat-2")
+        self.one("change-fact", blue["version"], "The pier is green")
+        for _ in range(2):
+            self.assertEqual(["The pier is green"], [fact["text"] for fact in self.one("read", chat="chat-2")["changed_facts"]])
+
+    def test_an_own_change_is_shown_once_more_until_another_command(self):
+        """When the answer to it was lost, that is what the chat needs."""
+        self.one("search", "pier")
+        new = self.one("change-fact", self.red["version"], "The pier is blue")
+        for _ in range(2):
+            self.assertEqual([new["version"]], [fact["version"] for fact in self.one("read")["changed_facts"]])
+        self.assertEqual("saved", self.one("change-fact", new["version"], "The pier is green")["state"])
+        self.one("search", "crane")
+        self.assertNotIn("changed_facts", self.one("read"))
+
+    def test_what_only_the_answer_to_something_open_shows_does_not_count_yet(self):
+        """The chat gives its command before it has seen that answer."""
+        self.one("read", self.red["item"], chat="chat-2")
+        self.one("search", "crane", chat="chat-2")
+        self.world.kill()
+        self.assertEqual("unknown", self.one("change-fact", self.red["version"], "x", chat="chat-2", wait=0)["state"])
+        self.world.start()
+        # Whichever comes first: the change of this chat, and its own version is as new to it as one of another chat.
+        changed = self.world.chat(self.owner, "owner").read([self.red["item"]])["fields"][f"fact:{self.red['item']}"]
+        (_, answer), _ = self.command("change-fact", changed["version"], "y", chat="chat-2")
+        self.assertIn("not the version that this chat read last", answer["reason"])
+        self.assertEqual("saved", self.one("change-fact", changed["version"], "y", chat="chat-2")["state"])
 
     def test_a_fact_that_this_chat_has_never_read_is_only_counted(self):
         self.change(self.red, "The pier is blue")
@@ -177,14 +262,86 @@ class ChangedFactTest(ReadCase):
         self.assertEqual("unknown", self.one("read", chat="chat-2", before=lost)["state"])
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
 
-    def test_a_fact_that_a_restore_has_taken_away_is_named_once_and_forgotten(self):
+    def test_a_fact_that_a_restore_has_taken_away_is_named_and_forgotten(self):
         backup = self.world.backup()
         late = self.one("add-fact", "The gate is new")
         self.world.kill()
         self.world.step("restore", backup)
         self.world.start()
-        self.assertEqual([late["item"]], self.one("read")["gone_facts"])
+        for _ in range(2):
+            self.assertEqual([late["item"]], self.one("read")["gone_facts"])
+        self.one("search", "gate")
         self.assertNotIn("gone_facts", self.one("read"))
+
+
+class FinishTest(ReadCase):
+    """`finish` looks once more whether the facts that this chat has read still hold."""
+
+    def setUp(self):
+        super().setUp()
+        self.world.start()
+        self.one("read")
+        self.berth = self.one("add-fact", "One berth costs 45 crowns")
+        self.rules = self.one("read", chat="chat-2")["rules"]
+        self.one("read", self.berth["item"], chat="chat-2")
+        self.task = self.one("add-task", "Write the bill", chat="chat-2")["task"]
+        self.claim()
+
+    def claim(self):
+        self.claimed = self.one("claim", self.task, chat="chat-2")["claim"]
+
+    def finish(self, **options):
+        return self.one("finish", self.claimed, "--rules", self.rules, "--result", "45 crowns", chat="chat-2", **options)
+
+    def assert_refused_until_a_read(self, shown):
+        """Not only once: the first refusal may be lost like every answer."""
+        for _ in range(2):
+            answer = self.finish()
+            self.assertEqual("refused", answer["state"], answer)
+            self.assertIn("Give read", answer["reason"])
+            self.assertEqual({}, answer["current"])
+            self.assertEqual([], self.world.chat(self.member, "chat-2").open_requests())
+        self.assertEqual("open", self.one("read", self.task)["fields"][f"task:{self.task}"]["state"])
+        self.assertIn(shown, self.one("read", chat="chat-2"))
+        self.assertEqual("saved", self.finish()["state"])
+
+    def test_after_a_change_it_is_refused_until_the_chat_has_given_read(self):
+        self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
+        self.assert_refused_until_a_read("changed_facts")
+
+    def test_after_a_fact_went_out_of_use_too(self):
+        self.one("retire-fact", self.berth["version"], "The harbor is closed")
+        self.assert_refused_until_a_read("changed_facts")
+
+    def test_after_a_restore_took_a_fact_away_too(self):
+        backup = self.world.backup()
+        late = self.one("add-fact", "One mooring costs 20 crowns")
+        self.one("read", late["item"], chat="chat-2")
+        self.world.kill()
+        self.world.step("restore", backup)
+        self.world.start()
+        self.claim()
+        self.assert_refused_until_a_read("gone_facts")
+
+    def test_when_the_answer_to_read_was_lost_the_next_read_shows_the_text_that_holds(self):
+        self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
+        self.assertEqual("refused", self.finish()["state"])
+        for _ in range(2):
+            fact, = self.one("read", chat="chat-2")["changed_facts"]
+            self.assertEqual("One berth costs 60 crowns", fact["text"])
+
+    def test_a_fact_that_the_chat_never_read_and_its_own_change_stop_nobody(self):
+        other = self.one("add-fact", "The sea is deep")
+        self.one("change-fact", other["version"], "The sea is very deep")
+        self.one("change-fact", self.berth["version"], "One berth costs 45 crowns a day", chat="chat-2")
+        self.assertEqual("saved", self.finish()["state"])
+
+    def test_without_an_answer_it_is_handed_in_and_the_same_command_again_looks_at_nothing(self):
+        self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
+        self.world.kill()
+        self.assertEqual("unknown", self.finish(wait=0.2)["state"])
+        self.world.start()
+        self.assertEqual("saved", self.finish()["state"])
 
 
 class QuotesTest(ReadCase):

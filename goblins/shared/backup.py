@@ -7,7 +7,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from files import Busy, Refusal, lock, replace_file, wait_for_drive, write_file
+from chat import FOLDER, LINK
+from files import Busy, Refusal, is_id, is_name, lock, replace_file, wait_for_drive, write_file
 from store import look_into, open_to_write
 
 ANSWER_SECONDS = 60
@@ -68,6 +69,22 @@ def copy_whole(backup, target):
         raise Refusal(f"{backup} is not a whole database")
 
 
+def refuse_changed(backup, copy):
+    """The IDs and names in it become paths, here and on the second machine. A trigger could change them after this."""
+    def column(sql):
+        return [value for value, in copy.connection.execute(sql)]
+
+    ways = [way for way in column("SELECT way FROM keys") if way != FOLDER]
+    notes = dict(copy.connection.execute("SELECT name, value FROM notes").fetchall())
+    ids = [notes.get("home"), notes.get("installation"), *column("SELECT id FROM keys"),
+           *(way.removeprefix(LINK) for way in ways)]
+    names = column("SELECT name FROM projects UNION ALL SELECT machine FROM keys")
+    if not (all(map(is_id, ids)) and all(map(is_name, names))) or (
+            column("SELECT name FROM sqlite_master WHERE type IN ('trigger', 'view')")):
+        raise Refusal(f"{backup} was changed: it holds something that this program never writes. Nothing was brought "
+                      f"back, so take another backup")
+
+
 def keep_replaced(home):
     """Gives back the folder with the files of the present database, or None when there is none."""
     if not home.main.exists():
@@ -103,6 +120,18 @@ def how_much_newer(main, backup):
         elif newer:
             said.append(f"Entries of {name} that this backup does not hold: {newer}")
     return said
+
+
+def machines_in(main):
+    """What the present database knows of the linked machines, for a home without good settings."""
+    machines = {}
+    with contextlib.suppress(sqlite3.Error), contextlib.closing(look_into(main)) as present:
+        for key in present.execute("SELECT k.machine, k.way, p.name FROM keys k JOIN projects p ON p.id=k.project"
+                                   " WHERE k.way!=? AND NOT k.taken_back", (FOLDER,)):
+            machine = machines.setdefault(key["machine"], {
+                "id": key["way"].removeprefix(LINK), "ssh": None, "keys": []})
+            machine["keys"].append(key["name"])
+    return machines
 
 
 def put_in_place(prepared, main):

@@ -157,9 +157,15 @@ def hide_ids_in_errors():
     sys.excepthook = lambda *error: print(without_ids("".join(traceback.format_exception(*error))), file=sys.stderr)
 
 
+def is_name(text):
+    """Of a project or a machine."""
+    return (isinstance(text, str) and re.fullmatch("[a-z0-9][a-z0-9-]{0,39}", text) is not None
+            and text not in KEPT_BY_WINDOWS)
+
+
 def plain_name(text):
-    """For the command line: a name of a project or a machine."""
-    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,39}", text) or text in KEPT_BY_WINDOWS:
+    """For the command line."""
+    if not is_name(text):
         raise argparse.ArgumentTypeError(
             f"{text!r} is no name: use a to z, 0 to 9 and hyphens, at most 40, and none of Windows, such as con")
     return text

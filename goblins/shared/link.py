@@ -214,7 +214,8 @@ def close_folder(home, store, settings, arguments, machine):
                 advice.append(f"Those from the chats {names_of(too_late)} wait for a key that ended here, so no start "
                               f"brings them in.")
             raise Refusal(" ".join([*advice, "With --anyway this step ends all the same, and they are lost."]))
-    return f"Our folder there is removed, and with it {those}" if lost else "Our folder there is removed."
+    folder = f"The folder of {', '.join(arguments.project)}" if arguments.project else "Our folder"
+    return f"{folder} there is removed, and with it {those}" if lost else f"{folder} there is removed."
 
 
 def names_of(chats):
