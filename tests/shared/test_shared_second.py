@@ -76,6 +76,8 @@ class LinkStepTest(SecondCase):
         self.world.add_project("castle")
         shown = self.link("--project", "harbor", "--project", "castle")
         self.world.start()
+        # The helper lays the file of these commands anew before it answers, and a Windows in its place opens none then.
+        self.world.wait_for(lambda: self.far_chat().read()["state"] == "read")
         for project in ("harbor", "castle"):
             line, = (line for line in shown.splitlines() if line.endswith(f"page --project {project}"))
             there = str(self.world.far_user)

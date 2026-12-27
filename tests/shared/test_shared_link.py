@@ -159,6 +159,8 @@ class LinkTest(ProgramCase):
     def test_a_chat_there_finds_the_key_of_its_project_and_of_no_other(self):
         """Each command names its project, and only the names of those that are open stand there."""
         self.world.add_project_while_running("castle")
+        # The helper lays this file anew before it answers, and a Windows in its place opens none at that moment.
+        self.world.wait_for(lambda: self.far.read()["state"] == "read")
         there = self.world.far_file("shared.pyz")
 
         def give(step, project):
@@ -169,7 +171,7 @@ class LinkTest(ProgramCase):
         def read(project):
             return json.loads(give("read", project).stdout.splitlines()[-1])
 
-        self.assertEqual("read", self.world.wait_for(lambda: read("harbor"))["state"])
+        self.assertEqual("read", read("harbor")["state"])
         self.assertEqual({"harbor": self.far_key["key"]}, json.loads(
             self.world.far_file("projects.json").read_text(encoding="utf-8")))
         self.assertIn("castle is not open to this machine", read("castle")["reason"])
