@@ -287,6 +287,27 @@ class StepsTest(MacCase):
                 self.refused(*step)
                 self.assert_runs()
 
+    def test_on_finishes_a_step_after_which_the_program_did_not_start(self):
+        """The same step again would set aside what the chats have saved in between, or find nothing left to do."""
+        self.switch_on()
+        self.world.link.set("open")
+        self.world.step("link", "--machine", "laptop", "--ssh", "laptop", "--project", "harbor")
+        self.world.constants["service.AGAIN_SECONDS"] = 1
+        backup = self.world.backup()
+        chat = self.world.chat({"folder": self.world.data / "keys" / dict(self.world.key_files("harbor"))["member"]})
+        chat.read_all()
+        for step in ["restore", backup], ["meaning", "--off"], ["link", "--machine", "laptop", "--off"]:
+            with self.subTest(step):
+                self.mac.give("bootout", "gui/501/goblins-shared")
+                self.world.wait_for(lambda: not self.mac.program() and not (self.mac.folder / "is_serving").exists())
+                (self.mac.folder / "is_away").touch()
+                last = self.refused(*step).splitlines()[-1]
+                (self.mac.folder / "is_away").unlink()
+                self.world.step("on")
+                fact = chat.ask("add_fact", text=f"Saved after {step[0]}")["item"]
+                self.assertIn(RUNS, self.world.step(*last.split()[2:]).stdout)
+                self.assertIn(f"fact:{fact}", chat.read_all()["fields"])
+
     def test_a_program_in_a_window_is_never_ended(self):
         self.world.step(*FIRST)
         self.world.start()

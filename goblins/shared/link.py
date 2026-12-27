@@ -25,7 +25,7 @@ def link(home, arguments):
         settings = home.check()
         with open_in_line(home, settings) as store:
             (close_there if arguments.off else open_there)(home, store, settings, arguments)
-    refuse_blocked(print_start(home))
+    refuse_blocked(home, print_start(home))
 
 
 def print_linked(settings):

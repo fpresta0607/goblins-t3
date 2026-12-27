@@ -91,7 +91,7 @@ def on(home, arguments):
     blocked += print_start(home)
     if arguments.project:
         print(f"{for_chats_on('this PC')}\n{command('page', '--project', arguments.project, program=home.program)}")
-    refuse_blocked(blocked)
+    refuse_blocked(home, blocked)
 
 
 def for_chats_on(machine):
@@ -209,9 +209,11 @@ def lay_key(home, key):
         write_json(file, {"key": key["id"]})
 
 
-def refuse_blocked(blocked):
+def refuse_blocked(home, blocked):
+    """Never the same step again: a second `restore` would set aside what the chats have saved after the first one."""
     if blocked:
-        raise Refusal("\n".join([*blocked, "Everything else works. Put this right, and give the same command again."]))
+        raise Refusal("\n".join([*blocked, "Everything else works. Put this right, and this does what is left:",
+                                 command("on", program=home.program)]))
 
 
 def print_start(home):
@@ -347,12 +349,12 @@ def restore(home, arguments):
     except Refusal as unreadable:
         # The notes are back all the same. The way out that it names ends with `on`, and `on` prints the start.
         print(unreadable)
-        return refuse_blocked(blocked)
+        return refuse_blocked(home, blocked)
     if is_move:
         # A backup holds no path of the computer that it comes from.
         for missing in agents.what_new_chats_miss(chosen, names, home):
             print(missing)
-    refuse_blocked(blocked + print_start(home))
+    refuse_blocked(home, blocked + print_start(home))
 
 
 def settings_there(home):
@@ -424,7 +426,7 @@ def meaning(home, arguments):
             switch_meaning(home, arguments.off)
     except Busy:
         raise Refusal("another `meaning` is at work, so this one has changed nothing") from None
-    refuse_blocked(print_start(home))
+    refuse_blocked(home, print_start(home))
 
 
 def switch_meaning(home, is_off):
