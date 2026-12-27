@@ -608,8 +608,16 @@ class ShippingPackageTests(unittest.TestCase):
                     path.write_bytes(change)
                 before = self.snapshot()
                 self.run_install("update", success=False)
-                self.run_install("--uninstall", "--apply", success=False)
+                if change is not None:
+                    self.run_install("--uninstall", "--apply", success=False)
                 self.assertEqual(self.snapshot(), before)
+        path.unlink()
+        personal = path.with_name("personal.ts")
+        personal.write_bytes(b"// mine\r\n")
+        self.run_install("--uninstall", "--apply")
+        left = [path for path in self.home.rglob("*") if path.is_file()]
+        self.assertEqual(left, [personal])
+        self.assertEqual(personal.read_bytes(), b"// mine\r\n")
 
     def test_one_provider_is_installed_without_the_other(self):
         self.run_install("--agent", "codex", "--bundle", "core", "--apply")

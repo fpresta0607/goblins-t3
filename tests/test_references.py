@@ -212,8 +212,16 @@ class ReferenceTests(unittest.TestCase):
                 self.run_install(
                     *BOTH, "--rollback", previous, "--apply", success=False
                 )
-                self.run_install("--uninstall", "--apply", success=False)
+                if change is not None:
+                    self.run_install("--uninstall", "--apply", success=False)
                 self.assertEqual(self.snapshot(), snapshot)
         path.write_bytes(installed)
         self.run_install("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), {path: prior})
+        self.run_install(*BOTH, "--previous", previous, "--apply")
+        path.unlink()
+        personal = path.with_name("personal.md")
+        personal.write_bytes(b"Personal notes\r\n")
+        self.run_install("--uninstall", "--apply")
+        # Somebody deleted this file, so the one of the older release stays away on purpose.
+        self.assertEqual(self.snapshot(), {personal: b"Personal notes\r\n"})

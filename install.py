@@ -467,7 +467,10 @@ def undo(path, content, entry):
     if content is None:
         return None
     if sha256(content).hexdigest() != entry["digest"]:
-        raise ValueError(f"Local edits in {path}. Reconcile before removal.")
+        raise ValueError(
+            f"Local edits in {path}. Reconcile before removal. "
+            "Move that file to another folder and run the command again."
+        )
     if path.name == "icon.png" and entry["prior"] is not None:
         return b64decode(entry["prior"], validate=True)
     return entry["prior"].encode() if entry["prior"] is not None else None
@@ -702,9 +705,10 @@ def select_scope(home, args, aliases, custom_claude, shared):
         args.agent = [core[0]]
     fresh = set(args.agent) - installed
     if fresh and (args.command == "update" or args.rollback or fresh & recorded):
-        raise ValueError(
-            f"Missing Goblins for {', '.join(sorted(fresh))}. Check the installation before updating."
-        )
+        reason = f"Missing Goblins for {', '.join(sorted(fresh))}."
+        if fresh & recorded:
+            raise ValueError(describe_new_start(home, reason))
+        raise ValueError(f"{reason} Use the install command to install it.")
     bundles = {}
     for agent in args.agent:
         if args.bundle or agent in fresh:
@@ -754,17 +758,63 @@ def skill_locations(aliases, file):
     )
 
 
+def move_away(home, paths):
+    """Commands that move files aside, for a Unix shell or for PowerShell and cmd."""
+    commands = []
+    for path in paths:
+        name = path.name.removeprefix(".goblins-")
+        if path.name == "goblins":
+            name = path.parent.parent.name.strip(".")
+        away = home / f"goblins-old-{name}"
+        number = 2
+        while os.path.lexists(away):
+            away = home / f"goblins-old-{number}-{name}"
+            number += 1
+        if os.name == "nt":
+            commands.append(f'move "{path}" "{away}"')
+        else:
+            commands.append(shlex.join(["mv", str(path), str(away)]))
+    return "\n".join(commands)
+
+
 def describe_unrecorded(home, core):
     """Say what to do with files of Goblins that no receipt knows."""
-    away = home / f"goblins-old-{core.parent.parent.name.strip('.')}"
-    if os.name == "nt":
-        command = f'move "{core}" "{away}"'
-    else:
-        command = shlex.join(["mv", str(core), str(away)])
     return (
         f"Goblins files are already in {core}, but there is no record that this installer put them there. "
         "Some differ from this release and may hold your own changes, so nothing was changed.\n"
-        f"To go on, move that folder away with this command, then run the installer again:\n{command}"
+        f"To go on, move that folder away with this command, then run the installer again:\n{move_away(home, [core])}"
+    )
+
+
+def describe_new_start(home, reason):
+    """A record and files that do not fit can only go together."""
+    cores = {}
+    for folder, _ in PROVIDERS.values():
+        core = home / folder / "goblins"
+        if os.path.lexists(core):
+            # Two providers can share one folder.
+            cores.setdefault(core.resolve(), core)
+    receipt = [home / RECEIPT] if os.path.lexists(home / RECEIPT) else []
+    commands = move_away(home, [*cores.values(), *receipt])
+    return (
+        f"{reason} Nothing was changed.\n"
+        "To start anew, move Goblins and its record away with these commands, "
+        f"then run the command again:\n{commands}"
+    )
+
+
+def is_required(name):
+    """Whether an update stops when this recorded file is missing."""
+    return (
+        name.removeprefix("goblins/")
+        in REFERENCE_FILES
+        + DASHBOARD_FILES
+        + FALLBACK_FILES
+        + SHIPPING_FILES
+        + TRIGGER_FILES
+        + REVIEW_FILES
+        + SHARED_WORK_FILES
+        or name == AFK_FILE
     )
 
 
@@ -930,22 +980,16 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
     for path, name in requested.items():
         before = path.read_bytes() if checked_path(home, path) else None
         key = path.relative_to(home).as_posix()
+        # A removal has nothing to do for a file that is gone.
         if (
             key in records
             and before is None
-            and (
-                name.removeprefix("goblins/")
-                in REFERENCE_FILES
-                + DASHBOARD_FILES
-                + FALLBACK_FILES
-                + SHIPPING_FILES
-                + TRIGGER_FILES
-                + REVIEW_FILES
-                + SHARED_WORK_FILES
-                or name == AFK_FILE
-            )
+            and is_required(name)
+            and not args.uninstall
         ):
-            raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
+            raise ValueError(
+                describe_new_start(home, f"Missing managed file at {path}.")
+            )
         if args.uninstall or (args.rollback and name not in sources):
             if key not in records:
                 continue
@@ -989,7 +1033,8 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
         )
         if args.rollback and key not in records:
             if name.startswith("goblins/") and installed != after:
-                raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
+                reason = f"Rollback needs a matching unmanaged file at {path}."
+                raise ValueError(describe_new_start(home, reason))
             continue
         recorded = (
             records.get(key)
@@ -1009,7 +1054,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 and name.startswith("goblins/")
                 and sha256(before).hexdigest() != records[key]["digest"]
             ):
-                raise ValueError(f"Local edits in {path}. Reconcile manually.")
+                raise ValueError(describe_new_start(home, f"Local edits in {path}."))
             if installed == sources[name]:
                 after = before
             else:
@@ -1038,11 +1083,12 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                         core = key.removesuffix(name) + "goblins/"
                         if not any(alias.startswith(core) for alias in managed):
                             raise ValueError(describe_unrecorded(home, home / core))
-                        raise ValueError(
+                        reason = (
                             f"Local difference at {path}. Reconcile edits manually. "
                             "For an older release use update, adding --previous "
                             "<verified-old-folder> for untracked files."
                         )
+                        raise ValueError(describe_new_start(home, reason))
                     preserved.append(path)
                     if args.verify:
                         raise ValueError(
@@ -1457,7 +1503,8 @@ def noted_setup(home, plan, new_folders):
         "files": {
             path.relative_to(home).as_posix(): describe_change(before, after)
             for path, (before, after) in plan.items()
-            if before != after
+            # A file that was missing before must not count as deleted later.
+            if before != after or before is None
         },
         "folders": sorted(new_folders),
         "staging": [STAGING],
@@ -1475,7 +1522,7 @@ def noted_setup(home, plan, new_folders):
 
 def read_note(home):
     path = home / NOTE
-    if not checked_path(home, path):
+    if not os.path.lexists(path):
         return None
     skills = [folder for folder, _ in PROVIDERS.values()]
     others = {RECEIPT, *LEGACY_INSTRUCTIONS, *LEGACY_ALIASES}
@@ -1486,6 +1533,7 @@ def read_note(home):
         )
 
     try:
+        checked_path(home, path)
         note = json.loads(path.read_bytes())
         if (
             set(note) != {"files", "folders", "staging"}
@@ -1514,35 +1562,61 @@ def read_note(home):
             raise ValueError
     except (ValueError, LookupError, TypeError, AttributeError):
         raise SetupFailure(
-            f"An earlier setup was cut off, and its note {path} is damaged. Review it manually."
+            f"An earlier setup was cut off, and its note {path} is damaged. "
+            "Nothing was touched. Move it to another folder and run the command again."
         ) from None
     return note
 
 
 def read_noted(home, path, entry, staging):
     """The content of a file of a cut-off setup. A kill can leave its second name in our folder."""
-    if entry["aliases"]:
-        legacy_identity(home, [home / alias for alias in entry["aliases"]])
-        return path.read_bytes()
     info = checked_path(home, path, linked=True)
     if not info:
         return None
     names = [path.parent / name / path.name for name in staging]
     ours = [name for name in names if name.exists() and path.samefile(name)]
-    if info.st_nlink != 1 + len(ours):
+    if info.st_nlink != (len(entry["aliases"]) or 1) + len(ours):
         raise ValueError(f"Review hardlinks to {path} before continuing.")
     return path.read_bytes()
 
 
-def take_back(home, note):
+def take_back(home, note, *, is_removal):
     """Bring back what stood here before a setup was cut off, or touch nothing at all."""
+    old = note["files"].get(RECEIPT, {}).get("before")
+    missing = [
+        home / key
+        for key in (json.loads(b64decode(old))["files"] if old else ())
+        if key not in note["files"]
+        and is_required(key.split("/", 2)[-1])
+        and not os.path.lexists(home / key)
+    ]
+    # Somebody who took the files and the record away has started anew.
+    is_outdated = bool(missing) and not os.path.lexists(home / RECEIPT)
+    if missing and not is_outdated and not is_removal:
+        reason = f"An earlier setup was cut off, and {missing[0]} was deleted after that."
+        raise SetupFailure(describe_new_start(home, reason))
     plan = {}
     linked = []
     changed = []
-    for key, entry in note["files"].items():
+    kept = []
+    for key, entry in () if is_outdated else note["files"].items():
         path = home / key
+        aliases = [home / alias for alias in entry["aliases"]]
+        if aliases:
+            try:
+                legacy_identity(home, aliases)
+            except ValueError:
+                # An editor can part the two names. A removal leaves these files alone too.
+                kept += [str(alias) for alias in aliases if os.path.lexists(alias)]
+                continue
         before = None if entry["before"] is None else b64decode(entry["before"])
-        current = read_noted(home, path, entry, note["staging"])
+        try:
+            current = read_noted(home, path, entry, note["staging"])
+        except ValueError as error:
+            raise SetupFailure(
+                f"An earlier setup was cut off. {str(error).rstrip('.')}. Nothing was touched. "
+                "Move that file or folder to another folder and run the command again."
+            ) from None
         if current == before:
             continue
         size = entry["size"]
@@ -1552,8 +1626,7 @@ def take_back(home, note):
             and sha256(current[:size]).hexdigest() == entry["after"]
             and (len(current) == size or current[size:] == (before or b"")[size:])
         ):
-            if entry["aliases"]:
-                aliases = [home / alias for alias in entry["aliases"]]
+            if aliases:
                 linked.append(({path: (current, before)}, aliases))
             else:
                 plan[path] = (current, before)
@@ -1570,11 +1643,13 @@ def take_back(home, note):
     for path in (home / key for key in note["files"]):
         for name in note["staging"]:
             folder = path.parent / name
-            if checked_path(home, folder, directory=True):
-                if checked_path(home, folder / path.name, linked=True):
-                    (folder / path.name).unlink()
-                with suppress(OSError):
-                    folder.rmdir()
+            # What is no longer as we made it stays.
+            with suppress(ValueError):
+                if checked_path(home, folder, directory=True):
+                    if checked_path(home, folder / path.name, linked=True):
+                        (folder / path.name).unlink()
+                    with suppress(OSError):
+                        folder.rmdir()
     for change, aliases in linked:
         apply_changes(home, change, aliases=aliases)
     apply_changes(home, plan)
@@ -1585,7 +1660,14 @@ def take_back(home, note):
             (part / "old").rename(home / OWN_PYTHON)
         remove_python_copy(part)
     remove_note(home, note)
+    if is_outdated:
+        print("An earlier setup was cut off, and its files were deleted after that. Forgot it.")
+        return
     print("An earlier setup was cut off. Took it back first.")
+    if kept:
+        print(
+            f"Kept {' and '.join(kept)} as they are, because they were changed after that."
+        )
 
 
 def remove_legacy_rule(home, key, entry, records, note):
@@ -1741,12 +1823,15 @@ def install(home, args):
                 "An earlier setup was cut off, and nothing was changed now. "
                 f"Run the same command {way}. It takes that setup back first and then goes on."
             )
-        take_back(home, note)
+        take_back(home, note, is_removal=args.uninstall)
     receipt = home / RECEIPT
     try:
         info = checked_path(home, receipt)
     except ValueError:
-        raise SetupFailure("Review redirected setup receipt manually.") from None
+        raise SetupFailure(
+            f"Review redirected setup receipt manually. {receipt} is no file of its own. "
+            "Move it to another folder and run the command again."
+        ) from None
     except OSError:
         raise SetupFailure("Could not check the setup receipt.") from None
     saved = receipt.read_bytes() if info else None

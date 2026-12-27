@@ -762,7 +762,10 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             target = self.profile / "other receipt"
             target.write_bytes(b'{"files": {}, "folders": []}')
             self.receipt.hardlink_to(target)
-            error = "Setup stopped: Review redirected setup receipt manually."
+            error = (
+                f"Setup stopped: Review redirected setup receipt manually. {self.receipt} is no file of its own. "
+                "Move it to another folder and run the command again."
+            )
         before = self.snapshot(self.profile)
         for is_update in (False, True) if os.name == "nt" else (False,):
             with self.subTest(is_update=is_update):

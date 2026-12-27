@@ -21,6 +21,7 @@ import test_commands
 
 CORE = ("--agent", "codex", "--bundle", "core")
 SKILL = ".agents/skills/goblins/SKILL.md"
+INSTRUCTIONS = [".codex/AGENTS.md", ".claude/CLAUDE.md"]
 TOOK_BACK = "An earlier setup was cut off. Took it back first.\n"
 STEPS = ("fsync", "link", "mkdir", "rename", "replace", "rmdir", "unlink")
 # Kill the process itself before the given step, with nothing left to clean up.
@@ -87,11 +88,16 @@ class CutOffTests(unittest.TestCase):
         cls.packages = {
             ROOT: {
                 "SKILL.md": (ROOT / "goblins/SKILL.md").read_bytes(),
+                "cleanup.md": b"The same in both\n",
                 "review.md": b"New\n",
                 "setup.md": b"Changed\n",
                 "shared/store.py": b"new = True\n",
             },
-            cls.older: {"SKILL.md": skill, "setup.md": b"Older and longer\n"},
+            cls.older: {
+                "SKILL.md": skill,
+                "cleanup.md": b"The same in both\n",
+                "setup.md": b"Older and longer\n",
+            },
         }
         # What somebody already had.
         cls.untouched = {
@@ -321,7 +327,7 @@ class CutOffTests(unittest.TestCase):
                 _, stop = self.run_setup("update")
                 self.assertEqual(
                     stop,
-                    f"Setup stopped: An earlier setup was cut off, and its note {self.home / install.NOTE} is damaged. Review it manually.",
+                    f"Setup stopped: An earlier setup was cut off, and its note {self.home / install.NOTE} is damaged. Nothing was touched. Move it to another folder and run the command again.",
                 )
                 self.assertEqual(read_home(self.home), damaged)
 
@@ -334,49 +340,301 @@ class CutOffTests(unittest.TestCase):
                 self.assertIn(f"Local edits in {self.home / SKILL}.", stop)
                 self.assertEqual(read_home(self.home), edited)
 
-    def test_a_removal_brings_shared_instructions_to_an_end_too(self):
+    def old_rule(self, aliases):
+        """Instructions with the rule of an older installer, and what a removal leaves."""
         words = b"My own rules, and they are longer than nothing.\n"
         rule = test_commands.PREVIOUS_RULE + "\n"
-        names = [".codex/AGENTS.md", ".claude/CLAUDE.md"]
+        shared = dict.fromkeys(aliases[1:], aliases[0])
+        folders = {".claude": None, ".codex": None}
+        before = {
+            **self.installed,
+            **folders,
+            aliases[0]: words + rule.encode() + b"More words\n",
+            **shared,
+        }
+        untouched = {
+            **self.untouched,
+            **folders,
+            aliases[0]: words + b"More words\n",
+            **shared,
+        }
         state = json.loads(self.installed[install.RECEIPT])
-        for aliases in (names[:1], names):
-            before = {
-                **self.installed,
-                ".claude": None,
-                ".codex": None,
-                names[0]: words + rule.encode() + b"More words\n",
-            }
-            untouched = {
-                **self.untouched,
-                ".claude": None,
-                ".codex": None,
-                names[0]: words + b"More words\n",
-            }
+        state["files"][aliases[0]] = {
+            "aliases": aliases,
+            "rule": test_commands.PREVIOUS_RULE,
+            "prior": None,
+            "prefix": "",
+            "suffix": "\n",
+        }
+        before[install.RECEIPT] = json.dumps(state).encode()
+        self.commands["old rule"] = before, ("--uninstall", "--apply")
+        self.addCleanup(self.commands.pop, "old rule", None)
+        return before, untouched
+
+    def test_a_removal_brings_shared_instructions_to_an_end_too(self):
+        for aliases in (INSTRUCTIONS[:1], INSTRUCTIONS):
+            before, untouched = self.old_rule(aliases)
+            states, end = self.cut_off("old rule")
+            self.assertEqual(self.first_names(end), self.first_names(untouched))
+            last = next(s for s in reversed(states) if install.NOTE in s)
             if len(aliases) > 1:
-                before[names[1]] = untouched[names[1]] = names[0]
-            state["files"][names[0]] = {
-                "aliases": aliases,
-                "rule": test_commands.PREVIOUS_RULE,
-                "prior": None,
-                "prefix": "",
-                "suffix": "\n",
+                # Written in place, and the old end is still there.
+                new, old = untouched[aliases[0]], before[aliases[0]]
+                name = next(n for n in aliases if isinstance(last[n], bytes))
+                states.append(last | {name: new + old[len(new) :]})
+            for number, state in enumerate(states):
+                with self.subTest(aliases=len(aliases), number=number):
+                    self.finish("old rule", state, end)
+
+    def test_shared_instructions_that_are_no_longer_one_file_stay_as_they_are(self):
+        codex, claude = INSTRUCTIONS
+        _, untouched = self.old_rule(INSTRUCTIONS)
+        states, _ = self.cut_off("old rule")
+        cut = next(s for s in reversed(states) if install.NOTE in s)
+        words = untouched[codex]
+        for mine in (
+            {codex: words + b"One more\n", claude: words},
+            {codex: words},
+            {claude: words},
+            {},
+        ):
+            rest = {k: v for k, v in cut.items() if k not in INSTRUCTIONS}
+            for command in (("--uninstall", "--apply"), ("install", *CORE)):
+                with self.subTest(mine=list(mine), command=command[0]):
+                    write_home(self.home, rest | mine)
+                    output, stop = self.run_setup(*command)
+                    self.assertIsNone(stop)
+                    names = " and ".join(str(self.home / name) for name in mine)
+                    kept = f"Kept {names} as they are, because they were changed after that.\n"
+                    self.assertTrue(
+                        output.startswith(TOOK_BACK + (kept if mine else ""))
+                    )
+                    self.assertEqual("Kept " in output, bool(mine))
+                    found = read_home(self.home)
+                    self.assertEqual(
+                        {k: v for k, v in found.items() if k in INSTRUCTIONS}, mine
+                    )
+                    self.assertNotIn(install.NOTE, found)
+                    self.assertEqual(install.RECEIPT in found, command[0] == "install")
+
+    def test_shared_instructions_edited_in_place_name_a_way_out_that_works(self):
+        codex, claude = INSTRUCTIONS
+        self.old_rule(INSTRUCTIONS)
+        states, _ = self.cut_off("old rule")
+        cut = next(s for s in reversed(states) if install.NOTE in s)
+        first = next(name for name in INSTRUCTIONS if isinstance(cut[name], bytes))
+        write_home(self.home, cut | {first: b"All new\n"})
+        _, stop = self.run_setup("--uninstall", "--apply")
+        self.assertIn(f"changed after that: {self.home / codex}. Nothing", stop)
+        (self.home / "elsewhere").mkdir()
+        (self.home / codex).rename(self.home / "elsewhere/AGENTS.md")
+        output, stop = self.run_setup("--uninstall", "--apply")
+        self.assertIsNone(stop)
+        self.assertIn(f"Kept {self.home / claude} as they are", output)
+        self.assertEqual((self.home / claude).read_bytes(), b"All new\n")
+
+    def test_whatever_stands_in_the_way_is_named_with_a_way_out_that_works(self):
+        state, end = self.cut_in_the_middle()
+        shared = ".agents/skills/goblins/shared"
+        without_shared = {
+            name: content
+            for name, content in state.items()
+            if name != shared and not name.startswith(shared + "/")
+        }
+        for name, blocked in (
+            ("second name", state | {"own.md": SKILL}),
+            ("folder", {k: v for k, v in state.items() if k != SKILL} | {SKILL: None}),
+            ("file", without_shared | {shared: b"Not a folder\n"}),
+            ("note", state | {install.NOTE: b"Not a note\n"}),
+        ):
+            with self.subTest(name=name):
+                write_home(self.home, blocked)
+                there = {"file": shared, "note": install.NOTE}.get(name, SKILL)
+                for _, arguments in self.commands.values():
+                    before = read_home(self.home)
+                    _, stop = self.run_setup(*arguments)
+                    self.assertIn("An earlier setup was cut off", stop)
+                    self.assertIn(str(self.home / there), stop)
+                    self.assertIn("to another folder and run the command again.", stop)
+                    self.assertEqual(read_home(self.home), before)
+                if name == "note":
+                    continue
+                (self.home / there).rename(self.base / "elsewhere")
+                _, stop = self.run_setup("update")
+                self.assertIsNone(stop)
+                found = read_home(self.home)
+                found.pop("own.md", None)
+                self.assertEqual(found, end)
+                moved = self.base / "elsewhere"
+                moved.rmdir() if moved.is_dir() else moved.unlink()
+
+    def clear(self, *names):
+        for name in names:
+            path = self.home / name
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+    def test_an_old_state_that_is_not_whole_never_comes_back_in_part(self):
+        core = ".agents/skills/goblins"
+        for state in (self.cut_off("update")[0][5], self.cut_in_the_middle()[0]):
+            self.assertIn(install.NOTE, state)
+            for name, end in (("install", self.installed), ("removal", self.untouched)):
+                with self.subTest(name=name, started="anew"):
+                    write_home(self.home, state)
+                    self.clear(core, install.RECEIPT)
+                    output, stop = self.run_setup(*self.commands[name][1])
+                    self.assertIsNone(stop)
+                    self.assertTrue(
+                        output.startswith(
+                            "An earlier setup was cut off, and its files were deleted after that. Forgot it.\n"
+                        )
+                    )
+                    self.assertEqual(read_home(self.home), end)
+            for name in ("install", "update", "rollback"):
+                with self.subTest(name=name, started="with the record"):
+                    write_home(self.home, state)
+                    self.clear(core)
+                    before = read_home(self.home)
+                    _, stop = self.run_setup(*self.commands[name][1])
+                    words, command = stop.rsplit("\n", 1)
+                    self.assertEqual(
+                        words,
+                        f"Setup stopped: An earlier setup was cut off, and {self.home / core / 'cleanup.md'} was deleted after that. Nothing was changed.\n"
+                        "To start anew, move Goblins and its record away with these commands, then run the command again:",
+                    )
+                    self.assertIn(str(self.home / install.RECEIPT), command)
+                    self.assertIn(str(self.home / "goblins-old-install.json"), command)
+                    self.assertEqual(read_home(self.home), before)
+            with self.subTest(name="removal", started="with the record"):
+                write_home(self.home, state)
+                self.clear(core)
+                self.assertIsNone(self.run_setup("--uninstall", "--apply")[1])
+                self.assertEqual(read_home(self.home), self.untouched)
+
+    def test_a_missing_file_without_a_cut_has_a_way_out_too(self):
+        core = ".agents/skills/goblins"
+        self.away = self.base / "away"
+        for name in ("install", "update", "rollback", "removal"):
+            with self.subTest(name=name):
+                write_home(self.home, self.installed)
+                (self.home / core / "cleanup.md").unlink()
+                (self.home / "goblins-old-agents").mkdir()
+                _, stop = self.run_setup(*self.commands[name][1])
+                if name == "removal":
+                    self.assertIsNone(stop)
+                    self.assertEqual(
+                        read_home(self.home),
+                        self.untouched | {"goblins-old-agents": None},
+                    )
+                    continue
+                self.assertIn(
+                    f"Missing managed file at {self.home / core / 'cleanup.md'}. Nothing was changed.\n",
+                    stop,
+                )
+                self.do_what_it_says(stop, 0)
+                self.assertFalse((self.home / core).exists())
+                self.assertFalse((self.home / install.RECEIPT).exists())
+                self.assertTrue((self.home / "goblins-old-2-agents/SKILL.md").is_file())
+                self.assertIsNone(self.run_setup("install", *CORE)[1])
+
+    def do_what_it_says(self, stop, number):
+        """Follow the way out of a message, word for word."""
+        if stop.endswith(" Use the install command to install it."):
+            for step in range(5):
+                _, stop = self.run_setup("install", *CORE)
+                if not stop:
+                    return
+                self.do_what_it_says(stop, f"{number}-{step}")
+            self.fail(stop)
+        words, _, commands = stop.partition(", then run the command again:\n")
+        if commands:
+            for command in commands.splitlines():
+                subprocess.run(
+                    command,
+                    shell=True,
+                    check=True,
+                    capture_output=True,
+                    stdin=subprocess.DEVNULL,
+                    timeout=20,
+                )
+            return
+        self.assertRegex(
+            stop, r"Move .* to another folder and run the command again\.$"
+        )
+        named = [path for path in self.home.rglob("*") if str(path) in words]
+        named = [p for p in named if not any(p in other.parents for other in named)]
+        self.assertTrue(named, stop)
+        for index, path in enumerate(named):
+            path.rename(self.away / f"{number}-{index}")
+
+    def follow_every_stop(self, cut):
+        """After a cut and a mishap, every command goes through once its messages are followed."""
+        core = ".agents/skills/goblins"
+        kept = f"{core}/cleanup.md"
+        setup = f"{core}/setup.md"
+
+        def without(state, *names):
+            left = {
+                key: content
+                for key, content in state.items()
+                if not any(key == name or key.startswith(name + "/") for name in names)
             }
-            before[install.RECEIPT] = json.dumps(state).encode()
-            self.commands["old rule"] = before, ("--uninstall", "--apply")
-            try:
-                states, end = self.cut_off("old rule")
-                self.assertEqual(self.first_names(end), self.first_names(untouched))
-                last = next(s for s in reversed(states) if install.NOTE in s)
-                if len(aliases) > 1:
-                    # Written in place, and the old end is still there.
-                    new, old = untouched[names[0]], before[names[0]]
-                    name = next(n for n in names if isinstance(last[n], bytes))
-                    states.append(last | {name: new + old[len(new) :]})
-                for number, state_there in enumerate(states):
-                    with self.subTest(aliases=len(aliases), number=number):
-                        self.finish("old rule", state_there, end)
-            finally:
-                del self.commands["old rule"]
+            # A second name keeps the content.
+            for key, content in left.items():
+                if isinstance(content, str) and content not in left:
+                    left[key] = state[content]
+            return left
+
+        mishaps = {
+            "folder deleted": lambda s: without(s, core),
+            "receipt deleted": lambda s: without(s, install.RECEIPT),
+            "both deleted": lambda s: without(s, core, install.RECEIPT),
+            "one file deleted": lambda s: without(s, kept),
+            "note deleted": lambda s: without(s, install.NOTE),
+            "note damaged": lambda s: s | {install.NOTE: b"{"},
+            "one file edited": lambda s: s | {kept: b"My own words\n"},
+            "two files edited": lambda s: s | {setup: b"Mine\n", SKILL: b"Mine\n"},
+            "receipt edited": lambda s: s | {install.RECEIPT: b"{}"},
+            "a folder in the way": lambda s: without(s, setup) | {setup: None},
+            "a file in the way": lambda s: without(s, core) | {core: b"Mine\n"},
+        }
+        self.away = self.base / "away"
+        self.addCleanup(shutil.rmtree, self.away, True)
+        states, _ = self.cut_off(cut)
+        noted = [
+            state
+            for state in states
+            if install.NOTE in state
+            and state.keys() >= {core, kept, setup, install.RECEIPT}
+        ]
+        # A new installation writes its receipt last.
+        noted = noted or [state for state in states if state.keys() >= {core, kept}]
+        self.assertTrue(noted)
+        for point, state in enumerate((noted[0], noted[-1])):
+            for mishap, change in mishaps.items():
+                for name, (_, arguments) in self.commands.items():
+                    with self.subTest(point=point, mishap=mishap, name=name):
+                        shutil.rmtree(self.away, True)
+                        self.away.mkdir()
+                        write_home(self.home, change(state))
+                        for number in range(5):
+                            _, stop = self.run_setup(*arguments)
+                            if not stop:
+                                break
+                            self.do_what_it_says(stop, number)
+                        self.assertIsNone(stop)
+                        self.assertNotIn(install.NOTE, read_home(self.home))
+
+    def test_every_stop_after_a_cut_installation_says_what_helps(self):
+        self.follow_every_stop("install")
+
+    def test_every_stop_after_a_cut_update_says_what_helps(self):
+        self.follow_every_stop("update")
+
+    def test_every_stop_after_a_cut_rollback_says_what_helps(self):
+        self.follow_every_stop("rollback")
+
+    def test_every_stop_after_a_cut_removal_says_what_helps(self):
+        self.follow_every_stop("removal")
 
     @staticmethod
     def first_names(state):
