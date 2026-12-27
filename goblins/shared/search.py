@@ -1,0 +1,117 @@
+"""Our own search over the facts of one project: by words, and with the step `meaning` by meaning too."""
+
+import re
+from array import array
+from collections import Counter
+
+from model import Broken, Model, likeness
+
+BY_MEANING, BY_WORDS = "by meaning", "by words"
+HITS, HITS_BY_WORDS_BESIDE_MEANING = 3, 2
+# Both were measured together with this model. When the best hit is under the limit, nothing is found by meaning.
+MEANING_LIMIT = 0.4494253396987915
+BEFORE_QUESTION = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+MOST_CHARACTERS, MOST_WORDS = 1000, 100
+
+# Words that say nothing about the subject of a question.
+COMMON = set(
+    "a an and any are as at be been but by can could did do does for from get had has have how i if in into is it its"
+    " me must my no not of on or our should so than that the their them then there these they this those to us was we"
+    " were what when where which who whom whose why will with would you your".split())
+
+SCHEMA = """
+CREATE VIRTUAL TABLE found USING fts5(
+    text, item UNINDEXED, project UNINDEXED, tokenize='porter unicode61');
+CREATE TABLE vectors(item TEXT PRIMARY KEY, project TEXT NOT NULL, vector BLOB NOT NULL);
+"""
+
+
+class Search:
+    """`trouble` says why the search by meaning does not work although it is switched on."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.model, self.trouble = None, None
+        self.is_all_read_in = False
+
+    def start_model(self, folder):
+        try:
+            self.model = Model(folder)
+        except Broken as error:
+            self.trouble = str(error)
+
+    def _embed(self, text):
+        """None when the model fails, and from then on the search goes by words."""
+        try:
+            return self.model.embed(text)
+        except Broken as error:
+            self.model, self.trouble = None, str(error)
+            return None
+
+    def save(self, project, item, text):
+        """Runs inside the transaction that saves the fact. The model reads it later, so nobody waits for that."""
+        self.connection.execute("DELETE FROM found WHERE item=?", (item,))
+        self.connection.execute("INSERT INTO found VALUES(?,?,?)", (text, item, project))
+        self.connection.execute("DELETE FROM vectors WHERE item=?", (item,))
+        self.is_all_read_in = False
+
+    def read_in_one(self):
+        """Lets the model read one fact that it has not read yet, and of a long one only the start, because everybody
+        waits meanwhile. The words find the rest too."""
+        if self.model is None or self.is_all_read_in:
+            return
+        fact = self.connection.execute(
+            "SELECT item, project, text FROM found WHERE item NOT IN (SELECT item FROM vectors) LIMIT 1").fetchone()
+        if fact is None:
+            self.is_all_read_in = True
+            return
+        item, project, text = fact
+        if vector := self._embed(text[:MOST_CHARACTERS]):
+            self.connection.execute("INSERT INTO vectors VALUES(?,?,?)", (item, project, vector.tobytes()))
+
+    @staticmethod
+    def is_too_long(question):
+        """One long question would hold up everybody."""
+        return len(question) > MOST_CHARACTERS or len(re.findall(r"[^\W_]+", question)) > MOST_WORDS
+
+    def find(self, project, question):
+        """Each hit with the way it was found, and what the chat has to know about the way, or None."""
+        missing = self._missing(project) if self.model else 0
+        by_meaning = self._by_meaning(project, question) if self.model and not missing else []
+        note = None
+        if self.trouble:
+            note = ("the search by meaning does not work right now, so this one went by words only. The step `meaning` "
+                    "on the home PC repairs it")
+        elif missing:
+            note = f"facts of this project that the model has not read yet: {missing}. So this one went by words only"
+        most = HITS_BY_WORDS_BESIDE_MEANING if by_meaning else HITS
+        by_words = [item for item in self._by_words(project, question) if item not in by_meaning][:most]
+        return [*((item, BY_MEANING) for item in by_meaning), *((item, BY_WORDS) for item in by_words)], note
+
+    def _missing(self, project):
+        count, = self.connection.execute(
+            "SELECT count(*) FROM found WHERE project=? AND item NOT IN (SELECT item FROM vectors)",
+            (project,)).fetchone()
+        return count
+
+    def _by_words(self, project, question):
+        """Every fact that holds one of the words, the best first. A word that is there twice counts twice. SQLite is
+        asked for it once, because repeats make it very slow."""
+        words = re.findall(r"\w+", question.lower())
+        counts = Counter([word for word in words if word not in COMMON] or words)
+        scores = Counter()
+        for count in set(counts.values()):
+            any_of = " OR ".join(f'"{word}"' for word in counts if counts[word] == count)
+            for row, item, score in self.connection.execute(
+                    "SELECT rowid, item, -bm25(found) FROM found WHERE found MATCH ? AND project=?", (any_of, project)):
+                scores[row, item] += count * score
+        return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
+
+    def _by_meaning(self, project, question):
+        asked = self._embed(BEFORE_QUESTION + question)
+        if asked is None:
+            return []
+        scores = [(likeness(asked, array("f", vector)), item) for item, vector in self.connection.execute(
+            "SELECT item, vector FROM vectors WHERE project=? ORDER BY item", (project,))]
+        best = sorted(scores, key=lambda pair: -pair[0])[:HITS]
+        return [item for _, item in best] if best and best[0][0] >= MEANING_LIMIT else []

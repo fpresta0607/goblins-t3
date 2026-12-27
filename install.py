@@ -131,7 +131,32 @@ SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")
 TRIGGER_FILES = ("away.md", "cleanup.md", "github.md", "recovery.md", "status.md")
 SHIPPING_CORE = (*FALLBACK_CORE, *SHIPPING_FILES, *TRIGGER_FILES)
 REVIEW_FILES = ("review.md",)
-CORE_FILES = (*SHIPPING_CORE, *REVIEW_FILES)
+REVIEW_CORE = (*SHIPPING_CORE, *REVIEW_FILES)
+SHARED_WORK_FILES = (
+    "shared/__main__.py",
+    "shared/backup.py",
+    "shared/chat.py",
+    "shared/far_program.py",
+    "shared/far_side.py",
+    "shared/files.py",
+    "shared/folder_way.py",
+    "shared/home.py",
+    "shared/line.py",
+    "shared/link.py",
+    "shared/link_way.py",
+    "shared/model.py",
+    "shared/pack.py",
+    "shared/packages.py",
+    "shared/page.md",
+    "shared/page.py",
+    "shared/private.py",
+    "shared/program.py",
+    "shared/search.py",
+    "shared/steps.py",
+    "shared/store.py",
+    "shared/sync.py",
+)
+CORE_FILES = (*REVIEW_CORE, *SHARED_WORK_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -188,8 +213,10 @@ def read_package(root, *, allow_legacy=False):
     checked_path(Path(absolute.anchor), absolute, directory=True)
     names = set()
     for path in folder.iterdir():
-        if path.name == "workflows" and checked_path(root, path, directory=True):
-            names.update(f"workflows/{file.name}" for file in path.iterdir())
+        if path.name in ("workflows", "shared") and checked_path(
+            root, path, directory=True
+        ):
+            names.update(f"{path.name}/{file.name}" for file in path.iterdir())
         else:
             names.add(path.name)
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
@@ -198,6 +225,7 @@ def read_package(root, *, allow_legacy=False):
         set(DASHBOARD_CORE),
         set(FALLBACK_CORE),
         set(SHIPPING_CORE),
+        set(REVIEW_CORE),
     )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
@@ -213,14 +241,14 @@ def read_package(root, *, allow_legacy=False):
     skill = files["SKILL.md"].decode()
     if is_previous and names != previous_core(files["SKILL.md"]):
         raise ValueError("Missing helpers in goblins/")
-    for name in names.intersection((*DASHBOARD_FILES, "fallback.py")):
+    for name in sorted(name for name in names if name.endswith(".py")):
         if not files[name].strip():
             raise ValueError(f"Incomplete {name}")
         try:
             compile(files[name].decode(), name, "exec")
         except SyntaxError:
             raise ValueError(f"Incomplete {name}") from None
-    for name in names.intersection(SHIPPING_FILES):
+    for name in names.intersection((*SHIPPING_FILES, "shared/page.md")):
         if not files[name].strip():
             raise ValueError(f"Incomplete {name}")
     if (
@@ -448,7 +476,9 @@ def previous_core(skill):
         return set(DASHBOARD_CORE)
     if (0, 2, 5) <= version <= (0, 3, 1):
         return set(FALLBACK_CORE)
-    return set(SHIPPING_CORE) if (0, 4, 0) <= version <= (0, 7, 0) else set()
+    if (0, 4, 0) <= version <= (0, 7, 0):
+        return set(SHIPPING_CORE)
+    return set(REVIEW_CORE) if version == (0, 8, 0) else set()
 
 
 def skill_link_target(path, info):
@@ -748,7 +778,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                     del bundles[agent]
             if not bundles:
                 raise ValueError(
-                    f"Every recorded copy is older than Goblins {dotted(version)}, so nothing goes back."
+                    f"Every installed copy is older than Goblins {dotted(version)}, so nothing goes back."
                 )
         sources = {f"goblins/{name}": value for name, value in current.items()}
         selected = {}
@@ -876,6 +906,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 + SHIPPING_FILES
                 + TRIGGER_FILES
                 + REVIEW_FILES
+                + SHARED_WORK_FILES
                 or name == AFK_FILE
             )
         ):
@@ -1106,11 +1137,33 @@ def remove_folders(home, folders):
 
 
 def finish_folders(home, folders):
-    for folder in remove_folders(home, folders):
+    blocked = remove_folders(home, folders)
+    for folder in blocked:
         print(
             f"Could not remove the folder {folder}. "
             "Close any program using it, then delete it if it is empty."
         )
+    for folder in sorted(home / name for name in folders):
+        if folder.parent.name == "goblins" and folder not in blocked and folder.exists():
+            print(f"Kept the folder {folder}, because it holds files of your own.")
+
+
+def describe_shared_work(home):
+    """No command here touches this folder, so a removal says that it stays."""
+    folder = home / ".goblins-shared"
+    if not folder.exists():
+        return
+    try:
+        machines = json.loads((folder / "settings.json").read_bytes())["machines"]
+        names = [
+            name
+            for name in sorted(machines.keys())
+            if re.fullmatch("[a-z0-9][a-z0-9-]{0,39}", name)
+        ]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError):
+        names = []
+    linked = f" It is still linked to {', '.join(names)}." if names else ""
+    print(f"Your shared work stays in {folder}.{linked}")
 
 
 def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
@@ -1466,7 +1519,8 @@ def install(home, args):
             path.parent.relative_to(home).as_posix()
             for path, (_, after) in plan.items()
             if after is None
-            and path.parent.name in ("afk", "rea-design", "goblins-design", "workflows")
+            and path.parent.name
+            in ("afk", "rea-design", "goblins-design", "workflows", "shared")
         }
         folders -= removed
         for path, (before, after) in plan.items():
@@ -1506,6 +1560,7 @@ def install(home, args):
         if args.uninstall:
             for key in legacy:
                 print(f"Remove the old Goblins rule if unchanged: {key}")
+            describe_shared_work(home)
         print("Preview only. No changes made.")
         return
 
@@ -1530,6 +1585,7 @@ def install(home, args):
                     )
         finally:
             finish_folders(home, removed)
+            describe_shared_work(home)
     else:
         finish_folders(home, removed)
     if args.command:
