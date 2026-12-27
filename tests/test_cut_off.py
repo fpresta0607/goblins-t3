@@ -260,7 +260,7 @@ class CutOffTests(unittest.TestCase):
         for arguments, way in (
             (("install", "--preview"), "without the preview"),
             (("update", "--preview", "--details"), "without the preview"),
-            ((*CORE, "--verify"), "with --apply"),
+            ((*CORE, "--verify"), "with --apply instead of --verify"),
             (CORE, "with --apply"),
             (("--uninstall",), "with --apply"),
             (("--rollback", str(self.older)), "with --apply"),
@@ -499,6 +499,7 @@ class CutOffTests(unittest.TestCase):
                     self.assertEqual(
                         words,
                         f"Setup stopped: An earlier setup was cut off, and {self.home / core / 'cleanup.md'} was deleted after that. Nothing was changed.\n"
+                        "A new start leaves the other skills that Goblins has installed as they are, and it no longer updates or removes them.\n"
                         "To start anew, move Goblins and its record away with these commands, then run the command again:",
                     )
                     self.assertIn(str(self.home / install.RECEIPT), command)

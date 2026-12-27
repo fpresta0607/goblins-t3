@@ -858,6 +858,8 @@ def describe_new_start(home, reason):
     commands = move_away(home, [*cores.values(), *receipt])
     return (
         f"{reason} Nothing was changed.\n"
+        "A new start leaves the other skills that Goblins has installed as they are, "
+        "and it no longer updates or removes them.\n"
         "To start anew, move Goblins and its record away with these commands, "
         f"then run the command again:\n{commands}"
     )
@@ -1879,6 +1881,8 @@ def install(home, args):
     if note:
         if args.preview or not (args.command or args.apply):
             way = "without the preview" if args.command else "with --apply"
+            if args.verify:
+                way += " instead of --verify"
             raise ValueError(
                 "An earlier setup was cut off, and nothing was changed now. "
                 f"Run the same command {way}. It takes that setup back first and then goes on."
