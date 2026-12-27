@@ -15,12 +15,76 @@ if [[ $1 != preview && ! -t 0 && -z ${BASH_EXECUTION_STRING:-} ]]; then
         exit 1
     fi
 fi
-for python in python3 python; do
-    if command -v "$python" >/dev/null && "$python" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
-        break
+stop() { echo "$1 (Nothing installed)." >&2; exit 1; }
+
+system=$(uname -s 2>/dev/null || true)
+temporary=''
+# A shell under Rosetta says x86_64, so ask the processor too.
+if [[ $system == Darwin
+    && ($(uname -m) == arm64 || $(sysctl -n hw.optional.arm64 2>/dev/null || true) == 1) ]]; then
+    # A Mac brings no Python. This one needs no password, and install.py puts it in place after the yes.
+    version=3.13.18
+    build=20261215
+    checksum=d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8
+    size=22986874
+    address="https://github.com/astral-sh/python-build-standalone/releases/download/$build/cpython-$version%2B$build-aarch64-apple-darwin-install_only_stripped.tar.gz"
+    place=$HOME/.goblins-python
+    if [[ -L $place || (-e $place && ! -f $place/goblins-python.txt) ]]; then
+        stop "$place is not from Goblins - rename it and run the command again"
     fi
-    python=''
-done
+    python=$place/bin/python3
+    installed=$(cat "$place/goblins-python.txt" 2>/dev/null || true)
+    if [[ $installed != "$version $checksum" ]] || ! "$python" -I -B -c pass 2>/dev/null; then
+        temporary=$(mktemp -d "${TMPDIR:-/tmp}/goblins-python.XXXXXX")
+        trap 'rm -rf "$temporary"' EXIT
+        # Without this, the bash of a Mac skips the line above after Ctrl+C.
+        trap 'exit 130' INT
+        echo "Downloading Python $version for Goblins (23 MB) into a temporary folder."
+        code=0
+        # Skip the personal curl settings because they can turn off certificate checks.
+        status=$(curl -q -fsL --proto '=https' --proto-redir '=https' \
+            --connect-timeout 30 --speed-limit 1 --speed-time 30 --max-filesize "$size" \
+            --write-out '%{http_code}' --output "$temporary/python.tar.gz" "$address") || code=$?
+        if [[ $status != [45]* ]]; then
+            case $code in
+                0) ;;
+                5 | 6 | 7 | 18 | 28 | 52 | 55 | 56)
+                    stop 'The connection to GitHub failed - check your internet connection and run the command again' ;;
+                35 | 51 | 60 | 77)
+                    stop 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again' ;;
+            esac
+        fi
+        if [[ $code != 0 || $status != 200 ]]; then
+            stop 'Python download failed - wait a few minutes and run the command again'
+        fi
+        found=$(shasum -a 256 <"$temporary/python.tar.gz" 2>/dev/null \
+            || openssl dgst -sha256 -r <"$temporary/python.tar.gz" 2>/dev/null || true)
+        if [[ ${found%% *} != "$checksum" ]]; then
+            stop 'Python SHA-256 verification failed - run the command again'
+        fi
+        if ! tar -xzf "$temporary/python.tar.gz" -C "$temporary" 2>/dev/null \
+            || ! echo "$version $checksum" 2>/dev/null >"$temporary/python/goblins-python.txt"; then
+            stop 'Cannot unpack Python - check disk space and retry'
+        fi
+        python=$temporary/python/bin/python3
+        if ! "$python" -I -B -c pass 2>/dev/null; then
+            stop "Python $version does not start on this Mac - it needs macOS 11 or newer"
+        fi
+    fi
+else
+    for python in python3 python; do
+        # Without Apple's tools this one only opens a window that offers them.
+        if [[ $system == Darwin && $(command -v "$python") == /usr/bin/python3 ]] \
+            && ! xcode-select -p >/dev/null 2>&1; then
+            python=''
+            continue
+        fi
+        if command -v "$python" >/dev/null && "$python" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+            break
+        fi
+        python=''
+    done
+fi
 if [[ -z $python ]]; then
     echo 'Install Python 3.10+ from https://www.python.org/downloads/ and reopen your terminal.' >&2
     exit 1
@@ -35,10 +99,10 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.8.0'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/' + release + '.zip'
+release = 'goblins-0.9.0'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '73f30398e0ab9c4a2fd5678e350ac3a426c14c4b7f7298a29da9bf7f6b8d7d8f'
+layout = '7e96eb0700b78a48d65a1c609bccd984d59a30fccd9409f75703a22ebea9a39c'
 
 offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
 insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'
@@ -106,5 +170,9 @@ with tempfile.TemporaryDirectory() as folder:
     sys.exit(result.returncode)
 PY
 )
-exec "$python" -I -B -c "$program" "$@"
+if [[ -z $temporary ]]; then exec "$python" -I -B -c "$program" "$@"; fi
+# Stay until the end, because the Python that runs lies in the temporary folder.
+"$python" -I -B -c "$program" "$@"
+# Without this, bash would go on reading commands from the terminal.
+exit
 }

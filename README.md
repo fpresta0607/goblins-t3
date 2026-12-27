@@ -35,17 +35,18 @@ One command installs it, and you can remove it whenever you like.
 ## Install
 
 You’ll need T3 Code, a configured agent and [Python 3.10 or newer](https://www.python.org/downloads/).
+A Mac with Apple silicon needs no Python: the installer brings its own.
 
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.sh | bash
 ```
 
 If an earlier version stopped on your Mac with “Goblins download failed”, run this command again.
@@ -60,15 +61,17 @@ Set up Goblins
 ```
 
 Setup shows you a preview and applies only what you approve.
+If your chats should also share what they know, say **“Set up Goblins with shared work”** instead. It’s [one question more](GUIDE.md#switch-it-on).
 Start with one request, such as **“What’s blocking this project? Show me the checks and the decisions that need me.”**
 
 <details>
 <summary>What gets installed, and how to inspect it first</summary>
 
-A new install offers 44 companion skills, an icon, a status template and three helpers alongside Goblins.
+A new install offers 44 companion skills, an icon, a status template, three helpers and the program for [shared work](GUIDE.md#shared-work) alongside Goblins.
+Shared work stays off until you switch it on.
 The [design checklist](GUIDE.md#optional-design-checklist) is optional and installs only when you ask for it.
-The commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.8.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.8.0/install.sh) installer for **0.8.0**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0) and [install it manually](GUIDE.md#preview-and-install).
+The commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.9.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.9.0/install.sh) installer for **0.9.0**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.9.0) and [install it manually](GUIDE.md#preview-and-install).
 
 </details>
 
@@ -101,6 +104,7 @@ Everything below is optional, and [guided setup](GUIDE.md#what-setup-can-do) ask
 - **Away mode.** Type **AFK on** to hold questions and **AFK off** to catch up. You can [reply while away](GUIDE.md#away-mode).
 - **Daily briefing.** Get one private summary of decisions, changes and priorities.
 - **Linked machines.** Send independent work to [another computer you approve](GUIDE.md#how-a-linked-machine-qualifies).
+- **Shared work.** Let the chats of a project, also on a second machine of yours, share [facts, tasks and handoffs](GUIDE.md#shared-work).
 - **Routing rule.** Add a [short rule](goblins/routing.txt) that tells agents when to use Goblins. Setup leaves [shared or edited instructions](GUIDE.md#optional-routing-in-t3) for you to review.
 
 ## Providers

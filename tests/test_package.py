@@ -55,6 +55,10 @@ def read_policy():
     return "\n".join(path.read_text(encoding="utf-8") for path in (SKILL, *REFERENCES))
 
 
+# Invented paths of shared work in the guide and in setup, and how SQLite names a file.
+EXAMPLES = ("C:/Python312/", "C:/Users/Ada/", "/home/ada/", '"file://')
+
+
 def check_public_text(text):
     private = re.compile(
         r"t3-thread:|mcp:launch:|thread:delegated-task:|file://|https?://[^\s/]+@"
@@ -67,6 +71,8 @@ def check_public_text(text):
         re.IGNORECASE,
     )
     for number, line in enumerate(text.splitlines(), 1):
+        for example in EXAMPLES:
+            line = line.replace(example, "")
         if private.search(line):
             raise ValueError(
                 f"Possible private or machine-specific content on line {number}"
@@ -138,7 +144,7 @@ def check_links(path, text):
                 r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.MULTILINE
             )
             if unquote(url.fragment) not in {
-                h.lower().replace(" ", "-") for h in headings
+                re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings
             }:
                 raise ValueError("Missing heading")
     if path in (OVERVIEW, GUIDE) and not {SKILL, ROUTING} <= targets:
@@ -469,7 +475,10 @@ class PackageTests(unittest.TestCase):
     def test_installer_files(self):
         self.assertEqual(
             {path for path in PACKAGE.rglob("*") if path.is_file()},
-            {SKILL, ROUTING, ICON, STATUS, SHIPPING, FLOW, *REFERENCES, *HELPERS},
+            {
+                *(SKILL, ROUTING, ICON, STATUS, SHIPPING, FLOW, *REFERENCES, *HELPERS),
+                *(PACKAGE / name for name in install.SHARED_WORK_FILES),
+            },
         )
         for path in (ROOT / name for name in release.FILES):
             with self.subTest(file=path.name):
@@ -2511,6 +2520,7 @@ class ReleaseTests(unittest.TestCase):
                     "goblins/shipping.md",
                     "goblins/workflows/goblins-ship.ts",
                     *(f"goblins/{p.name}" for p in REFERENCES),
+                    *(f"goblins/{name}" for name in install.SHARED_WORK_FILES),
                 )
             }
             expected.update(
@@ -2563,6 +2573,7 @@ class ReleaseTests(unittest.TestCase):
         ):
             (core / name).unlink()
         shutil.rmtree(core / "workflows")
+        shutil.rmtree(core / "shared")
         skill = core / "SKILL.md"
         later = (
             "fallback.md",
@@ -2573,7 +2584,7 @@ class ReleaseTests(unittest.TestCase):
         )
         names = "|".join(map(re.escape, later)).encode()
         earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.8.0", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.9.0", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -2709,7 +2720,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(self.rules.exists())
         self.assertFalse(self.link.exists())
         files = {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
-        expected_targets = 2 * (6 + len(REFERENCES) + len(HELPERS))
+        expected_targets = 2 * (
+            6 + len(REFERENCES) + len(HELPERS) + len(install.SHARED_WORK_FILES)
+        )
         self.assertEqual(len(files), expected_targets + 1)
         self.assertEqual(
             set(json.loads(self.receipt.read_bytes())["files"]),
@@ -2719,7 +2732,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.8.0 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.9.0 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
@@ -2770,7 +2783,13 @@ class ReleaseTests(unittest.TestCase):
         )
         after = json.loads(self.receipt.read_bytes())
         self.assertEqual(
-            sorted([*before["folders"], ".agents/skills/goblins/workflows"]),
+            sorted(
+                [
+                    *before["folders"],
+                    ".agents/skills/goblins/shared",
+                    ".agents/skills/goblins/workflows",
+                ]
+            ),
             after["folders"],
         )
         for path in (previous / "goblins").iterdir():

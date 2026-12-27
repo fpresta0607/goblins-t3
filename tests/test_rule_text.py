@@ -9,11 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "goblins"
 # What each role loads on every turn. Global CEO's share was 111,471 bytes before the
 # shipping flow. The live overview added about 1,400 bytes to both, the free choice of
-# accounts about 460, the last-call rule for a question card about 120 and leaving a
-# shipping run's chats alone about 240.
+# accounts about 460, the last-call rule for a question card about 120, leaving a
+# shipping run's chats alone about 240, shared work between chats about 320 and the
+# Python of a Mac about 100.
 BUDGETS = {
-    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 58_600),
-    "manager": (("SKILL.md", "fallback.md"), 39_630),
+    "Global CEO": (("SKILL.md", "inbox.md", "fallback.md"), 59_020),
+    "manager": (("SKILL.md", "fallback.md"), 40_050),
 }
 
 
@@ -235,7 +236,12 @@ class RuleTextTests(unittest.TestCase):
             r" report says which",
             r"never another reviewer's points in the first review",
             r"repeated by someone other than the finder",
+            r"It counts only if work is lost or hidden, a right, hold or check is skipped,"
+            r" private text gets out, or it happens with names, files and answers as they"
+            r" really occur",
             r"After three rounds stop and tell the manager",
+            r"nobody patches it a third time: the manager makes it simpler, or leaves the"
+            r" case out and names it",
             r"never a vote of agents",
             r"“not reviewed”, never “passed”",
         ):

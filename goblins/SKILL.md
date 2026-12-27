@@ -1,17 +1,18 @@
 ---
 name: goblins
-description: Set up, check or update Goblins in T3 Code, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
+description: Set up, check or update Goblins in T3 Code, set up, check or switch off shared work between chats, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
 ---
 
 # Goblins for T3 Code
 
-Release `0.8.0`.
+Release `0.9.0`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
 If one is missing, say once in one line what is missing and what you will use instead.
 Continue independent work without bypassing an approval or silently substituting a provider.
 Goblins cannot intercept system dialogs or watch chats while agents are idle.
+On a Mac with `~/.goblins-python`, every `python` in these pages is `~/.goblins-python/bin/python3`.
 
 ## Start with the request
 
@@ -31,7 +32,7 @@ On a linked machine that message must be newer than the last hold.
 
 Read only the relevant file next to this skill, when its trigger applies.
 
-- [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, watching for updates, connections, provider discovery, settings and undo.
+- [Setup](setup.md) for “Set up Goblins”, “Is Goblins up to date?”, “Update Goblins”, watching for updates, connections, provider discovery, shared work, settings and undo.
   After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Review](review.md) before building, reviewing or merging a change.
@@ -280,6 +281,12 @@ In Global CEO, end with the status line in `inbox.md`, also after answering a st
 ## Keep issues in step
 
 Only where `issue_projects` in `~/.goblins-inbox.json` lists the project, follow the issue table in `github.md` at each step.
+
+## Share work between chats
+
+Only where `shared_projects` in `~/.goblins-inbox.json` lists the project, run its `command` with `page --project <its name>` before the work, and follow that page.
+If it fails, tell the owner and work without it.
+The steps of its owner stand under [Shared work](setup.md#shared-work).
 
 ## When only a person can act
 

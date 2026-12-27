@@ -35,8 +35,9 @@ ADDED_FILES = (
     "workflows/goblins-ship.ts",
     *install.TRIGGER_FILES,
     *install.REVIEW_FILES,
+    *install.SHARED_WORK_FILES,
 )
-PUBLISHED_VERSION = "0.8.0"
+PUBLISHED_VERSION = "0.9.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -588,13 +589,15 @@ try {{
             + install.SHIPPING_FILES
             + install.TRIGGER_FILES
             + install.REVIEW_FILES
+            + install.SHARED_WORK_FILES
         ):
             (previous / "goblins" / name).unlink()
         (previous / "goblins/workflows").rmdir()
+        (previous / "goblins/shared").rmdir()
         installer = previous / "install.py"
         installer.write_bytes(
             re.sub(
-                rb"(?m)^(FALLBACK|SHIPPING|TRIGGER|REVIEW)_FILES = .*$",
+                rb"(?ms)^(FALLBACK|SHIPPING|TRIGGER|REVIEW|SHARED_WORK)_FILES = \(.*?\)$",
                 rb"\1_FILES = ()",
                 installer.read_bytes(),
             )
@@ -678,7 +681,7 @@ try {{
 
         self.assertEqual(
             output,
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (28 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (82 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -729,7 +732,7 @@ try {{
 
                 output = self.run_command("install").stdout
 
-                self.assertIn("(24 skill files and a private receipt)", output)
+                self.assertIn("(78 skill files and a private receipt)", output)
                 self.assertNotIn("?", output)
                 for folder in (self.codex, self.claude):
                     for name in install.CORE_FILES:
@@ -746,7 +749,7 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_to_070_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_080_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
@@ -756,11 +759,12 @@ try {{
             ("0.5.0", "Goblins 0.5.0 finishes work you can undo while you are away"),
             ("0.6.0", "Goblins 0.6.0 shows everything that needs you in one look"),
             ("0.7.0", "Goblins 0.7.0 gives new work to the account with the most room"),
+            ("0.8.0", "Goblins 0.8.0 checks every change as hard as its risk needs"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.8.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.9.0`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.8.0 checks every change as hard as its risk needs",
+                    "Goblins 0.9.0 lets your chats share what they know",
                     notice,
                 ),
             }
@@ -778,7 +782,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.8.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.9.0 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):
@@ -875,6 +879,38 @@ try {{
             self.link_symbolically(alias, physical, is_directory=True)
         receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
 
+    def test_files_without_a_record_stop_with_a_command_that_helps(self):
+        cores = {
+            self.home / folder / "skills/goblins" for folder in (".claude", ".agents")
+        }
+        for core in cores:
+            shutil.copytree(self.package / "goblins", core)
+            (core / "shared/store.py").write_text("own = 1\n", encoding="utf-8")
+        while cores:
+            before = self.snapshot()
+            result = self.run_command("install", success=False)
+            self.assertEqual(self.snapshot(), before)
+            words, command = result.stderr.removesuffix("\n").rsplit("\n", 1)
+            core = next(core for core in cores if str(core) in words)
+            cores.remove(core)
+            away = self.home / f"goblins-old-{core.parent.parent.name[1:]}"
+            self.assertEqual(
+                words,
+                f"Setup stopped: Goblins files are already in {core}, but there is no record that this installer put them there. "
+                "Some differ from this release and may hold your own changes, so nothing was changed.\n"
+                "To go on, move that folder away with this command, then run the installer again:",
+            )
+            subprocess.run(
+                command,
+                shell=True,
+                check=True,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=20,
+            )
+            self.assertEqual((away / "shared/store.py").read_text("utf-8"), "own = 1\n")
+        self.run_command("install", answers="yes\n")
+
     def test_shared_core_preserves_independent_and_unmanaged_companions(self):
         previous = self.install_previous(bundle="all")
         unmanaged = list(install.companions("all"))[-16:]
@@ -923,7 +959,7 @@ try {{
             output.getvalue(),
             "Replace managed rea-design with goblins-design in shared skills, Claude Code.\n"
             "Kept 1 custom companion file.\n"
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (20 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (47 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -946,6 +982,7 @@ try {{
             state["folders"].remove(f"{prefix}/rea-design")
             state["folders"].append(f"{prefix}/goblins-design")
         state["folders"].sort()
+        state["folders"].append(".agents/skills/goblins/shared")
         state["folders"].append(".agents/skills/goblins/workflows")
         for name in (*install.LEGACY_FILES, *ADDED_FILES):
             path = self.codex / "goblins" / name
@@ -1602,7 +1639,7 @@ try {{
         flags = ("--agent", "codex", "--bundle", "essentials")
         summary = (
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 36 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 63 files and a private receipt).\n"
         )
 
         preview = self.run_command("install", *flags, "--preview")
@@ -1658,7 +1695,7 @@ try {{
         self.assertEqual(
             output.getvalue(),
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 126 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 180 files and a private receipt).\n"
             + f"Verified the installed files.\n{NEXT_STEP}\n",
         )
         receipt = self.home / install.RECEIPT
@@ -1737,7 +1774,7 @@ try {{
             "install", *flags, "--bundle", "essentials", "--preview"
         )
         self.assertEqual(preview.stdout.count(KEPT_AFK), 1)
-        self.assertIn("18 skills, 73 files", preview.stdout)
+        self.assertIn("18 skills, 127 files", preview.stdout)
         result = self.run_command(*flags, "--apply")
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
         self.assertEqual(custom.read_bytes(), draft)
@@ -1769,7 +1806,7 @@ try {{
         result = self.run_command("install", "--agent", "claude-code", answers="yes\n")
 
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
-        self.assertIn("44 skills, 63 files", result.stdout)
+        self.assertIn("44 skills, 90 files", result.stdout)
         self.run_command("--uninstall", "--apply")
         self.assertTrue(alias.samefile(folder))
         self.assertEqual(list(folder.iterdir()), [])
@@ -1847,7 +1884,7 @@ try {{
                 self.assertEqual(self.snapshot(), original)
         result = self.run_command("update", answers="yes\n")
 
-        self.assertIn("(31 skill files", result.stdout)
+        self.assertIn("(85 skill files", result.stdout)
         self.assertIn(PROMPT, result.stdout)
         self.assertEqual(
             path.read_bytes(),
@@ -1936,10 +1973,10 @@ try {{
                 flags = ("--agent", "codex", "claude-code")
                 result = self.run_command("install", *flags, answers="yes\n")
 
-                self.assertIn("45 skills, 64 files", result.stdout)
+                self.assertIn("45 skills, 91 files", result.stdout)
                 self.assertEqual(len(list(root.glob("*/SKILL.md"))), 45)
                 state = json.loads((home / install.RECEIPT).read_bytes())
-                self.assertEqual(len(state["files"]), 64)
+                self.assertEqual(len(state["files"]), 91)
                 for key, entry in state["files"].items():
                     file = (home / key).relative_to(root).as_posix()
                     self.assertEqual(
@@ -2007,7 +2044,7 @@ try {{
                     "update", "--with", "goblins-design", answers="yes\n"
                 )
 
-                self.assertIn("Codex, Claude Code (18 skill files", result.stdout)
+                self.assertIn("Codex, Claude Code (45 skill files", result.stdout)
                 self.assertIn(PROMPT, result.stdout)
                 self.assertEqual(
                     (root / "pr/SKILL.md").read_bytes(),
@@ -2505,7 +2542,7 @@ try {{
 
         self.assertEqual(
             result.stdout,
-            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 128 files and a private receipt).\n"
+            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 182 files and a private receipt).\n"
             f"{PROMPT}\nVerified the installed files.\n{NEXT_STEP}\n",
         )
         self.assert_linked(links, b"Shared\n")
@@ -2666,7 +2703,7 @@ try {{
             install.main()
 
         self.assertEqual(attempts, [])
-        self.assertIn("for Codex (45 skills, 64 files", output.getvalue())
+        self.assertIn("for Codex (45 skills, 91 files", output.getvalue())
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_skips_only_that_provider_and_preserves_its_receipt(self):
@@ -2682,7 +2719,7 @@ try {{
         result = self.run_command("update", "--agent", "pi", "claude-code")
 
         self.assertEqual(result.stdout.splitlines()[0], SKIPPED_CLAUDE)
-        self.assertIn("for Pi (14 skill files", result.stdout)
+        self.assertIn("for Pi (41 skill files", result.stdout)
         self.assertEqual(claude.read_bytes(), original)
         self.assertEqual(
             (self.codex / "goblins/SKILL.md").read_bytes(),
@@ -2694,7 +2731,13 @@ try {{
                 self.assertEqual(saved["files"][name], entry)
         self.assertEqual(
             saved["folders"],
-            sorted([*before["folders"], ".agents/skills/goblins/workflows"]),
+            sorted(
+                [
+                    *before["folders"],
+                    ".agents/skills/goblins/shared",
+                    ".agents/skills/goblins/workflows",
+                ]
+            ),
         )
         self.assertFalse((self.base / "private").exists())
         self.assertFalse((self.base / "other").exists())
@@ -3444,7 +3487,7 @@ try {{
             with self.subTest(arguments=arguments):
                 result = self.run_command("update", *arguments, success=False)
                 if not arguments:
-                    self.assertIn("--previous", result.stderr)
+                    self.assertIn("move that folder away", result.stderr)
                 self.assertEqual(self.snapshot(), original)
         self.run_command("update", "--previous", old)
         self.assertEqual(len(list(self.codex.glob("*/SKILL.md"))), 1)
@@ -3516,7 +3559,7 @@ try {{
         self.run_command(*flags, "--apply")
         original = self.snapshot()
         records = json.loads(original[self.home / install.RECEIPT])["files"]
-        self.assertEqual(len(records), 19)
+        self.assertEqual(len(records), 19 + len(install.SHARED_WORK_FILES))
         self.assertNotIn(entry.relative_to(self.home).as_posix(), records)
 
         rollback = (*flags, "--rollback", old)
@@ -3557,9 +3600,11 @@ try {{
             + install.SHIPPING_FILES
             + install.TRIGGER_FILES
             + install.REVIEW_FILES
+            + install.SHARED_WORK_FILES
         ):
             (old / "goblins" / name).unlink()
         (old / "goblins/workflows").rmdir()
+        (old / "goblins/shared").rmdir()
         folder = shutil.copytree(self.package / "goblins", self.codex / "goblins")
         (folder / "SKILL.md").unlink()
         custom = self.codex / "pr/SKILL.md"
@@ -3570,12 +3615,17 @@ try {{
         rollback = ("--agent", "codex", "--rollback", old)
         original = self.snapshot()
         for path in unmanaged:
-            if path == custom or path.name in (
-                *install.FALLBACK_FILES,
-                *install.TRIGGER_FILES,
-                *install.REVIEW_FILES,
-                "shipping.md",
-                "goblins-ship.ts",
+            if (
+                path == custom
+                or path.parent.name == "shared"
+                or path.name
+                in (
+                    *install.FALLBACK_FILES,
+                    *install.TRIGGER_FILES,
+                    *install.REVIEW_FILES,
+                    "shipping.md",
+                    "goblins-ship.ts",
+                )
             ):
                 continue
             with self.subTest(name=path.name):

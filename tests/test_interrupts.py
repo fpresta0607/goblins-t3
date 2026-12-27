@@ -147,6 +147,9 @@ class InterruptTests(unittest.TestCase):
         self.assertIsNotNone(replacement)
         original[replacement.parent] = None
         original[replacement] = b"Owner data"
+        # Nobody has confirmed the rollback, so the next command checks it.
+        note = self.home / install.NOTE
+        original[note] = note.read_bytes()
         self.assertEqual(self.snapshot(), original)
 
     def test_interrupted_upgrade_restores_managed_files_and_receipt(self):
@@ -395,7 +398,10 @@ class InterruptTests(unittest.TestCase):
                 patch.object(Path, "unlink", interrupt_removal),
             ):
                 self.run_setup("install", *ESSENTIALS, error=message)
-                self.assertEqual(self.snapshot(), original)
+                # An unconfirmed rollback leaves its note for the next command.
+                note = self.home / install.NOTE
+                expected = {note: note.read_bytes()} if is_interrupted else {}
+                self.assertEqual(self.snapshot(), original | expected)
 
     def test_interrupted_cleanup_after_receipt_removal_never_reports_success(self):
         for step, failure, message in (

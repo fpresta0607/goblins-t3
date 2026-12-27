@@ -5,14 +5,16 @@ import errno
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import sys
-import tempfile
+import time
 from base64 import b64decode, b64encode
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
+from secrets import token_hex
 from zlib import crc32
 
 ROOT = Path(__file__).resolve().parent
@@ -118,6 +120,15 @@ EXTRAS = {
     "tstack": ["catch-up", "file-pr", "leaving-pr-comments", "modernize"],
 }
 RECEIPT = ".goblins-install.json"
+# On a Mac install.sh brings a Python and marks it with its version and checksum.
+OWN_PYTHON = ".goblins-python"
+PYTHON_MARK = "goblins-python.txt"
+# Says what stood here before, from before the first change of a setup until its end.
+NOTE = ".goblins-setup.json"
+# Files wait in folders of this name, so the next setup knows what a kill has left.
+STAGING = f".goblins-setup-{token_hex(8)}"
+# Seconds for another setup in the same home, which may ask somebody a question.
+LONGEST_WAIT = 60
 ROLLBACK_FAILURE = "Could not verify rollback. Check files and receipt before retrying."
 LEGACY_FILES = ("SKILL.md", "routing.txt")
 PREVIOUS_FILES = (*LEGACY_FILES, "icon.png", "status.html")
@@ -131,9 +142,96 @@ SHIPPING_FILES = ("shipping.md", "workflows/goblins-ship.ts")
 TRIGGER_FILES = ("away.md", "cleanup.md", "github.md", "recovery.md", "status.md")
 SHIPPING_CORE = (*FALLBACK_CORE, *SHIPPING_FILES, *TRIGGER_FILES)
 REVIEW_FILES = ("review.md",)
-CORE_FILES = (*SHIPPING_CORE, *REVIEW_FILES)
+REVIEW_CORE = (*SHIPPING_CORE, *REVIEW_FILES)
+SHARED_WORK_FILES = (
+    "shared/__main__.py",
+    "shared/agents.py",
+    "shared/backup.py",
+    "shared/chat.py",
+    "shared/check.py",
+    "shared/far_program.py",
+    "shared/far_side.py",
+    "shared/files.py",
+    "shared/first_run.py",
+    "shared/folder_way.py",
+    "shared/home.py",
+    "shared/line.py",
+    "shared/link.py",
+    "shared/link_way.py",
+    "shared/model.py",
+    "shared/pack.py",
+    "shared/packages.py",
+    "shared/page.md",
+    "shared/page.py",
+    "shared/private.py",
+    "shared/program.py",
+    "shared/search.py",
+    "shared/service.py",
+    "shared/start.py",
+    "shared/steps.py",
+    "shared/store.py",
+    "shared/sync.py",
+)
+CORE_FILES = (*REVIEW_CORE, *SHARED_WORK_FILES)
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
+
+
+@contextmanager
+def only_setup(home):
+    """Let one setup at a time work in a home. The system lets go of it after a kill too."""
+    if os.name == "nt":
+        import ctypes
+
+        system = ctypes.WinDLL("kernel32")
+        system.CreateMutexW.restype = ctypes.c_void_p
+        name = sha256(os.fsencode(os.path.normcase(home))).hexdigest()
+        lock = ctypes.c_void_p(
+            system.CreateMutexW(None, False, f"Global\\goblins-setup-{name}")
+        )
+
+        def is_free():
+            return system.WaitForSingleObject(lock, 0) != 0x102  # WAIT_TIMEOUT
+
+        def let_go():
+            system.ReleaseMutex(lock)
+            system.CloseHandle(lock)
+
+    else:
+        import fcntl
+
+        folder = os.open(home, os.O_RDONLY)
+
+        def is_free():
+            try:
+                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            except OSError:
+                # Some network drives know no lock. A setup works there without one.
+                pass
+            return True
+
+        def let_go():
+            os.close(folder)
+
+    try:
+        end = None
+        while not is_free():
+            if end is None:
+                print(
+                    "Another setup is running in this home. Waiting for it.", flush=True
+                )
+                end = time.monotonic() + LONGEST_WAIT
+            if time.monotonic() > end:
+                raise SetupFailure(
+                    "Another setup is still running in this home, and nothing was changed now. "
+                    "It may be waiting for an answer. End it and run the same command again."
+                )
+            time.sleep(0.1)
+        yield
+    finally:
+        let_go()
 
 
 class InstallerParser(argparse.ArgumentParser):
@@ -143,6 +241,10 @@ class InstallerParser(argparse.ArgumentParser):
 
 class SetupFailure(ValueError):
     """A receipt or recovery failure that needs manual review."""
+
+
+class RollbackFailure(SetupFailure):
+    """The files are between two states, so the note about them has to stay."""
 
 
 def ask(prompt):
@@ -188,8 +290,10 @@ def read_package(root, *, allow_legacy=False):
     checked_path(Path(absolute.anchor), absolute, directory=True)
     names = set()
     for path in folder.iterdir():
-        if path.name == "workflows" and checked_path(root, path, directory=True):
-            names.update(f"workflows/{file.name}" for file in path.iterdir())
+        if path.name in ("workflows", "shared") and checked_path(
+            root, path, directory=True
+        ):
+            names.update(f"{path.name}/{file.name}" for file in path.iterdir())
         else:
             names.add(path.name)
     is_legacy = allow_legacy and names in (set(LEGACY_FILES), set(PREVIOUS_FILES))
@@ -198,6 +302,7 @@ def read_package(root, *, allow_legacy=False):
         set(DASHBOARD_CORE),
         set(FALLBACK_CORE),
         set(SHIPPING_CORE),
+        set(REVIEW_CORE),
     )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
@@ -213,14 +318,14 @@ def read_package(root, *, allow_legacy=False):
     skill = files["SKILL.md"].decode()
     if is_previous and names != previous_core(files["SKILL.md"]):
         raise ValueError("Missing helpers in goblins/")
-    for name in names.intersection((*DASHBOARD_FILES, "fallback.py")):
+    for name in sorted(name for name in names if name.endswith(".py")):
         if not files[name].strip():
             raise ValueError(f"Incomplete {name}")
         try:
             compile(files[name].decode(), name, "exec")
         except SyntaxError:
             raise ValueError(f"Incomplete {name}") from None
-    for name in names.intersection(SHIPPING_FILES):
+    for name in names.intersection((*SHIPPING_FILES, "shared/page.md")):
         if not files[name].strip():
             raise ValueError(f"Incomplete {name}")
     if (
@@ -350,6 +455,7 @@ def write_change(path, before, after, linked_file=None):
                     raise OSError("Incomplete write")
                 file.truncate()
                 file.flush()
+                os.fsync(file.fileno())
             except (Exception, KeyboardInterrupt):
                 file.seek(0)
                 file.write(before)
@@ -385,11 +491,12 @@ def write_change(path, before, after, linked_file=None):
                     staged.unlink()
                 directory.rmdir()
             except (OSError, ValueError) as error:
-                raise SetupFailure(ROLLBACK_FAILURE) from error
+                raise RollbackFailure(ROLLBACK_FAILURE) from error
 
         with ExitStack() as recovery:
             recovery.callback(remove_stage)
-            directory = Path(tempfile.mkdtemp(dir=path.parent))
+            directory = path.parent / STAGING
+            os.mkdir(directory, 0o700)
             directory_info = directory.lstat()
             staged = directory / path.name
             file = create(staged)
@@ -399,6 +506,8 @@ def write_change(path, before, after, linked_file=None):
                     record_creation(path, file, staged_info)
                 if file.write(after) != len(after):
                     raise OSError("Incomplete write")
+                file.flush()
+                os.fsync(file.fileno())
             if before is not None and not is_private:
                 staged.chmod(info.st_mode & 0o777)
             if before is None:
@@ -415,10 +524,12 @@ def write_change(path, before, after, linked_file=None):
 
 
 def undo(path, content, entry):
-    if content is None:
-        return None
-    if sha256(content).hexdigest() != entry["digest"]:
-        raise ValueError(f"Local edits in {path}. Reconcile before removal.")
+    """What stood here before the setup, also for a file that is gone."""
+    if content is not None and sha256(content).hexdigest() != entry["digest"]:
+        raise ValueError(
+            f"Local edits in {path}. Reconcile before removal. "
+            "Move that file to another folder and run the command again."
+        )
     if path.name == "icon.png" and entry["prior"] is not None:
         return b64decode(entry["prior"], validate=True)
     return entry["prior"].encode() if entry["prior"] is not None else None
@@ -448,7 +559,9 @@ def previous_core(skill):
         return set(DASHBOARD_CORE)
     if (0, 2, 5) <= version <= (0, 3, 1):
         return set(FALLBACK_CORE)
-    return set(SHIPPING_CORE) if (0, 4, 0) <= version <= (0, 7, 0) else set()
+    if (0, 4, 0) <= version <= (0, 7, 0):
+        return set(SHIPPING_CORE)
+    return set(REVIEW_CORE) if version == (0, 8, 0) else set()
 
 
 def skill_link_target(path, info):
@@ -651,9 +764,10 @@ def select_scope(home, args, aliases, custom_claude, shared):
         args.agent = [core[0]]
     fresh = set(args.agent) - installed
     if fresh and (args.command == "update" or args.rollback or fresh & recorded):
-        raise ValueError(
-            f"Missing Goblins for {', '.join(sorted(fresh))}. Check the installation before updating."
-        )
+        reason = f"Missing Goblins for {', '.join(sorted(fresh))}."
+        if fresh & recorded:
+            raise ValueError(describe_new_start(home, reason))
+        raise ValueError(f"{reason} Use the install command to install it.")
     bundles = {}
     for agent in args.agent:
         if args.bundle or agent in fresh:
@@ -703,7 +817,69 @@ def skill_locations(aliases, file):
     )
 
 
-def plan_setup(home, args, records, custom_claude, shared, folders):
+def move_away(home, paths):
+    """Commands that move files aside, for a Unix shell or for PowerShell and cmd."""
+    commands = []
+    for path in paths:
+        name = path.name.removeprefix(".goblins-")
+        if path.name == "goblins":
+            name = path.parent.parent.name.strip(".")
+        away = home / f"goblins-old-{name}"
+        number = 2
+        while os.path.lexists(away):
+            away = home / f"goblins-old-{number}-{name}"
+            number += 1
+        if os.name == "nt":
+            commands.append(f'move "{path}" "{away}"')
+        else:
+            commands.append(shlex.join(["mv", str(path), str(away)]))
+    return "\n".join(commands)
+
+
+def describe_unrecorded(home, core):
+    """Say what to do with files of Goblins that no receipt knows."""
+    return (
+        f"Goblins files are already in {core}, but there is no record that this installer put them there. "
+        "Some differ from this release and may hold your own changes, so nothing was changed.\n"
+        f"To go on, move that folder away with this command, then run the installer again:\n{move_away(home, [core])}"
+    )
+
+
+def describe_new_start(home, reason):
+    """A record and files that do not fit can only go together."""
+    cores = {}
+    for folder, _ in PROVIDERS.values():
+        core = home / folder / "goblins"
+        if os.path.lexists(core):
+            # Two providers can share one folder.
+            cores.setdefault(core.resolve(), core)
+    receipt = [home / RECEIPT] if os.path.lexists(home / RECEIPT) else []
+    commands = move_away(home, [*cores.values(), *receipt])
+    return (
+        f"{reason} Nothing was changed.\n"
+        "A new start leaves the other skills that Goblins has installed as they are, "
+        "and it no longer updates or removes them.\n"
+        "To start anew, move Goblins and its record away with these commands, "
+        f"then run the command again:\n{commands}"
+    )
+
+
+def is_required(name):
+    """Whether an update stops when this recorded file is missing."""
+    return (
+        name.removeprefix("goblins/")
+        in REFERENCE_FILES
+        + DASHBOARD_FILES
+        + FALLBACK_FILES
+        + SHIPPING_FILES
+        + TRIGGER_FILES
+        + REVIEW_FILES
+        + SHARED_WORK_FILES
+        or name == AFK_FILE
+    )
+
+
+def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
     preserved = []
     has_custom_afk = False
     replacements = set()
@@ -748,7 +924,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                     del bundles[agent]
             if not bundles:
                 raise ValueError(
-                    f"Every recorded copy is older than Goblins {dotted(version)}, so nothing goes back."
+                    f"Every installed copy is older than Goblins {dotted(version)}, so nothing goes back."
                 )
         sources = {f"goblins/{name}": value for name, value in current.items()}
         selected = {}
@@ -865,21 +1041,16 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
     for path, name in requested.items():
         before = path.read_bytes() if checked_path(home, path) else None
         key = path.relative_to(home).as_posix()
+        # A removal goes on without a file that is gone.
         if (
             key in records
             and before is None
-            and (
-                name.removeprefix("goblins/")
-                in REFERENCE_FILES
-                + DASHBOARD_FILES
-                + FALLBACK_FILES
-                + SHIPPING_FILES
-                + TRIGGER_FILES
-                + REVIEW_FILES
-                or name == AFK_FILE
-            )
+            and is_required(name)
+            and not args.uninstall
         ):
-            raise ValueError(f"Missing managed file at {path}. Reconcile manually.")
+            raise ValueError(
+                describe_new_start(home, f"Missing managed file at {path}.")
+            )
         if args.uninstall or (args.rollback and name not in sources):
             if key not in records:
                 continue
@@ -923,7 +1094,8 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
         )
         if args.rollback and key not in records:
             if name.startswith("goblins/") and installed != after:
-                raise ValueError(f"Rollback needs a matching unmanaged file at {path}.")
+                reason = f"Rollback needs a matching unmanaged file at {path}."
+                raise ValueError(describe_new_start(home, reason))
             continue
         recorded = (
             records.get(key)
@@ -943,7 +1115,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                 and name.startswith("goblins/")
                 and sha256(before).hexdigest() != records[key]["digest"]
             ):
-                raise ValueError(f"Local edits in {path}. Reconcile manually.")
+                raise ValueError(describe_new_start(home, f"Local edits in {path}."))
             if installed == sources[name]:
                 after = before
             else:
@@ -969,11 +1141,15 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                     )
                 if not is_previous:
                     if name.startswith("goblins/"):
-                        raise ValueError(
+                        core = key.removesuffix(name) + "goblins/"
+                        if not any(alias.startswith(core) for alias in managed):
+                            raise ValueError(describe_unrecorded(home, home / core))
+                        reason = (
                             f"Local difference at {path}. Reconcile edits manually. "
                             "For an older release use update, adding --previous "
                             "<verified-old-folder> for untracked files."
                         )
+                        raise ValueError(describe_new_start(home, reason))
                     preserved.append(path)
                     if args.verify:
                         raise ValueError(
@@ -1038,13 +1214,13 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
         noun = "file" if len(preserved) == 1 else "files"
         print(f"Kept {len(preserved)} custom companion {noun}.")
     label = "Goblins " + dotted(version)
+    has_additions = any(
+        plan[path][0] is None and path.name == "SKILL.md" for path in changed
+    )
     if not changed:
         print(f"{label} is already up to date.")
     else:
         names = ", ".join(PROVIDER_TOOLS[client][0] for client in args.clients)
-        has_additions = any(
-            plan[path][0] is None and path.name == "SKILL.md" for path in changed
-        )
         action = "Install" if fresh else "Update"
         check_write(home, home / RECEIPT)
         for path in changed:
@@ -1055,18 +1231,20 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
             skills = len({name.split("/")[0] for name in requested.values()})
             files = f"{skills} skills, {count} files" if skills > 1 else files
         print(f"{action} {label} for {names} ({files} and a private receipt).")
-        if not args.preview and (fresh or has_additions):
-            prompt = "Apply these changes? [yes], [details], [N] cancel "
+    if new_python:
+        print(describe_new_python(home, new_python))
+    if not args.preview and (fresh or has_additions or new_python):
+        prompt = "Apply these changes? [yes], [details], [N] cancel "
+        answer = ask(prompt)
+        if answer in ("d", "details"):
+            show_details(plan, preserved)
             answer = ask(prompt)
-            if answer in ("d", "details"):
-                show_details(plan, preserved)
-                answer = ask(prompt)
-            if answer not in ("y", "yes"):
-                print("Cancelled. No changes made.")
-                return
+        if answer not in ("y", "yes"):
+            print("Cancelled. No changes made.")
+            return
     if args.preview:
         print("Preview only. No changes made.")
-    if changed and not args.preview:
+    elif changed or new_python:
         return plan, changed, not fresh
 
 
@@ -1106,10 +1284,127 @@ def remove_folders(home, folders):
 
 
 def finish_folders(home, folders):
-    for folder in remove_folders(home, folders):
+    blocked = remove_folders(home, folders)
+    for folder in blocked:
         print(
             f"Could not remove the folder {folder}. "
             "Close any program using it, then delete it if it is empty."
+        )
+    for folder in sorted(home / name for name in folders):
+        if folder.parent.name == "goblins" and folder not in blocked and folder.exists():
+            print(f"Kept the folder {folder}, because it holds files of your own.")
+
+
+def describe_shared_work(home):
+    """No command here touches this folder, so a removal says that it stays."""
+    folder = home / ".goblins-shared"
+    if not folder.exists():
+        return
+    try:
+        machines = json.loads((folder / "settings.json").read_bytes())["machines"]
+        names = [
+            name
+            for name in sorted(machines.keys())
+            if re.fullmatch("[a-z0-9][a-z0-9-]{0,39}", name)
+        ]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError):
+        names = []
+    linked = f" It is still linked to {', '.join(names)}." if names else ""
+    print(f"Your shared work stays in {folder}.{linked}")
+
+
+def python_version(folder):
+    """The version of a Python that install.sh has marked, or None for any other folder."""
+    try:
+        if not checked_path(folder.parent, folder / PYTHON_MARK):
+            return None
+        return (folder / PYTHON_MARK).read_text(encoding="ascii").split()[0]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def check_python_folder(folder):
+    if os.path.lexists(folder) and not python_version(folder):
+        raise ValueError(
+            f"{folder} is not from Goblins. Rename it and run the command again."
+        )
+
+
+def find_new_python(home):
+    """The folder of the Python that runs this, when it is ours and not in its place yet."""
+    source = Path(sys.prefix)
+    place = home / OWN_PYTHON
+    if not python_version(source):
+        return None
+    check_python_folder(place)
+    return None if place.exists() and source.samefile(place) else source
+
+
+def describe_new_python(home, source):
+    place = home / OWN_PYTHON
+    files = (path for path in source.rglob("*") if not path.is_symlink())
+    size = round(sum(path.stat().st_size for path in files if path.is_file()) / 1e6)
+    name = f"Python {python_version(source)}"
+    action = f"Put {name} for Goblins in {place}"
+    if place.exists():
+        action = f"Replace Python {python_version(place)} in {place} with {name}"
+    return f"{action} ({size} MB). It runs as ~/{OWN_PYTHON}/bin/python3."
+
+
+def remove_python_copy(part):
+    """The mark goes last, so a kill leaves no folder that seems to be of somebody else."""
+    for folder in (part / "new", part / "old", part):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@contextmanager
+def bring_python(home, source):
+    """Copy our Python beside its place, and name it only after the block has worked."""
+    if not source:
+        yield
+        return
+    place = home / OWN_PYTHON
+    # The running Python stays where it is, because a moved one no longer finds its files.
+    part = home / f"{OWN_PYTHON}.part"
+    with suppress(OSError):
+        # A kill can leave it empty and without its mark.
+        part.rmdir()
+    check_python_folder(part)
+    try:
+        try:
+            remove_python_copy(part)
+            part.mkdir()
+            shutil.copyfile(source / PYTHON_MARK, part / PYTHON_MARK)
+            shutil.copytree(source, part / "new", symlinks=True)
+        except OSError:
+            raise SetupFailure(
+                f"Could not copy Python to {part}. Check the disk space. No changes made."
+            ) from None
+        yield
+        try:
+            check_python_folder(place)
+            if place.exists():
+                place.rename(part / "old")
+            try:
+                (part / "new").rename(place)
+            except (OSError, KeyboardInterrupt):
+                if (part / "old").exists():
+                    (part / "old").rename(place)
+                raise
+        except (OSError, ValueError) as error:
+            raise SetupFailure(
+                f"The skills are installed, but Python is not in {place}: {error}"
+            ) from None
+    finally:
+        remove_python_copy(part)
+
+
+def describe_own_python(home):
+    folder = home / OWN_PYTHON
+    if python_version(folder):
+        print(
+            f"The Python that Goblins brought stays in {folder}. "
+            "You can delete that folder once shared work is off."
         )
 
 
@@ -1186,7 +1481,7 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
                 for destination in attempted:
                     rollback.callback(restore, destination)
         except (Exception, KeyboardInterrupt) as error:
-            raise SetupFailure(ROLLBACK_FAILURE) from error
+            raise RollbackFailure(ROLLBACK_FAILURE) from error
         if isinstance(failure, KeyboardInterrupt):
             raise SetupFailure("Interrupted. Changes rolled back.") from None
         if path == receipt and not isinstance(failure, SetupFailure):
@@ -1198,7 +1493,251 @@ def apply_changes(home, plan, *, aliases=(), new_folders=(), verify_roots=None):
         handles.close()
 
 
-def remove_legacy_rule(home, key, entry, records):
+def sync_folder(folder):
+    if os.name == "posix":
+        descriptor = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def sync_drive(file):
+    """Wait for the drive itself. On a Mac fsync leaves the data in its cache."""
+    if sys.platform == "darwin":
+        import fcntl
+
+        try:
+            fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
+            return
+        except OSError as error:
+            # Only a drive that does not know this gets the usual question. It would hide a real error.
+            if error.errno == errno.EIO:
+                raise
+    os.fsync(file.fileno())
+
+
+def describe_change(before, after, aliases=()):
+    return {
+        "before": None if before is None else b64encode(before).decode("ascii"),
+        "after": None if after is None else sha256(after).hexdigest(),
+        "size": None if after is None else len(after),
+        "aliases": list(aliases),
+    }
+
+
+def write_note(home, note):
+    staged = home / f"{NOTE}.new"
+    for path in (home / NOTE, staged):
+        checked_path(home, path)
+    if staged.exists():
+        staged.unlink()
+
+    def open_private(name, flags):
+        return os.open(name, flags, 0o600)
+
+    try:
+        with open(staged, "xb", opener=open_private) as file:
+            file.write(json.dumps(note).encode())
+            file.flush()
+            sync_drive(file)
+        os.replace(staged, home / NOTE)
+    except (Exception, KeyboardInterrupt):
+        if staged.exists():
+            staged.unlink()
+        raise
+    sync_folder(home)
+
+
+def remove_note(home, note):
+    """The files have to be on the drive before the note about them goes."""
+    folders = {home, *((home / key).parent for key in note["files"])}
+    for folder in folders:
+        if folder.is_dir():
+            sync_folder(folder)
+    with (home / NOTE).open("r+b") as file:
+        sync_drive(file)
+    (home / NOTE).unlink()
+    sync_folder(home)
+
+
+@contextmanager
+def noted_setup(home, plan, new_folders):
+    """Keep a note on the drive while files change, so the next command can take them back."""
+    note = {
+        "files": {
+            path.relative_to(home).as_posix(): describe_change(before, after)
+            for path, (before, after) in plan.items()
+            # A file that was missing before must not count as deleted later.
+            if before != after or before is None
+        },
+        "folders": sorted(new_folders),
+        "staging": [STAGING],
+    }
+    write_note(home, note)
+    try:
+        yield note
+    except RollbackFailure:
+        raise
+    except Exception as error:
+        # After a real error of the drive nobody knows what it has stored.
+        if getattr(error, "errno", None) != errno.EIO:
+            remove_note(home, note)
+        raise
+    remove_note(home, note)
+
+
+def read_note(home):
+    path = home / NOTE
+    if not os.path.lexists(path):
+        return None
+    skills = [folder for folder, _ in PROVIDERS.values()]
+    others = {RECEIPT, *LEGACY_INSTRUCTIONS, *LEGACY_ALIASES}
+
+    def is_ours(key):
+        return not {"", ".", ".."} & set(re.split(r"[/\\:]", key)) and (
+            key in others or any(key.startswith(folder + "/") for folder in skills)
+        )
+
+    try:
+        checked_path(home, path)
+        note = json.loads(path.read_bytes())
+        if (
+            set(note) != {"files", "folders", "staging"}
+            or not all(
+                is_ours(key)
+                and all(is_ours(alias) for alias in entry["aliases"])
+                and isinstance(entry["before"], (str, type(None)))
+                and b64decode(entry["before"] or "", validate=True) is not None
+                and (
+                    entry["after"] is None
+                    or re.fullmatch("[a-f0-9]{64}", entry["after"])
+                    and entry["size"] >= 0
+                )
+                for key, entry in note["files"].items()
+            )
+            or not all(
+                is_ours(folder)
+                or any(f"{skill}/".startswith(f"{folder}/") for skill in skills)
+                for folder in note["folders"]
+            )
+            or not all(
+                re.fullmatch(r"\.goblins-setup-[a-f0-9]{16}", name)
+                for name in note["staging"]
+            )
+        ):
+            raise ValueError
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise SetupFailure(
+            f"An earlier setup was cut off, and its note {path} is damaged. "
+            "Nothing was touched. Move it to another folder and run the command again."
+        ) from None
+    return note
+
+
+def read_noted(home, path, entry, staging):
+    """The content of a file of a cut-off setup. A kill can leave its second name in our folder."""
+    info = checked_path(home, path, linked=True)
+    if not info:
+        return None
+    names = [path.parent / name / path.name for name in staging]
+    ours = [name for name in names if name.exists() and path.samefile(name)]
+    if info.st_nlink != (len(entry["aliases"]) or 1) + len(ours):
+        raise ValueError(f"Review hardlinks to {path} before continuing.")
+    return path.read_bytes()
+
+
+def take_back(home, note, *, is_removal):
+    """Bring back what stood here before a setup was cut off, or touch nothing at all."""
+    old = note["files"].get(RECEIPT, {}).get("before")
+    missing = [
+        home / key
+        for key in (json.loads(b64decode(old))["files"] if old else ())
+        if key not in note["files"]
+        and is_required(key.split("/", 2)[-1])
+        and not os.path.lexists(home / key)
+    ]
+    # Somebody who took the files and the record away has started anew.
+    is_outdated = bool(missing) and not os.path.lexists(home / RECEIPT)
+    if missing and not is_outdated and not is_removal:
+        reason = f"An earlier setup was cut off, and {missing[0]} was deleted after that."
+        raise SetupFailure(describe_new_start(home, reason))
+    plan = {}
+    linked = []
+    changed = []
+    kept = []
+    for key, entry in () if is_outdated else note["files"].items():
+        path = home / key
+        aliases = [home / alias for alias in entry["aliases"]]
+        if aliases:
+            try:
+                legacy_identity(home, aliases)
+            except ValueError:
+                # An editor can part the two names. A removal leaves these files alone too.
+                kept += [str(alias) for alias in aliases if os.path.lexists(alias)]
+                continue
+        before = None if entry["before"] is None else b64decode(entry["before"])
+        try:
+            current = read_noted(home, path, entry, note["staging"])
+        except ValueError as error:
+            raise SetupFailure(
+                f"An earlier setup was cut off. {str(error).rstrip('.')}. Nothing was touched. "
+                "Move that file or folder to another folder and run the command again."
+            ) from None
+        if current == before:
+            continue
+        size = entry["size"]
+        # Shared instructions are written in place, so their old end can still be there.
+        if current is None or (
+            size is not None
+            and sha256(current[:size]).hexdigest() == entry["after"]
+            and (len(current) == size or current[size:] == (before or b"")[size:])
+        ):
+            if aliases:
+                linked.append(({path: (current, before)}, aliases))
+            else:
+                plan[path] = (current, before)
+        else:
+            changed.append(str(path))
+    if changed:
+        raise SetupFailure(
+            f"An earlier setup was cut off, and these files were changed after that: {', '.join(changed)}. "
+            "Nothing was touched. Move them to another folder and run the command again."
+        )
+    # A second kill leaves a folder of this run too.
+    note["staging"].append(STAGING)
+    write_note(home, note)
+    for path in (home / key for key in note["files"]):
+        for name in note["staging"]:
+            folder = path.parent / name
+            # What is no longer as we made it stays.
+            with suppress(ValueError):
+                if checked_path(home, folder, directory=True):
+                    if checked_path(home, folder / path.name, linked=True):
+                        (folder / path.name).unlink()
+                    with suppress(OSError):
+                        folder.rmdir()
+    for change, aliases in linked:
+        apply_changes(home, change, aliases=aliases)
+    apply_changes(home, plan)
+    remove_folders(home, note["folders"])
+    part = home / f"{OWN_PYTHON}.part"
+    if python_version(part):
+        if (part / "old").exists() and not (home / OWN_PYTHON).exists():
+            (part / "old").rename(home / OWN_PYTHON)
+        remove_python_copy(part)
+    remove_note(home, note)
+    if is_outdated:
+        print("An earlier setup was cut off, and its files were deleted after that. Forgot it.")
+        return
+    print("An earlier setup was cut off. Took it back first.")
+    if kept:
+        print(
+            f"Kept {' and '.join(kept)} as they are, because they were changed after that."
+        )
+
+
+def remove_legacy_rule(home, key, entry, records, note):
     if not isinstance(entry, dict) or set(entry) != {
         "aliases",
         "rule",
@@ -1284,6 +1823,11 @@ def remove_legacy_rule(home, key, entry, records):
         restored.encode() if restored or prior is not None or len(paths) > 1 else None
     )
     check_write(home, path, linked=len(paths) > 1)
+    linked = [alias.relative_to(home).as_posix() for alias in paths]
+    note["files"][key] = describe_change(
+        before, after, linked if len(paths) > 1 else ()
+    )
+    write_note(home, note)
     apply_changes(home, {path: (before, after)}, aliases=paths)
 
 
@@ -1323,10 +1867,13 @@ def check_newer_release(home, saved, custom_claude):
     message = describe_newer(newest, own)
     # The newer installer stops at the same damage, so then no way back is promised.
     if recorded:
-        command = f'python -B install.py --rollback "{ROOT}" --apply'
+        python = "python"
+        if python_version(home / OWN_PYTHON):
+            python = f"~/{OWN_PYTHON}/bin/python3"
+        command = f'{python} -B install.py --rollback "{ROOT}" --apply'
         if {"$", "`"} & set(str(ROOT)):
             # Between double quotes PowerShell and Bash replace $ and `, and cmd knows no other quotes.
-            command = f"python -B install.py --rollback '{ROOT}' --apply\nIn cmd run this instead: {command}"
+            command = f"{python} -B install.py --rollback '{ROOT}' --apply\nIn cmd run this instead: {command}"
         message += (
             f"\nTo go back to {dotted(own)}, run this in the folder of Goblins {dotted(newest)}: {command}\n"
             f"If the folder after --rollback is gone by then, unpack goblins-{dotted(own)}.zip and name that folder."
@@ -1335,11 +1882,25 @@ def check_newer_release(home, saved, custom_claude):
 
 
 def install(home, args):
+    note = read_note(home)
+    if note:
+        if args.preview or not (args.command or args.apply):
+            way = "without the preview" if args.command else "with --apply"
+            if args.verify:
+                way += " instead of --verify"
+            raise ValueError(
+                "An earlier setup was cut off, and nothing was changed now. "
+                f"Run the same command {way}. It takes that setup back first and then goes on."
+            )
+        take_back(home, note, is_removal=args.uninstall)
     receipt = home / RECEIPT
     try:
         info = checked_path(home, receipt)
     except ValueError:
-        raise SetupFailure("Review redirected setup receipt manually.") from None
+        raise SetupFailure(
+            f"Review redirected setup receipt manually. {receipt} is no file of its own. "
+            "Move it to another folder and run the command again."
+        ) from None
     except OSError:
         raise SetupFailure("Could not check the setup receipt.") from None
     saved = receipt.read_bytes() if info else None
@@ -1430,7 +1991,10 @@ def install(home, args):
             legacy.pop(".claude/CLAUDE.md", None)
             if not records and not legacy:
                 raise ValueError("No eligible provider selected.")
-    setup = plan_setup(home, args, records, custom_claude, shared, folders)
+    new_python = find_new_python(home) if args.command else None
+    setup = plan_setup(
+        home, args, records, custom_claude, shared, folders, new_python
+    )
     if not setup:
         return
     plan, changed, is_upgrade = setup
@@ -1448,6 +2012,13 @@ def install(home, args):
 
     verify_roots()
     new_folders = set()
+    for path, (before, after) in plan.items():
+        if before is None and after is not None:
+            new_folders.update(
+                p.relative_to(home).as_posix()
+                for p in path.parents
+                if home in p.parents and not checked_path(home, p, directory=True)
+            )
     if args.uninstall:
         for path in plan:
             del state["files"][path.relative_to(home).as_posix()]
@@ -1466,16 +2037,10 @@ def install(home, args):
             path.parent.relative_to(home).as_posix()
             for path, (_, after) in plan.items()
             if after is None
-            and path.parent.name in ("afk", "rea-design", "goblins-design", "workflows")
+            and path.parent.name
+            in ("afk", "rea-design", "goblins-design", "workflows", "shared")
         }
         folders -= removed
-        for path, (before, after) in plan.items():
-            if before is None and after is not None:
-                new_folders.update(
-                    p.relative_to(home).as_posix()
-                    for p in path.parents
-                    if home in p.parents and not checked_path(home, p, directory=True)
-                )
         state["folders"] = sorted(folders | new_folders)
     if not args.uninstall and not changed:
         updated = saved
@@ -1506,34 +2071,44 @@ def install(home, args):
         if args.uninstall:
             for key in legacy:
                 print(f"Remove the old Goblins rule if unchanged: {key}")
+            describe_shared_work(home)
+            describe_own_python(home)
         print("Preview only. No changes made.")
         return
 
-    apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
-    if args.uninstall:
-        legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
-        removed = folders - legacy_folders
-        # Retry blocked folders after the rules, so none can stop that cleanup.
-        remove_folders(home, removed)
-        try:
-            for key, entry in legacy.items():
-                try:
-                    remove_legacy_rule(home, key, entry, legacy)
-                    removed |= legacy_folders & {Path(key).parent.as_posix()}
-                except SetupFailure as error:
-                    raise SetupFailure(
-                        f"Legacy cleanup failed after updating the receipt. {error}"
-                    ) from None
-                except (OSError, ValueError, RuntimeError):
-                    print(
-                        f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
-                    )
-        finally:
+    with noted_setup(home, plan, new_folders) as note:
+        with bring_python(home, new_python):
+            apply_changes(home, plan, new_folders=new_folders, verify_roots=verify_roots)
+        if args.uninstall:
+            legacy_folders = folders & {Path(key).parent.as_posix() for key in legacy}
+            removed = folders - legacy_folders
+            # Retry blocked folders after the rules, so none can stop that cleanup.
+            remove_folders(home, removed)
+            try:
+                for key, entry in legacy.items():
+                    try:
+                        remove_legacy_rule(home, key, entry, legacy, note)
+                        removed |= legacy_folders & {Path(key).parent.as_posix()}
+                    except SetupFailure as error:
+                        raise type(error)(
+                            f"Legacy cleanup failed after updating the receipt. {error}"
+                        ) from None
+                    except (OSError, ValueError, RuntimeError) as error:
+                        if getattr(error, "errno", None) == errno.EIO:
+                            raise
+                        print(
+                            f"Skipped legacy cleanup for {Path(key).name}. Could not verify safe removal."
+                        )
+            finally:
+                finish_folders(home, removed)
+                describe_shared_work(home)
+                describe_own_python(home)
+        else:
             finish_folders(home, removed)
-    else:
-        finish_folders(home, removed)
     if args.command:
         print("Verified the installed files.")
+        if new_python:
+            print(f"Python {python_version(home / OWN_PYTHON)} is in {home / OWN_PYTHON}.")
         if is_upgrade:
             print("Existing Goblins rules were left unchanged.")
         print(NEXT_STEP)
@@ -1609,10 +2184,20 @@ def main():
         args.bundle = args.bundle or "essentials"
     home = Path.home().resolve()
     try:
-        install(home, args)
+        with only_setup(home):
+            install(home, args)
     except KeyboardInterrupt:
         sys.exit("Setup stopped: Interrupted. Check files and receipt before retrying.")
     except (ValueError, OSError, KeyError, TypeError) as error:
+        if getattr(error, "errno", None) == errno.EIO:
+            state, way = "Nothing is left half done.", ""
+            if os.path.lexists(home / NOTE):
+                state = "The files may not be stored yet."
+                way = " It takes this setup back first and then goes on."
+            error = (
+                f"The drive reported an error ({error.strerror}). {state} "
+                f"Check the drive and run the command again.{way}"
+            )
         sys.exit(f"Setup stopped: {error}")
 
 

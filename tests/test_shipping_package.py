@@ -23,6 +23,7 @@ SHIPPING = ("shipping.md", FLOW)
 # The files that arrived in the same release.
 TRIGGERS = install.TRIGGER_FILES
 REVIEW = "review.md"
+SHARED = install.SHARED_WORK_FILES
 VERSION = release.NAME.removeprefix("goblins-")
 BOTH = ("--agent", "codex", "claude-code", "--bundle", "core")
 
@@ -66,13 +67,15 @@ class ShippingPackageTests(unittest.TestCase):
             for path in self.home.rglob("*")
         }
 
-    def make_previous(self, version="0.3.1", later=(*SHIPPING, *TRIGGERS, REVIEW)):
+    def make_previous(
+        self, version="0.3.1", later=(*SHIPPING, *TRIGGERS, REVIEW, *SHARED)
+    ):
         previous = shutil.copytree(self.package, self.base / "previous")
         core = previous / "goblins"
         for name in later:
             (core / name).unlink()
-        if FLOW in later:
-            (core / "workflows").rmdir()
+        for folder in {(core / name).parent for name in later} - {core}:
+            folder.rmdir()
         skill = core / "SKILL.md"
         kept = [
             line
@@ -83,12 +86,14 @@ class ShippingPackageTests(unittest.TestCase):
         skill.write_bytes(b"".join(kept).replace(current, version.encode()))
         return previous
 
-    def use_older_installer(self, previous, groups=("SHIPPING", "TRIGGER", "REVIEW")):
+    def use_older_installer(
+        self, previous, groups=("SHIPPING", "TRIGGER", "REVIEW", "SHARED_WORK")
+    ):
         path = previous / "install.py"
         text = path.read_text(encoding="utf-8")
         for group in groups:
             text, count = re.subn(
-                rf"(?m)^{group}_FILES = .*$", f"{group}_FILES = ()", text
+                rf"(?ms)^{group}_FILES = \(.*?\)$", f"{group}_FILES = ()", text
             )
             self.assertEqual(count, 1)
         path.write_text(text, encoding="utf-8")
@@ -125,8 +130,8 @@ class ShippingPackageTests(unittest.TestCase):
     def test_update_adds_the_review_rules_and_rollback_takes_them_out_again(self):
         for version in ("0.4.0", "0.7.0"):
             with self.subTest(version=version):
-                previous = self.make_previous(version, (REVIEW,))
-                self.use_older_installer(previous, ("REVIEW",))
+                previous = self.make_previous(version, (REVIEW, *SHARED))
+                self.use_older_installer(previous, ("REVIEW", "SHARED_WORK"))
                 self.run_install(*BOTH, "--apply", source=previous)
                 old = self.snapshot()
                 self.run_install("install")
@@ -141,8 +146,8 @@ class ShippingPackageTests(unittest.TestCase):
                 shutil.rmtree(previous)
 
     def make_older(self, version="0.7.0"):
-        older = self.make_previous(version, (REVIEW,))
-        self.use_older_installer(older, ("REVIEW",))
+        older = self.make_previous(version, (REVIEW, *SHARED))
+        self.use_older_installer(older, ("REVIEW", "SHARED_WORK"))
         return older
 
     def link_directory(self, alias, target):
@@ -517,7 +522,7 @@ class ShippingPackageTests(unittest.TestCase):
         for mode in ((), ("--verify",), ("--apply",)):
             with self.subTest(mode=mode):
                 self.assertIn(
-                    "Every recorded copy is older than Goblins 0.7.9, so nothing goes back.",
+                    "Every installed copy is older than Goblins 0.7.9, so nothing goes back.",
                     self.run_install("--rollback", goal, *mode, success=False).stderr,
                 )
         self.assertEqual(self.snapshot(), before)
@@ -561,7 +566,7 @@ class ShippingPackageTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_a_release_with_the_review_rules_never_passes_without_them(self):
-        previous = self.make_previous("0.7.1", (REVIEW,))
+        previous = self.make_previous("0.7.1", (REVIEW, *SHARED))
         result = self.run_install(
             *BOTH, "--previous", previous, "--apply", success=False
         )
@@ -569,7 +574,7 @@ class ShippingPackageTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), {})
 
     def test_incomplete_packages_install_nothing(self):
-        for name in (*SHIPPING, REVIEW):
+        for name in (*SHIPPING, REVIEW, "shared/page.md", "shared/store.py"):
             path = self.package / "goblins" / name
             content = path.read_bytes()
             for broken in (None, b" \n"):
@@ -582,10 +587,14 @@ class ShippingPackageTests(unittest.TestCase):
                     self.assertEqual(self.snapshot(), {})
                     path.write_bytes(content)
 
-    def test_unknown_files_beside_the_flow_are_refused(self):
-        (self.package / "goblins/workflows/other.ts").write_bytes(b"other\n")
-        result = self.run_install(*BOTH, "--apply", success=False)
-        self.assertIn("Expected only", result.stderr)
+    def test_unknown_files_in_an_inner_folder_are_refused(self):
+        for name in ("workflows/other.ts", "shared/other.py"):
+            with self.subTest(name=name):
+                path = self.package / "goblins" / name
+                path.write_bytes(b"other\n")
+                result = self.run_install(*BOTH, "--apply", success=False)
+                self.assertIn("Expected only", result.stderr)
+                path.unlink()
 
     def test_an_edited_or_missing_flow_is_never_overwritten(self):
         self.run_install(*BOTH, "--apply")
@@ -599,8 +608,16 @@ class ShippingPackageTests(unittest.TestCase):
                     path.write_bytes(change)
                 before = self.snapshot()
                 self.run_install("update", success=False)
-                self.run_install("--uninstall", "--apply", success=False)
+                if change is not None:
+                    self.run_install("--uninstall", "--apply", success=False)
                 self.assertEqual(self.snapshot(), before)
+        path.unlink()
+        personal = path.with_name("personal.ts")
+        personal.write_bytes(b"// mine\r\n")
+        self.run_install("--uninstall", "--apply")
+        left = [path for path in self.home.rglob("*") if path.is_file()]
+        self.assertEqual(left, [personal])
+        self.assertEqual(personal.read_bytes(), b"// mine\r\n")
 
     def test_one_provider_is_installed_without_the_other(self):
         self.run_install("--agent", "codex", "--bundle", "core", "--apply")
@@ -609,6 +626,182 @@ class ShippingPackageTests(unittest.TestCase):
 
     def test_core_files_name_both(self):
         self.assertLessEqual(set(SHIPPING), set(install.CORE_FILES))
+
+    # Shared work
+
+    def test_every_file_of_shared_work_is_in_the_release_and_installed(self):
+        folder = ROOT / "goblins/shared"
+        self.assertEqual({f"shared/{path.name}" for path in folder.iterdir()}, set(SHARED))
+        self.run_install(*BOTH, "--apply")
+        for name in SHARED:
+            source = (ROOT / "goblins" / name).read_text(encoding="utf-8").encode()
+            for core in (self.package / "goblins", *self.folders):
+                self.assertEqual((core / name).read_bytes(), source)
+
+    def test_half_a_python_file_of_shared_work_installs_nothing(self):
+        for name in SHARED:
+            if not name.endswith(".py"):
+                continue
+            path = self.package / "goblins" / name
+            content = path.read_bytes()
+            with self.subTest(name=name):
+                path.write_bytes(content + b"def half(")
+                result = self.run_install(*BOTH, "--apply", success=False)
+                self.assertIn(f"Incomplete {name}", result.stderr)
+                path.write_bytes(content)
+        self.assertEqual(self.snapshot(), {})
+
+    def install_080(self, *options):
+        older = self.make_previous("0.8.0", SHARED)
+        self.use_older_installer(older, ("SHARED_WORK",))
+        self.run_install(*options, "--apply", source=older)
+        return older
+
+    def test_update_from_080_adds_shared_work_and_the_way_back_leaves_no_trace(self):
+        for agents in (("codex",), ("claude-code",), ("codex", "claude-code")):
+            options = ("--agent", *agents, "--bundle", "core")
+            for way_back in ((), options):
+                with self.subTest(agents=agents, way_back=way_back):
+                    older = self.install_080(*options)
+                    old = self.snapshot()
+                    self.run_install("update")
+                    folders = [folder for folder in self.folders if folder.exists()]
+                    self.assertEqual(len(folders), len(agents))
+                    for folder in folders:
+                        self.assertTrue((folder / "shared/store.py").is_file())
+                    self.run_install(*way_back, "--rollback", older, "--apply")
+                    self.assertEqual(self.snapshot(), old)
+                    self.run_install("--uninstall", "--apply")
+                    self.assertEqual(self.snapshot(), {})
+                    shutil.rmtree(older)
+
+    def test_the_way_back_to_080_works_with_one_shared_skills_folder(self):
+        for provider in (".agents", ".claude"):
+            (self.home / provider).mkdir()
+        (self.home / ".agents/skills").mkdir()
+        self.link_directory(self.home / ".claude/skills", self.home / ".agents/skills")
+        older = self.install_080(*BOTH)
+        old = self.snapshot()
+        self.run_install("update")
+        self.assertTrue((self.folders[1] / "shared/store.py").is_file())
+        self.run_install("--rollback", older, "--apply")
+        self.assertEqual(self.snapshot(), old)
+
+    def test_a_file_of_your_own_beside_shared_work_stays_and_is_named(self):
+        for leave in ("way back", "removal"):
+            with self.subTest(leave):
+                older = self.install_080(*BOTH)
+                self.run_install("update")
+                own = self.folders[0] / "shared/notes.txt"
+                own.write_bytes(b"mine\n")
+                options = ("--uninstall",) if leave == "removal" else ("--rollback", older)
+                shown = self.run_install(*options, "--apply").stdout
+                self.assertIn(
+                    f"Kept the folder {own.parent}, because it holds files of your own.\n",
+                    shown,
+                )
+                self.assertEqual(shown.count("Kept the folder"), 1)
+                self.assertEqual([path.name for path in own.parent.iterdir()], [own.name])
+                self.assertFalse((self.folders[1] / "shared").exists())
+                if leave == "way back":
+                    receipt = (self.home / install.RECEIPT).read_text(encoding="utf-8")
+                    self.assertNotIn("goblins/shared", receipt)
+                    self.run_install("--uninstall", "--apply")
+                shutil.rmtree(self.home / ".agents")
+                shutil.rmtree(older)
+
+    def switch_on(self, settings):
+        """A folder as shared work leaves it, with invented contents."""
+        data = self.home / ".goblins-shared"
+        for name, content in (
+            ("settings.json", settings),
+            ("shared.pyz", b"program"),
+            ("keys/my-shop.json", b"{}"),
+            ("home/shared.db", b"\0\1\2"),
+        ):
+            path = data / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if content is not None:
+                path.write_bytes(content)
+            os.utime(path.parent, (1_700_000_000, 1_700_000_000))
+        return data
+
+    @staticmethod
+    def bytes_and_times(folder):
+        found = {}
+        for path in (folder, *folder.rglob("*")):
+            info = path.stat()
+            content = path.is_file() and path.read_bytes()
+            found[path] = info.st_mtime_ns, info.st_mode, info.st_ino, content
+        return found
+
+    def test_the_data_of_shared_work_is_never_touched(self):
+        data = self.switch_on(b'{"machines": {"laptop": {"keys": {}}}}')
+        before = self.bytes_and_times(data)
+        older = self.install_080(*BOTH)
+        for options in (
+            ("update",),
+            (*BOTH, "--verify"),
+            ("--rollback", older, "--apply"),
+            ("install",),
+            ("--uninstall",),
+            ("--uninstall", "--apply"),
+        ):
+            with self.subTest(options=options):
+                self.run_install(*options)
+                self.assertEqual(self.bytes_and_times(data), before)
+        self.assertEqual(list(self.home.iterdir()), [data])
+
+    def test_a_removal_names_the_data_that_stays_and_the_machines_that_are_linked(self):
+        self.run_install(*BOTH, "--apply")
+        self.assertNotIn("shared work", self.run_install("--uninstall").stdout)
+        linked = b'{"machines": {"tower": {}, "laptop": {}, "\\u001b[2J": {}}}'
+        for settings, more in (
+            (linked, " It is still linked to laptop, tower."),
+            (b'{"machines": {}}', ""),
+            (None, ""),
+            (b'{"machines": ["laptop"]}', ""),
+            (b"[]", ""),
+            (b"\xff{", ""),
+            (b"[" * 100_000, ""),
+        ):
+            with self.subTest(settings=settings and settings[:20]):
+                data = self.switch_on(settings)
+                line = f"Your shared work stays in {data}.{more}\n"
+                self.assertIn(line, self.run_install("--uninstall").stdout)
+                self.assertIn(line, self.run_install("--uninstall", "--apply").stdout)
+                shutil.rmtree(data)
+                self.run_install(*BOTH, "--apply")
+
+    def test_the_installed_program_switches_on_and_leaves_its_folder_as_it_was(self):
+        self.run_install(*BOTH, "--apply")
+        core = self.folders[0]
+        before = self.snapshot()
+        environment = {"HOME": str(self.home), "USERPROFILE": str(self.home)}
+        if os.name == "nt":
+            environment["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        # Somebody forgets -B, and Python would leave compiled files.
+        done = subprocess.run(
+            [sys.executable, "shared", "on", "--project", "my-shop"]
+            + ["--person", "Ada", "--machine", "desk"],
+            cwd=core,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Shared work is switched on", done.stdout)
+        after = {
+            path: content
+            for path, content in self.snapshot().items()
+            if path.parts[0] != ".goblins-shared"
+        }
+        self.assertEqual(after, before)
+        shown = self.run_install("--uninstall", "--apply").stdout
+        self.assertIn(f"Your shared work stays in {self.home / '.goblins-shared'}.", shown)
+        self.assertEqual(list(self.home.iterdir()), [self.home / ".goblins-shared"])
 
 
 if __name__ == "__main__":

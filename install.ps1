@@ -69,10 +69,10 @@ import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-release = 'goblins-0.8.0'
-url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.8.0/' + release + '.zip'
+release = 'goblins-0.9.0'
+url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '73f30398e0ab9c4a2fd5678e350ac3a426c14c4b7f7298a29da9bf7f6b8d7d8f'
+layout = '7e96eb0700b78a48d65a1c609bccd984d59a30fccd9409f75703a22ebea9a39c'
 
 offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
 insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'

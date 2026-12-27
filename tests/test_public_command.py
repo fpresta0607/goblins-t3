@@ -17,10 +17,11 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import install
 import release
 from offline_github import OFFLINE_CURL
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"
@@ -50,7 +51,7 @@ PRESERVED = "Existing Goblins rules were left unchanged.\n"
 COMPANIONS = "Kept 2 custom companion files.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually.\n"
 CURRENT = f"Goblins {VERSION} is already up to date.\n"
-INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 128 files and a private receipt).\n"
+INSTALL = f"Install Goblins {VERSION} for Codex, Claude Code (45 skills, 182 files and a private receipt).\n"
 HELPERS = {
     "goblins/fill_status.py",
     "goblins/github_pulls.py",
@@ -64,6 +65,7 @@ HELPERS = {
     "goblins/recovery.md",
     "goblins/status.md",
     "goblins/review.md",
+    *(f"goblins/{name}" for name in install.SHARED_WORK_FILES),
 }
 AFK = "afk/SKILL.md"
 DESIGN = "goblins-design/SKILL.md"
@@ -553,7 +555,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         state = self.seed_previous(has_custom=has_custom)
         rules = self.links[0]
         expected = COMPANIONS if has_custom else ""
-        count = 34
+        count = 88
         providers = "Codex, Claude Code"
         probe = ""
         if scenario == "edited":
@@ -580,7 +582,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             previous_claude = self.snapshot(self.claude.parent)
             previous_custom = self.snapshot(custom)
             expected = SKIPPED_CLAUDE
-            count = 17
+            count = 44
             providers = "Codex"
 
         for folder in (self.shared, self.claude):
@@ -589,9 +591,10 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                     state["folders"].append(
                         (folder / name).parent.relative_to(self.home).as_posix()
                     )
-                state["folders"].append(
-                    (folder / "goblins/workflows").relative_to(self.home).as_posix()
-                )
+                for name in ("shared", "workflows"):
+                    state["folders"].append(
+                        (folder / "goblins" / name).relative_to(self.home).as_posix()
+                    )
             for name, content in PREVIOUS.items():
                 self.assertNotEqual(content, self.skills[name])
                 self.assertEqual((folder / name).read_bytes(), content)
@@ -643,7 +646,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         kept = "Kept 16 custom companion files.\n"
         update = (
             f"Update Goblins {VERSION} for Codex, Claude Code "
-            "(18 skill files and a private receipt).\n"
+            "(45 skill files and a private receipt).\n"
         )
         self.run_pipeline(
             kept + update + PROMPT + VERIFIED + PRESERVED + NEXT_STEP,
@@ -652,8 +655,9 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
 
         installed = self.snapshot(self.profile)
         added = {self.shared / name for name in HELPERS}
-        added.add(self.shared / "goblins/workflows")
-        state["folders"].append(".agents/skills/goblins/workflows")
+        for name in ("goblins/shared", "goblins/workflows"):
+            added.add(self.shared / name)
+            state["folders"].append(f".agents/skills/{name}")
         for root, name in product((self.shared, self.claude), (AFK,)):
             path = root / name
             added.update((path.parent, path))
@@ -758,7 +762,10 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             target = self.profile / "other receipt"
             target.write_bytes(b'{"files": {}, "folders": []}')
             self.receipt.hardlink_to(target)
-            error = "Setup stopped: Review redirected setup receipt manually."
+            error = (
+                f"Setup stopped: Review redirected setup receipt manually. {self.receipt} is no file of its own. "
+                "Move it to another folder and run the command again."
+            )
         before = self.snapshot(self.profile)
         for is_update in (False, True) if os.name == "nt" else (False,):
             with self.subTest(is_update=is_update):
@@ -782,7 +789,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         self.version = version
         self.assertIsNotNone(self.shell, f"{shell} is required")
         self.assertEqual(release.NAME, f"goblins-{VERSION}")
-        self.assertEqual(len(self.skills), 64)
+        self.assertEqual(len(self.skills), 91)
         self.assertIn(f"Release `{VERSION}`.".encode(), self.skills["goblins/SKILL.md"])
         environment = self.environment
         failures = ("redirected skills", "redirected receipt", "short checksum")

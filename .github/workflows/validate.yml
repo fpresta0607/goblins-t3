@@ -13,20 +13,69 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            tests: "test_*.py"
+          - os: macos-latest
+            tests: "test_*.py"
+          # Windows takes twice as long, so two machines share the work.
+          - os: windows-latest
+            tests: "test_[a-c]*.py"
+          - os: windows-latest
+            tests: "test_[d-z]*.py"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Test package and both providers' install, update and removal
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m unittest discover -s tests -v
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B -m unittest discover -s tests -p "${{ matrix.tests }}" -v
       - name: Verify PowerShell 7 on Windows
-        if: runner.os == 'Windows'
+        if: matrix.tests == 'test_[a-c]*.py'
         shell: pwsh
         run: |
           Get-Command pwsh.exe -ErrorAction Stop
           python -B -m unittest discover -s tests -p test_commands.py -k bootstrap
         env:
           TEST_POWERSHELL: pwsh.exe
+
+  shared:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: windows-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.13.18"
+          - os: macos-latest
+            python: "3.15"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        if: runner.os != 'macOS'
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Use the installer's Python
+        if: matrix.python == '3.13.18'
+        run: bash .github/mac-python.sh
+      - name: Check the runner's own Python
+        if: matrix.python == '3.15'
+        run: python3 -I -B -c 'import sys; print(sys.version); assert sys.version_info[:2] == (3, 15)'
+      - name: Provide the SSH server for the loopback tests
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssh
+          echo "SSHD=$(brew --prefix openssh)/sbin/sshd" >> "$GITHUB_ENV"
+      - name: Test shared work
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B tests/shared/run_tests.py --strict
+        env:
+          PYTHONUTF8: "1"
+          TMPDIR: ${{ runner.temp }}
