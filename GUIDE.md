@@ -1524,6 +1524,7 @@ The owner of this computer has switched this on. Before you work here, give this
 
 The command itself stands at the end. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
 In every other folder it gets nothing. A Git repository inside a chosen folder counts as another folder, so name that one too.
+A Claude chat outside T3, such as in a plain terminal, gets the text too, but it can only read and search.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
 Chats of other providers know nothing of it. For them put this line into the `AGENTS.md` of the project. Goblins never writes there by itself:
@@ -1535,7 +1536,7 @@ Load the Goblins skill before you start: this project uses shared work.
 ### Start it in a terminal
 
 All of this works without a chat, too. You need Python 3.10 or newer and no internet.
-On a Mac with Apple silicon the installer has brought one: write `~/.goblins-python/bin/python3` where `python` stands below. Elsewhere `python3 --version` shows yours.
+On a Mac with Apple silicon the installer has brought one: write `~/.goblins-python/bin/python3` where `python` stands below. Elsewhere `python3 --version` shows yours. If it is older, such as on many Intel Macs, get a new one from [python.org](https://www.python.org/downloads/).
 
 1. Open a terminal in the Goblins folder: the release you unpacked, or `.agents/skills/goblins` in your home folder. With Claude Code alone it is `.claude/skills/goblins`.
    Before your first real note let it prove that the memory works on this computer:
@@ -1598,7 +1599,7 @@ To change a rule, name the version you replace. `read` shows each rule with its 
 
 ### What the search finds
 
-The search goes by words: it finds facts that hold one of yours. "Price of a fender" does not find "One bumper costs 45 crowns". Search for the word you expect in the fact, or read everything. Where a language writes without spaces, such as Japanese, it finds only whole runs of signs.
+The search goes by words: it finds facts that hold one of yours. "What is the price of a fender?" does not find "One bumper costs 45 crowns". Search for the word you expect in the fact, or read everything. Where a language writes without spaces, such as Japanese, it finds only whole runs of signs.
 It shows the best facts first and says how many more there are. Behind them stand finished tasks, with what was found out then.
 
 If you want it to find facts that say the same in other words, too, load a free model onto this PC:
@@ -1611,14 +1612,14 @@ It loads about 1.2 GB once, and your chats can go on meanwhile. Only the switch 
 The program then uses 1.8 GB of memory while it runs. Nothing you save leaves your PC for it.
 It needs Python 3.11 to 3.14 on 64-bit Windows, on Linux with glibc 2.28 or newer, or on a Mac with Apple silicon and macOS 14 or newer. Elsewhere the step says so and loads nothing.
 It reads only the first 1,000 characters of a fact, in some scripts far fewer. So let each fact say one thing.
-It finds far more than words alone. For a question without an answer it still shows something, so a chat checks each hit.
+It finds far more than words alone, that bumper too. Ask it a whole question, because two or three words find less. For a question without an answer it can still show something, so a chat checks each hit.
 `meaning --off` goes back to words and removes the model.
 
 Reading by ID always gives the current text. An outdated version is never shown as current.
 
 ### Keep it in order
 
-Shared work never tidies up by itself, and nothing in it runs out. A chat corrects a fact, or takes it out of use and says why. With a rule only you do that:
+Shared work never tidies up by itself, and no fact, rule or task runs out. A chat corrects a fact, or takes it out of use and says why. With a rule only you do that:
 
 ```sh
 <shared> rule --project my-shop --retire <version> "<why it no longer holds>"
@@ -1627,6 +1628,7 @@ Shared work never tidies up by itself, and nothing in it runs out. A chat correc
 What is out of use no longer shows up in `read` and `search`. By its ID it can still be read, with the reason and every older version.
 
 - Every few weeks, tell a chat: "Tidy the shared memory of my-shop." It reads everything, puts together what is there twice, takes out of use what no longer holds, and asks you where it is not sure.
+- A chat keeps a task it has taken only while it works on it. When the program has run for an hour without a word from that chat about the task, the task is free again. `<shared> end-claim --project my-shop <task ID>` frees it at once, for example after a chat has died.
 - All rules together take at most 8,000 characters, because every chat gets all of them each time. Long instructions belong in a file, and the rule names that file.
 - **Nothing is ever erased.** If a password gets in by mistake, change it where it is used, at once. It can still be read in every older version, in each backup, and in the databases that a `restore` has put aside.
 
@@ -1693,7 +1695,7 @@ All of them lie on this PC, and one PC means one disk. Goblins copies none to an
 Every claim ends with the move, so a chat that held a task takes it again. Moving back later goes the same way.
 If the old PC is gone, the newest backup you have copied away does it too. When it is older than your second machine, no `link` command is printed: link the machine as in the chapter above.
 
-A copy of the whole folder does not run on another computer. It tells you these steps instead.
+A copy of the whole folder does not run on another computer. It tells you these steps instead. When your whole home folder was copied, such as with Apple's Migration Assistant, what you had chosen has come along and counts on the new computer too. `restore` says so, and `off` takes it out.
 
 ### Switch it off
 
@@ -1703,10 +1705,10 @@ Say “Switch shared work off”. In a terminal, stop a program that runs in a w
 <shared> off
 ```
 
-It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, or its file is read-only or a link, it leaves that one and names it, and you take it out by hand. If writing fails, for example because the disk is full, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
+It ends the program that a Mac has started, and takes out its start, the entry for Claude and the lines for Codex. If somebody has changed one of them, or its file is a link, it leaves that one and names it, and you take it out by hand. If a file is read-only, or writing fails, for example because the disk is full, it stops there and names the way out, and the same command then does the rest. When you switch it on again, `on` prints the command that names the folders and the settings of Claude Code and Codex again.
 Then it names open claims, removes the program from this PC, and says where your data stays. It leaves a second machine alone, names our folder there, and cannot know what still waits in it. If you want that gone too, give `link --machine laptop --off` before.
 If you did it in a terminal, tell your agent that shared work is off, so it takes the entry out of `~/.goblins-inbox.json`.
-If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too.
+If you have deleted `.goblins-shared` by hand, the start and the entries are still there. Give `python -B shared off` in the Goblins folder, and they go too. The list of the folders you had named is gone with `.goblins-shared`, so it looks only in `~/.claude` and `~/.codex`. It says so, and names the words to look for in the settings of any other account.
 Removing Goblins leaves your data alone too.
 
 ### Limits you should know

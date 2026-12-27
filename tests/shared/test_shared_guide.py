@@ -14,6 +14,7 @@ from shared_launchd import Mac
 from shared_world import PYTHON, RUN, SHARED, World
 
 import start
+import store
 
 GUIDE = (SHARED.parents[1] / "GUIDE.md").read_text(encoding="utf-8")
 CHAPTER = re.search(r"(?ms)^## Shared work\n(.*?)^## ", GUIDE)[1]
@@ -246,6 +247,14 @@ class GuideTest(unittest.TestCase):
         self.next('<shared> rule --project my-shop --retire <version> "<why it no longer holds>"',
                   version=rule["version"], why_it_no_longer_holds="Nobody needs it")
         self.assertEqual([], self.chat("one", "read")["rule_texts"])
+        self.chat("two", "read")
+        task = self.chat("one", 'add-task "Sweep the yard"')["task"]
+        self.chat("one", f"claim {task}")
+        self.assertEqual("refused", self.chat("two", f"claim {task}", is_right=False)["state"])
+        self.next("<shared> end-claim --project my-shop <task ID>", task_ID=task)
+        self.chat("two", f"claim {task}")
+        self.assertEqual(3600, store.CLAIM_SECONDS)
+        self.assertIn("the program has run for an hour without a word from that chat about the task", CHAPTER)
         most = re.search(r"All rules together take at most ([\d,]+) characters", CHAPTER)[1]
         long = "x" * int(most.replace(",", ""))
         self.assertIn(f"at most {most} fit", self.give(f'<shared> rule --project my-shop "{long}"', is_right=False))
