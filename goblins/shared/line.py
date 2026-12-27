@@ -14,8 +14,9 @@ from files import is_id, when_free, without_ids
 # of life.
 OPTIONS = ("-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ControlPath=none",
            "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
-# On a Mac the plain name may only open a window that offers to install one, so it comes after the two full paths.
-PYTHONS = ("/opt/homebrew/bin/python3 /usr/local/bin/python3 python3 "
+# On a Mac the plain name may only open a window that offers to install one, so it comes after the full paths. The third
+# is the one that the installer of Goblins brings to a Mac.
+PYTHONS = ("/opt/homebrew/bin/python3 /usr/local/bin/python3 ~/.goblins-python/bin/python3 python3 "
            "python3.14 python3.13 python3.12 python3.11 python3.10")
 # Every shell there takes this as it stands. The helper itself comes through its input.
 START = (f"sh -c 'for p in {PYTHONS}; do "

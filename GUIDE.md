@@ -1628,7 +1628,7 @@ What is out of use no longer shows up in `read` and `search`. By its ID it can s
 
 ### Add a second machine
 
-You need an SSH sign-in from this PC to the other machine that works without a password, and Python 3.10 or newer there. The other machine runs Linux or macOS.
+You need an SSH sign-in from this PC to the other machine that works without a password, and Python 3.10 or newer there. The other machine runs Linux or macOS, and on a Mac the Python that the installer of Goblins brings is enough.
 Sign in once by hand first: if that fails a few times in a row, some servers lock your PC out for several minutes.
 
 1. Stop the program and link the machine. `laptop` after `--ssh` is the name you use with `ssh`:

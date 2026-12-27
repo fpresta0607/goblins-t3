@@ -67,18 +67,22 @@ class StartTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.folder = Path(folder.name)
+        # The home folder there, and the only place besides those of the system where a Python is looked for.
+        self.folder = Path(folder.name) / "Ada B"
+        self.folder.mkdir()
 
     def python(self, name, script):
         file = self.folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
         file.chmod(0o700)
 
     def start(self, shell="/bin/sh", said="print(6 * 7)"):
-        # Only the names without a folder, because the two full paths may exist where this test runs.
+        # Without the two full paths, because they may exist where this test runs.
         command = line.START.replace("/opt/homebrew/bin/python3 /usr/local/bin/python3 ", "")
         return subprocess.run([shell, "-c", command], input=json.dumps(said) + "\n", capture_output=True, text=True,
-                              cwd=self.folder, env={**os.environ, "PATH": f"{self.folder}:/usr/bin:/bin"})
+                              cwd=self.folder, env={**os.environ, "HOME": str(self.folder),
+                                                    "PATH": f"{self.folder}:/usr/bin:/bin"})
 
     def test_an_older_python_is_passed_over(self):
         self.python("python3", "exit 1")
@@ -86,22 +90,36 @@ class StartTest(unittest.TestCase):
         self.python("python3.13", f'exec "{sys.executable}" "$@"')
         self.assertEqual("42\n", self.start().stdout)
 
+    def no_python_in_the_path(self):
+        for name in line.PYTHONS.split():
+            if "/" not in name:
+                self.python(name, 'touch "$HOME/asked"; exit 1')
+
     def test_without_a_good_python_it_says_so(self):
-        for name in line.PYTHONS.split()[2:]:
-            self.python(name, "exit 1")
+        self.no_python_in_the_path()
         done = self.start()
         self.assertEqual((1, "no Python 3.10 or newer was found\n"), (done.returncode, done.stderr))
+
+    def test_every_shell_finds_the_one_of_goblins_before_a_plain_name_opens_a_window(self):
+        self.no_python_in_the_path()
+        self.python(".goblins-python/bin/python3", f'exec "{sys.executable}" "$@"')
+        for shell in self.shells():
+            with self.subTest(shell):
+                self.assertEqual("42\n", self.start(shell).stdout)
+                self.assertFalse((self.folder / "asked").exists())
 
     def test_a_file_in_the_home_folder_there_is_never_loaded(self):
         self.python("python3", f'exec "{sys.executable}" "$@"')
         (self.folder / "json.py").write_text("raise SystemExit('planted')", encoding="utf-8")
         self.assertEqual("42\n", self.start().stdout)
 
+    def shells(self):
+        return [shell for shell in ("/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/usr/bin/fish", "/bin/tcsh")
+                if os.path.exists(shell)]
+
     def test_every_shell_takes_it(self):
         self.python("python3", f'exec "{sys.executable}" "$@"')
-        found = [shell for shell in ("/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/usr/bin/fish", "/bin/tcsh")
-                 if os.path.exists(shell)]
-        for shell in found:
+        for shell in self.shells():
             with self.subTest(shell):
                 self.assertEqual("42\n", self.start(shell).stdout)
 
