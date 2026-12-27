@@ -1,7 +1,6 @@
 """The step `check`: one line for each part, whether it works or needs a look. It asks and changes nothing."""
 
 import contextlib
-import os
 import re
 import sys
 import time
@@ -14,7 +13,7 @@ import first_run
 import service
 from chat import WAIT_SECONDS
 from files import Refusal, command, local_time, read_json, when_free
-from start import OLD_SECONDS
+from start import OLD_SECONDS, seen
 from sync import FROM_MAC, still_wrong
 
 # The program makes one a day, and a computer may sleep over one.
@@ -114,11 +113,12 @@ def folders(home, chosen, projects):
     """Without one that exists a new chat of this project gets nothing at its start."""
     for project in projects:
         named = chosen["folders"].get(project, [])
-        if there := [folder for folder in named if os.path.isdir(folder)]:
+        if there := [folder for folder in named if seen(folder)]:
             yield True, f"{project} lies in {', '.join(there)}"
         elif named:
-            yield False, (f"{project} lies in a folder that is not there now: {', '.join(named)}. Only a worktree that has it "
-                          f"still counts. If it lies somewhere else now, this names it:\n"
+            yield False, (f"{project} lies in a folder that is not there now, or a link has taken its place: "
+                          f"{', '.join(named)}. Only a worktree that has it still counts. If it lies somewhere else now, "
+                          f"this names it:\n"
                           f"{command('on', '--project', project, '--folder', '<its folder>')}")
     for missing in agents.what_new_chats_miss(chosen, projects, home):
         yield False, missing

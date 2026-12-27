@@ -81,32 +81,52 @@ def open_ready(path):
 
 
 def project_of(folder, chosen):
-    """The first folder that was chosen, from this one upwards. Another spelling or a link is the same folder. One that
-    does not answer in time, or that the branch in the main copy does not have, is known by its words."""
+    """The first folder that was chosen, from this one upwards."""
     known = [(one, project) for project, folders in chosen.items() for one in folders]
-    found = answers([lambda one=one: os.stat(one) for one, _ in known], FOLDER_SECONDS)
+    found = answers([lambda one=one: seen(one) for one, _ in known], FOLDER_SECONDS)
     for place in upwards(folder):
-        try:
-            here = os.stat(place)
-        except OSError:
-            here = None
+        here = seen(place)
         for (one, project), there in zip(known, found):
-            if os.path.samestat(here, there) if here and there else in_words(one) == in_words(place):
+            if is_same(place, here, one, there):
                 return project
     return None
 
 
+def seen(folder):
+    """What the disk has there. None when nothing is there, and when a link has taken its place, because that leads to a
+    folder that nobody has chosen. A branch can bring such a link."""
+    try:
+        return os.stat(folder) if in_words(real(folder)) == in_words(folder) else None
+    except (OSError, ValueError):
+        return None
+
+
+def is_same(folder, here, other, there):
+    """With what was seen of both. A folder of which nothing was seen, or not in time, is known by its words, and so is
+    one on a drive that gives its folders no numbers."""
+    is_known = here and there and here.st_ino
+    return os.path.samestat(here, there) if is_known else in_words(folder) == in_words(other)
+
+
+def real(folder):
+    """Its real path, always without the \\\\?\\ that some programs on Windows write in front of one."""
+    return os.path.realpath(folder).replace("\\\\?\\UNC\\", "\\\\", 1).removeprefix("\\\\?\\")
+
+
 def in_words(path):
-    """The same for each spelling of one path. Windows and a Mac do not tell large letters from small ones."""
-    path = os.path.normcase(path)
-    return path.casefold() if sys.platform == "darwin" else path
+    """The same for each spelling of one path. Windows and a Mac do not tell large letters from small ones, and a Mac
+    knows two ways to write an accented one."""
+    if sys.platform == "darwin":
+        from unicodedata import normalize
+        return normalize("NFC", path).casefold()
+    return os.path.normcase(path)
 
 
 def upwards(folder):
     """This folder and those above it, at most to the first repository, because one inside a chosen folder can belong to
     somebody else. A worktree comes and goes, so for one these are the folders of its main copy, whether the branch there
     has them or not. What was chosen stands in the list in the same way."""
-    places = [*up_to_repository(os.path.realpath(folder))]
+    places = [*up_to_repository(real(folder))]
     top = places[-1]
     main = main_copy(top)
     return [os.path.normpath(os.path.join(main, os.path.relpath(place, top))) for place in places] if main else places
@@ -153,7 +173,7 @@ def main_copy(folder):
         is_known = not leads_away(back, os.path.realpath(folder)) and os.path.samefile(back, os.path.join(folder, ".git"))
     except (OSError, ValueError):
         return None
-    return os.path.realpath(main) if is_known else None
+    return real(main) if is_known else None
 
 
 def place_of_git(folder):

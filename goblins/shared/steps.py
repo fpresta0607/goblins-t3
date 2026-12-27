@@ -87,8 +87,9 @@ def on(home, arguments):
         print(line)
     for project, folders in chosen["folders"].items():
         for folder in folders:
-            if not os.path.isdir(folder):
-                print(f"This folder of {project} is not there now, so it only counts in a worktree that has it: {folder}")
+            if not start.seen(folder):
+                print(f"This folder of {project} is not there now, or a link has taken its place, so it only counts in a "
+                      f"worktree that has it: {folder}")
             elif project == arguments.project and arguments.folder:
                 print(f"A new chat in this folder belongs to {project}: {folder}")
     if arguments.folder:
@@ -149,12 +150,12 @@ def choose(home, store, arguments):
         if is_among(folder, [home.root.parent, *home.root.parent.parents]):
             raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
         for name, folders in chosen["folders"].items():
-            others = [one for one in folders if not is_among(folder, [one])]
+            others = [one for one in folders if not is_one_folder(folder, one)]
             if name != arguments.project and others != folders:
                 moved.append(f"This folder belonged to {name} until now: {folder}")
                 folders[:] = others
         folders = chosen["folders"].setdefault(arguments.project, [])
-        if not is_among(folder, folders):
+        if not any(is_one_folder(folder, one) for one in folders):
             folders.append(folder)
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if folders}
     for kind in ("claude", "codex"):
@@ -165,10 +166,13 @@ def choose(home, store, arguments):
     return chosen, moved
 
 
+def is_one_folder(folder, other):
+    return start.is_same(folder, start.seen(folder), other, start.seen(other))
+
+
 def is_among(path, paths):
-    """Also under another name. One that is not there is known by its words."""
-    return any(os.path.samefile(path, one) if os.path.exists(path) and os.path.exists(one)
-               else start.in_words(path) == start.in_words(one) for one in paths)
+    """Also under another name. One that is gone is none of them."""
+    return os.path.exists(path) and any(os.path.exists(one) and os.path.samefile(path, one) for one in paths)
 
 
 def write_program(home):

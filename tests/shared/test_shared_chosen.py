@@ -27,6 +27,11 @@ def link_to_folder(link, folder):
         link.symlink_to(folder)
 
 
+def remove_link(link):
+    """On Windows it is a junction, which goes like an empty folder."""
+    (os.rmdir if os.name == "nt" else os.unlink)(link)
+
+
 def make_worktree(main, folder, name="topic", place=None, back=None):
     """As `git worktree add` leaves both, without Git."""
     there = main / ".git" / "worktrees" / name
@@ -117,8 +122,8 @@ class ChosenTest(ProgramCase):
         self.on("--folder", self.shop)
         self.shop.rmdir()
         self.on("--folder", self.new_folder("other"))
-        self.assertIn(f"This folder of harbor is not there now, so it only counts in a worktree that has it: {self.shop}",
-                      self.world.step("on").stdout)
+        self.assertIn(f"This folder of harbor is not there now, or a link has taken its place, so it only counts in a worktree "
+                      f"that has it: {self.shop}", self.world.step("on").stdout)
         self.assertEqual(2, len(self.folders()["harbor"]))
 
     def test_the_sign_for_the_home_folder_works_without_a_shell(self):
@@ -144,8 +149,8 @@ class ChosenTest(ProgramCase):
         shown = self.on("--folder", there / "packages" / "a", "--folder", there / "only here").stdout
         self.assertEqual([str(inside), str(self.shop / "only here")], self.folders()["harbor"])
         self.assertIn(f"A new chat in this folder belongs to harbor: {inside}", shown)
-        self.assertIn(f"This folder of harbor is not there now, so it only counts in a worktree that has it: "
-                      f"{self.shop / 'only here'}", shown)
+        self.assertIn(f"This folder of harbor is not there now, or a link has taken its place, so it only "
+                      f"counts in a worktree that has it: {self.shop / 'only here'}", shown)
 
     def test_a_folder_in_a_worktree_moves_whether_the_main_copy_has_it_or_not(self):
         for number, (is_there, is_topic) in enumerate(((False, True), (True, True), (True, False))):
@@ -228,6 +233,86 @@ class ChosenTest(ProgramCase):
         for topic in topics:
             self.assertEqual("pier", start.project_of(str(topic / "docs"), self.folders()))
 
+    def test_a_link_that_takes_the_place_of_a_chosen_folder_leads_no_chat_there_to_its_project(self):
+        """Such as one that another branch has in the main copy. Whoever was named first, and also when both are named anew."""
+        there, castle, other = self.world.folder / "worktrees" / "topic", self.new_folder("castle"), self.new_folder("other")
+        make_worktree(self.shop, there)
+        (there / "docs").mkdir()
+        for folder in (castle, other):
+            (folder / ".git").mkdir()
+        (castle / "inside").mkdir()
+        names = {"pier": there / "docs", "castle": castle, "harbor": self.shop}
+        for project, folder in names.items():
+            self.on("--folder", folder, project=project)
+        for order in (("pier", "castle"), ("castle", "pier")):
+            for target, project in ((castle, "castle"), (castle / "inside", "castle"), (other, None)):
+                with self.subTest(order=order, target=target.name):
+                    link_to_folder(self.shop / "docs", target)
+                    self.assertEqual(project, start.project_of(str(target), self.folders()))
+                    self.assertEqual("pier", start.project_of(str(there / "docs"), self.folders()))
+                    for one in order:
+                        self.assertNotIn("until now", self.on("--folder", names[one], project=one).stdout)
+                    self.assertEqual(project, start.project_of(str(target), self.folders()))
+                    self.assertEqual("pier", start.project_of(str(there / "docs"), self.folders()))
+                    remove_link(self.shop / "docs")
+
+    def test_a_folder_that_was_moved_and_left_a_link_is_named_by_on_and_check(self):
+        self.on("--folder", self.shop)
+        moved = self.shop.rename(self.world.folder / "moved")
+        link_to_folder(self.shop, moved)
+        self.assertIn(f"This folder of harbor is not there now, or a link has taken its place, so it only counts in a worktree "
+                      f"that has it: {self.shop}", self.world.step("on").stdout)
+        self.assertIn(f"harbor lies in a folder that is not there now, or a link has taken its place: {self.shop}. ",
+                      self.world.step("check", is_checked=False).stdout)
+        self.on("--folder", self.shop)
+        self.assertEqual("harbor", start.project_of(str(moved), self.folders()))
+
+    def test_words_count_on_a_drive_that_gives_its_folders_no_numbers(self):
+        """There all of them would be the same one. Some drives in a network are like that."""
+        def without_a_number(path, *arguments, real=os.stat, **options):
+            mode, _, *others = real(path, *arguments, **options)
+            return os.stat_result((mode, 0, *others))
+
+        chosen = {"harbor": [str(self.shop)]}
+        with mock.patch.object(start.os, "stat", without_a_number):
+            self.assertEqual("harbor", start.project_of(str(self.shop), chosen))
+            self.assertIsNone(start.project_of(str(self.new_folder("other")), chosen))
+
+    @unittest.skipUnless(os.name == "nt", "only Windows knows this form of a path")
+    def test_a_folder_named_by_the_long_form_of_its_path_is_the_same_one(self):
+        """Some programs write each path like that, and without it Windows opens none of more than 259 signs."""
+        main, there = self.new_folder("main " + "m" * 40), self.world.folder / "t"
+        make_worktree(main, there, place=f"../work/{main.name}/.git/worktrees/topic", back="../../../../../t/.git")
+        self.on("--folder", main, project="harbor")
+        for name in "docs", "d" * (240 - len(str(there))):
+            with self.subTest(letters=len(str(main / name))):
+                long_form = f"\\\\?\\{main / name}"
+                self.addCleanup(shutil.rmtree, long_form, ignore_errors=True)
+                (there / name).mkdir()
+                for named, project, before in (long_form, "pier", None), (there / name, "castle", "pier"):
+                    os.mkdir(long_form)
+                    shown = self.on("--folder", named, project=project).stdout
+                    self.assertEqual(before is not None, f"This folder belonged to {before} until now: {main / name}" in shown)
+                    for is_there in True, False:
+                        if not is_there:
+                            os.rmdir(long_form)
+                        for chat in there / name, f"\\\\?\\{there / name}":
+                            self.assertEqual(project, start.project_of(str(chat), self.folders()))
+                self.assertEqual("harbor", start.project_of(f"\\\\?\\{there}", self.folders()))
+
+    def test_a_share_named_by_the_long_form_of_its_path_is_the_same_one(self):
+        for path in r"\\?\UNC\desk\shop\docs", r"\\desk\shop\docs":
+            with mock.patch.object(start.os.path, "realpath", lambda folder: folder):
+                self.assertEqual(r"\\desk\shop\docs", start.real(path))
+
+    def test_two_ways_to_write_an_accented_letter_name_one_folder_on_a_mac(self):
+        there = self.world.folder / "worktrees" / "topic"
+        make_worktree(self.shop, there)
+        chosen = {"castle": [str(self.shop)], "pier": [str(self.shop / "Caf\u00e9")]}
+        for system, project in (("darwin", "pier"), ("linux", "castle")):
+            with self.subTest(system=system), mock.patch.object(start.sys, "platform", system):
+                self.assertEqual(project, start.project_of(str(there / "cafe\u0301"), chosen))
+
     def test_large_and_small_letters_of_a_folder_that_is_not_there_are_told_apart_only_on_linux(self):
         there = self.world.folder / "worktrees" / "topic"
         make_worktree(self.shop, there)
@@ -241,7 +326,8 @@ class ChosenTest(ProgramCase):
         self.on("--folder", gone, project="castle")
         gone.rmdir()
         shown = self.on("--folder", self.shop).stdout
-        self.assertIn(f"This folder of castle is not there now, so it only counts in a worktree that has it: {gone}", shown)
+        self.assertIn(f"This folder of castle is not there now, or a link has taken its place, so it only counts in a worktree "
+                      f"that has it: {gone}", shown)
         self.assertEqual({"castle": [str(gone)], "harbor": [str(self.shop)]}, self.folders())
 
     def test_a_project_that_a_restore_took_out_keeps_no_folder(self):
