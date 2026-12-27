@@ -39,7 +39,7 @@ class OverviewTest(ReadCase):
                     "form": 1, "request": f"{number:032x}", "chat": "maker", "op": "add_fact", "rules": rules,
                     "text": f"Fact {number} of the harbor"}).encode())
             for number in range(tasks):
-                store._run("INSERT INTO tasks VALUES(?,?,?,'done','','painted',?)", f"{number:032x}", self.owner["project"],
+                store._run("INSERT INTO tasks(id, project, title, state, result, date) VALUES(?,?,?,'done','painted',?)", f"{number:032x}", self.owner["project"],
                            f"Finished {number}", now())
 
     def test_a_start_prints_no_more_with_500_facts_and_200_finished_tasks_than_with_none(self):

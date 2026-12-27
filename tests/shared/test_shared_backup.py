@@ -22,7 +22,7 @@ from test_shared_owner import FIRST, everything
 
 import backup
 from backup import new_name
-from chat import QUESTIONS
+from chat import EMPTY, QUESTIONS
 from files import Refusal, local_time, lock
 from home import Home
 from store import DATABASE_FORM, OPERATIONS, Store, create
@@ -284,9 +284,12 @@ class ContentTest(unittest.TestCase):
         for fact, text in zip(facts, reversed(texts)):
             changed = ask("change_fact", item=fact["item"], version=fact["version"], text=text)
             retired = ask("retire_fact", item=fact["item"], version=changed["version"], reason=f"old {text[:9]}")
-        ask("change_fact", item=retired["item"], version=retired["version"], text="It is back")
+        back = ask("change_fact", item=retired["item"], version=retired["version"], text="It is back")
+        ask("add_decision", form=2, **{**EMPTY["add_decision"], "text": "Paint \0 it", "new_subjects": ["paint"],
+                                       "proof": "chat of Ada \0", "because": {back["item"]: back["version"]}})
         ask("retire_rule", role="owner", item=rule["item"], version=rule["version"], reason="nobody needs it")
-        tasks = [ask("add_task", title=f"Task {number} \0 \u2028")["task"] for number in range(6)]
+        tasks = [ask("add_task", title=f"Task {number} \0 \u2028")["task"] for number in range(7)]
+        ask("drop_task", form=2, task=tasks[6], reason="twice \0", replaced_by=tasks[5])
         claims = [ask("claim", task=task)["claim"] for task in tasks[:4]]
         ask("renew", claim=claims[0])
         ask("release", claim=claims[0], handoff="half \0 done")

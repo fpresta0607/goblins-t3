@@ -244,7 +244,7 @@ class RequestTest(StoreCase):
         self.assertEqual(before, "\n".join(self.store.connection.iterdump()))
 
     def test_a_request_of_a_newer_form_is_answered_with_unknown_and_not_saved(self):
-        body = json.dumps({"form": 2, "request": "e" * 32, "chat": "c", "op": "later", "new": {}}).encode()
+        body = json.dumps({"form": 3, "request": "e" * 32, "chat": "c", "op": "later", "new": {}}).encode()
         before = "\n".join(self.store.connection.iterdump())
         answer = self.store.handle(self.member, FOLDER, "e" * 32, body)
         self.assertEqual("unknown", answer["state"])
@@ -253,7 +253,8 @@ class RequestTest(StoreCase):
 
     def test_after_an_update_a_request_of_the_form_before_keeps_its_content_and_its_answer(self):
         old, older = "e" * 32, "f" * 32
-        first = self.send(self.member, "add_fact", request_id=old, text="One", rules=[])
+        with mock.patch.object(store_module, "FORM", 1):
+            first = self.send(self.member, "add_fact", request_id=old, text="One", rules=[])
         with mock.patch.object(store_module, "FORM", 2):
             self.assertEqual(first, self.send(self.member, "add_fact", request_id=old, text="One", rules=[]))
             self.assertEqual("saved", self.send(self.member, "add_fact", request_id=older, text="Two", rules=[])["state"])
@@ -568,7 +569,7 @@ class SettingsTest(unittest.TestCase):
     def test_other_tables_have_another_form_number(self):
         """Without it a program works with the tables of another one. Whoever changes them changes both values here."""
         tables = hashlib.sha256((store_module.SCHEMA + store_module.SEARCH_SCHEMA).encode()).hexdigest()
-        self.assertEqual((1, "b0b9ec64c7f513fd0f808009d41ec10f0307a29dfed86b291c9079a603e5870d"), (store_module.DATABASE_FORM, tables))
+        self.assertEqual((2, "f17b5fbbf9e3c08426f8659f414194256559e52f49f08ab93f19f6446bb70bee"), (store_module.DATABASE_FORM, tables))
 
     def test_a_onedrive_folder_is_refused(self):
         with self.assertRaises(Refusal):

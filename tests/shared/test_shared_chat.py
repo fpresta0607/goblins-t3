@@ -20,7 +20,7 @@ from shared_world import SHARED, World
 import far_program
 import program
 import sync
-from chat import add_steps, run
+from chat import EMPTY, FORM, add_steps, run
 from files import write_json
 
 
@@ -247,7 +247,7 @@ class CommandTest(ProgramCase):
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
         self.command("read")
-        lines, result = self.command("add-fact", "One", before="chat.FORM = 2")
+        lines, result = self.command("add-fact", "One", before="chat.FORM = 3")
         self.assertEqual(("unknown", 4), (lines[0]["state"], result.returncode))
         self.assertIn("newer program", lines[0]["reason"])
         self.assertEqual(["add_fact", "read"], [line["op"] for line in self.command("read")[0]])
@@ -256,16 +256,33 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.command("read")
         self.world.kill()
-        self.command("add-fact", "One", wait=0.1)
-        self.world.constants |= {"store.FORM": 2, "chat.FORM": 2}
+        self.command("add-fact", "One", wait=0.1, before="chat.FORM, chat.EMPTY = 1, {}")
         self.world.start()
-        new_program = """chat.FORM = 2
+        new_program = """
 add_step = chat.add_step
 chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, later={"help": "comes with the update"})"""
         lines, _ = self.command("add-fact", "One", before=new_program)
         self.assertEqual(["saved"], [line["state"] for line in lines])
         fields = self.command("read", "--all")[0][0]["fields"]
         self.assertEqual(1, len([name for name in fields if name.startswith("fact:")]))
+
+    def test_a_request_carries_every_field_of_its_operation_also_the_empty_ones(self):
+        self.world.start()
+        self.command("read")
+        self.world.kill()
+        self.command("add-fact", "One", wait=0.1)
+        saved, = self.world.chat(self.member).open_requests()
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_fact", "text": "One", "rules": [], **EMPTY["add_fact"]},
+                         {name: value for name, value in saved["request"].items() if name != "request"})
+
+    def test_a_chat_that_has_read_a_decision_hears_of_its_change(self):
+        self.world.start()
+        ada, ben = (self.world.chat(self.member, name) for name in ("Ada", "Ben"))
+        ada.read()
+        made = ada.ask("add_decision", text="Dogs may come aboard", proof="chat of Ada, 3 May")
+        ben.read((made["item"],))
+        ada.ask("change_fact", item=made["item"], version=made["version"], text="Dogs stay ashore", proof="chat of Ada, 4 May")
+        self.assertEqual(["Dogs stay ashore"], [text["text"] for text in ben.read()["changed_facts"]])
 
     def test_open_requests_keep_their_order_when_the_clock_jumps_back(self):
         self.world.start()

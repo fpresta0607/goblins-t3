@@ -19,13 +19,25 @@ import time
 from files import Busy, Refusal, local_time, lock, plain_name, read_json, when_free, without_ids, write_json
 
 # The number of the form of a request.
-FORM = 1
+FORM = 2
+# What came with form 2 and what it is when it is empty: every request carries it, and one of form 1 does not know it.
+WITH_A_TEXT = {"about": "", "new_subjects": [], "proof": "", "because": {}}
+EMPTY = {
+    "overview": {"known": {}, "since": 0, "checksum": "", "rules_id": "", "all_tasks": False},
+    "add_fact": WITH_A_TEXT,
+    "add_decision": WITH_A_TEXT,
+    # Without a value the subjects stay as they are.
+    "change_fact": {**WITH_A_TEXT, "about": None},
+    "retire_fact": {"proof": "", "replaced_by": {}},
+    "add_task": {"issue": "", "done_when": "", "about": "", "new_subjects": [], "looked_at": None},
+    "drop_task": {"replaced_by": ""},
+}
 # The ways in: a folder on the home PC, or one on another machine that the home PC reaches by itself.
 FOLDER, LINK = "folder", "ssh:"
 MAX_REQUEST_BYTES = 100_000
 QUESTIONS = ("read", "read_all", "history", "overview", "search", "search_all")
-WITH_RULES = ("add_fact", "change_fact", "retire_fact", "add_task", "claim", "finish")
-FOR_A_TASK = ("add_fact", "change_fact", "retire_fact", "add_task")
+WITH_RULES = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task", "drop_task", "claim", "finish")
+FOR_A_TASK = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task")
 # When one of these is refused, the answer shows that rule alone. When another one is, it shows all rules or none.
 ABOUT_ONE_RULE = ("change_rule", "retire_rule")
 NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
@@ -135,7 +147,7 @@ class Chat:
                 seen["rule"].pop(text["id"], None)
             elif text.get("kind") == "rule":
                 seen["rule"][text["id"]] = text["version"]
-            elif text.get("kind") == "fact":
+            elif "kind" in text:
                 seen["told"][text["id"]] = text["version"]
         seen["told"] |= dict.fromkeys(gone)
         write_json(self.folder / "seen.json", seen)
@@ -172,7 +184,7 @@ class Chat:
         """A new request, saved on this disk before it is sent. `words` are those of the command, to know it again."""
         if op in WITH_RULES and "rules" not in fields:
             fields["rules"] = rules_in(self.seen())
-        request = {"form": FORM, "request": secrets.token_hex(16), "chat": self.name, "op": op, **fields}
+        request = {"form": FORM, "request": secrets.token_hex(16), "chat": self.name, "op": op, **EMPTY.get(op, {}), **fields}
         saved = {"request": request, "try": 0, "words": words,
                  "order": max((one["order"] for one in self.open_requests()), default=0) + 1}
         self._keep(saved)

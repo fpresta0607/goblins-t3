@@ -210,17 +210,17 @@ class OnTest(ProgramCase):
     def test_a_database_with_another_format_number_is_not_touched(self):
         backup = self.world.backup()
         with contextlib.closing(self.world.database()) as database:
-            database.execute("PRAGMA user_version=2")
+            database.execute("PRAGMA user_version=3")
         main = self.world.data / "main.db"
         before = main.read_bytes()
         for step in (["on"], ["run"], ["backup"], ["off"]):
             with self.subTest(step):
                 shown = self.refused(*step)
-                self.assertIn("has the format 2, and this program knows only the format 1", shown)
+                self.assertIn("has the format 3, and this program knows only the format 2", shown)
                 self.assertEqual(before, main.read_bytes())
         newer = self.world.folder / "newer.db"
         shutil.copy2(main, newer)
-        self.assertIn("has the format 2", self.refused("restore", newer))
+        self.assertIn("has the format 3", self.refused("restore", newer))
         self.assertEqual(before, main.read_bytes())
         self.world.step("restore", backup)
         self.world.start()
