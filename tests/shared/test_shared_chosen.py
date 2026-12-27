@@ -373,6 +373,85 @@ class ChosenTest(ProgramCase):
 
         self.assertGreater(kills(kill_at), 20)
 
+    def test_off_on_a_full_disk_forgets_no_home_and_the_same_command_finishes_it(self):
+        said = []
+
+        def fill_at(step):
+            world = World()
+            try:
+                homes = [world.user / "cl", world.user / "co"]
+                for home, name in zip(homes, ("settings.json", "AGENTS.md")):
+                    home.mkdir()
+                    (home / name).write_bytes(b'{"a": 1}')
+                world.step(*FIRST, "--claude", homes[0], "--codex", homes[1])
+                result = world.step_full_at(step, "off")
+                if result:
+                    self.assertNotIn("Traceback", result.stderr)
+                    is_left = any(b"shared.pyz" in file.read_bytes() for home in homes for file in home.iterdir())
+                    self.assertEqual(is_left, "is not switched off yet" in result.stderr, step)
+                    if is_left:
+                        said.append(step)
+                        self.assertEqual(1, result.returncode)
+                        self.assertTrue((world.root / "chosen.json").exists() and (world.root / "shared.pyz").exists())
+                    world.step("off")
+                self.assertEqual([b'{"a": 1}'] * 2, [file.read_bytes() for home in homes for file in home.iterdir()], step)
+                self.assertFalse((world.root / "chosen.json").exists() or (world.root / "shared.pyz").exists(), step)
+            finally:
+                world.close()
+            return result is None
+
+        self.assertGreater(kills(fill_at), 10)
+        self.assertTrue(said)
+
+    def hold(self, home, file):
+        """So that nobody can change this file, until the function that comes back is called."""
+        self.world.constants["files.BLOCKED_SECONDS"] = 0.2
+        if os.name == "nt":
+            reader = file.open("rb")
+            self.addCleanup(reader.close)
+            return reader.close
+        home.chmod(0o500)
+        self.addCleanup(home.chmod, 0o700)
+        if os.getuid() == 0:
+            self.skipTest("this user can write everything")
+        return lambda: home.chmod(0o700)
+
+    def test_off_ends_when_it_cannot_change_a_file_and_goes_through_when_our_entry_is_out(self):
+        for is_by_hand in (False, True):
+            with self.subTest(is_by_hand=is_by_hand):
+                home, = self.homes(f"cl {is_by_hand}")
+                file = home / "settings.json"
+                file.write_bytes(b'{"a": 1}')
+                self.on("--claude", home)
+                release = self.hold(home, file)
+                for _ in range(2):
+                    result = self.world.step("off", is_checked=False)
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn(f"{file} could not be changed", result.stdout)
+                    self.assertNotIn("Shared work is switched off", result.stdout)
+                    self.assertIn("give this again", result.stderr)
+                    self.assertTrue(self.file.exists() and (self.world.root / "shared.pyz").exists())
+                if is_by_hand:
+                    file.write_bytes(b'{"a": 1}')
+                else:
+                    release()
+                self.assertIn("Shared work is switched off", self.world.step("off").stdout)
+                release()
+                self.assertEqual(b'{"a": 1}', file.read_bytes())
+                self.assertFalse(self.file.exists() or (self.world.root / "shared.pyz").exists())
+
+    def test_off_ends_when_it_cannot_change_a_file_also_without_our_folder(self):
+        home, = self.homes(".claude")
+        self.on("--claude", home)
+        shutil.rmtree(self.world.root)
+        release = self.hold(home, home / "settings.json")
+        result = self.world.step("off", is_checked=False)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("give this again", result.stderr)
+        release()
+        self.world.step("off")
+        self.assertEqual([], list(home.iterdir()))
+
     def test_off_beside_the_running_program_changes_nothing(self):
         self.on("--folder", self.shop)
         self.world.start()

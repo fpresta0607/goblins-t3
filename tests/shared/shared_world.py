@@ -162,6 +162,13 @@ class World:
             raise RuntimeError(result.stdout + result.stderr)
         return result.returncode == 0
 
+    def step_full_at(self, step, *arguments):
+        """What came out when the disk was full from this step on, and None when there was no such step."""
+        steps_file = self.folder / "steps.txt"
+        steps_file.unlink(missing_ok=True)
+        result = self.step(*arguments, is_checked=False, KILL_AT=str(step), STEPS=str(steps_file), IS_FULL="1")
+        return result if len(steps_file.read_text(encoding="utf-8").splitlines()) >= step else None
+
     def start(self, is_ready=True, **variables):
         log = open(self.folder / "output.log", "ab")
         self.before_start = log.tell()

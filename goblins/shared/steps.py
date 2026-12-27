@@ -458,10 +458,16 @@ def switch_meaning(home, is_off):
 
 
 def take_out(home):
-    for line in agents.take_out_all(home):
+    """When a file could not be changed, `off` ends here: only the list knows that home, and the entry calls the program."""
+    said, is_blocked = agents.take_out_all(home)
+    for line in said:
         print(line)
-    if said := service.remove(home):
-        print(said)
+    if line := service.remove(home):
+        print(line)
+    if is_blocked:
+        raise Refusal(f"Shared work is not switched off yet, because of the file that could not be changed. Put right what "
+                      f"the error says, or take out by hand what names {home.program} there. Then give this again, and it "
+                      f"does what is left:\n{command('off')}")
 
 
 def off(home, arguments):
@@ -469,8 +475,8 @@ def off(home, arguments):
     or the database are damaged, and the program goes last. So after a kill the same command finishes it."""
     if not os.path.lexists(home.root):
         # Whoever deletes the folder by hand still has our entries, and they call a file that is not there.
-        take_out(home)
         print(f"Shared work was never switched on here, or somebody has deleted its folder: there is no {home.root}")
+        take_out(home)
         return
     home.enter()
     with service.taken(home):

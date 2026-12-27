@@ -53,8 +53,8 @@ def what_new_chats_miss(chosen, projects, home):
 
 
 def take_out_all(home):
-    """What was taken out and what stays, as sentences. It also looks in the usual places, because somebody may have
-    deleted the list, or it cannot be read."""
+    """What was taken out and what stays, as sentences, and whether a file could not be changed. It also looks in the usual
+    places, because somebody may have deleted the list, or it cannot be read."""
     usual = [Path.home() / ".claude", Path.home() / ".codex"]
     has_list, named = home.chosen_file.exists(), []
     try:
@@ -76,7 +76,7 @@ def take_out_all(home):
     if not has_list and (said or home.chosen_file.exists() or not home.program.exists()):
         said.append(f"There is no list here of the homes that were named, or it cannot be read, so this looked only in "
                     f"{' and '.join(map(str, usual))}. If you have named others, look there for {home.program}")
-    return said
+    return said, any(agent.is_blocked for agent in homes)
 
 
 class Left(Exception):
@@ -89,7 +89,7 @@ class Agent:
     def __init__(self, folder, home):
         self.folder = Path(folder)
         self.program = home.program
-        self.is_new_file = self.has_taken_out = False
+        self.is_new_file = self.has_taken_out = self.is_blocked = False
 
     def put_in(self):
         """None when it is right, otherwise what the owner has to do."""
@@ -113,7 +113,7 @@ class Agent:
         """None when nothing of ours is left, otherwise what stays and why."""
         if not self.folder.is_dir():
             return f"{self.folder} is not there any more, so nobody could look for our entry in it."
-        said = []
+        said, self.is_blocked = [], False
         for file in self.files():
             try:
                 reason = "this step has not written it"
@@ -124,6 +124,7 @@ class Agent:
                 if OUR_PROGRAM.search((content_of(file) or b"").replace(b"\0", b"")):
                     said.append(f"{file} still names {self.program}: {reason}. Take that out there.")
             except OSError as error:
+                self.is_blocked = True
                 said.append(f"{file} could not be changed, so our entry may still stand there: {error}")
         return "\n".join(said) or None
 

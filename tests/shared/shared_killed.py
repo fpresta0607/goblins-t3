@@ -1,4 +1,5 @@
-"""Ends the program that loads this at once at the step whose number stands in KILL_AT, or fills its disk.
+"""Ends the program that loads this at once at the step whose number stands in KILL_AT, or fills its disk. With IS_FULL
+the disk is full from that step on, where removing still works, and the program goes on.
 The helper on another machine is ended in the same way, see shared_other_machine.py.
 
 A step is each writing statement, each commit before and after, and each file that is written, moved or removed.
@@ -27,7 +28,10 @@ def step(name):
         count += 1
         with open(os.environ["STEPS"], "a", encoding="utf-8") as file:
             file.write(f"{count} {name}\n")
-        if count == LAST:
+        if "IS_FULL" in os.environ:
+            if count >= LAST and "remove" not in name:
+                raise OSError(28, "No space left")
+        elif count == LAST:
             os._exit(9)
 
 
