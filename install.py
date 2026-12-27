@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import sys
@@ -733,6 +734,20 @@ def skill_locations(aliases, file):
     )
 
 
+def describe_unrecorded(home, core):
+    """Say what to do with files of Goblins that no receipt knows."""
+    away = home / f"goblins-old-{core.parent.parent.name.strip('.')}"
+    if os.name == "nt":
+        command = f'move "{core}" "{away}"'
+    else:
+        command = shlex.join(["mv", str(core), str(away)])
+    return (
+        f"Goblins files are already in {core}, but there is no record that this installer put them there. "
+        "Some differ from this release and may hold your own changes, so nothing was changed.\n"
+        f"To go on, move that folder away with this command, then run the installer again:\n{command}"
+    )
+
+
 def plan_setup(home, args, records, custom_claude, shared, folders):
     preserved = []
     has_custom_afk = False
@@ -1000,6 +1015,9 @@ def plan_setup(home, args, records, custom_claude, shared, folders):
                     )
                 if not is_previous:
                     if name.startswith("goblins/"):
+                        core = key.removesuffix(name) + "goblins/"
+                        if not any(alias.startswith(core) for alias in managed):
+                            raise ValueError(describe_unrecorded(home, home / core))
                         raise ValueError(
                             f"Local difference at {path}. Reconcile edits manually. "
                             "For an older release use update, adding --previous "

@@ -878,6 +878,38 @@ try {{
             self.link_symbolically(alias, physical, is_directory=True)
         receipt.write_bytes(json.dumps(state, indent=2, sort_keys=True).encode())
 
+    def test_files_without_a_record_stop_with_a_command_that_helps(self):
+        cores = {
+            self.home / folder / "skills/goblins" for folder in (".claude", ".agents")
+        }
+        for core in cores:
+            shutil.copytree(self.package / "goblins", core)
+            (core / "shared/store.py").write_text("own = 1\n", encoding="utf-8")
+        while cores:
+            before = self.snapshot()
+            result = self.run_command("install", success=False)
+            self.assertEqual(self.snapshot(), before)
+            words, command = result.stderr.removesuffix("\n").rsplit("\n", 1)
+            core = next(core for core in cores if str(core) in words)
+            cores.remove(core)
+            away = self.home / f"goblins-old-{core.parent.parent.name[1:]}"
+            self.assertEqual(
+                words,
+                f"Setup stopped: Goblins files are already in {core}, but there is no record that this installer put them there. "
+                "Some differ from this release and may hold your own changes, so nothing was changed.\n"
+                "To go on, move that folder away with this command, then run the installer again:",
+            )
+            subprocess.run(
+                command,
+                shell=True,
+                check=True,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=20,
+            )
+            self.assertEqual((away / "shared/store.py").read_text("utf-8"), "own = 1\n")
+        self.run_command("install", answers="yes\n")
+
     def test_shared_core_preserves_independent_and_unmanaged_companions(self):
         previous = self.install_previous(bundle="all")
         unmanaged = list(install.companions("all"))[-16:]
