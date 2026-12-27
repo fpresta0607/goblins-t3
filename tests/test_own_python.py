@@ -53,7 +53,7 @@ def move(path, target):
     return rename(path, target)
 
 def rmtree(path, **options):
-    if fault == "kill clean" and pathlib.Path(path, "old").exists():
+    if fault == "kill clean" and path.name == "old" and path.exists():
         stop()
     return remove(path, **options)
 
@@ -237,6 +237,39 @@ class PlacePythonTests(unittest.TestCase):
                 self.assert_in_place()
                 shutil.rmtree(self.home)
                 self.home.mkdir()
+
+    def test_a_kill_before_the_python_is_in_place_ends_well_at_any_next_command(self):
+        for fault in ("kill copy", "kill new"):
+            # Without Goblins, with an older Python, and with only the Python to bring.
+            for start in ("empty", "older", "current"):
+                for command in ("install", "removal"):
+                    with self.subTest(fault=fault, start=start, command=command):
+                        if start == "older":
+                            make_python(
+                                self.place, "3.13.17 " + "b" * 64 + "\n", b"older"
+                            )
+                        before = self.snapshot()
+                        if start == "current":
+                            self.run_install(
+                                "install", answer="yes\n", python=sys.prefix
+                            )
+                        self.run_install("install", answer="yes\n", fault=fault, code=9)
+                        if command == "install":
+                            result = self.run_install("install", answer="yes\n")
+                            self.assert_in_place()
+                            self.assertFalse((self.home / install.NOTE).exists())
+                        else:
+                            result = self.run_install(
+                                "--uninstall", "--apply", python=sys.prefix
+                            )
+                            self.assertEqual(self.snapshot(), before)
+                        self.assertTrue(
+                            result.stdout.startswith(
+                                "An earlier setup was cut off. Took it back first.\n"
+                            )
+                        )
+                        shutil.rmtree(self.home)
+                        self.home.mkdir()
 
     def test_a_kill_before_the_mark_does_not_block_the_next_run(self):
         (self.home / ".goblins-python.part").mkdir()

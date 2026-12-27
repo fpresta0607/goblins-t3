@@ -1244,6 +1244,12 @@ def describe_new_python(home, source):
     return f"{action} ({size} MB). It runs as ~/{OWN_PYTHON}/bin/python3."
 
 
+def remove_python_copy(part):
+    """The mark goes last, so a kill leaves no folder that seems to be of somebody else."""
+    for folder in (part / "new", part / "old", part):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 @contextmanager
 def bring_python(home, source):
     """Copy our Python beside its place, and name it only after the block has worked."""
@@ -1259,8 +1265,7 @@ def bring_python(home, source):
     check_python_folder(part)
     try:
         try:
-            if part.exists():
-                shutil.rmtree(part)
+            remove_python_copy(part)
             part.mkdir()
             shutil.copyfile(source / PYTHON_MARK, part / PYTHON_MARK)
             shutil.copytree(source, part / "new", symlinks=True)
@@ -1284,7 +1289,7 @@ def bring_python(home, source):
                 f"The skills are installed, but Python is not in {place}: {error}"
             ) from None
     finally:
-        shutil.rmtree(part, ignore_errors=True)
+        remove_python_copy(part)
 
 
 def describe_own_python(home):
@@ -1457,9 +1462,6 @@ def noted_setup(home, plan, new_folders):
         "folders": sorted(new_folders),
         "staging": [STAGING],
     }
-    if not note["files"]:
-        yield note
-        return
     write_note(home, note)
     try:
         yield note
@@ -1577,6 +1579,11 @@ def take_back(home, note):
         apply_changes(home, change, aliases=aliases)
     apply_changes(home, plan)
     remove_folders(home, note["folders"])
+    part = home / f"{OWN_PYTHON}.part"
+    if python_version(part):
+        if (part / "old").exists() and not (home / OWN_PYTHON).exists():
+            (part / "old").rename(home / OWN_PYTHON)
+        remove_python_copy(part)
     remove_note(home, note)
     print("An earlier setup was cut off. Took it back first.")
 
