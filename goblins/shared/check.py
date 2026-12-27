@@ -13,7 +13,7 @@ import backup
 import first_run
 import service
 from chat import WAIT_SECONDS
-from files import Refusal, command, local_time
+from files import Refusal, command, local_time, read_json, when_free
 from start import OLD_SECONDS
 from sync import FROM_MAC, still_wrong
 
@@ -63,9 +63,9 @@ def parts(home, settings):
     if seconds is not None:
         for project in (project for project in projects if answers[project] is None):
             yield False, f"The chats of {project} get no answer. This puts it right:\n{command('on')}"
-        if chosen["folders"] and not is_kept(home.new_chats_file):
-            yield False, (f"The text for new chats is an old one, or it is missing: {home.new_chats_file}. The program "
-                          f"says why in {home.data / 'report.log'}")
+        if chosen["folders"] and not is_kept(home.new_chats_file, chosen["folders"]):
+            yield False, (f"The text for new chats is old, damaged or missing: {home.new_chats_file}. Look again in a "
+                          f"minute. When it is so then too, the program says why in {home.data / 'report.log'}")
     if unreadable:
         yield False, unreadable
     if service.IS_MAC and chosen["at_sign_in"]:
@@ -86,10 +86,12 @@ def parts(home, settings):
     yield newest_backup(home)
 
 
-def is_kept(file):
+def is_kept(file, folders):
     """The program confirms it every minute while it runs."""
-    with contextlib.suppress(OSError):
-        return time.time() - file.stat().st_mtime < OLD_SECONDS
+    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, RecursionError):
+        # Windows cannot open it in the moment in which another one takes its place.
+        ready = when_free(lambda: read_json(file, None))
+        return ready["folders"] == folders and time.time() - file.stat().st_mtime < OLD_SECONDS
     return False
 
 

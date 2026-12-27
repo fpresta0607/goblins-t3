@@ -12,6 +12,8 @@ from shared_world import World
 from test_shared_chat import ProgramCase
 from test_shared_owner import FIRST, everything
 
+import start
+
 NOTHING = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}
 
 
@@ -61,7 +63,7 @@ class ChosenTest(ProgramCase):
     def test_without_these_words_nothing_is_chosen(self):
         self.on()
         self.world.step("on")
-        self.assertFalse(self.file.exists())
+        self.assertEqual(NOTHING, self.chosen())
 
     def test_each_folder_adds_to_those_before_and_on_alone_changes_nothing(self):
         other, castle = self.new_folder("other"), self.new_folder("castle")
@@ -89,7 +91,7 @@ class ChosenTest(ProgramCase):
             self.assertIn("there is no folder", self.refused("--folder", self.world.folder / name))
         result = self.world.step("on", "--folder", self.shop, is_checked=False)
         self.assertIn("needs --project", result.stderr)
-        self.assertFalse(self.file.exists())
+        self.assertEqual(NOTHING, self.chosen())
 
     def test_a_folder_that_is_named_for_another_project_moves_there_and_on_says_so(self):
         link_to_folder(self.world.folder / "link", self.shop)
@@ -106,7 +108,7 @@ class ChosenTest(ProgramCase):
     def test_the_home_folder_and_what_lies_above_it_are_refused(self):
         for folder in (self.world.user, self.world.folder, self.world.folder.anchor):
             self.assertIn("more than one project", self.refused("--folder", folder))
-        self.assertFalse(self.file.exists())
+        self.assertEqual(NOTHING, self.chosen())
 
     def test_a_folder_that_is_gone_is_named_and_stops_nothing(self):
         self.on("--folder", self.shop)
@@ -137,6 +139,22 @@ class ChosenTest(ProgramCase):
             there.joinpath(*names).mkdir(parents=True)
         self.on("--folder", there / "packages" / "a", "--folder", there / "only here")
         self.assertEqual([str(inside), str(there / "only here")], self.folders()["harbor"])
+
+    def test_a_folder_in_a_worktree_moves_also_when_the_main_copy_got_it_only_later(self):
+        for number, (before, after, is_topic) in enumerate((
+                ("pier", "castle", True), ("castle", "pier", True), ("pier", "castle", False), ("castle", "pier", False))):
+            with self.subTest(before=before, is_topic=is_topic):
+                main, there = self.new_folder(f"main {number}"), self.world.folder / "worktrees" / str(number)
+                make_worktree(main, there)
+                (there / "docs").mkdir()
+                self.on("--folder", there / "docs", project=before)
+                (main / "docs").mkdir()
+                self.world.step("on")
+                self.assertIn(str(there / "docs"), self.folders()[before])
+                shown = self.on("--folder", (there if is_topic else main) / "docs", project=after).stdout
+                self.assertIn(f"This folder belonged to {before} until now: {main / 'docs'}", shown)
+                for folder in (there, main):
+                    self.assertEqual(after, start.project_of(str(folder / "docs"), self.folders()))
 
     def test_a_project_that_a_restore_took_out_keeps_no_folder(self):
         backup = self.world.backup()
@@ -354,6 +372,14 @@ class ChosenTest(ProgramCase):
         self.assertNotIn("this looked only in", shown)
         self.assertNotIn(".codex", shown)
 
+    def test_off_says_that_it_does_not_know_the_homes_when_somebody_has_deleted_the_list(self):
+        home, = self.homes("work-profile")
+        self.on("--claude", home)
+        self.file.unlink()
+        shown = self.world.step("off").stdout
+        self.assertIn("There is no list here of the homes that were named", shown)
+        self.assertIn(str(self.world.root / "shared.pyz"), shown)
+
     def test_a_kill_of_on_leaves_no_entry_that_off_does_not_find(self):
         def kill_at(step):
             world = World()
@@ -439,6 +465,26 @@ class ChosenTest(ProgramCase):
                 release()
                 self.assertEqual(b'{"a": 1}', file.read_bytes())
                 self.assertFalse(self.file.exists() or (self.world.root / "shared.pyz").exists())
+
+    def test_off_ends_at_a_file_that_is_read_only_and_goes_through_when_it_is_writable(self):
+        if os.name != "nt" and os.getuid() == 0:
+            self.skipTest("this user can write everything")
+        home, = self.homes("work-profile")
+        self.on("--claude", home, "--folder", self.shop)
+        settings = home / "settings.json"
+        there = settings.read_bytes()
+        settings.chmod(0o444)
+        self.addCleanup(lambda: settings.exists() and settings.chmod(0o600))
+        shown = self.world.step("off", is_checked=False)
+        self.assertEqual(1, shown.returncode, shown.stdout)
+        self.assertIn(f"{settings} could not be changed, so our entry may still stand there: it is read-only",
+                      shown.stdout + shown.stderr)
+        self.assertEqual(there, settings.read_bytes())
+        for name in ("chosen.json", "for-new-chats.json", "shared.pyz"):
+            self.assertTrue((self.world.root / name).exists(), name)
+        settings.chmod(0o600)
+        self.world.step("off")
+        self.assertFalse(settings.exists() or self.file.exists() or (self.world.root / "shared.pyz").exists())
 
     def test_off_ends_when_it_cannot_change_a_file_also_without_our_folder(self):
         home, = self.homes(".claude")

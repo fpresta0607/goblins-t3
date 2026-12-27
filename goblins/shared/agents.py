@@ -73,7 +73,7 @@ def take_out_all(home):
             said.append(f"Our entry is taken out of {agent.folder}")
         elif agent in named:
             said.append(f"Nothing of ours is left in {agent.folder}")
-    if not has_list and (said or home.chosen_file.exists() or not home.program.exists()):
+    if not has_list:
         said.append(f"There is no list here of the homes that were named, or it cannot be read, so this looked only in "
                     f"{' and '.join(map(str, usual))}. If you have named others, look there for {home.program}")
     return said, any(agent.is_blocked for agent in homes)
@@ -134,8 +134,8 @@ class Agent:
         if not self.folder.is_dir():
             raise Left("this folder is not there any more")
         part = file.with_name(PART + file.name)
-        if is_writing and not is_link(self.folder):
-            # One that was killed has left it, and it may hold keys.
+        if is_writing and not is_link(self.folder) and os.path.lexists(part):
+            # One that was killed has left it, and it may hold keys. A drive that is read-only refuses this without it too.
             part.unlink(missing_ok=True)
         for _ in range(3):
             old, self.pythons = content_of(file), set()
@@ -160,7 +160,8 @@ class Agent:
         if is_link(self.folder) or is_link(file):
             raise Left("it is a link, or its folder is one")
         if file.exists() and not os.access(file, os.W_OK):
-            raise Left("it is read-only")
+            # Its owner can change that, and then the same command does the rest.
+            raise PermissionError("it is read-only")
 
     refuse = refuse_unsafe
 
@@ -356,9 +357,14 @@ def read_settings(text):
         raise Left(f"it is no plain JSON ({reason})") from None
     hooks = settings.get("hooks", {}) if isinstance(settings, dict) else None
     entries = hooks.get("SessionStart", []) if isinstance(hooks, dict) else None
-    if not isinstance(entries, list):
+    if not is_list_of_objects(entries) or not all(is_list_of_objects(entry.get("hooks")) for entry in entries):
+        # Claude leaves out the whole file then, so our entry would never run.
         raise Left("its hooks have an unusual form")
     return settings, entries
+
+
+def is_list_of_objects(value):
+    return isinstance(value, list) and all(isinstance(one, dict) for one in value)
 
 
 def without_empty(settings, entries):
@@ -505,11 +511,11 @@ class Codex(Agent):
         if content is None:
             return f"{self.ours()}\n".encode()
         text = text_of(content)
-        ours = self.ours().replace("\n", line_end(text))
         if place := self.find(text):
             begin, end = place
+            ours = self.ours().replace("\n", line_end(text[begin:end]))
             return f"{text[:begin]}{ours}{text[end:]}".encode()
-        return self.add(text, ours).encode()
+        return self.add(text, self.ours().replace("\n", line_end(text))).encode()
 
     @staticmethod
     def add(text, ours):
@@ -527,7 +533,8 @@ class Codex(Agent):
         if place is None:
             return content
         begin, end = place
-        new, before, after = line_end(text), text[:begin], text[end:]
+        # Of our block, because a lone \r in front of it and our first \n look like one end of the other kind.
+        new, before, after = line_end(text[begin:end]), text[:begin], text[end:]
         if after in ("", new):
             before = before.removesuffix(new if after else new + new)
         else:

@@ -199,14 +199,17 @@ class Home:
             door.forget(request)
 
     def is_locked(self, longest):
-        """Whether somebody holds the lock, at the latest after so many seconds."""
+        """Whether somebody holds the lock, at the latest after so many seconds. Without the file nobody does, and to look
+        makes none."""
         give_up = time.monotonic() + longest
-        while (file := try_to_lock(self.data / "lock")) is not None:
-            os.close(file)
+        while True:
+            with contextlib.suppress(FileNotFoundError):
+                if (file := try_to_lock(self.data / "lock", 0)) is None:
+                    return True
+                os.close(file)
             if time.monotonic() > give_up:
                 return False
             time.sleep(0.2)
-        return True
 
     @contextlib.contextmanager
     def locked(self, seconds=1, while_waiting=lambda: None):

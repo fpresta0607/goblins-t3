@@ -52,8 +52,8 @@ def lock(path, seconds, while_waiting=lambda: None):
         os.close(file)
 
 
-def try_to_lock(path):
-    file = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+def try_to_lock(path, when_missing=os.O_CREAT):
+    file = os.open(path, os.O_RDWR | when_missing, 0o600)
     with contextlib.suppress(OSError):
         lock_file(file)
         # Whoever held it before may have removed the file, and then this lock keeps nobody out.

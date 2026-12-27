@@ -32,6 +32,8 @@ def first_run():
     is_good = True
     with ended_as_by_hand():
         try:
+            for home in trial.homes:
+                home.mkdir()
             for part in (trial.save_and_bring_back, trial.kill_during_a_save, trial.many_at_once, trial.ask_the_drive):
                 try:
                     if said := part():
@@ -69,8 +71,6 @@ class Trial:
     def __init__(self, folder):
         self.folder = folder
         self.homes = [folder / "first", folder / "second"]
-        for home in self.homes:
-            home.mkdir()
         self.programs = {}
         self.end = time.monotonic() + LONGEST_SECONDS
         self.lock = threading.Lock()

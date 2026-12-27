@@ -284,6 +284,21 @@ class StepsTest(MacCase):
                 self.assertNotEqual(before, self.mac.program())
                 self.assert_runs()
 
+    def test_each_step_brings_back_a_start_file_that_somebody_has_deleted(self):
+        self.switch_on()
+        backup = self.world.backup()
+        self.world.link.set("open")
+        for step in (["meaning", "--off"], ["restore", backup],
+                     ["link", "--machine", "laptop", "--ssh", "laptop", "--project", "harbor"]):
+            for has_entry in (True, False):
+                with self.subTest(step, has_entry=has_entry):
+                    self.mac.start_file.unlink()
+                    if not has_entry:
+                        self.mac.close()
+                    self.assertIn(RUNS, self.world.step(*step).stdout)
+                    self.assertTrue(self.mac.start_file.exists())
+                    self.assert_runs()
+
     def test_after_a_step_that_fails_it_runs_too(self):
         self.switch_on()
         broken = self.world.folder / "broken.db"
@@ -316,6 +331,26 @@ class StepsTest(MacCase):
                 fact = chat.ask("add_fact", text=f"Saved after {step[0]}")["item"]
                 self.assertIn(RUNS, self.world.step(*last.split()[2:]).stdout)
                 self.assertIn(f"fact:{fact}", chat.read_all()["fields"])
+
+    def test_after_a_move_of_the_whole_home_restore_says_that_the_choices_came_along(self):
+        """Apple's assistant for a new Mac brings all of it."""
+        comes_along = "has come along"
+        claude = self.world.user / ".claude"
+        claude.mkdir()
+        self.world.step(*FIRST, "--at-sign-in", "--claude", claude)
+        backup = self.world.backup()
+        self.assertNotIn(comes_along, self.world.step("restore", backup).stdout)
+        self.mac.close()
+        self.world.constants["home.system_id"] = "the new Mac"
+        self.mac.set(constants=self.world.constants)
+        shown = self.world.step("restore", backup).stdout
+        self.assertRegex(shown, rf"(?s){comes_along}.*\n.* on\n.*\n.* off\n.*{RUNS}")
+        # Now they are those of this computer, and the backup is still from the other one.
+        self.assertNotIn(comes_along, self.world.step("restore", backup).stdout)
+        for text in ("{", json.dumps({"folders": {}, "claude": [], "codex": [], "at_sign_in": False})):
+            (self.world.root / "chosen.json").write_text(text, encoding="utf-8")
+            self.world.constants["home.system_id"] += " again"
+            self.assertNotIn(comes_along, self.world.step("restore", backup).stdout)
 
     def test_a_program_in_a_window_is_never_ended(self):
         self.world.step(*FIRST)
@@ -401,30 +436,73 @@ class OffTest(MacCase):
             self.world.step("off")
             self.assertEqual([folder / "another.plist"], list(folder.iterdir()))
 
-    def test_an_on_at_the_same_moment_as_off_leaves_no_entry_whichever_ends_last(self):
-        """`on` gives the entry to the Mac without the lock, because the program needs that one."""
+    @contextlib.contextmanager
+    def as_a_mac(self, **meanwhile):
+        """In this process, which must not reach the real one."""
+        constants = {name.removeprefix("service."): value for name, value in self.world.constants.items()
+                     if name.startswith("service.")}
+        with mock.patch.dict(os.environ, self.world.variables()), mock.patch.multiple(
+                service, **{**constants, "domain": lambda: "gui/501", "START_SECONDS": 1, **meanwhile}):
+            yield
+
+    def test_after_a_whole_off_an_on_that_has_read_the_choice_before_writes_nothing(self):
+        """Not even for a moment, because a kill in that moment would leave it for good."""
+        self.switch_on()
+        self.world.step("off")
+        with self.as_a_mac(write_file=mock.Mock()):
+            self.assertIn("`off` at the same moment", service.start(Home(), False))
+            service.write_file.assert_not_called()
+        self.assert_nothing_is_left()
+
+    def test_an_off_waits_until_an_on_has_given_the_mac_its_entry(self):
+        self.switch_on()
+        load = service.load
+        for is_deleted in (False, True):
+            with self.subTest(is_deleted=is_deleted):
+                self.mac.close()
+                if is_deleted:
+                    self.mac.start_file.unlink()
+
+                def load_beside_off():
+                    self.off = subprocess.Popen([PYTHON, str(RUN), str(self.world.program), "off"], env=self.world.variables(),
+                                                stdout=subprocess.DEVNULL)
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        self.off.wait(2)
+                    self.assertTrue(self.mac.start_file.exists())
+                    return load()
+
+                with self.as_a_mac(load=load_beside_off):
+                    service.start(Home(), False)
+                self.assertEqual(0, self.off.wait(60))
+                self.assert_nothing_is_left()
+                self.world.step("on", "--at-sign-in")
+
+    def test_an_off_that_waits_in_vain_for_another_step_has_taken_nothing_out(self):
+        self.world.step(*FIRST, "--at-sign-in", "--claude", self.world.user)
+        files_of_ours = [self.mac.start_file, self.world.user / "settings.json",
+                         *(self.world.root / name for name in ("chosen.json", "for-new-chats.json", "shared.pyz"))]
+        files_of_ours = {file: file.read_bytes() for file in files_of_ours if file.exists()}
+        self.assertGreater(len(files_of_ours), 3)
+        self.mac.give("kill", "SIGKILL", "gui/501/goblins-shared")
+        with files.lock(self.world.data / "lock", 5):
+            self.assertIn("another step is", self.refused("off"))
+        self.assertEqual(files_of_ours, {file: file.read_bytes() for file in files_of_ours})
+        self.assertTrue(self.mac.is_loaded())
+        self.assert_runs()
+
+    def test_an_entry_that_the_mac_has_taken_after_the_first_look_of_off_goes_too(self):
+        """An `on` may be killed while the Mac still works on what it asked for."""
         look, load = service.python_in_file, service.load
 
         def given_after_the_first_look(home):
             self.assertIsNone(load())
             return look(home)
 
-        def gone_after_the_mac_has_read_it():
-            self.assertIsNone(load())
-            self.mac.start_file.unlink()
-
-        constants = {name.removeprefix("service."): value for name, value in self.world.constants.items()
-                     if name.startswith("service.")}
-        for name, meanwhile, step in (("python_in_file", given_after_the_first_look, service.remove),
-                                      ("load", gone_after_the_mac_has_read_it, lambda home: service.start(home, False))):
-            with self.subTest(name):
-                self.switch_on()
-                self.mac.close()
-                with mock.patch.dict(os.environ, self.world.variables()), mock.patch.multiple(
-                        service, **{**constants, "domain": lambda: "gui/501", name: meanwhile}):
-                    self.assertIn("any more" if step is service.remove else "`off` at the same moment", step(Home()))
-                self.assertFalse(self.mac.is_loaded())
-                self.assertFalse(self.mac.start_file.exists())
+        self.switch_on()
+        self.mac.close()
+        with self.as_a_mac(python_in_file=given_after_the_first_look):
+            self.assertIn("any more", service.remove(Home()))
+        self.assertFalse(self.mac.is_loaded() or self.mac.start_file.exists())
 
     def test_a_start_file_that_somebody_has_changed_is_named_and_stays(self):
         self.switch_on()

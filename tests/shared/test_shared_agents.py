@@ -289,6 +289,12 @@ class Same:
                 self.assertIn("No space left", self.agent.put_in())
             self.assertEqual(([self.name], self.some), (self.names(), self.file.read_bytes()))
 
+    def test_a_home_on_a_drive_that_is_read_only_keeps_off_from_nothing_when_nothing_of_ours_is_in_it(self):
+        self.file.write_bytes(self.some)
+        with mock.patch.object(Path, "unlink", side_effect=OSError(30, "Read-only file system")):
+            self.assertIsNone(self.agent.take_out())
+        self.assertFalse(self.agent.is_blocked)
+
     def test_text_that_is_no_utf_8_is_untouched(self):
         self.assert_untouched(b"\xff\xfe{\x00}\x00", "UTF-8")
 
@@ -344,7 +350,10 @@ class ClaudeTest(Same, AgentCase):
                 ("", "no plain JSON"), ("{", "no plain JSON"), ('{"a": 1,}', "line 1"), ('{\n// mine\n"a": 1}', "line 2"),
                 ('{"a": 1, "a": 2}', "twice"), ('{"hooks": {}, "hooks": {}}', "twice"), ('{"a": NaN}', "NaN"),
                 ("[]", "unusual form"), ("5", "unusual form"), ('{"hooks": []}', "unusual form"), ('{"hooks": null}', "unusual form"),
-                ('{"hooks": {"SessionStart": {}}}', "unusual form"), ("[" * 100_000, "no plain JSON"), ("{} {}", "no plain JSON")):
+                ('{"hooks": {"SessionStart": {}}}', "unusual form"), ('{"hooks": {"SessionStart": [null]}}', "unusual form"),
+                *((f'{{"hooks": {{"SessionStart": [{{"hooks": []}}, {entry}]}}}}', "unusual form") for entry in (
+                    '"x"', "{}", '{"hooks": null}', '{"hooks": "x"}', '{"hooks": {}}', '{"hooks": [null]}', '{"hooks": [{}, "x"]}')),
+                ("[" * 100_000, "no plain JSON"), ("{} {}", "no plain JSON")):
             with self.subTest(text[:40]):
                 self.assert_untouched(text.encode(), reason)
                 self.assertIsNone(self.agent.take_out())
@@ -447,11 +456,12 @@ class CodexTest(Same, AgentCase):
 
     def test_put_in_and_taken_out_again_every_file_has_its_bytes_from_before(self):
         for text in ("", "\n", "x", "x\n", "x\n\n\n", "# J\u00fcrgen\r\n\r\nx\r\n", "a\r\nb", "a\nb\r\nc\n", "\ufeff# x\n", "\ufeff",
-                     "a\rb", "  "):
+                     "a\rb", "  ", "# x\ry\r", "\r", "a\r\nb\r"):
             with self.subTest(text):
                 there = self.assert_round_trip(text.encode()).decode()
                 self.assertTrue(there.startswith(text))
-                self.assertEqual("\r\n" in text, "\r\n" in there)
+                # A lone \r at the end and the first sign of ours look like one end of a line.
+                self.assertEqual("\r\n" in text, "\r\n" in there[len(text) + 1:])
 
     def test_the_block_asks_for_the_command_and_gives_no_order_from_others(self):
         from files import command

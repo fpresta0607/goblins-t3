@@ -128,25 +128,28 @@ def taken(home):
         yield
 
 
+def give_entry(home):
+    """With the lock, so a whole `off` comes before this or after it, and nothing is left when one of them is killed. The
+    program that the Mac starts here waits for the lock."""
+    with taken(home):
+        if not home.chosen()["at_sign_in"]:
+            raise Refusal("an `off` at the same moment has taken the start at sign-in out again")
+        if not os.path.lexists(start_file()):
+            lay_file(home)
+        if not is_loaded() and (said := load()):
+            python_in_file(home)
+            raise Refusal(f"{not_loaded()}\nThe Mac says: {said}")
+
+
 def start(home, has_model):
     """Asks the Mac to start the program if it does not run. None when it runs then, otherwise a sentence."""
-    if not os.path.lexists(start_file()):
+    if os.path.lexists(start_file()) and is_loaded():
+        ask_mac("kickstart", entry())
+    else:
         try:
-            lay_file(home)
+            give_entry(home)
         except Refusal as refusal:
             return str(refusal)
-    if is_loaded():
-        ask_mac("kickstart", entry())
-    elif said := load():
-        try:
-            python_in_file(home)
-        except Refusal as changed:
-            return str(changed)
-        return f"{not_loaded()}\nThe Mac says: {said}"
-    if not os.path.lexists(start_file()):
-        # `off` works at the same moment, and it may have looked just before the entry was in.
-        take_out()
-        return "an `off` at the same moment has taken the start at sign-in out again"
     # With the model it answers only a minute later.
     runs = home.is_locked(START_SECONDS) if has_model else home.seconds_to_answer(START_SECONDS) is not None
     return None if runs else not_running(home)
@@ -206,7 +209,7 @@ def remove(home):
         return (f"{start_file()} stays, because somebody has changed it. The Mac tries it again at the next sign-in, so "
                 f"look at it and remove it.")
     start_file().unlink(missing_ok=True)
-    # An `on` at the same moment may have given the Mac the entry after the first look.
+    # An `on` may have been killed while the Mac still took the entry.
     take_out()
     return "This Mac does not start the program any more."
 

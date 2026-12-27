@@ -340,6 +340,24 @@ class StartTest(StartCase):
                 self.assertLessEqual(shown.count("\n- "), titles)
 
 
+    def test_after_a_restore_it_says_what_the_backup_holds_also_before_the_program_runs(self):
+        backup, castle = self.world.backup(), self.new_folder("castle")
+        self.world.step("on", "--project", "castle", *FIRST[3:], "--folder", castle)
+        self.world.start()
+        for name, folder in ("harbor", self.shop), ("castle", castle):
+            chat = self.world.chat({"folder": str(self.world.data / "keys" / dict(self.world.key_files(name))["member"])})
+            chat.read()
+            chat.ask("add_task", title=f"Paint the {name}")
+            self.world.wait_for(lambda: f"Paint the {name}" in self.start(folder))
+        self.world.kill()
+        self.world.step("restore", backup)
+        self.assertEqual("", self.start(castle))
+        self.assertIn("open tasks: 0", self.start(self.shop))
+        (self.world.root / "chosen.json").write_text("{", encoding="utf-8")
+        self.assertIn("cannot be read", self.world.step("restore", backup).stdout)
+        self.assertFalse(self.ready.exists())
+
+
 class TextTest(unittest.TestCase):
     def test_no_text_is_longer_than_the_limit_whatever_the_command(self):
         for length in (1, 200, 450, 580, 700, 900):
@@ -412,6 +430,15 @@ class KeeperTest(ProgramCase):
             self.turn(1)
             self.assertLess(abs(time.time() - self.file.stat().st_mtime), 60)
         written.assert_not_called()
+
+    def test_a_ready_file_that_was_damaged_or_changed_is_written_anew_within_a_minute(self):
+        good = self.file.read_bytes()
+        for damaged in (b"{", b"", b"\xff", b"[" * 100_000, b"{}"):
+            with self.subTest(damaged[:5]):
+                self.file.write_bytes(damaged)
+                self.turn(60)
+                self.assertEqual(good, self.file.read_bytes())
+        self.assertEqual([], self.said)
 
     def test_trouble_is_reported_once_and_ends_when_it_is_over(self):
         self.add_task()

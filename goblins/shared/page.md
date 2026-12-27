@@ -22,7 +22,7 @@ What everybody knows and who does what lies in one place, and one command is the
 
 - Start with `read`. The rules there hold for you, and one ID stands for all of them together.
 - Give one command at a time, and look at its answer before the next one.
-- `read` shows only how many facts there are. Search for the subject before you start.
+- `read` shows only how many facts there are. Search for the subject before you start. Ask a whole question, because by meaning two or three words find far less.
 - Each hit says how it was found. "By words" holds one of your words, so try other words too. "By meaning" can be about something else, so check whether it answers your question.
 - `more_facts` says how many other facts hold one of your words. Take a rarer word, or give `search --all '<words>'`.
 - When `search` finds nothing, that does not mean that there is nothing. Try the word that you expect in the fact, or give `read --all`.

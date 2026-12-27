@@ -65,7 +65,8 @@ def on(home, arguments):
             if is_new:
                 store.add_project(*new)
             blocked = bring_in_line(home, store, settings)
-            if chosen != home.chosen():
+            # Also an empty one, so that `off` can tell from a missing one that somebody has deleted it.
+            if chosen != home.chosen() or not home.chosen_file.exists():
                 home.write_chosen(chosen)
             start.ForNewChats(home, store, None, None).write()
             names = [project["name"] for project in store.projects()]
@@ -140,15 +141,15 @@ def choose(home, store, arguments):
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if name in names}
     moved = []
     for folder in arguments.folder:
-        in_main_copy = start.in_main_copy(os.path.realpath(folder))
-        if in_main_copy and os.path.isdir(in_main_copy):
-            folder = in_main_copy
+        folder = where_it_counts(folder)
         if is_among(folder, [home.root.parent, *home.root.parent.parents]):
             raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
         for name, folders in chosen["folders"].items():
-            if name != arguments.project and is_among(folder, folders):
+            # One in a worktree may have been named when its main copy did not have it yet.
+            others = [one for one in folders if not (os.path.isdir(one) and os.path.samefile(folder, where_it_counts(one)))]
+            if name != arguments.project and others != folders:
                 moved.append(f"This folder belonged to {name} until now: {folder}")
-                folders[:] = [one for one in folders if not is_among(folder, [one])]
+                folders[:] = others
         folders = chosen["folders"].setdefault(arguments.project, [])
         if not is_among(folder, folders):
             folders.append(folder)
@@ -159,6 +160,12 @@ def choose(home, store, arguments):
                 chosen[kind].append(folder)
     chosen["at_sign_in"] |= arguments.at_sign_in
     return chosen, moved
+
+
+def where_it_counts(folder):
+    """The same folder in the main copy when it is there, because a worktree comes and goes."""
+    in_main_copy = start.in_main_copy(os.path.realpath(folder))
+    return in_main_copy if in_main_copy and os.path.isdir(in_main_copy) else folder
 
 
 def is_among(path, paths):
@@ -322,7 +329,8 @@ def restore(home, arguments):
                     raise Refusal(f"{arguments.backup} holds no project")
                 before = settings_there(home)
                 settings = settings_to_restore(home, before, copy)
-                lost = [*backup.how_much_newer(home.main, copy), *machines_left_out(home, before, settings, copy)]
+                lost = [*backup.how_much_newer(home.main, copy), *machines_left_out(home, before, settings, copy),
+                        *choices_that_came_along(home, before)]
                 copy.prepare_restored(settings["installation"])
             if kept := backup.keep_replaced(home):
                 print(f"The database that was here lies in {kept}")
@@ -330,6 +338,8 @@ def restore(home, arguments):
             for line in lost:
                 print(line)
             sys.stdout.flush()
+            # No new chat gets the text of a project that is not in this backup, also after a kill.
+            when_free(lambda: home.new_chats_file.unlink(missing_ok=True))
             home.write_settings(settings)
             backup.put_in_place(prepared, home.main)
         finally:
@@ -340,6 +350,9 @@ def restore(home, arguments):
             write_program(home)
             remove_other_key_files(home, store)
             blocked = bring_in_line(home, store, settings)
+            # Without a list that can be read the file stays away, and the end of this step says so.
+            with contextlib.suppress(Refusal):
+                start.ForNewChats(home, store, None, None).write()
             names = [project["name"] for project in store.projects()]
     print(f"Restored: {arguments.backup}\nEvery claim has ended, so a chat that held a task takes it again.")
     if is_move and settings["machines"]:
@@ -365,6 +378,18 @@ def settings_there(home):
         return home.read_settings()
     except Refusal:
         return None
+
+
+def choices_that_came_along(home, before):
+    """Apple's assistant for a new Mac brings the whole home folder, and with it all that the choices name."""
+    if before and before["computer"] != computer():
+        # A list that cannot be read is named at the end of the step.
+        with contextlib.suppress(Refusal):
+            if any(home.chosen().values()):
+                return [f"What was chosen on the other computer has come along, and it counts here too. When this step "
+                        f"has ended, this brings it in line with this computer:\n{command('on', program=home.program)}\n"
+                        f"And this takes it out:\n{command('off', program=home.program)}"]
+    return []
 
 
 def machines_left_out(home, before, settings, copy):

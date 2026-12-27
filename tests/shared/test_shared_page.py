@@ -18,6 +18,7 @@ ADVICE = """
 Other chats work on this project too, some of them perhaps on another machine.
 What everybody knows and who does what lies in one place, and one command is the only way in:
 Give one command at a time, and look at its answer before the next one.
+Ask a whole question, because by meaning two or three words find far less.
 "By meaning" can be about something else, so check whether it answers your question.
 A result and a handoff name the ID and the version of each fact they use. If you used none, say so. What others need later is a fact too, because a result only says what was true then.
 If something you need is not there, give the task back with a handoff that says what is missing. Do not wait in a loop.

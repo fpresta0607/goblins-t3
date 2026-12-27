@@ -12,6 +12,7 @@ import unittest
 import shared_packages
 from shared_launchd import Mac
 from shared_world import SHARED, World
+from test_shared_meaning import needs_packages
 from test_shared_owner import FIRST
 
 
@@ -65,7 +66,10 @@ class CheckTest(CheckCase):
 
     def test_without_the_program_it_names_the_command_that_starts_it_and_leaves_no_question_behind(self):
         before = self.files()
+        # Somebody has deleted it, and to look makes no new one.
+        (self.world.data / "lock").unlink()
         works, look = self.check()
+        self.assertFalse((self.world.data / "lock").exists())
         self.assertRegex(look, r"The program does not run\. This starts it in a window:\n.* run\n")
         self.assertRegex(look, r"There is no backup yet\. This makes one:\n.* backup\n")
         self.assertEqual("", works)
@@ -130,6 +134,7 @@ class CheckTest(CheckCase):
             self.world.start()
             self.assertNotIn("get no answer", self.check()[1])
 
+    @needs_packages
     def test_a_search_by_meaning_that_does_not_work_is_named(self):
         self.world.constants |= shared_packages.lay(self.world.folder / "sources")
         self.world.more_variables["LOADED"] = str(self.world.folder / "loaded.txt")
@@ -175,6 +180,13 @@ class CheckTest(CheckCase):
         self.world.step("on", "--project", "harbor", "--folder", place)
         self.world.start()
         file = self.world.root / "for-new-chats.json"
+        self.assertNotIn("The text for new chats", self.check()[1])
+        good = file.read_bytes()
+        for content in (b"{", b"[" * 100_000, b"null", good.replace(b"harbor", b"castle")):
+            with self.subTest(content[:5]):
+                file.write_bytes(content)
+                self.assertIn("The text for new chats is old, damaged or missing", self.check()[1])
+        file.write_bytes(good)
         self.assertNotIn("The text for new chats", self.check()[1])
         os.utime(file, (0, 0))
         self.assertIn("The text for new chats", self.check()[1])
@@ -278,6 +290,14 @@ class FirstRunTest(unittest.TestCase):
         self.assertEqual(1, done.returncode)
         self.assertIn("look   15 chats at once saved everything, but the slowest", done.stdout)
         self.assertIn("Put no real notes in", done.stderr)
+        self.assert_nothing_is_left()
+
+    def test_a_disk_that_is_full_before_the_first_part_is_named_and_nothing_is_left(self):
+        full = 'if home.mkdir() or home.name == "second": raise OSError(28, "No space left on device")'
+        done = self.first_run(self.changed("first_run.py", "home.mkdir()", full))
+        self.assertEqual(1, done.returncode)
+        self.assertIn("No space left on device", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
         self.assert_nothing_is_left()
 
     def test_a_program_that_does_not_start_is_named_and_nothing_is_left(self):

@@ -193,7 +193,7 @@ class ForNewChats:
         self.store = store
         self.clock = clock
         self.report = report
-        self.content = self.changes = self.looked = self.trouble = None
+        self.changes = self.looked = self.trouble = None
 
     def turn(self):
         """It asks the database only when something has changed there, at most once a second. What goes wrong is
@@ -215,17 +215,20 @@ class ForNewChats:
 
     def write(self):
         """Only another content is written. The same one gets the time of now."""
-        from files import when_free, write_json
+        from files import read_json, when_free, write_json
         file, folders = self.home.new_chats_file, self.home.chosen()["folders"]
         if not folders:
             when_free(lambda: file.unlink(missing_ok=True))
             return
         content = {"folders": folders, "texts": self.texts(folders)}
-        if content == self.content and file.exists():
+        try:
+            is_same = read_json(file, None) == content
+        except (OSError, ValueError, RecursionError):
+            is_same = False
+        if is_same:
             when_free(lambda: os.utime(file))
         else:
             write_json(file, content)
-            self.content = content
 
     def texts(self, projects):
         from files import command
