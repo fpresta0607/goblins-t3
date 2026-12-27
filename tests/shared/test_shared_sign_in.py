@@ -401,6 +401,31 @@ class OffTest(MacCase):
             self.world.step("off")
             self.assertEqual([folder / "another.plist"], list(folder.iterdir()))
 
+    def test_an_on_at_the_same_moment_as_off_leaves_no_entry_whichever_ends_last(self):
+        """`on` gives the entry to the Mac without the lock, because the program needs that one."""
+        look, load = service.python_in_file, service.load
+
+        def given_after_the_first_look(home):
+            self.assertIsNone(load())
+            return look(home)
+
+        def gone_after_the_mac_has_read_it():
+            self.assertIsNone(load())
+            self.mac.start_file.unlink()
+
+        constants = {name.removeprefix("service."): value for name, value in self.world.constants.items()
+                     if name.startswith("service.")}
+        for name, meanwhile, step in (("python_in_file", given_after_the_first_look, service.remove),
+                                      ("load", gone_after_the_mac_has_read_it, lambda home: service.start(home, False))):
+            with self.subTest(name):
+                self.switch_on()
+                self.mac.close()
+                with mock.patch.dict(os.environ, self.world.variables()), mock.patch.multiple(
+                        service, **{**constants, "domain": lambda: "gui/501", name: meanwhile}):
+                    self.assertIn("any more" if step is service.remove else "`off` at the same moment", step(Home()))
+                self.assertFalse(self.mac.is_loaded())
+                self.assertFalse(self.mac.start_file.exists())
+
     def test_a_start_file_that_somebody_has_changed_is_named_and_stays(self):
         self.switch_on()
         entry = {**plistlib.loads(self.mac.start_file.read_bytes()), "Nice": 5}

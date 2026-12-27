@@ -143,6 +143,10 @@ def start(home, has_model):
         except Refusal as changed:
             return str(changed)
         return f"{not_loaded()}\nThe Mac says: {said}"
+    if not os.path.lexists(start_file()):
+        # `off` works at the same moment, and it may have looked just before the entry was in.
+        take_out()
+        return "an `off` at the same moment has taken the start at sign-in out again"
     # With the model it answers only a minute later.
     runs = home.is_locked(START_SECONDS) if has_model else home.seconds_to_answer(START_SECONDS) is not None
     return None if runs else not_running(home)
@@ -197,11 +201,13 @@ def remove(home):
     take_out()
     home.start_log.unlink(missing_ok=True)
     try:
-        if python_in_file(home):
-            start_file().unlink()
+        python_in_file(home)
     except Refusal:
         return (f"{start_file()} stays, because somebody has changed it. The Mac tries it again at the next sign-in, so "
                 f"look at it and remove it.")
+    start_file().unlink(missing_ok=True)
+    # An `on` at the same moment may have given the Mac the entry after the first look.
+    take_out()
     return "This Mac does not start the program any more."
 
 
