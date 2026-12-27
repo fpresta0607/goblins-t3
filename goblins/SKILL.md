@@ -285,6 +285,7 @@ Only where `issue_projects` in `~/.goblins-inbox.json` lists the project, follow
 ## Share work between chats
 
 Only where `shared_projects` in `~/.goblins-inbox.json` lists the project, run its `command` with `page --project <its name>` before the work, and follow that page.
+If it fails, tell the owner and work without it.
 The steps of its owner stand under [Shared work](setup.md#shared-work).
 
 ## When only a person can act
