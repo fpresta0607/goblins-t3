@@ -42,6 +42,8 @@ def run_group(suite, strict):
             continue
         if test.id().startswith("test_shared_meaning.RealModelTest.") and "SHARED_REAL_MODEL" not in os.environ:
             continue
+        if test.id().startswith("test_shared_sign_in.RealLaunchctlTest.") and os.getenv("SHARED_REAL_LAUNCHD") != "1":
+            continue
         if strict and reason not in (UNIX_ONLY if os.name == "nt" else WINDOWS_ONLY):
             print(f"Unexpected skip on {sys.platform}: {test.id()}")
             has_failed = True
