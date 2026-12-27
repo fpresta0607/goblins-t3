@@ -129,6 +129,14 @@ class ChosenTest(ProgramCase):
         self.on("--folder", submodule, project="castle")
         self.assertEqual([str(submodule)], self.folders()["castle"])
 
+    def test_a_folder_in_a_worktree_is_chosen_in_the_main_copy_when_it_is_there(self):
+        there, inside = self.world.folder / "worktrees" / "topic", self.new_folder("shop", "packages", "a")
+        make_worktree(self.shop, there)
+        for names in (("packages", "a"), ("only here",)):
+            there.joinpath(*names).mkdir(parents=True)
+        self.on("--folder", there / "packages" / "a", "--folder", there / "only here")
+        self.assertEqual([str(inside), str(there / "only here")], self.folders()["harbor"])
+
     def test_a_project_that_a_restore_took_out_keeps_no_folder(self):
         backup = self.world.backup()
         self.on("--folder", self.shop, project="castle")

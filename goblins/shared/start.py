@@ -5,6 +5,7 @@ anything. The program that runs keeps that file: its content is the text for eac
 which the text is known to be right.
 """
 
+import _thread
 import json
 import os
 import sys
@@ -16,6 +17,8 @@ MOST_CHARACTERS, MOST_TITLES, LONGEST_TITLE = 800, 5, 80
 AS_OF, TIME = "<as of>", "%Y-%m-%d %H:%M %z"
 WRITE_SECONDS, CONFIRM_SECONDS, OLD_SECONDS = 1, 60, 180
 OLD = "The program may not be running: tell your person."
+# For all of it, and for all chosen folders together. Claude ends this step after 5 seconds, and then nobody gets a text.
+MOST_SECONDS, FOLDER_SECONDS = 1, 0.5
 # More than any path in a file of Git.
 LONGEST_PLACE = 5000
 
@@ -23,18 +26,44 @@ LONGEST_PLACE = 5000
 def main():
     """A folder that was not chosen gets nothing, and neither does anybody when something is wrong here, because this
     stands in front of every chat. The step `check` says what is wrong."""
-    try:
-        with open_ready(os.path.expanduser(FILE)) as file:
-            saved, ready = os.fstat(file.fileno()).st_mtime, json.load(file)
-        project = project_of(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ready["folders"])
-        text = ready["texts"].get(project)
-    except (OSError, ValueError, LookupError, TypeError, AttributeError):
-        return
-    if text:
+    found, = answers([text_here], MOST_SECONDS)
+    if found:
+        text, saved = found
         sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
         print(text.replace(AS_OF, time.strftime(TIME, time.localtime(saved)), 1))
         if time.time() - saved > OLD_SECONDS:
             print(OLD)
+
+
+def answers(questions, seconds):
+    """What each one gives back within this time, and None for one that fails or takes longer. A folder in a network that
+    is away answers after 21 seconds, and any path can lead to one. A thread that still waits ends with the process."""
+    given, locks, give_up = [None] * len(questions), [], time.monotonic() + seconds
+
+    def ask(number, question, lock):
+        try:
+            given[number] = question()
+        except (OSError, ValueError, LookupError, TypeError, AttributeError):
+            pass
+        finally:
+            lock.release()
+
+    for number, question in enumerate(questions):
+        lock = _thread.allocate_lock()
+        lock.acquire()
+        locks.append(lock)
+        _thread.start_new_thread(ask, (number, question, lock))
+    for lock in locks:
+        lock.acquire(timeout=max(0, give_up - time.monotonic()))
+    return given
+
+
+def text_here():
+    """The text for this chat with the time of the file, and None when there is none for it."""
+    with open_ready(os.path.expanduser(FILE)) as file:
+        saved, ready = os.fstat(file.fileno()).st_mtime, json.load(file)
+    text = ready["texts"].get(project_of(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ready["folders"]))
+    return text and (text, saved)
 
 
 def open_ready(path):
@@ -48,39 +77,60 @@ def open_ready(path):
 
 
 def project_of(folder, chosen):
-    """The first folder that was chosen, from this one upwards. Another spelling or a link is the same folder."""
-    known = []
-    for project, folders in chosen.items():
-        for one in folders:
-            try:
-                known.append((os.stat(one), project))
-            except OSError:
-                pass
+    """The first folder that was chosen, from this one upwards. Another spelling or a link is the same folder. One that
+    does not answer in time counts only for a chat that names it in the same words, because that one is in it."""
+    known = [(one, project) for project, folders in chosen.items() for one in folders]
+    found = answers([lambda one=one: os.stat(one) for one, _ in known], FOLDER_SECONDS)
     for place in upwards(os.path.realpath(folder)):
         try:
             here = os.stat(place)
         except OSError:
             continue
-        for one, project in known:
-            if os.path.samestat(here, one):
+        for (one, project), there in zip(known, found):
+            if os.path.samestat(here, there) if there else os.path.normcase(one) == os.path.normcase(place):
                 return project
     return None
 
 
 def upwards(folder):
     """At most to the first repository, because one inside a chosen folder can belong to somebody else. From a worktree
-    the way goes on from its main copy, and a submodule belongs to what is around it."""
+    the way goes on in its main copy, from the same folder there."""
+    while folder:
+        yield from up_to_repository(folder)
+        folder = in_main_copy(folder)
+
+
+def in_main_copy(folder):
+    """The same folder in the main copy, whether it is there or not. None for one that lies in no worktree."""
+    *_, top = up_to_repository(folder)
+    main = main_copy(top)
+    return main and os.path.normpath(os.path.join(main, os.path.relpath(folder, top)))
+
+
+def up_to_repository(folder):
+    """A submodule belongs to what is around it, so it does not end the way."""
     while True:
         yield folder
-        if main := main_copy(folder):
-            folder = main
-            continue
-        if os.path.lexists(os.path.join(folder, ".git")) and "/modules/" not in (place_of_git(folder) or ""):
-            return
         above = os.path.dirname(folder)
-        if above == folder:
+        if above == folder or os.path.lexists(os.path.join(folder, ".git")) and not is_submodule(folder):
             return
         folder = above
+
+
+def is_submodule(folder):
+    """Its folder of Git lies in the one of the repository around it. A worktree of a submodule can lie anywhere, so it
+    is none."""
+    place = place_of_git(folder)
+    if place is None or place.split("/")[-2] == "worktrees":
+        return False
+    around = os.path.dirname(folder)
+    while not os.path.lexists(os.path.join(around, ".git")):
+        if around == os.path.dirname(around):
+            return False
+        around = os.path.dirname(around)
+    git = place_of_git(around) or os.path.join(around, ".git")
+    modules = os.path.join(os.path.realpath(git), "modules", "")
+    return os.path.normcase(os.path.realpath(place)).startswith(os.path.normcase(modules))
 
 
 def main_copy(folder):
@@ -95,14 +145,14 @@ def main_copy(folder):
     try:
         with open(os.path.join(place, "gitdir"), encoding="utf-8") as file:
             back = os.path.join(place, file.read(LONGEST_PLACE).strip())
-        is_known = os.path.samefile(back, os.path.join(folder, ".git"))
+        is_known = not leads_away(back, os.path.realpath(folder)) and os.path.samefile(back, os.path.join(folder, ".git"))
     except (OSError, ValueError):
         return None
     return os.path.normpath(main) if is_known else None
 
 
 def place_of_git(folder):
-    """Where a file .git points to, with / as in Git, and None when it is a folder or not there."""
+    """Where a file .git points to, with / as in Git. None when it is a folder, not there, or leads away."""
     try:
         with open(os.path.join(folder, ".git"), encoding="utf-8") as file:
             name, _, place = file.read(LONGEST_PLACE).strip().partition(": ")
@@ -110,7 +160,23 @@ def place_of_git(folder):
         return None
     if name != "gitdir":
         return None
-    return os.path.normpath(os.path.join(os.path.realpath(folder), place)).replace(os.sep, "/")
+    folder = os.path.realpath(folder)
+    place = os.path.normpath(os.path.join(folder, place)).replace(os.sep, "/")
+    return None if leads_away(place, folder) else place
+
+
+def leads_away(place, folder):
+    """Whether it names a share on which this folder does not lie. Only to look there would already call a computer that
+    somebody else has named."""
+    there, here = (share_of(path.replace("\\", "/").lower()) for path in (place, folder))
+    return there is not None and there != here
+
+
+def share_of(path):
+    """//server/share, also with the long form //?/UNC/server/share, and None for any other path."""
+    if not path.startswith("//"):
+        return None
+    return path.split("/")[:6 if path[2:4] in ("?/", "./") else 4]
 
 
 class ForNewChats:

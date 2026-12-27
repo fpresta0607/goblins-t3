@@ -135,7 +135,9 @@ def choose(home, store, arguments):
     chosen["folders"] = {name: folders for name, folders in chosen["folders"].items() if name in names}
     moved = []
     for folder in arguments.folder:
-        folder = start.main_copy(folder) or folder
+        in_main_copy = start.in_main_copy(os.path.realpath(folder))
+        if in_main_copy and os.path.isdir(in_main_copy):
+            folder = in_main_copy
         if is_among(folder, [home.root.parent, *home.root.parent.parents]):
             raise Refusal(f"{folder} holds more than one project, so name the folder of the project itself")
         for name, folders in chosen["folders"].items():

@@ -1,11 +1,14 @@
 """What a new chat gets at its start: the step `start`, and the ready file that the running program keeps."""
 
+import builtins
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 
 from shared_world import World
@@ -15,6 +18,20 @@ from test_shared_owner import FIRST
 
 import start
 from files import command
+
+# In front of the step: for these folders `os.stat` takes longer than any test, each time or only the first time.
+SLOW_STAT = """
+import os, runpy, sys, time
+is_always, slow, stat = sys.argv[2] == "always", set(sys.argv[3:]), os.stat
+def wait(path, **options):
+    if path in slow:
+        if not is_always:
+            slow.discard(path)
+        time.sleep(60)
+    return stat(path, **options)
+os.stat, sys.argv = wait, [sys.argv[1], "start"]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 NOT_FOR_A_TEST = {"CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"}
 
@@ -31,15 +48,15 @@ class StartCase(ProgramCase):
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
-    def start(self, folder, world=None, **variables):
+    def start(self, folder, world=None, before=(), after=("start",), **variables):
         """The one file itself, as Claude gives it. Nobody ever closes its input."""
         world = world or self.world
         given = {name: value for name, value in world.variables(**variables).items()
                  if name not in NOT_FOR_A_TEST or name in variables}
         never_closed, writer = os.pipe()
         try:
-            done = subprocess.run([sys.executable, "-I", str(world.root / "shared.pyz"), "start"], cwd=folder, env=given,
-                                  stdin=never_closed, capture_output=True, timeout=30)
+            done = subprocess.run([sys.executable, "-I", *before, str(world.root / "shared.pyz"), *after], cwd=folder,
+                                  env=given, stdin=never_closed, capture_output=True, timeout=30)
         finally:
             os.close(never_closed)
             os.close(writer)
@@ -47,6 +64,95 @@ class StartCase(ProgramCase):
         shown = done.stdout.decode("utf-8")
         self.assertLessEqual(len(shown), 800)
         return shown
+
+
+def make_repository(folder):
+    (folder / ".git").mkdir(parents=True)
+    return folder
+
+
+def make_submodule(around, name, git=None):
+    """As `git submodule add` leaves it."""
+    folder, git = around / name, (git or around / ".git") / "modules" / name
+    git.mkdir(parents=True)
+    folder.mkdir(parents=True)
+    (folder / ".git").write_text(f"gitdir: {Path(os.path.relpath(git, folder)).as_posix()}\n", encoding="utf-8")
+    return folder
+
+
+class SlowTest(StartCase):
+    """A folder in a network that is away answers after 21 seconds, and Claude ends the step after 5."""
+
+    def slow(self, folder, *slow, how="always"):
+        began = time.monotonic()
+        shown = self.start(folder, before=("-c", SLOW_STAT), after=(how, *map(str, slow)))
+        self.assertLess(time.monotonic() - began, 5)
+        return shown
+
+    def test_a_chosen_folder_that_does_not_answer_costs_no_other_one_its_text(self):
+        away = [self.new_folder(f"away{number}") for number in range(3)]
+        self.world.step("on", "--project", "castle", *FIRST[3:], *(word for one in away for word in ("--folder", one)))
+        self.assertIn("for harbor,", self.slow(self.new_folder("shop", "deep"), *away))
+        self.assertEqual("", self.slow(self.new_folder("other"), *away))
+
+    def test_one_that_answers_late_still_counts_for_a_chat_in_it(self):
+        """Otherwise the chat would get the text of the project around it."""
+        inside = self.new_folder("shop", "castle")
+        self.world.step("on", "--project", "castle", *FIRST[3:], "--folder", inside)
+        self.assertIn("for castle,", self.slow(inside, inside, how="once"))
+
+    def test_the_step_ends_well_whatever_does_not_answer(self):
+        self.assertEqual("", self.slow(self.shop, self.shop))
+
+
+class AwayTest(unittest.TestCase):
+    """A file .git in a download must not make this computer call another one."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(os.path.realpath(folder.name))
+        self.asked = []
+        for owner, name in ((builtins, "open"), (os, "stat"), (os, "lstat")):
+            patch = mock.patch.object(owner, name, self.only_here(getattr(owner, name)))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def only_here(self, real):
+        def ask(path, *arguments, **options):
+            if str(path).replace("\\", "/").startswith("//"):
+                self.asked.append(path)
+                raise FileNotFoundError(path)
+            return real(path, *arguments, **options)
+        return ask
+
+    def project(self, folder):
+        return start.project_of(str(folder), {"harbor": [str(self.folder / "shop")]})
+
+    def test_a_git_file_that_names_a_share_is_not_followed(self):
+        download = self.folder / "download"
+        download.mkdir()
+        for server in ("//server.invalid/share", "\\\\server.invalid\\share", "/\\server.invalid/share",
+                       "//?/UNC/server.invalid/share", "//./UNC/server.invalid/share"):
+            for rest in ("/.git/worktrees/x", "/.git/modules/x"):
+                with self.subTest(server + rest):
+                    (download / ".git").write_text(f"gitdir: {server}{rest}\n", encoding="utf-8")
+                    self.assertIsNone(self.project(download))
+                    self.assertEqual([], self.asked)
+
+    def test_nor_is_the_way_back_from_a_worktree(self):
+        download = self.folder / "download"
+        make_worktree(self.folder / "fake", download, back="//server.invalid/share/.git")
+        self.assertIsNone(self.project(download))
+        self.assertEqual([], self.asked)
+
+    def test_the_same_share_is_not_another_place(self):
+        for place, folder, is_away in (
+                ("//Server/Share/a/.git/worktrees/x", "\\\\server\\share\\b", False), ("//server/share/a", "//server/other/b", True),
+                ("//other/share/a", "//server/share/b", True), ("//server/share/a", "C:\\b", True), ("//server/share/a", "/b", True),
+                ("C:/a", "//server/share/b", False), ("C:/a", "C:/b", False), ("//?/UNC/one/share/a", "//?/UNC/two/share/b", True)):
+            with self.subTest(place=place, folder=folder):
+                self.assertEqual(is_away, start.leads_away(place, folder))
 
 
 class StartTest(StartCase):
@@ -108,6 +214,52 @@ class StartTest(StartCase):
         around = self.new_folder("other", "part")
         (around / ".git").write_text(f"gitdir: {(self.shop / '.git/modules/part').as_posix()}\n", encoding="utf-8")
         self.assertEqual("", self.start(around))
+
+    def test_a_folder_in_a_worktree_counts_as_the_same_one_in_the_main_copy(self):
+        inside, there = self.new_folder("shop", "packages", "a"), self.world.folder / "worktrees" / "topic"
+        self.world.step("on", "--project", "castle", *FIRST[3:], "--folder", inside)
+        make_worktree(self.shop, there)
+        for names, project in ((("packages", "a", "deep"), "castle"), (("packages", "a"), "castle"), (("packages",), "harbor"),
+                               (("packages", "only here"), "harbor"), ((), "harbor")):
+            there.joinpath(*names).mkdir(parents=True, exist_ok=True)
+            self.assertIn(f"for {project},", self.start(there.joinpath(*names)))
+
+    def test_a_submodule_belongs_to_what_is_around_it_also_in_a_worktree_and_in_another_one(self):
+        make_repository(self.shop)
+        part, there = make_submodule(self.shop, "part"), self.world.folder / "worktrees" / "topic"
+        make_worktree(self.shop, there)
+        inner = make_submodule(part, "inner", self.shop / ".git" / "modules" / "part")
+        copy = make_submodule(there, "part", self.shop / ".git" / "worktrees" / "topic")
+        for folder in (part, inner, copy):
+            self.assertIn("for harbor,", self.start(folder))
+
+    def test_a_repository_whose_git_folder_only_lies_in_a_folder_named_modules_gets_nothing(self):
+        make_repository(self.shop)
+        modules = self.new_folder("modules")
+        bare = self.shop / "of a bare one"
+        make_worktree(self.world.folder / "x", bare)
+        (modules / "client.git" / "worktrees" / "b").mkdir(parents=True)
+        (modules / "client.git" / "worktrees" / "b" / "gitdir").write_text(f"{(bare / '.git').as_posix()}\n", encoding="utf-8")
+        (bare / ".git").write_text(f"gitdir: {(modules / 'client.git/worktrees/b').as_posix()}\n", encoding="utf-8")
+        separate = self.new_folder("shop", "separate")
+        (separate / ".git").write_text(f"gitdir: {(modules / 'sep').as_posix()}\n", encoding="utf-8")
+        castle = make_repository(self.new_folder("castle"))
+        self.world.step("on", "--project", "castle", *FIRST[3:], "--folder", castle)
+        part = make_submodule(self.shop, "part")
+        git = self.shop / ".git" / "modules" / "part" / "worktrees" / "topic"
+        git.mkdir(parents=True)
+        for around in (castle, self.shop):
+            copy = around / "copy of part"
+            copy.mkdir()
+            (copy / ".git").write_text(f"gitdir: {git.as_posix()}\n", encoding="utf-8")
+            (git / "gitdir").write_text(f"{(copy / '.git').as_posix()}\n", encoding="utf-8")
+            self.assertEqual("", self.start(copy))
+        self.assertIn("for harbor,", self.start(part))
+        moved = castle / "moved"
+        moved.mkdir()
+        (moved / ".git").write_text(f"gitdir: {(self.shop / '.git/modules/part').as_posix()}\n", encoding="utf-8")
+        for folder in (bare, separate, moved):
+            self.assertEqual("", self.start(folder))
 
     def test_a_folder_that_only_says_that_it_is_a_worktree_gets_nothing(self):
         """Such as a downloaded one, wherever it lies."""
