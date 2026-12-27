@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import unittest
 from importlib.util import find_spec
 
@@ -142,11 +143,11 @@ class GuideTest(unittest.TestCase):
         self.assertEqual([], self.chat("one", 'search "price of a fender"')["hits"])
         self.assertEqual([], self.chat("one", 'search "departure of the boat"')["hits"])
         self.world.kill()
-        if not find_spec("pip"):
+        if sys.version_info < (3, 11) or not find_spec("pip"):
             del self.left[:2]
             self.start()
             with self.subTest("the search by meaning"):
-                self.skipTest("the step puts the packages in place with pip, and this Python has none")
+                self.skipTest("the step needs Python 3.11 or newer, with pip")
             return
         # The step loads a small stand-in from a folder instead of the model from the internet.
         self.world.constants |= shared_packages.lay(self.world.folder / "sources")

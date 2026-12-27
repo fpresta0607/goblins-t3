@@ -1,0 +1,39 @@
+name: Shared search with the real model
+
+on:
+  pull_request:
+    paths:
+      - goblins/shared/model.py
+      - goblins/shared/packages.py
+      - goblins/shared/search.py
+      - .github/workflows/shared-model.yml
+  push:
+    branches: [main]
+    paths:
+      - goblins/shared/model.py
+      - goblins/shared/packages.py
+      - goblins/shared/search.py
+      - .github/workflows/shared-model.yml
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: "3.13"
+      - name: Download and test the 1.2 GB model (up to 20 minutes)
+        run: python -B tests/shared/run_tests.py --strict test_shared_meaning.RealModelTest
+        env:
+          SHARED_REAL_MODEL: ""

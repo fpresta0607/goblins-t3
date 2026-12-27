@@ -30,3 +30,28 @@ jobs:
           python -B -m unittest discover -s tests -p test_commands.py -k bootstrap
         env:
           TEST_POWERSHELL: pwsh.exe
+
+  shared:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: ${{ runner.os == 'Linux' && '3.10' || '3.13' }}
+      - name: Provide the SSH server for the loopback tests
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssh
+          echo "SSHD=$(brew --prefix openssh)/sbin/sshd" >> "$GITHUB_ENV"
+      - name: Test shared work
+        run: python -B tests/shared/run_tests.py --strict
+        env:
+          PYTHONUTF8: "1"
+          TMPDIR: ${{ runner.temp }}
