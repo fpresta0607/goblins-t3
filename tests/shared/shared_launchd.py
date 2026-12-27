@@ -128,8 +128,6 @@ def launchctl(folder, *words):
 
 def serve(folder):
     """The part of launchd: it starts the program, and starts it again."""
-    entry = json.loads((folder / "loaded.json").read_text(encoding="utf-8"))
-    assert entry["KeepAlive"] == {"SuccessfulExit": False}
     give_up = time.monotonic() + LONGEST_SECONDS
 
     def is_loaded():
@@ -139,6 +137,11 @@ def serve(folder):
         return json.loads((folder / "settings.json").read_text(encoding="utf-8"))
 
     try:
+        # A `bootout` may have come before this was up, and then nothing is left to do but to say that it is over.
+        if not is_loaded():
+            return
+        entry = json.loads((folder / "loaded.json").read_text(encoding="utf-8"))
+        assert entry["KeepAlive"] == {"SuccessfulExit": False}
         is_wanted = True
         while is_loaded():
             if not is_wanted:

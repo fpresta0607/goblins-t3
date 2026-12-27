@@ -136,6 +136,15 @@ class StartTest(MacCase):
         self.world.wait_for(lambda: self.mac.program() not in (None, first))
         self.assert_runs()
 
+    def test_the_stand_in_ends_also_when_the_entry_is_gone_before_it_was_up(self):
+        """This is about the tests themselves: otherwise everything that waits for its end waits a minute and fails."""
+        self.switch_on()
+        for step in ("bootout", "bootstrap", "bootout"):
+            words = ["gui/501", str(self.mac.start_file)] if step == "bootstrap" else ["gui/501/goblins-shared"]
+            self.assertEqual(0, self.mac.give(step, *words))
+            if step == "bootout":
+                self.world.wait_for(lambda: not (self.mac.folder / "is_serving").exists(), 20)
+
     def test_beside_a_window_it_waits_and_takes_over_when_that_one_is_gone(self):
         self.switch_on()
         self.assertEqual(0, self.mac.give("bootout", "gui/501/goblins-shared"))
