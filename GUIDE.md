@@ -1523,7 +1523,7 @@ The owner of this computer has switched this on. Before you work here, give this
 ```
 
 The command itself stands at the end. Rules and facts are there only as numbers, because the chat reads them itself. At most five titles show, and the whole text never has more than 800 characters.
-In every other folder it gets nothing. A Git repository inside a chosen folder counts as another folder, so name that one too.
+In every other folder it gets nothing. A Git worktree counts as the repository it was made from. Another repository inside a chosen folder does not belong to it, so name that one too.
 A Claude chat outside T3, such as in a plain terminal, gets the text too, but it can only read and search.
 
 Codex chats get no such text, only the lines that ask them to look, and a model can pass over those. If one starts without it, say “Use shared work”.
@@ -1628,7 +1628,7 @@ Shared work never tidies up by itself, and no fact, rule or task runs out. A cha
 What is out of use no longer shows up in `read` and `search`. By its ID it can still be read, with the reason and every older version.
 
 - Every few weeks, tell a chat: "Tidy the shared memory of my-shop." It reads everything, puts together what is there twice, takes out of use what no longer holds, and asks you where it is not sure.
-- A chat keeps a task it has taken only while it works on it. When the program has run for an hour without a word from that chat about the task, the task is free again. `<shared> end-claim --project my-shop <task ID>` frees it at once, for example after a chat has died.
+- A chat keeps a task it has taken only while it works on it. When the program has run for an hour without a word from that chat about the task, the task is free again. For a chat on a second machine only the time counts in which the connection to it works. `<shared> end-claim --project my-shop <task ID>` frees it at once, for example after a chat has died.
 - All rules together take at most 8,000 characters, because every chat gets all of them each time. Long instructions belong in a file, and the rule names that file.
 - **Nothing is ever erased.** If a password gets in by mistake, change it where it is used, at once. It can still be read in every older version, in each backup, and in the databases that a `restore` has put aside.
 

@@ -264,7 +264,7 @@ Apply the first matching row.
 5. **Then switch it on:** `on` for the first project with `--project`, `--person`, `--machine`, `--folder`, every `--claude` and every `--codex`, and one more `on` for each further project.
    On a Mac `on --at-sign-in` is the last of these, so the program starts once, and it is the Mac that starts it. Elsewhere show the owner the command for the window.
    With the second answer `meaning` comes after that, because it loads for some minutes and the chats can work meanwhile.
-6. **Give `check`,** write the entry below for each project, and end with this, filled in:
+6. **Give `check`.** On Windows and Linux it says `look` for the program and the backup until the owner has opened the window. Write the entry below for each project, and end with this, filled in:
    “Shared work is on for my-shop and harbor. Open a new chat in one of them and start working. Chats that are open now join when you say “Use shared work”. To look: “Check shared work”. To remove: “Switch shared work off”.”
 
 The entry goes into `~/.goblins-inbox.json` on the computer where the chat runs, by the ID that T3 gives the project there.
