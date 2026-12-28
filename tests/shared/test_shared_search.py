@@ -119,7 +119,7 @@ class WordsTest(SearchCase):
     def test_the_longest_question_holds_up_nobody(self):
         self.store._run("BEGIN")
         for number in range(500):
-            self.store.search.add(self.project, str(number), "pier crane " * 500, "")
+            self.store.search.add(self.project, str(number), "pier crane " * 500)
         self.store._run("COMMIT")
         for text in ("pier " * 100, "pier " * 49 + "crane " * 51):
             seconds = []

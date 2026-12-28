@@ -289,7 +289,6 @@ class Replay:
             if field not in history.during(name, answer["number"], most):
                 return f"{name} was never like that"
         for fact in answer.get("similar", ()):
-            fact = {name: value for name, value in fact.items() if name != "found"}
             fields = history.during(f"fact:{fact['id']}", answer["number"] - 1, most)
             if fact not in fields and fact not in [
                     {name: field[name] for name in ("id", "out_of_use", "date")} for field in fields if "out_of_use" in field]:

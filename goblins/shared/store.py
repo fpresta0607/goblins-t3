@@ -12,7 +12,7 @@ import sqlite3
 
 from chat import ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
 from files import Refusal, flush_drive, now
-from search import BY_WORDS, MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search, as_it_reads
+from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search, as_it_reads
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
@@ -447,20 +447,16 @@ class Store:
             shown["current"] = self._task_field(answer["task"]) if "task" in answer else self._text_field(answer["item"])
         # A tool may cut a long answer. So the own text comes before others, and the handoff before the ID of the claim.
         if "similar" in shown:
-            # An answer from before form 2 has only the IDs, and all of these were found by words.
-            shown["similar"] = [self._similar_fact(*((one, BY_WORDS) if isinstance(one, str) else one))
-                                for one in shown.pop("similar")]
+            shown["similar"] = [self._similar_fact(item) for item in shown.pop("similar")]
         if "claim" in shown:
             shown["claim"] = shown.pop("claim")
         return shown
 
-    def _similar_fact(self, item, way):
+    def _similar_fact(self, item):
         """The text of one out of use may be what nobody should see any more, for example a password. So it stays out,
         and without its version this does not count as read."""
         fact, = self._text_field(item).values()
-        if "out_of_use" in fact:
-            fact = {name: fact[name] for name in ("id", "out_of_use", "date")}
-        return {**fact, "found": way}
+        return {name: fact[name] for name in ("id", "out_of_use", "date")} if "out_of_use" in fact else fact
 
     def _answer_again(self, key, request, answer):
         """The saved answer, and "current" is what is now. But a saved claim, a saved renewal and HAS_TASK also say that
@@ -522,7 +518,7 @@ class Store:
         for other in self.search.begin_alike(project, text):
             there, = self._text_field(other).values()
             if other != item and there["kind"] == kind and as_it_reads(there["text"]) == as_it_reads(text):
-                others = [one for one in similar if one[0] != other]
+                others = [one for one in similar if one != other]
                 raise Refused(f"this {kind} is there already", self._text_field(other), **({"similar": others} if others else {}))
 
     @staticmethod
@@ -537,7 +533,7 @@ class Store:
             raise Refused(f"a subject has 2 to 30 small letters, digits or hyphens, and this is none: {', '.join(wrong)}")
         if len(names) > MOST_SUBJECTS:
             raise Refused(f"a text or a task has at most {MOST_SUBJECTS} subjects")
-        there = self._subjects(project)
+        there = [row["name"] for row in self._all("SELECT name FROM subjects WHERE project=? ORDER BY name", project)]
         if unknown := [name for name in names if name not in there and name not in new]:
             raise Refused(f"not on the list of subjects: {', '.join(unknown)}. On it are: {', '.join(there) or 'none yet'}."
                           " Take one of these, or put a new one on the list with --new-subject")
@@ -545,9 +541,6 @@ class Store:
             raise Refused(f"a project has at most {MOST_SUBJECTS_IN_A_PROJECT} subjects, so take one of these:"
                           f" {', '.join(there)}")
         return ", ".join(names)
-
-    def _subjects(self, project):
-        return [row["name"] for row in self._all("SELECT name FROM subjects WHERE project=? ORDER BY name", project)]
 
     def _add_subjects(self, project, about):
         for name in filter(None, about.split(", ")):
@@ -640,9 +633,7 @@ class Store:
         facts = self._all("SELECT t.id, t.version, v.out_of_use IS NULL AS is_in_use FROM texts t"
                           " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind!='rule'", project)
         finished = self._one("SELECT count(*) AS count FROM tasks WHERE project=? AND state='done'", project)["count"]
-        subjects = ", ".join(self._subjects(project))
-        return {"state": "read", "rules": list(self._in_use(project, "rule").values()),
-                **({"subjects": subjects} if subjects else {}), "tasks": tasks,
+        return {"state": "read", "rules": list(self._in_use(project, "rule").values()), "tasks": tasks,
                 "facts": {row["id"]: row["version"] for row in facts},
                 "facts_in_use": sum(row["is_in_use"] for row in facts), "finished": finished, **self._last(project)}
 
@@ -705,10 +696,10 @@ class Store:
         self._check_proof(kind, request["proof"])
         self._check_links(project, request["because"])
         about = self._check_subjects(project, request["about"], request["new_subjects"])
-        similar = self.search.similar(project, request["text"], about)
+        similar = self.search.similar(project, request["text"])
         self._check_is_new(project, kind, request["text"], similar=similar)
         answer = self._add_text(key, request, kind, about=about, because=request["because"])
-        self.search.add(project, answer["item"], request["text"], about)
+        self.search.add(project, answer["item"], request["text"])
         return {**answer, "similar": similar} if similar else answer
 
     def _do_add_decision(self, key, request):
@@ -727,7 +718,7 @@ class Store:
         if request["about"] is not None or request["new_subjects"]:
             about = self._check_subjects(project, request["about"] or "", request["new_subjects"])
         self.search.remove(fact["id"])
-        self.search.add(project, fact["id"], request["text"], about)
+        self.search.add(project, fact["id"], request["text"])
         return self._save_version(key, request, fact["id"], request["text"], about=about,
                                   because=request["because"] or fact.get("because"))
 
@@ -741,7 +732,7 @@ class Store:
                 raise Refused(f"this {other['kind']} is out of use itself, so it replaces nothing", self._text_field(other["id"]))
         answer = self._retire(key, request, fact)
         self.search.remove(fact["id"])
-        self.search.set_aside(project, fact["id"], fact["kind"], fact["text"], fact.get("about", ""))
+        self.search.set_aside(project, fact["id"], fact["kind"], fact["text"])
         return answer
 
     def _check_room(self, project, item, text):

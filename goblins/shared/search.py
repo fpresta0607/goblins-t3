@@ -7,7 +7,7 @@ from collections import Counter
 
 from model import Broken, Model, likeness
 
-BY_MEANING, BY_WORDS, BY_SUBJECT = "by meaning", "by words", "by subject"
+BY_MEANING, BY_WORDS = "by meaning", "by words"
 HITS, HITS_BY_WORDS_BESIDE_MEANING = 3, 2
 SIMILAR, FINISHED_TASKS = 3, 2
 # Both were measured together with this model. When the best hit is under the limit, nothing is found by meaning.
@@ -46,11 +46,6 @@ def as_it_reads(text):
     return " ".join(in_one_form(text).split())
 
 
-def with_subjects(text, about):
-    """What the words are looked for in: the subjects stand on a last line of their own."""
-    return in_one_form("\n".join(filter(None, (text, about))))
-
-
 def words_in(text, most=None):
     """The common ones count only when there are no others."""
     words = re.findall(r"\w+", in_one_form(text).lower())[:most]
@@ -81,13 +76,13 @@ class Search:
 
     # These run inside the transaction that saves the text.
 
-    def add(self, project, item, text, about):
+    def add(self, project, item, text):
         """The model reads it later, so nobody waits for that."""
-        self.connection.execute("INSERT INTO found VALUES(?,?,?)", (with_subjects(text, about), item, project))
+        self.connection.execute("INSERT INTO found VALUES(?,?,?)", (in_one_form(text), item, project))
         self.is_all_read_in = False
 
-    def set_aside(self, project, item, kind, text, about=""):
-        self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (with_subjects(text, about), item, project, kind))
+    def set_aside(self, project, item, kind, text):
+        self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (in_one_form(text), item, project, kind))
 
     def add_waiting(self, project, task, title, done_when):
         """The title and when it is done, each on a line of its own."""
@@ -104,17 +99,16 @@ class Search:
 
     def read_in_one(self):
         """Lets the model read one fact that it has not read yet, and of a long one only the start, because everybody
-        waits meanwhile. The words find the rest and the subjects too."""
+        waits meanwhile. The words find the rest too."""
         if self.model is None or self.is_all_read_in:
             return
         fact = self.connection.execute(
-            "SELECT f.item, f.project, v.text FROM found f JOIN texts t ON t.id=f.item JOIN versions v ON v.id=t.version"
-            " WHERE f.item NOT IN (SELECT item FROM vectors) LIMIT 1").fetchone()
+            "SELECT item, project, text FROM found WHERE item NOT IN (SELECT item FROM vectors) LIMIT 1").fetchone()
         if fact is None:
             self.is_all_read_in = True
             return
         item, project, text = fact
-        if vector := self._embed(in_one_form(text)[:MOST_CHARACTERS]):
+        if vector := self._embed(text[:MOST_CHARACTERS]):
             self.connection.execute("INSERT INTO vectors VALUES(?,?,?)", (item, project, vector.tobytes()))
 
     @staticmethod
@@ -172,30 +166,10 @@ class Search:
             f"SELECT item FROM found WHERE project=? {'AND found MATCH ?' if words else ''}",
             (project, f'"{phrase}"') if words else (project,))]
 
-    def similar(self, project, text, about):
-        """What a chat should look at beside its new text, each with the way it was found. The model is asked only when the
-        words have not found enough, because whoever saves a text waits for it."""
-        found = dict.fromkeys(self._with_the_same_words(project, text), BY_WORDS)
-        if len(found) < SIMILAR and self.model:
-            for item in self._by_meaning(project, text[:MOST_CHARACTERS]):
-                found.setdefault(item, BY_MEANING)
-        for item in self._with_a_subject(project, about):
-            found.setdefault(item, BY_SUBJECT)
-        return list(found.items())[:SIMILAR]
-
-    def _with_a_subject(self, project, about):
-        """The newest texts in use with one of these subjects."""
-        if not about:
-            return []
-        named = [f"%, {name},%" for name in about.split(", ")]
-        return [item for item, in self.connection.execute(
-            "SELECT t.id FROM texts t JOIN versions v ON v.id=t.version WHERE t.project=? AND v.out_of_use IS NULL"
-            f" AND ({' OR '.join(["', '||v.about||',' LIKE ?"] * len(named))}) ORDER BY v.rowid DESC LIMIT {SIMILAR}",
-            (project, *named))]
-
-    def _with_the_same_words(self, project, text):
+    def similar(self, project, text):
         """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with
-        as many words the same text comes first and then the shortest, so three others never hide the same sentence."""
+        as many words the same text comes first and then the shortest, so three others never hide the same sentence. It
+        goes by words also with the model, because whoever saves a fact waits for this."""
         words = list(dict.fromkeys(words_in(text, MOST_WORDS)))
         if not words:
             return []
@@ -203,9 +177,8 @@ class Search:
         for table, only in (("found", ""), ("aside", "AND kind!='task'")):
             each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
             most += self.connection.execute(
-                f"SELECT item, -held, instr(text||char(10), ?||char(10))!=1, length(text)"
-                f" FROM (SELECT place, count(*) AS held FROM ({each}) GROUP BY place)"
-                f" JOIN {table} ON {table}.rowid=place WHERE 2*held>=? AND project=? {only}"
+                f"SELECT item, -held, text!=?, length(text) FROM (SELECT place, count(*) AS held FROM ({each})"
+                f" GROUP BY place) JOIN {table} ON {table}.rowid=place WHERE 2*held>=? AND project=? {only}"
                 f" ORDER BY 2, 3, 4, place LIMIT {SIMILAR}",
                 (in_one_form(text), *(f'"{word}"' for word in words), len(words), project))
         return [item for item, *order in sorted(most, key=lambda one: one[1:])[:SIMILAR]]

@@ -244,34 +244,6 @@ class CommandTest(ProgramCase):
         self.assertIn("there already", self.command("add-fact", "One")[0][0]["reason"])
         self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
 
-    def test_the_options_for_subjects(self):
-        self.world.start()
-        self.assertNotIn("subjects", self.command("read")[0][0])
-        first = self.command("add-fact", "One", "--new-subject", "login,reports")[0][0]
-        self.assertEqual("login, reports", self.command("read")[0][0]["subjects"])
-        self.assertIn("On it are: login, reports.", self.command("add-fact", "Two", "--about", "log-in")[0][0]["reason"])
-        both = self.command("add-fact", "Two", "--about", "login", "--about", "reports", "--new-subject", "billing")[0][0]
-        self.assertEqual("billing, login, reports", both["current"][f"fact:{both['item']}"]["about"])
-        versions = [first["version"]]
-        for words, about in (((), "login, reports"), (("--about", "login"), "login"), (("--new-subject", "tax"), "tax"),
-                             (("--about", ""), None)):
-            with self.subTest(words):
-                changed = self.command("change-fact", versions[-1], "One", *words)[0][0]
-                self.assertEqual(about, changed["current"][f"fact:{first['item']}"].get("about"))
-                versions.append(changed["version"])
-        task = self.command("add-task", "Paint", "--about", "tax")[0][0]
-        self.assertEqual("tax", task["current"][f"task:{task['task']}"]["about"])
-
-    def test_the_same_words_with_subjects_are_the_same_request_after_unknown(self):
-        self.world.start()
-        self.command("read")
-        self.world.kill()
-        words = "add-fact", "One", "--new-subject", "login"
-        self.command(*words, wait=0.1)
-        self.world.start()
-        self.assertEqual(1, len(self.command(*words)[0]))
-        self.assertEqual(1, self.command("read")[0][0]["facts"])
-
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
         self.command("read")
