@@ -14,6 +14,7 @@ from base64 import b64decode
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
+from itertools import product
 from pathlib import Path
 from ssl import SSLCertVerificationError, SSLError
 from unittest.mock import patch
@@ -2335,36 +2336,63 @@ try {{
         self.assertEqual([os.readlink(link) for link in links], targets)
         self.assertEqual(everything_there(), kept)
 
-    def test_links_over_another_folder_to_changed_files_are_refused_by_name(self):
-        for case in ("skill", "above", "inside", "loop", "missing"):
-            with self.subTest(case=case):
-                home = self.base / case / "home"
+    def test_links_over_another_folder_to_goblins_or_nowhere_are_refused_by_name(self):
+        # Only one file differs in the older release, so an update leaves most parts as they are.
+        previous = shutil.copytree(self.package, self.base / "previous")
+        skill = previous / "goblins/SKILL.md"
+        skill.write_bytes(
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.3")
+        )
+        cases = ["skill", "above", "unchanged part", "loop", "missing", "volume", "case"]
+        if os.name != "nt" and os.geteuid() != 0:
+            cases.append("closed")
+        for case, is_inside in product(cases, (False, True)):
+            with self.subTest(case=case, is_inside=is_inside):
+                folder = self.base / f"{case} {is_inside}"
+                home, place, back = (folder / name for name in ("home", "own", "back"))
                 home.mkdir(parents=True)
                 self.environment.update(HOME=str(home), USERPROFILE=str(home))
-                self.run_command("--agent", "codex", "--bundle", "core", "--apply")
+                flags = ("--agent", "codex", "--bundle", "core", "--apply")
+                self.run_command(*flags, source=previous)
                 core = home / ".agents/skills/goblins"
                 alias = home / ".claude/skills/own"
                 alias.parent.mkdir(parents=True)
-                target = home.parent / "own"
-                if case == "skill":
-                    self.link_directory(target, core)
-                elif case == "above":
-                    self.link_directory(target, home / ".agents")
-                elif case == "inside":
-                    target.mkdir()
-                    self.link_directory(target / "team", core)
-                elif case == "loop":
-                    self.link_directory(target, alias)
-                self.link_directory(alias, target)
+                target = {
+                    "skill": core,
+                    "above": home / ".agents",
+                    "unchanged part": core / "shared",
+                    "loop": back,
+                    "missing": folder / "gone",
+                    "closed": folder / "closed/skill",
+                    # The same folder under a second name, where the system has one.
+                    "volume": Path("/System/Volumes/Data", *core.parts[1:]),
+                    "case": Path(str(core).swapcase()),
+                }[case]
+                if case in ("volume", "case") and not target.exists():
+                    continue
+                link = place / "team" if is_inside else place
+                link.parent.mkdir(exist_ok=True)
+                self.link_directory(link, target)
+                self.link_directory(alias, place)
+                named = link if is_inside else alias
+                if case == "loop":
+                    self.link_directory(back, named)
+                if case == "closed":
+                    target.mkdir(parents=True)
+                    target.parent.chmod(0)
+                    self.addCleanup(target.parent.chmod, 0o700)
+                before = self.snapshot()
 
-                for arguments in (("--uninstall",), ("--uninstall", "--apply")):
-                    result = self.run_command(*arguments, success=False)
+                for arguments in (("update",), ("--uninstall", "--apply")):
+                    result = self.run_command(*arguments, answers="yes\n", success=False)
                     self.assertIn(
-                        f"Review redirected destination manually: {alias}.",
+                        f"Review redirected destination manually: {named}. This link"
+                        " leads to files that Goblins changes or to a place that cannot"
+                        " be checked. Move it aside and run the command again.",
                         result.stderr,
                     )
+                self.assertEqual(self.snapshot(), before)
                 self.assertTrue((core / "SKILL.md").is_file())
-                self.assertTrue((home / install.RECEIPT).is_file())
 
     def test_skill_link_moved_onto_changed_files_stops_the_next_write(self):
         elsewhere = self.base / "elsewhere"
@@ -2387,7 +2415,7 @@ try {{
             patch.object(sys, "argv", ["install.py", "--agent", "codex", "--apply"]),
             patch.object(install, "write_change", side_effect=redirect),
             redirect_stdout(StringIO()),
-            self.assertRaisesRegex(SystemExit, re.escape(str(alias))),
+            self.assertRaisesRegex(SystemExit, re.escape(str(elsewhere / "team"))),
         ):
             install.main()
 
