@@ -12,6 +12,7 @@ import sys
 import unittest
 from datetime import datetime
 
+from shared_world import filled
 from test_shared_chat import ProgramCase
 from test_shared_store import StoreCase
 
@@ -55,7 +56,7 @@ class OverviewTest(ReadCase):
         self.assertEqual((500, 200), tuple(json.loads(full)[name] for name in ("facts", "finished_tasks")))
 
         def without_numbers(printed):
-            return re.sub(r'"(facts|finished_tasks|number)": \d+|"(time|date)": "[^"]+"', "", printed)
+            return re.sub(r'"(facts|finished_tasks|number)":\d+|"(time|date)":"[^"]+"', "", printed)
 
         self.assertEqual(without_numbers(empty), without_numbers(full))
 
@@ -66,13 +67,11 @@ class OverviewTest(ReadCase):
         free, waits, held = (self.one("add-task", title)["task"] for title in ("Paint", "Oil", "Sweep"))
         self.one("release", self.one("claim", waits)["claim"], "--handoff", "Dana has the key")
         self.one("claim", held, chat="chat-2")
-        who = {"chat": "chat-2", "person": "Ada", "machine": "desk"}
         shown = self.one("read")["open_tasks"]
         self.assertTrue(all(task.pop("date") for task in shown))
         self.assertEqual([
-            {"id": free, "title": "Paint", "holder": None, "handoff_waits": False},
-            {"id": waits, "title": "Oil", "holder": None, "handoff_waits": True},
-            {"id": held, "title": "Sweep", "holder": who, "handoff_waits": False}], shown)
+            {"id": free, "title": "Paint"}, {"id": waits, "title": "Oil", "handoff_waits": True},
+            {"id": held, "title": "Sweep", "holder": "Ada on desk"}], shown)
 
     def test_the_chat_that_holds_a_task_finds_its_claim_and_the_handoff(self):
         """Its memory may have been shortened since it took the task."""
@@ -83,8 +82,8 @@ class OverviewTest(ReadCase):
         self.one("release", self.one("claim", task)["claim"], "--handoff", "Dana has the key")
         claim = self.one("claim", task)["claim"]
         shown, = self.one("read")["open_tasks"]
-        self.assertEqual((claim, "Dana has the key"), (shown["claim"]["id"], shown["handoff"]))
-        self.assertEqual(shown, self.one("read", task)["fields"][f"task:{task}"])
+        self.assertEqual((claim, "Dana has the key"), (shown["claim"], shown["handoff"]))
+        self.assertEqual({**shown, "result": ""}, self.one("read", task)["fields"][f"task:{task}"])
         self.assertNotIn(claim, self.command("read", chat="chat-2")[1].out)
 
     def test_a_claim_never_stands_anywhere_without_the_handoff_of_its_task(self):
@@ -100,7 +99,7 @@ class OverviewTest(ReadCase):
             ["add-fact", "One", "--task", task], ["add-task", "Two", "--task", task],
             ["finish", claim, "--rules", rules, "--result", "x"], ["release", claim, "--handoff", "x"])]
         lines = [line for out in printed for line in out.splitlines() if claim in line]
-        self.assertGreater(len(lines), 11)
+        self.assertGreater(len(lines), 4)
         for line in lines:
             # A tool may cut a long answer, and then the ID has to be missing together with the handoff.
             self.assertLess(line.index("Dana has the key"), line.index(claim))
@@ -146,8 +145,8 @@ class OverviewTest(ReadCase):
             with self.subTest(arguments):
                 printed = self.command(*arguments)[1].out
                 answer = json.loads(printed)
-                self.assertEqual(16, len(answer["rules"]))
-                self.assertEqual(['{"op": "read", "state": "read", "rules": "'], [printed.split(answer["rules"])[0]])
+                self.assertEqual(8, len(answer["rules"]))
+                self.assertEqual(['{"op":"read","state":"read","rules":"'], [printed.split(answer["rules"])[0]])
                 last_rule = max(printed.index(f"Rule {number}") for number in range(3))
                 between = printed[printed.index(answer["rules"]):last_rule]
                 self.assertEqual(2, between.count("Rule "))
@@ -178,10 +177,10 @@ class OverviewTest(ReadCase):
         self.world.kill()
         with contextlib.closing(self.world.database()) as database, database:
             for item, date in dates.items():
-                database.execute("UPDATE versions SET date=? WHERE item=?", (date, item))
-                database.execute("UPDATE tasks SET date=? WHERE id=?", (date, item))
+                database.execute("UPDATE versions SET date=? WHERE item LIKE ?||'%'", (date, item))
+                database.execute("UPDATE tasks SET date=? WHERE id LIKE ?||'%'", (date, item))
         self.world.start()
-        dates = {item: local_time(date) for item, date in dates.items()}
+        dates = {item[:8]: local_time(date) for item, date in dates.items()}
         claimed = self.one("claim", taken["task"])
         read = self.one("read")
         in_full = self.one("read", "--all")["fields"].values()
@@ -265,7 +264,7 @@ class ChangedFactTest(ReadCase):
         self.assertEqual("unknown", self.one("change-fact", self.red["version"], "x", chat="chat-2", wait=0)["state"])
         self.world.start()
         # Whichever comes first: the change of this chat, and its own version is as new to it as one of another chat.
-        changed = self.world.chat(self.owner, "owner").read([self.red["item"]])["fields"][f"fact:{self.red['item']}"]
+        changed, = self.world.chat(self.owner, "owner").read([self.red["item"]])["fields"].values()
         (_, answer), _ = self.command("change-fact", changed["version"], "y", chat="chat-2")
         self.assertIn("not the version that this chat read last", answer["reason"])
         self.assertEqual("saved", self.one("change-fact", changed["version"], "y", chat="chat-2")["state"])
@@ -511,7 +510,7 @@ class QuotesTest(ReadCase):
             line = before + " ".join(command).format(self.TEXT if os.name != "nt" else self.TEXT.replace('"', ""))
             done = subprocess.run([*shell, line], capture_output=True, encoding="utf-8",
                                   env=self.world.variables(T3CODE_THREAD_ID="chat-1"))
-            answer = json.loads(done.stdout)
+            answer = filled(done.stdout)
             self.assertEqual(arrives, answer["current"][f"fact:{answer['item']}"]["text"])
 
 

@@ -36,6 +36,25 @@ def words_for(line):
     return (line.split() if os.name == "nt" else shlex.split(line))[2:]
 
 
+def filled(line):
+    """A printed answer with what it leaves out, because that stands there already or is empty. So a test can ask for each
+    part by its name, as in an answer of the home. What a line really holds is tested in test_shared_short.py."""
+    answer = json.loads(line)
+    if answer["state"] == "saved" and "current" in answer:
+        kind, item = answer["current"].get("kind", "task"), answer.get("item") or answer["task"]
+        beside = {name: answer[name] for name in ("version", "claim") if name in answer and (name, answer["op"]) not in (
+            ("claim", "release"), ("claim", "finish"), ("claim", "end_claim"))}
+        answer["current"] = {f"{kind}:{item}": {**beside, **answer["current"]}}
+    for version in answer.get("history", ()):
+        version |= {name: answer[name] for name in ("id", "kind")}
+    for things in (answer.get("current", {}), answer.get("fields", {})):
+        for name, thing in things.items():
+            kind, _, item = name.partition(":")
+            things[name] = thing if kind == "project" else {
+                "id": item, **({"handoff": "", "result": "", "claim": None} if kind == "task" else {"kind": kind}), **thing}
+    return answer
+
+
 def process(process_id):
     """A handle that may end, freeze and wait for this process on Windows."""
     kernel = ctypes.WinDLL("kernel32")

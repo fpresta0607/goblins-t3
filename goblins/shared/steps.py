@@ -571,18 +571,20 @@ def fields_of_owner(owner, arguments):
     if context["state"] != "read":
         raise Refusal("the program does not answer, so nothing was changed. It has to run for this step")
     if arguments.step == "end-claim":
-        claim = context["fields"].get(f"task:{arguments.task}", {}).get("claim")
-        if claim is None:
+        claims = {field["id"]: field["claim"]["id"] for field in context["fields"].values() if field.get("claim")}
+        task = chat.the_one(arguments.task, claims)
+        if task is None:
             raise Refusal("nobody holds this task")
-        return "end_claim", {"claim": claim["id"]}
-    version = arguments.retire if arguments.change is None else arguments.change
-    if version is None:
+        return "end_claim", {"claim": claims[task]}
+    named = arguments.retire if arguments.change is None else arguments.change
+    if named is None:
         return "add_rule", {"text": arguments.text}
-    for field in context["fields"].values():
-        if field.get("kind") == "rule" and field["version"] == version:
-            owner.show("rule", {"state": "read", "old": field["text"]})
-            rule = {"item": field["id"], "version": version}
-            if arguments.change is None:
-                return "retire_rule", {**rule, "reason": arguments.text}
-            return "change_rule", {**rule, "text": arguments.text}
-    raise Refusal("no rule has this version now: read shows each rule with its version")
+    rules = {field["version"]: field for field in context["fields"].values() if field.get("kind") == "rule"}
+    version = chat.the_one(named, rules)
+    if version is None:
+        raise Refusal("no rule has this version now: read shows each rule with its version")
+    owner.show("rule", {"state": "read", "old": rules[version]["text"]})
+    rule = {"item": rules[version]["id"], "version": version}
+    if arguments.change is None:
+        return "retire_rule", {**rule, "reason": arguments.text}
+    return "change_rule", {**rule, "text": arguments.text}

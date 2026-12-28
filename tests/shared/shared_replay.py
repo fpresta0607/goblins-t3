@@ -7,7 +7,7 @@ stands there and what each answer said is measured against the chats and not aga
 import bisect
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 
 import shared_world  # noqa: F401 - it says where the program lies
 
@@ -18,6 +18,16 @@ QUESTIONS = ("read", "search")
 FACT_CHANGED = "a fact that this chat has read was changed or went out of use since"
 NOT_READ_LAST = "this is not the version that this chat read last"
 PERSON, MACHINE = "Ada", "desk"
+
+
+def as_shown(task, chat, shows_chats=False):
+    """The claim is only its ID for the chat that has it, and for the others one line, unless they read this one task."""
+    claim = task.get("claim")
+    if not claim or shows_chats and claim["chat"] != chat.name:
+        return task
+    if claim["chat"] == chat.name:
+        return {**task, "claim": claim["id"]}
+    return {**task, "claim": None, "holder": f"{claim['person']} on {claim['machine']}"}
 
 
 def words_in(text):
@@ -79,6 +89,8 @@ class Replay:
                 self.commands[command.chat.project].append(command)
             elif command.calls:
                 self.problems["saved once"].append(f"{command} never got an answer")
+        # A chat sees only the beginning of each ID, and so does all of this, but the ID of the rules comes from whole ones.
+        self.whole = {}
         self.histories = {}
         for project in crowd.projects:
             self.histories[project] = self.play(project, database)
@@ -93,14 +105,23 @@ class Replay:
     def wrong(self, what, text):
         self.problems[what].append(str(text))
 
+    def in_short(self, content):
+        self.whole |= {item[:8]: item for item in re.findall(r"\b[0-9a-f]{32}\b", content)}
+        return json.loads(re.sub(r"\b([0-9a-f]{8})[0-9a-f]{24}\b", r"\1", content))
+
+    def rules_id(self, rules):
+        return rules_id(self.whole[rule["version"]] for rule in rules)[:8]
+
     # What stands there
 
     def play(self, project, database):
         """Each entry belongs to one command that was told "saved", and does what this one said and nothing else."""
         history, holders = History(), {}
-        saved = defaultdict(list)
+        saved, renewals = defaultdict(list), defaultdict(deque)
         for command in self.commands[project]:
-            if command.answer["state"] == "saved":
+            if command.op == "renew" and command.answer["state"] == "saved":
+                renewals[command.chat.name].append(command)
+            elif command.answer["state"] == "saved":
                 saved[command.answer["number"]].append(command)
         entries = database.execute(
             "SELECT * FROM entries WHERE project=? ORDER BY number", (self.projects[project],)).fetchall()
@@ -109,8 +130,12 @@ class Replay:
             before = checksum(before + row["content"])
             if (row["number"], row["checksum"]) != (place, before):
                 self.wrong("database", f"gap or wrong checksum at {row['number']} in {project}")
-            entry = json.loads(row["content"])
+            entry = self.in_short(row["content"])
             commands = saved.pop(row["number"], [])
+            if entry["what"] == "renew" and renewals[entry["chat"]]:
+                # Its answer says nothing but "saved", and a chat gives one after the other.
+                commands = [renewals[entry["chat"]].popleft()]
+                commands[0].answer |= {"number": row["number"], "task": entry["task"], "claim": entry["claim"]}
             if entry["what"] == "add_project":
                 history.put(place, "project:", {"name": project})
             elif len(commands) != 1:
@@ -121,6 +146,8 @@ class Replay:
                 except (LookupError, TypeError, ValueError) as error:
                     self.wrong("saved once", f"entry {place} of {project} goes with nothing before it: {error!r}, "
                                              f"{commands[0]}")
+        for command in (one for left in renewals.values() for one in left):
+            self.wrong("saved once", f"saved, and there is no such entry: {command}")
         for number, commands in saved.items():
             self.wrong("saved once", f"saved as {number}, and there is no such entry: {commands[0]}")
         history.last = len(entries)
@@ -146,7 +173,7 @@ class Replay:
         (name, shown), = entry["fields"].items()
         old = history.things[name][-1][1] if history.things.get(name) else None
         kind = name.split(":")[0]
-        rules = rules_id(rule["version"] for rule in history.in_use("rule", before))
+        rules = self.rules_id(history.in_use("rule", before))
         if op.startswith("add_"):
             new = {"id": name.split(":")[1], **({"title": text, "state": "open", "handoff": "", "result": "", "claim": None}
                                                if op == "add_task" else {"kind": kind, "text": text})}
@@ -200,13 +227,13 @@ class Replay:
         if state != "ok":
             self.wrong("database", state)
         for project, history in self.histories.items():
-            rows = database.execute("SELECT t.id, t.kind, t.version, v.text, v.out_of_use FROM texts t"
+            rows = database.execute("SELECT substr(t.id, 1, 8) AS id, t.kind, substr(t.version, 1, 8) AS version, v.text, v.out_of_use FROM texts t"
                                     " JOIN versions v ON v.id=t.version WHERE t.project=?", (self.projects[project],))
             texts = {(row["id"], row["version"], row["text"], row["out_of_use"]) for row in rows}
             played = {(field["id"], field["version"], field["text"], field.get("out_of_use"))
                       for kind in ("fact", "rule") for field in history.all_at(kind, history.last)}
             rows = database.execute(
-                "SELECT t.*, c.id AS claim FROM tasks t LEFT JOIN claims c ON c.task=t.id AND c.ended IS NULL"
+                "SELECT substr(t.id, 1, 8) AS id, title, state, handoff, result, substr(c.id, 1, 8) AS claim FROM tasks t LEFT JOIN claims c ON c.task=t.id AND c.ended IS NULL"
                 " WHERE t.project=?", (self.projects[project],))
             tasks = Counter(tuple(row[name] for name in ("id", "title", "state", "handoff", "result", "claim"))
                             for row in rows)
@@ -278,15 +305,15 @@ class Replay:
             if trouble:
                 self.wrong("answers", f"{command}: {trouble}: {json.dumps(answer)[:600]}")
             known |= {fact["id"]: fact["version"] for fact in facts_in(answer)}
-            shown = [field["version"] for field in answer.get("current", {}).values() if field.get("kind") == "rule"]
+            shown = [field for field in answer.get("current", {}).values() if field.get("kind") == "rule"]
             if shown or "rules" in answer:
-                read.append((command.ended, answer.get("rules") or rules_id(shown)))
+                read.append((command.ended, answer.get("rules") or self.rules_id(shown)))
 
     def look_at_saved(self, history, command, answer, known, rules):
         """A lost answer comes again later, and then it shows what stands there by then."""
         _, most = command.span
-        for name, field in answer["current"].items():
-            if field not in history.during(name, answer["number"], most):
+        for name, field in answer.get("current", {}).items():
+            if field not in [as_shown(one, command.chat) for one in history.during(name, answer["number"], most)]:
                 return f"{name} was never like that"
         for fact in answer.get("similar", ()):
             fact = {name: value for name, value in fact.items() if name != "found"}
@@ -304,18 +331,18 @@ class Replay:
         if reason.startswith(NOT_READ_LAST) and command.op in ("change_fact", "retire_fact"):
             return None if known[command.about["item"]] != command.about["version"] else "it is the version it read last"
         for name, field in current.items():
-            if field not in history.during(name, least, most):
+            if field not in [as_shown(one, command.chat) for one in history.during(name, least, most)]:
                 return f"{name} was never like that"
         if reason == "the rules changed since you read them":
             is_true = any(by_id(current.values()) == by_id(history.in_use("rule", number))
                           for number in range(least, most + 1))
-            differs = rules_id(rule["version"] for rule in current.values()) != rules
+            differs = self.rules_id(current.values()) != rules
             return None if is_true and differs else "the rules had not changed, or these are others"
         field, = current.values()
         if reason == "this fact was changed since you read it":
             is_true = field["id"] == command.about["item"] and field["version"] != command.about["version"]
         elif reason == "this task is taken":
-            is_true = field["id"] == command.about["task"] and field["claim"]["chat"] != command.chat.name
+            is_true = field["id"] == command.about["task"] and "holder" in field
         elif reason == "this task is finished":
             is_true = field["id"] == command.about["task"] and field["state"] == "done"
         else:
@@ -327,13 +354,14 @@ class Replay:
         if "ids" in command.about:
             names = [name for item in command.about["ids"] for name in (f"fact:{item}", f"rule:{item}", f"task:{item}")
                      if history.at(name, number)]
-            return None if answer["fields"] == {name: history.at(name, number) for name in names} else "not what stood there"
+            fields = {name: as_shown(history.at(name, number), command.chat, shows_chats=True) for name in names}
+            return None if answer["fields"] == fields else "not what stood there"
         in_use = history.in_use("rule", number)
-        if answer["rules"] != rules_id(rule["version"] for rule in in_use):
+        if answer["rules"] != self.rules_id(in_use):
             return "the ID of the rules is another one"
         if "is_all" in command.about:
             fields = {f"{field['kind']}:{field['id']}": field for field in (*in_use, *history.in_use("fact", number))}
-            fields |= {f"task:{task['id']}": task for task in history.all_at("task", number)}
+            fields |= {f"task:{task['id']}": as_shown(task, command.chat) for task in history.all_at("task", number)}
             fields["project"] = {"name": command.chat.project}
             return None if answer["fields"] == fields else "not everything that stood there"
         tasks = history.all_at("task", number)
@@ -354,12 +382,11 @@ class Replay:
 
     @staticmethod
     def as_seen_by(chat, task):
-        holder = task["claim"]
-        if holder and holder["chat"] == chat.name:
-            return task
-        return {"id": task["id"], "title": task["title"], "date": task["date"],
-                "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
-                "handoff_waits": holder is None and task["handoff"] != ""}
+        shown = as_shown(task, chat)
+        if shown["claim"]:
+            return {name: value for name, value in shown.items() if value}
+        return {**{name: task[name] for name in ("id", "title", "date")},
+                **({"holder": shown["holder"]} if "holder" in shown else {"handoff_waits": True} if task["handoff"] else {})}
 
     def look_at_search(self, history, command, answer, known, rules):
         number, words = answer["number"], set(command.about["words"])

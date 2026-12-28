@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from shared_world import SHARED, World
+from shared_world import SHARED, World, filled
 
 import far_program
 import program
@@ -42,7 +42,7 @@ class ProgramCase(unittest.TestCase):
     def end(self, process):
         process.out, process.errors = process.communicate(timeout=60)
         self.assertNotIn("Traceback", process.errors)
-        return [json.loads(line) for line in process.out.splitlines()], process
+        return [filled(line) for line in process.out.splitlines()], process
 
     def command(self, *arguments, **options):
         return self.end(self.begin(*arguments, **options))
@@ -74,7 +74,7 @@ class CommandTest(ProgramCase):
         claimed = self.command("claim", task, chat="chat-2")[0][0]
         self.assertEqual("saved", claimed["state"])
         shown = claimed["current"][f"task:{task}"]
-        self.assertEqual(("half done", "chat-2"), (shown["handoff"], shown["claim"]["chat"]))
+        self.assertEqual(("half done", claimed["claim"]), (shown["handoff"], shown["claim"]))
         self.assertEqual("The pier is green", self.command("search", "pier colour")[0][0]["hits"][0]["text"])
         done = self.command(
             "finish", claimed["claim"], "--rules", first_read["rules"], "--result", "painted", chat="chat-2")[0][0]
@@ -297,7 +297,7 @@ class CommandTest(ProgramCase):
         rule = self.world.chat(self.owner).ask("add_rule", text="Paint in May")
         self.command("read")
         cheap = self.command("add-fact", "The paint is cheap")[0][0]
-        named = {one["item"]: one["version"] for one in (rule, cheap)}
+        named = {one["item"][:8]: one["version"][:8] for one in (rule, cheap)}
         fact = self.command("add-fact", "Paint now", "--because", rule["item"], "--because", cheap["item"])[0][0]
         name = f"fact:{fact['item']}"
         self.assertEqual(named, fact["current"][name]["because"])
@@ -328,7 +328,7 @@ class CommandTest(ProgramCase):
         self.assertIn("has not read", self.command(*words)[0][0]["reason"])
         self.command("read", rule["item"])
         settled = self.command(*words)[0][0]["current"][f"fact:{fact['item']}"]
-        self.assertEqual(({rule["item"]: gone["version"]}, False), (settled["because"], "reason_changed" in settled))
+        self.assertEqual(({rule["item"][:8]: gone["version"][:8]}, False), (settled["because"], "reason_changed" in settled))
         self.assertNotIn("gone_facts", self.command("read")[0][0])
 
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
@@ -426,7 +426,7 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         tasks = [self.command("add-task", str(number))[0][0]["task"] for number in range(4)]
         for lines, _ in map(self.end, [self.begin("claim", task) for task in tasks]):
             self.assertEqual(["saved"], [line["state"] for line in lines])
-        self.assertEqual(set(tasks), set(self.world.chat(self.member).claims()))
+        self.assertEqual(set(tasks), {task[:8] for task in self.world.chat(self.member).claims()})
 
     def test_a_command_that_waits_too_long_for_another_one_has_saved_nothing(self):
         self.world.start()

@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from shared_world import PYTHON, RUN
+from shared_world import PYTHON, RUN, filled
 
 THINGS = ("crane", "ladder", "lantern", "anchor", "barrel", "compass", "rudder", "winch")
 PLACES = ("harbor", "tower", "garden", "bridge", "cellar", "market")
@@ -29,7 +29,11 @@ NOT_HANDED_IN = "the program does not answer, so nothing was changed"
 
 
 def without_empty_proof(found):
-    return {name: value for name, value in found.items() if (name, value) != ("proof", None)}
+    if isinstance(found, list):
+        return [without_empty_proof(one) for one in found]
+    if not isinstance(found, dict):
+        return found
+    return {name: without_empty_proof(value) for name, value in found.items() if (name, value) != ("proof", None)}
 
 
 class Enough(Exception):
@@ -112,7 +116,7 @@ class CrowdChat:
         command.calls.append((started, ended))
         try:
             # An entry does not say what is missing, and the replay compares the two.
-            answers = [json.loads(line, object_hook=without_empty_proof) for line in result.stdout.splitlines()]
+            answers = [without_empty_proof(filled(line)) for line in result.stdout.splitlines()]
         except ValueError:
             answers = []
         states = [answer["state"] for answer in answers]
@@ -171,7 +175,7 @@ class CrowdChat:
 
     def work_on_a_task(self):
         # What a claim could take, as far as this chat knows.
-        free = [task["id"] for task in self.give("read")["open_tasks"] if "holder" in task and not task["holder"]]
+        free = [task["id"] for task in self.give("read")["open_tasks"] if not {"holder", "claim"} & task.keys()]
         if len(free) < 2 or self.random.random() < 0.2:
             title, mark = self.text()
             added = self.give("add-task", title, text=title, mark=mark)

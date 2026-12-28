@@ -10,7 +10,8 @@ import re
 import secrets
 import sqlite3
 
-from chat import ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
+from chat import (ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, SHORT, Unreadable,
+                  in_short, one_line, refused, several)
 from files import Refusal, flush_drive, now
 from search import BY_WORDS, MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search
 
@@ -522,7 +523,24 @@ class Store:
                                  request=request["request"], **details)
         return {"state": "saved", "number": number, **details}
 
-    # Checks by ID
+    # Finding and checking by ID
+
+    def _those_with(self, table, project, beginning):
+        """The whole IDs that begin like this. Each has only digits and letters up to f."""
+        if len(beginning) < SHORT:
+            return []
+        return [row["id"] for row in self._all(
+            f"SELECT id FROM {table} WHERE id>=? AND id<?||'g' AND project=? ORDER BY id", beginning, beginning, project)]
+
+    def _the_one(self, table, project, beginning):
+        found = self._those_with(table, project, beginning)
+        if len(found) > 1:
+            raise Refused(several(beginning, found))
+        return found[0] if found else None
+
+    def _claim_of(self, project, beginning):
+        claims = "(SELECT c.id, t.project FROM claims c JOIN tasks t ON t.id=c.task)"
+        return self._one("SELECT * FROM claims WHERE id=?", self._the_one(claims, project, beginning))
 
     def _check_text(self, project, kinds, item, version):
         row = self._one("SELECT kind FROM texts WHERE id=? AND project=?", item, project)
@@ -570,11 +588,11 @@ class Store:
             self._run("INSERT OR IGNORE INTO subjects VALUES(?,?)", project, name)
 
     def _check_open_task(self, project, task):
-        row = self._one("SELECT * FROM tasks WHERE id=? AND project=?", task, project)
+        row = self._one("SELECT * FROM tasks WHERE id=?", self._the_one("tasks", project, task))
         if row is None:
             raise Refused("this task does not exist in this project")
         if row["state"] != "open":
-            raise Refused(f"this task {'was dropped' if row['state'] == 'dropped' else 'is finished'}", self._task_field(task))
+            raise Refused(f"this task {'was dropped' if row['state'] == 'dropped' else 'is finished'}", self._task_field(row["id"]))
         return row
 
     def _check_rules(self, project, rules):
@@ -583,9 +601,7 @@ class Store:
             raise Refused("the rules changed since you read them", current)
 
     def _check_claim(self, key, request):
-        claim = self._one(
-            "SELECT c.* FROM claims c JOIN tasks t ON t.id=c.task WHERE c.id=? AND t.project=?",
-            request["claim"], key["project"])
+        claim = self._claim_of(key["project"], request["claim"])
         if claim is None:
             raise Refused("this claim does not exist in this project")
         if claim["ended"] is not None:
@@ -598,13 +614,14 @@ class Store:
 
     def _do_read(self, key, request):
         fields, missing = {}, []
-        for item in request["ids"]:
+        for beginning in request["ids"]:
+            found = {}
             for table, field in (("texts", self._text_field), ("tasks", self._task_field)):
-                if self._one(f"SELECT 1 FROM {table} WHERE id=? AND project=?", item, key["project"]):
-                    fields |= field(item)
-                    break
-            else:
-                missing.append(item)
+                for item in self._those_with(table, key["project"], beginning):
+                    found |= field(item)
+            fields |= found
+            if not found:
+                missing.append(beginning)
         return {"state": "read", **({"not_found": missing} if missing else {}), "fields": fields,
                 **self._last(key["project"])}
 
@@ -613,8 +630,9 @@ class Store:
 
     def _do_history(self, key, request):
         """Every version of one fact or rule, the oldest first. Nothing else says who wrote it."""
-        project, item = key["project"], request["item"]
-        if self._one("SELECT 1 FROM texts WHERE id=? AND project=?", item, project) is None:
+        project = key["project"]
+        item = self._the_one("texts", project, request["item"])
+        if item is None:
             raise Refused("no fact, no decision and no rule of this project has this ID")
         current, = self._text_field(item).values()
         versions = []
@@ -677,7 +695,7 @@ class Store:
         length = len(shown["result"])
         if length > START_OF_RESULT:
             shown |= {"result": shown["result"][:START_OF_RESULT],
-                      "cut": f"the result has {length} characters, and read {task} shows all of them"}
+                      "cut": f"the result has {length} characters, and `read` with this ID shows all of them"}
         return shown
 
     # Facts and rules
@@ -753,7 +771,7 @@ class Store:
         """Whether this text of this rule fits in with the others."""
         rules = self._in_use(project, "rule")
         rules[f"rule:{item}"] = {"id": item, "kind": "rule", "version": new_id(), "text": text, "date": now()}
-        length = len(json.dumps(list(rules.values()), ensure_ascii=False))
+        length = len(one_line(in_short(list(rules.values()), "", False)))
         if length > MOST_FOR_RULES:
             raise Refused(f"all rules together would have {length:,} characters as `read` prints them, and at most"
                           f" {MOST_FOR_RULES:,} fit: shorten one, or take one out of use")
@@ -849,10 +867,8 @@ class Store:
             self._add_entry(project, "claim_ended", self._task_field(claim["task"]), claim=claim["id"], reason=reason)
 
     def _do_end_claim(self, key, request):
-        claim = self._one(
-            "SELECT c.* FROM claims c JOIN tasks t ON t.id=c.task WHERE c.id=? AND t.project=? AND c.ended IS NULL",
-            request["claim"], key["project"])
-        if claim is None:
+        claim = self._claim_of(key["project"], request["claim"])
+        if claim is None or claim["ended"] is not None:
             raise Refused("there is no such open claim in this project")
         self._run("UPDATE claims SET ended='by hand' WHERE id=?", claim["id"])
         return self._save(key, request, self._task_field(claim["task"]), claim=claim["id"], task=claim["task"])

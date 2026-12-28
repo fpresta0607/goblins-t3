@@ -56,7 +56,7 @@ class PackTest(ProgramCase):
         there = self.world.far_file("shared.pyz")
         read = self.run_file(there, "read", "--project", "harbor")
         self.assertEqual((0, ""), (read.returncode, read.stderr))
-        self.assertIn('"state": "read"', read.stdout)
+        self.assertIn('"state":"read"', read.stdout)
         for step in ("on", "run", "backup", "restore", "link", "meaning", "off", "rule", "end-claim"):
             self.assertIn("invalid choice", self.run_file(there, step).stderr)
 
