@@ -59,11 +59,13 @@ The few tests for one change are not heavy and need none of this.
 
 One worker takes all the heavy runs that a manager has to give out, because a run needs no agent while it goes.
 It starts one, looks again with `t3_environment_read` after half a minute and starts the next while there is room, side by side and also on the owner's own computer.
-There is room for one more when all of this is true:
 
-- There is no pressure.
-- The free cores, which are `cpuCount` times the unused share of the CPU, and the free memory cover what the run needs.
-- Afterwards 2 cores and 15% of the memory are still free for the person who sits there.
+When no other heavy run goes, one may always start as soon as there is no pressure.
+There is room for one more beside others when there is no pressure and each of two sums leaves 2 cores and 15% of the memory free for the person who sits there:
+
+- **Measured:** the load, the runs that started in the last half minute and your run, added up.
+  The load is `cpuCount` times the used share of the CPU and the memory in use, and it does not show the newest runs yet.
+- **Announced:** all runs that go and your run, added up from their notes, because some take their cores late.
 
 A run needs the most that the last five runs of its kind took, or 4 cores, 4 GB and 15 minutes when nobody knows.
 Two who look at the same moment see the same free room, so whoever runs the heavy command announces it first:
@@ -73,18 +75,17 @@ Two who look at the same moment see the same free room, so whoever runs the heav
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
    Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note there still counts, and leaves one that measures time to somebody who can.
 2. Wait 2 seconds, so that a note of the same second is there too.
-   Then read the load and the other notes.
-   A note that waits counts for two minutes after it was written or renewed, and one that runs for half a minute after its start, because then the load contains the run.
-3. The lower name goes first, so your run has to fit beside the load, the notes before yours and those of runs that have just started.
-   If it does not, wait in your own shell until a note is gone, at most a minute, renew the time of your note but not its name, and go back to step 2.
+   Then read the load, and after it the other notes.
+   A note that waits counts for two minutes after it was written or renewed, and one that runs until it is gone or twice its minutes have passed.
+3. The lower name goes first, so a waiting note before yours counts in both sums, and when no run goes, the lowest name is the one that may always start.
+   If you may not start, wait in your own shell until a note is gone, at most a minute, renew the time of your note but not its name, and go back to step 2.
    The worker waits, never a manager.
-   When you start, write into the note that it runs.
+   When nothing but pressure has held your run back for half an hour, remove your note, end and say so, and the manager gives the run to another computer or starts it later.
+   When you start, write into the note that it runs, in the same command.
 4. After the run, also a failed one, remove your note.
 
 A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one is there, while its note is there no higher name starts, and once it runs nobody does.
-For this rule a note of any age counts, until twice its minutes have passed since it was last renewed and its run no longer goes.
-A run that needs more than the machine can ever leave free goes to a larger one.
-Without one it goes alone in the same way, with a note that says so, as soon as there is no pressure, but never where it needs more memory than the machine has.
+A run that needs more than the machine can ever leave free goes to a larger one, and without one it goes here when no other does, but never where it needs more memory than the machine has.
 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
 Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.

@@ -1397,8 +1397,8 @@ Keep required gates and report actual commands, counts, failures, skips, blocked
 For migrations, authentication changes and releases, the manager escalates gaps in rollback evidence or approvals.
 Full suites run on GitHub's standard hosted runners for public repositories, and on your own computer, an approved linked machine or in pull request checks for private ones, after checking their cost.
 On any computer, also your own, heavy runs go [side by side while there is room](goblins/placement.md#heavy-runs-by-the-measured-room).
-Each start leaves 2 cores and 15% of the memory free for you, except one too big for that, which goes alone.
-A run that measures time goes alone too.
+One may always go unless the computer is under pressure, and each further one has to leave 2 cores and 15% of the memory free for you.
+A run that measures time goes alone.
 Notes about these runs and their last measurements lie in `~/.goblins-runs` on that computer.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
