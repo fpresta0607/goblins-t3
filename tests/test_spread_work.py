@@ -208,6 +208,15 @@ class MeasuredRoomTests(unittest.TestCase):
 
 
 class ManagerTurnTests(unittest.TestCase):
+    def test_running_work_leaves_its_account_only_when_that_is_out(self):
+        accounts = part("goblins/fallback.md", "### Accounts")
+        self.assertRegex(
+            accounts,
+            r"Running work stays on its own account until that is out, then uses the first"
+            r" other entry not out, or holds",
+        )
+        self.assertNotRegex(accounts, r"own account if it has room")
+
     def test_a_manager_never_waits_inside_a_turn(self):
         self.assertRegex(
             part("goblins/SKILL.md", "## Choose skills and split the work"),

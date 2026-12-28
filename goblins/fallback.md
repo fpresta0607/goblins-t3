@@ -68,7 +68,7 @@ While it lists anything, never say “all clear”.
   But below 5% left, by a real reading, start no database change or release, though a merge may start.
 - **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
-- **Order.** Running work stays on its own account if it has room, otherwise uses the first other entry not out, or holds.
+- **Order.** Running work stays on its own account until that is out, then uses the first other entry not out, or holds.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
   New work goes to the regular entry with the most room left, an unknown reading after the known ones, and to a last resort only once every regular entry is out.
   [Review](review.md) says where its check goes.
