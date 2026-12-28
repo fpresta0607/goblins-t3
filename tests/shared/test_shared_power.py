@@ -17,7 +17,7 @@ from test_shared_folder_way import FolderCase
 
 import files
 import steps
-from chat import FOLDER, Chat
+from chat import EMPTY, FOLDER, Chat
 from home import Home
 from store import Store, create
 
@@ -166,7 +166,7 @@ class CommitTest(unittest.TestCase):
         fact = {"text": "The pier is red", "rules": []}
         self.assertEqual(["commit", "wait", "saved"], self.answer("darwin", 1, "add_fact", **fact))
         self.assertEqual(["commit", "wait", "refused"], self.answer("darwin", 2, "claim", task="none", rules=[]))
-        for op, more in (("read", {"ids": []}), ("overview", {}), ("search", {"text": "pier"})):
+        for op, more in (("read", {"ids": []}), ("overview", {"form": 2, **EMPTY["overview"]}), ("search", {"text": "pier"})):
             self.assertEqual(["read"], self.answer("darwin", 3, op, **more))
         # The program may have ended between the commit and the wait.
         self.assertEqual(["wait", "saved"], self.answer("darwin", 1, "add_fact", **fact))

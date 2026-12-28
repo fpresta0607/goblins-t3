@@ -12,6 +12,7 @@ from unittest import mock
 import shared_world  # noqa: F401, it finds the program
 
 import store as store_module
+from chat import EMPTY
 from files import Refusal
 from store import FOLDER, MEMBER, OWNER, Store, Unreadable
 
@@ -340,7 +341,8 @@ class RightsTest(StoreCase):
                 self.assertEqual("refused", answer["state"])
                 self.assertNotIn("Hidden", json.dumps(answer))
         self.assertEqual([], self.send(self.member, "search", text="hidden fact")["hits"])
-        for op, fields in (("read_all", {}), ("overview", {}), ("read", {"ids": [task, fact["item"], other["project"]]})):
+        for op, fields in (("read_all", {}), ("overview", {"form": 2, **EMPTY["overview"]}),
+                           ("read", {"ids": [task, fact["item"], other["project"]]})):
             answer = self.send(self.member, op, **fields)
             self.assertEqual("read", answer["state"])
             self.assertEqual(fields.get("ids", []), answer.pop("not_found", []))

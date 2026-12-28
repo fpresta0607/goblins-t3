@@ -109,6 +109,22 @@ class ChangeTest(FormCase):
         texts = [row[2] for row in rows(self.main)[1]["versions"][1]]
         self.assertEqual(1, texts.count("The buoy is green"))
 
+    def test_a_command_of_the_release_that_waited_during_the_update_gets_an_answer_that_it_understands(self):
+        self.world.program = self.old.old_program
+        self.world.start()
+        rules = self.say("read")[-1]["rules"]
+        self.say("read", self.old.said["pier"])
+        claim = self.say("claim", self.say("add-task", "Oil the winch")[-1]["task"])[-1]["claim"]
+        self.world.kill()
+        self.world.program = self.old.program
+        self.world.step("on")
+        self.world.start()
+        self.world.program = self.old.old_program
+        answer = self.say("read")[-1]
+        self.assertEqual("refused", answer["state"])
+        self.assertIn("give it again", answer["reason"])
+        self.assertEqual("saved", self.say("finish", claim, "--rules", rules, "--result", "It turns again")[-1]["state"])
+
     def test_an_on_that_is_refused_after_the_change_leaves_the_program_that_knows_the_new_form(self):
         self.assertIn("a project harbor already", self.refused("on", "--project", "harbor", "--person", "Ben", "--machine", "desk"))
         self.assert_changed(self.main)
