@@ -88,6 +88,7 @@ Without one it goes alone in the same way, with a note that says so, as soon as 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
 Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.
 When another heavy run started or ended in between, write down the memory of your note again.
+Whoever cannot read the processor time of all its processes, as on Windows, writes down the cores of the note again.
 
 Each run has its own port, home folder, temp folder and database, in a container where one runs already, because a work copy of its own keeps only files apart.
 Tasks that touch the same files still go [one after the other](SKILL.md#choose-skills-and-split-the-work).
@@ -197,6 +198,8 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 Only where the project [shares work between its chats](SKILL.md#share-work-between-chats), the manager writes a task down with `add-task` before giving it out.
 The brief names the ID of that task, and the helper begins with `read` and `claim`.
+If the helper's machine has no shared work, the manager claims the task, keeps it with `read --task <task ID>` at each turn and finishes it with the helper's result.
+A claim ends after an hour without a command, and then the manager claims it again.
 
 Apart from the shipping flow, use a durable workflow only when explicitly requested, and give the owner the path **Ctrl+K > Open workflows > All runs**.
 

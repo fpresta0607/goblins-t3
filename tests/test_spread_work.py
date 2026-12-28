@@ -206,6 +206,13 @@ class MeasuredRoomTests(unittest.TestCase):
             r" note again",
         )
 
+    def test_cores_that_nobody_can_measure_are_not_guessed(self):
+        self.assertRegex(
+            self.rule,
+            r"cannot read the processor time of all its processes, as on Windows, writes"
+            r" down the cores of the note again",
+        )
+
     def test_a_waiting_run_keeps_its_place_in_the_line(self):
         self.assertRegex(self.rule, r"renew the time of your note but not its name")
 
@@ -426,6 +433,17 @@ class GuideTests(unittest.TestCase):
             r"also your own, heavy runs go \[side by side while there is room\].*\n.*2 cores and"
             r" 15% of the memory free.*except one too big for that, which goes alone\.\n"
             r"A run that measures time goes alone too\.",
+        )
+
+    def test_the_guide_names_the_folder_of_the_notes_and_when_it_can_go(self):
+        self.assertRegex(
+            part("GUIDE.md", "## How managers verify changes"),
+            r"Notes about these runs and their last measurements lie in `~/\.goblins-runs`",
+        )
+        self.assertRegex(
+            part("GUIDE.md", "### Remove from this machine"),
+            r"notes and measurements of heavy runs stay in `~/\.goblins-runs`.*delete that"
+            r" folder when no heavy run is going",
         )
 
     def test_the_guide_says_that_nothing_new_starts_under_pressure(self):

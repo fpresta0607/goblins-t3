@@ -902,6 +902,7 @@ Before going back to 0.3.1 or older, restore the checker's earlier prompt or pau
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases know only IDs there and tell capitals apart.
 If you updated the shipping flow and go back to 0.7.0 or older, also put back that release's copy once all its runs have finished, because older rules know neither the size of a run nor its new roles and question.
+Before going back to 0.9.0, bring [shared work](#shared-work) back to [the backup from before the update](#update-and-go-back) if you use it, because that release cannot read the changed database.
 Before going back to 0.8.0 or older, [switch shared work off](#switch-it-off), because those releases do not know it.
 Your data stays.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
@@ -954,6 +955,7 @@ Check the result and repeat the preview.
 Removal keeps any design skill you edited.
 If you use [shared work](#shared-work), [switch it off](#switch-it-off) first. Your data stays in `~/.goblins-shared`, and the removal says so.
 On a Mac with Apple silicon the Python that the installer brought stays in `~/.goblins-python`. Delete that folder yourself once nothing uses it any more.
+The notes and measurements of heavy runs stay in `~/.goblins-runs`. You can delete that folder when no heavy run is going.
 Other edited managed skills or unsafe skill destinations require manual review before removal.
 After removing skills, the installer tries to remove only intact rules recorded by older installers.
 It preserves links and restores prior rule text only when it can verify the original.
@@ -1397,6 +1399,7 @@ Full suites run on GitHub's standard hosted runners for public repositories, and
 On any computer, also your own, heavy runs go [side by side while there is room](goblins/placement.md#heavy-runs-by-the-measured-room).
 Each start leaves 2 cores and 15% of the memory free for you, except one too big for that, which goes alone.
 A run that measures time goes alone too.
+Notes about these runs and their last measurements lie in `~/.goblins-runs` on that computer.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 ### Verify this package
@@ -1706,7 +1709,7 @@ If work waits there that nobody has counted yet, if the machine does not answer,
 An update of Goblins never switches shared work on, adds nothing that you have not chosen, and never touches its data.
 If you use it, give `on` from the new Goblins once, without other words. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
-The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups, with `-form-1` at the end of its name.
+The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups in `~/.goblins-shared/data/backups`, with `-form-1` at the end of its name.
 To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
 
 ### Backups
