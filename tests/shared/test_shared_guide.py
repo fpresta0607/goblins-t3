@@ -180,14 +180,15 @@ class GuideTest(unittest.TestCase):
     def what_your_chats_can_do(self):
         self.heading("What your chats can do")
         steps = re.search(r"Each chat uses one command: (.*?)\. With `page`", CHAPTER)[1]
-        self.assertEqual(["read", "search", "add-fact", "change-fact", "retire-fact", "add-task", "claim", "release",
-                          "finish"], re.findall(r"`(.+?)`", steps))
+        self.assertEqual(["read", "search", "add-fact", "change-fact", "retire-fact", "add-task", "drop-task", "claim",
+                          "release", "finish"], re.findall(r"`(.+?)`", steps))
         self.fact = self.chat("one", 'add-fact "One bumper costs 44 crowns"')
         self.chat("one", f"""change-fact {self.fact['version']} "One bumper costs 45 crowns" """)
         self.assertEqual(1, len(self.chat("two", "search bumper")["hits"]))
         self.assertIn("One bumper costs 45 crowns", self.next("<shared> read --all --project my-shop"))
         self.next('<shared> rule --project my-shop "Every result names the ID and the version of each fact it uses."')
-        rule, = self.chat("one", "read")["rule_texts"]
+        self.assertIn("`read --all` shows each rule with its version", CHAPTER)
+        rule, = (field for name, field in self.chat("one", "read --all")["fields"].items() if name.startswith("rule:"))
         self.next('<shared> rule --project my-shop --change <version> "<the whole new text>"',
                   version=rule["version"], the_whole_new_text="Every result names each fact it uses.")
         read = self.chat("one", "read")
@@ -243,7 +244,7 @@ class GuideTest(unittest.TestCase):
         versions = self.chat("one", f"read {fact['item']} --history")["history"]
         self.assertEqual(["The yard buys old rope"] * 2, [version["text"] for version in versions])
         self.assertEqual("The yard has closed", versions[-1]["out_of_use"])
-        rule, = self.chat("one", "read")["rule_texts"]
+        rule, = self.chat("one", "read --again")["rule_texts"]
         self.next('<shared> rule --project my-shop --retire <version> "<why it no longer holds>"',
                   version=rule["version"], why_it_no_longer_holds="Nobody needs it")
         self.assertEqual([], self.chat("one", "read")["rule_texts"])
@@ -288,7 +289,9 @@ class GuideTest(unittest.TestCase):
     def update(self):
         """The new Goblins gives `on` without a project, and the second machine needs nothing."""
         self.heading("Update, and go back")
-        self.give("python -B shared on")
+        command, = re.findall(r"give `(.+?)` once in \[the folder of the new Goblins\]", CHAPTER)
+        self.assertEqual("python -B shared on", command)
+        self.give(command)
         self.start()
         self.assertEqual("read", self.there("far", "read")["state"])
 

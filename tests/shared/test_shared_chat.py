@@ -15,12 +15,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from shared_world import SHARED, World
+from shared_world import SHARED, World, filled
 
 import far_program
 import program
 import sync
-from chat import add_steps, run
+from chat import EMPTY, FORM, add_steps, run
 from files import write_json
 
 
@@ -42,7 +42,7 @@ class ProgramCase(unittest.TestCase):
     def end(self, process):
         process.out, process.errors = process.communicate(timeout=60)
         self.assertNotIn("Traceback", process.errors)
-        return [json.loads(line) for line in process.out.splitlines()], process
+        return [filled(line) for line in process.out.splitlines()], process
 
     def command(self, *arguments, **options):
         return self.end(self.begin(*arguments, **options))
@@ -74,7 +74,7 @@ class CommandTest(ProgramCase):
         claimed = self.command("claim", task, chat="chat-2")[0][0]
         self.assertEqual("saved", claimed["state"])
         shown = claimed["current"][f"task:{task}"]
-        self.assertEqual(("half done", "chat-2"), (shown["handoff"], shown["claim"]["chat"]))
+        self.assertEqual(("half done", claimed["claim"]), (shown["handoff"], shown["claim"]))
         self.assertEqual("The pier is green", self.command("search", "pier colour")[0][0]["hits"][0]["text"])
         done = self.command(
             "finish", claimed["claim"], "--rules", first_read["rules"], "--result", "painted", chat="chat-2")[0][0]
@@ -83,7 +83,7 @@ class CommandTest(ProgramCase):
     def test_every_step_of_a_chat_names_its_project(self):
         """Also when there is only one, or a chat of another client would land in it."""
         steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"],
-                 ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+                 ["retire-fact", "x", "x"], ["add-task", "x"], ["drop-task", "x", "x"], ["claim", "x"],
                  ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"])
         for parser in (program.make_parser(), far_program.make_parser()):
             for step in steps:
@@ -111,8 +111,9 @@ class CommandTest(ProgramCase):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):
             self.assertEqual("read", self.command(*arguments, chat=None)[0][0]["state"])
-        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
-                          ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"]):
+        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"],
+                          ["drop-task", "x", "x"], ["claim", "x"], ["release", "x", "--handoff", "x"],
+                          ["finish", "x", "--rules", "x", "--result", "x"]):
             with self.subTest(arguments):
                 (answer,), result = self.command(*arguments, chat=None)
                 self.assertEqual(("refused", 3), (answer["state"], result.returncode))
@@ -241,13 +242,13 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
         self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
-        self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
-        self.assertEqual(3, len(self.command("read", "--all")[0][0]["fields"]))
+        self.assertIn("there already", self.command("add-fact", "One")[0][0]["reason"])
+        self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
 
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
         self.command("read")
-        lines, result = self.command("add-fact", "One", before="chat.FORM = 2")
+        lines, result = self.command("add-fact", "One", before="chat.FORM = 3")
         self.assertEqual(("unknown", 4), (lines[0]["state"], result.returncode))
         self.assertIn("newer program", lines[0]["reason"])
         self.assertEqual(["add_fact", "read"], [line["op"] for line in self.command("read")[0]])
@@ -256,16 +257,46 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.command("read")
         self.world.kill()
-        self.command("add-fact", "One", wait=0.1)
-        self.world.constants |= {"store.FORM": 2, "chat.FORM": 2}
+        self.command("add-fact", "One", wait=0.1, before="chat.FORM, chat.EMPTY = 1, {}")
         self.world.start()
-        new_program = """chat.FORM = 2
+        new_program = """
 add_step = chat.add_step
 chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, later={"help": "comes with the update"})"""
         lines, _ = self.command("add-fact", "One", before=new_program)
         self.assertEqual(["saved"], [line["state"] for line in lines])
         fields = self.command("read", "--all")[0][0]["fields"]
         self.assertEqual(1, len([name for name in fields if name.startswith("fact:")]))
+
+    def test_a_request_carries_every_field_of_its_operation_also_the_empty_ones(self):
+        self.world.start()
+        self.command("read")
+        self.world.kill()
+        self.command("add-task", "One", wait=0.1)
+        saved, = self.world.chat(self.member).open_requests()
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"]},
+                         {name: value for name, value in saved["request"].items() if name != "request"})
+
+    def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
+        """Also when no answer came. `check` counts these."""
+        noted = self.inbox.with_name("slow.txt")
+        self.world.start()
+        self.command("read", before="chat.SLOW_SECONDS = 100")
+        self.assertFalse(noted.exists())
+        self.world.kill()
+        self.command("add-fact", "One", wait=1.2)
+        line, = noted.read_text(encoding="utf-8").splitlines()
+        self.assertRegex(line, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00 harbor add-fact \d+\.\d$")
+        self.assertGreaterEqual(float(line.split()[-1]), 1.2)
+        self.world.start()
+        # What was open and the question itself are two answers, and one command.
+        self.command("read", before="chat.SLOW_SECONDS = 0")
+        self.assertEqual(["add-fact", "read"], [line.split()[2] for line in noted.read_text(encoding="utf-8").splitlines()])
+
+    def test_a_note_that_cannot_be_written_stops_no_command(self):
+        self.inbox.with_name("slow.txt").mkdir()
+        self.world.start()
+        lines, result = self.command("read", before="chat.SLOW_SECONDS = 0")
+        self.assertEqual((["read"], 0), ([line["state"] for line in lines], result.returncode))
 
     def test_open_requests_keep_their_order_when_the_clock_jumps_back(self):
         self.world.start()
@@ -300,7 +331,7 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         tasks = [self.command("add-task", str(number))[0][0]["task"] for number in range(4)]
         for lines, _ in map(self.end, [self.begin("claim", task) for task in tasks]):
             self.assertEqual(["saved"], [line["state"] for line in lines])
-        self.assertEqual(set(tasks), set(self.world.chat(self.member).claims()))
+        self.assertEqual(set(tasks), {task[:8] for task in self.world.chat(self.member).claims()})
 
     def test_a_command_that_waits_too_long_for_another_one_has_saved_nothing(self):
         self.world.start()

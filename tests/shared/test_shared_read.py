@@ -6,17 +6,26 @@ import itertools
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import unittest
 from datetime import datetime
 
+from shared_world import filled
 from test_shared_chat import ProgramCase
 from test_shared_store import StoreCase
 
 from chat import Chat, Refusal, add_steps, run
 from files import local_time, now
 from store import FOLDER, MEMBER, Store
+
+
+def answers_only_about(item):
+    """In front of a command: each known fact goes in a request of its own, and only that with this one gets an answer."""
+    return ("chat.MOST_KNOWN = 1; question = chat.Chat.question; "
+            f"chat.Chat.question = lambda self, op, known, **more: question(self, op, known=known, **more) "
+            f"if {item!r} in str(known) else {{'state': 'unknown', 'reason': 'no answer yet'}}")
 
 
 class ReadCase(ProgramCase):
@@ -39,7 +48,7 @@ class OverviewTest(ReadCase):
                     "form": 1, "request": f"{number:032x}", "chat": "maker", "op": "add_fact", "rules": rules,
                     "text": f"Fact {number} of the harbor"}).encode())
             for number in range(tasks):
-                store._run("INSERT INTO tasks VALUES(?,?,?,'done','','painted',?)", f"{number:032x}", self.owner["project"],
+                store._run("INSERT INTO tasks(id, project, title, state, result, date) VALUES(?,?,?,'done','painted',?)", f"{number:032x}", self.owner["project"],
                            f"Finished {number}", now())
 
     def test_a_start_prints_no_more_with_500_facts_and_200_finished_tasks_than_with_none(self):
@@ -54,7 +63,7 @@ class OverviewTest(ReadCase):
         self.assertEqual((500, 200), tuple(json.loads(full)[name] for name in ("facts", "finished_tasks")))
 
         def without_numbers(printed):
-            return re.sub(r'"(facts|finished_tasks|number)": \d+|"(time|date)": "[^"]+"', "", printed)
+            return re.sub(r'"(facts|finished_tasks|none_of_these|number)":\d+|"(time|date)":"[^"]+"', "", printed)
 
         self.assertEqual(without_numbers(empty), without_numbers(full))
 
@@ -65,13 +74,11 @@ class OverviewTest(ReadCase):
         free, waits, held = (self.one("add-task", title)["task"] for title in ("Paint", "Oil", "Sweep"))
         self.one("release", self.one("claim", waits)["claim"], "--handoff", "Dana has the key")
         self.one("claim", held, chat="chat-2")
-        who = {"chat": "chat-2", "person": "Ada", "machine": "desk"}
-        shown = self.one("read")["open_tasks"]
+        shown = sorted(self.one("read", "--tasks")["open_tasks"], key=lambda task: [free, waits, held].index(task["id"]))
         self.assertTrue(all(task.pop("date") for task in shown))
         self.assertEqual([
-            {"id": free, "title": "Paint", "holder": None, "handoff_waits": False},
-            {"id": waits, "title": "Oil", "holder": None, "handoff_waits": True},
-            {"id": held, "title": "Sweep", "holder": who, "handoff_waits": False}], shown)
+            {"id": free, "title": "Paint"}, {"id": waits, "title": "Oil", "handoff_waits": True},
+            {"id": held, "title": "Sweep", "holder": "Ada on desk"}], shown)
 
     def test_the_chat_that_holds_a_task_finds_its_claim_and_the_handoff(self):
         """Its memory may have been shortened since it took the task."""
@@ -81,9 +88,9 @@ class OverviewTest(ReadCase):
         task = self.one("add-task", "Oil")["task"]
         self.one("release", self.one("claim", task)["claim"], "--handoff", "Dana has the key")
         claim = self.one("claim", task)["claim"]
-        shown, = self.one("read")["open_tasks"]
-        self.assertEqual((claim, "Dana has the key"), (shown["claim"]["id"], shown["handoff"]))
-        self.assertEqual(shown, self.one("read", task)["fields"][f"task:{task}"])
+        shown, = self.one("read")["own_tasks"]
+        self.assertEqual((claim, "Dana has the key"), (shown["claim"], shown["handoff"]))
+        self.assertEqual({**shown, "result": ""}, self.one("read", task)["fields"][f"task:{task}"])
         self.assertNotIn(claim, self.command("read", chat="chat-2")[1].out)
 
     def test_a_claim_never_stands_anywhere_without_the_handoff_of_its_task(self):
@@ -95,11 +102,11 @@ class OverviewTest(ReadCase):
         self.one("release", self.one("claim", task)["claim"], "--handoff", "Dana has the key")
         claim = self.one("claim", task)["claim"]
         printed = [self.command(*arguments, chat=chat)[1].out for chat in ("chat-2", "chat-1") for arguments in (
-            ["claim", task], ["read"], ["read", "--all"], ["read", task], ["read", "--task", task], ["search", "x", "--task", task],
+            ["claim", task], ["read"], ["read", "--tasks"], ["read", "--all"], ["read", task], ["read", "--task", task], ["search", "x", "--task", task],
             ["add-fact", "One", "--task", task], ["add-task", "Two", "--task", task],
             ["finish", claim, "--rules", rules, "--result", "x"], ["release", claim, "--handoff", "x"])]
         lines = [line for out in printed for line in out.splitlines() if claim in line]
-        self.assertGreater(len(lines), 11)
+        self.assertGreater(len(lines), 4)
         for line in lines:
             # A tool may cut a long answer, and then the ID has to be missing together with the handoff.
             self.assertLess(line.index("Dana has the key"), line.index(claim))
@@ -145,8 +152,8 @@ class OverviewTest(ReadCase):
             with self.subTest(arguments):
                 printed = self.command(*arguments)[1].out
                 answer = json.loads(printed)
-                self.assertEqual(16, len(answer["rules"]))
-                self.assertEqual(['{"op": "read", "state": "read", "rules": "'], [printed.split(answer["rules"])[0]])
+                self.assertEqual(8, len(answer["rules"]))
+                self.assertEqual(['{"op":"read","state":"read","rules":"'], [printed.split(answer["rules"])[0]])
                 last_rule = max(printed.index(f"Rule {number}") for number in range(3))
                 between = printed[printed.index(answer["rules"]):last_rule]
                 self.assertEqual(2, between.count("Rule "))
@@ -177,14 +184,14 @@ class OverviewTest(ReadCase):
         self.world.kill()
         with contextlib.closing(self.world.database()) as database, database:
             for item, date in dates.items():
-                database.execute("UPDATE versions SET date=? WHERE item=?", (date, item))
-                database.execute("UPDATE tasks SET date=? WHERE id=?", (date, item))
+                database.execute("UPDATE versions SET date=? WHERE item LIKE ?||'%'", (date, item))
+                database.execute("UPDATE tasks SET date=? WHERE id LIKE ?||'%'", (date, item))
         self.world.start()
-        dates = {item: local_time(date) for item, date in dates.items()}
+        dates = {item[:8]: local_time(date) for item, date in dates.items()}
         claimed = self.one("claim", taken["task"])
-        read = self.one("read")
+        read = self.one("read", "--again")
         in_full = self.one("read", "--all")["fields"].values()
-        for shown in ([*claimed["current"].values(), *read["rule_texts"], *read["open_tasks"]],
+        for shown in ([*claimed["current"].values(), *read["rule_texts"], *read["own_tasks"], *read["open_tasks"]],
                       [field for field in in_full if "id" in field], self.one("search", "pier")["hits"],
                       self.one("read", fact["item"])["fields"].values()):
             self.assertTrue(shown)
@@ -264,7 +271,7 @@ class ChangedFactTest(ReadCase):
         self.assertEqual("unknown", self.one("change-fact", self.red["version"], "x", chat="chat-2", wait=0)["state"])
         self.world.start()
         # Whichever comes first: the change of this chat, and its own version is as new to it as one of another chat.
-        changed = self.world.chat(self.owner, "owner").read([self.red["item"]])["fields"][f"fact:{self.red['item']}"]
+        changed, = self.world.chat(self.owner, "owner").read([self.red["item"]])["fields"].values()
         (_, answer), _ = self.command("change-fact", changed["version"], "y", chat="chat-2")
         self.assertIn("not the version that this chat read last", answer["reason"])
         self.assertEqual("saved", self.one("change-fact", changed["version"], "y", chat="chat-2")["state"])
@@ -283,12 +290,10 @@ class ChangedFactTest(ReadCase):
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
         self.assertEqual("saved", self.one("change-fact", new["version"], "The pier is green", chat="chat-2")["state"])
 
-    def test_when_the_new_text_does_not_come_nothing_counts_as_read(self):
-        self.one("read", self.red["item"], chat="chat-2")
+    def test_when_one_of_several_answers_does_not_come_nothing_counts_as_read(self):
+        self.one("read", self.red["item"], self.tall["item"], chat="chat-2")
         self.change(self.red, "The pier is blue")
-        lost = ("question = chat.Chat.question; chat.Chat.question = lambda self, op, **more: question(self, op, **more) "
-                "if op != 'read' else {'state': 'unknown', 'reason': 'no answer yet'}")
-        self.assertEqual("unknown", self.one("read", chat="chat-2", before=lost)["state"])
+        self.assertEqual("unknown", self.one("read", chat="chat-2", before=answers_only_about(self.red["item"]))["state"])
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
 
     def test_a_fact_that_a_restore_has_taken_away_is_named_and_forgotten(self):
@@ -364,6 +369,21 @@ class FinishTest(ReadCase):
         self.world.start()
         self.claim()
         self.assert_refused_until_a_read("gone_facts")
+
+    def test_a_change_counts_also_when_the_answer_about_the_next_facts_does_not_come(self):
+        other = self.one("add-fact", "The sea is deep")
+        self.one("read", other["item"], chat="chat-2")
+        self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
+        self.assertIn("Give read", self.finish(before=answers_only_about(self.berth["item"]))["reason"])
+
+    def test_when_only_a_part_of_the_check_gets_an_answer_nothing_is_saved(self):
+        other = self.one("add-fact", "The sea is deep")
+        self.one("read", other["item"], chat="chat-2")
+        only_the_berth = answers_only_about(self.berth["item"])
+        self.assertIn("Give read", self.finish(before=only_the_berth)["reason"])
+        self.one("change-fact", other["version"], "The sea is shallow")
+        self.assertIn("Give read", self.finish(before=only_the_berth)["reason"])
+        self.assert_refused_until_a_read("changed_facts")
 
     def test_when_the_answer_to_read_was_lost_the_next_read_shows_the_text_that_holds(self):
         self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
@@ -501,7 +521,8 @@ class QuotesTest(ReadCase):
         """In double quotes `$45` arrives as 5 from sh and as nothing from PowerShell."""
         self.world.start()
         self.one("read")
-        command = [sys.executable, str(self.world.root / "shared.pyz"), "add-fact", "'{}'", "--project", "harbor"]
+        python = sys.executable if os.name == "nt" else shlex.quote(sys.executable)
+        command = [python, str(self.world.root / "shared.pyz"), "add-fact", "'{}'", "--project", "harbor"]
         # Windows PowerShell 5.1 drops every double quote inside a text, and then the answer shows that.
         ways = [(["powershell", "-NoProfile", "-Command"], "& ", self.TEXT.replace('"', ""))] if os.name == "nt" else [
             (["sh", "-c"], "", self.TEXT)]
@@ -509,7 +530,7 @@ class QuotesTest(ReadCase):
             line = before + " ".join(command).format(self.TEXT if os.name != "nt" else self.TEXT.replace('"', ""))
             done = subprocess.run([*shell, line], capture_output=True, encoding="utf-8",
                                   env=self.world.variables(T3CODE_THREAD_ID="chat-1"))
-            answer = json.loads(done.stdout)
+            answer = filled(done.stdout)
             self.assertEqual(arrives, answer["current"][f"fact:{answer['item']}"]["text"])
 
 

@@ -57,7 +57,7 @@ Apply the first matching rule per item, then proceed with independent items.
    Apply manager mappings and only specifically approved creation or promotion in the right project.
 2. Follow the inbox and settings sections here and [Schedules](schedules.md) for approved actions.
    Offer the bundled [project icon](icon.png) with the private project and [status template](status.html) for on-demand reports or an existing briefing.
-   Offer [GitHub costs](inbox.md#optional-github-costs) separately, off by default.
+   Offer [GitHub costs](status.md#optional-github-costs) separately, off by default.
    Confirm the payer, project scope and any positive monthly warning limit with its currency only in the private inbox.
    Allow revocation there and remove any saved preference on undo.
    Never put these choices in shared rules, release files or a schedule prompt.
@@ -231,7 +231,7 @@ T3 Code is only reported, because its restart stops every project's work.
 
 An optional program on the owner's first computer, through which the chats of a project share facts, rules, tasks, claims and handoffs.
 The chapter “Shared work” in the guide of this release describes it.
-`on`, `run`, `check`, `link`, `rule`, `end-claim`, `backup`, `restore`, `meaning` and `off` are the owner's steps, given in the Goblins folder as `python -B shared <step>`.
+`on`, `run`, `check`, `link`, `rule`, `end-claim`, `backup`, `restore`, `meaning` and `off` are the owner's steps, given in the Goblins folder as `python -B shared <step>`, or with `python3` where there is no `python`.
 Give one only when the owner asked for exactly that step in this chat or said yes to the question below.
 Never start the program from a chat, also not in the background, because T3 ends it together with that chat.
 Apply the first matching row.
@@ -244,13 +244,15 @@ Apply the first matching row.
 | “Use shared work” | Join | Run the `command` of the entry below with `page --project <name>` and follow that page. If there is no entry for this project, say so. |
 | “Switch shared work off” | Ask once | Say that the program, its start and the entries for Claude and Codex go and that the notes stay. After a yes give `off`. If it says that shared work is not switched off yet, do what it says and give it again. Then show what it could not take out, and remove the entries below. |
 | Told that it was switched on or off in a terminal, or has moved to this computer | List | After a yes write or remove the entry below for each of these projects. |
-| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
+| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. The first one after 0.9.0 changes the database once, so name the way back to 0.9.0 before it. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
+| Goblins goes back to 0.9.0 | Ask once | Say that what was saved since the update goes and that every held task becomes free. After a yes, let the chats save nothing more until 0.9.0 runs. While the program still runs, have each command that said `unknown` and has had no other answer since given again where it was given, until it has one, also each `rule` and `end-claim`, because no `read` hands those in and 0.9.0 cannot read what is still open. Then give `restore` from the folder of 0.9.0, with the newest file in `~/.goblins-shared/data/backups` that ends in `-form-1.db`, and never `on` before it. Where the program runs in a window, the owner stops it before and starts it again afterwards. |
 | Goblins goes back to a release before 0.9.0 | Remind | Say before it that `off` comes first. |
 
 #### One question for shared work
 
 1. **Look, and write nothing.**
    For each project the owner named, take its folder from T3 and a short name of a to z, 0 to 9 and hyphens. A Git repository inside that folder counts as another folder, so name the one that the chats work in.
+   `--person` is the owner's first name and `--machine` a short name of the same signs for this computer, such as `Ada` and `desk`. Both stand beside what the chats write, so show them in step 2 as well.
    The homes of Claude are the folder in `CLAUDE_CONFIG_DIR` or `~/.claude`, and one more for each further Claude account in T3. Those lie beside it, begin with `.claude` too, such as `~/.claude_work`, and hold a `settings.json` or a folder `projects`.
    The home of Codex is the folder in `CODEX_HOME` or `~/.codex`, if it is there. When it has no `AGENTS.md` and T3 has a second Codex account with one of its own, leave Codex out, because T3 would not start that account any more.
    Show no content of these files, because they can hold keys.
@@ -442,7 +444,7 @@ Ask the owner to confirm once that a checker reply arrives.
 
 ### Pause and resume
 
-[Pause until resume](inbox.md#pause-until-resume) needs no setup choice.
+[Pause until resume](away.md#pause-until-resume) needs no setup choice.
 List every schedule Goblins creates in the setup summary, so that a pause finds each one and a resume switches on only those.
 An older checker prompt knows no pause, so a pause relies on switching it off.
 Before undoing setup or removing the skill during a pause, tell the owner which schedules it switched off.

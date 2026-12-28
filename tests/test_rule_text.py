@@ -53,6 +53,65 @@ class RuleTextTests(unittest.TestCase):
             r"Away mode adds no permission to merge.*takes none away",
         )
 
+    def test_a_manager_writes_shared_work_down_before_a_helper_gets_it(self):
+        launch = part("placement.md", "### Launch and reconcile")
+        self.assertRegex(
+            launch,
+            r"Only where the project.*SKILL\.md#share-work-between-chats"
+            r".*`add-task` before giving it out",
+        )
+        self.assertRegex(
+            launch,
+            r"several of these tasks belong to one issue, only the first gets `--issue`.*others name"
+            r" the issue in their title",
+        )
+        self.assertRegex(
+            launch, r"brief names the ID.*helper begins with `read` and `claim`"
+        )
+
+    def test_a_task_stays_taken_when_its_helper_cannot_claim_it(self):
+        self.assertRegex(
+            part("placement.md", "### Launch and reconcile"),
+            r"helper's machine has no shared work, the manager claims the task, keeps it with"
+            r" `read --task <task ID>` at each turn and finishes it with the helper's result\.\n"
+            r"A claim ends after an hour without a command, and then the manager claims it again\.\n"
+            r"If another chat has taken the task by then, the manager saves the helper's result with"
+            r" `add-fact` and tells that chat",
+        )
+
+    def test_the_way_back_to_the_release_before_the_new_database_is_named(self):
+        rows = {
+            cells[0]: cells[1:]
+            for line in part("setup.md", "### Shared work").splitlines()
+            if line.startswith("| ")
+            for cells in [[cell.strip() for cell in line.strip("|").split("|")]]
+        }
+        action, step = rows["Goblins goes back to 0.9.0"]
+        self.assertEqual(action, "Ask once")
+        self.assertRegex(
+            step,
+            r"what was saved since the update goes and that every held task becomes free\."
+            r" After a yes.*`restore` from the folder of"
+            r" 0\.9\.0.*`~/\.goblins-shared/data/backups`.*`-form-1\.db`.*never `on` before it"
+            r".*window.*stops it before",
+        )
+        update = rows["Goblins was updated and `~/.goblins-shared/shared.pyz` exists"][1]
+        self.assertRegex(
+            update, r"first one after 0\.9\.0 changes the database once.*name the way back.*before"
+        )
+
+    def test_the_guide_says_where_the_backup_for_the_way_back_lies(self):
+        guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            guide.split("\n### Update, and go back\n")[1].split("\n### ")[0],
+            r"among your backups in `~/\.goblins-shared/data/backups`, with `-form-1` at the end",
+        )
+        self.assertRegex(
+            guide.split("\n### Update and roll back\n")[1].split("\n### ")[0],
+            r"Before going back to 0\.9\.0.*shared work.*backup from before the update"
+            r"\]\(#update-and-go-back\).*cannot read the changed database",
+        )
+
     def test_shipping_updates_protect_local_edits(self):
         install = part("shipping.md", "## Install, update or remove")
         self.assertRegex(install, r"wait.*`goblins-ship`.*`goblins-ship-tell`")

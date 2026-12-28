@@ -11,7 +11,7 @@ With a verified private inbox, managers send every decision you need to make the
 
 ## Install or update
 
-The [one-line commands](README.md#install) download the 0.9.0 scripts from the GitHub release.
+The [one-line commands](README.md#install) download the 0.10.0 scripts from the GitHub release.
 Use an interactive terminal so you can answer the prompts.
 On macOS and Linux the installer reads your answers from the terminal because the download uses standard input.
 To look first, end the command with `| bash -s -- preview`, which asks nothing and also runs without a terminal.
@@ -21,7 +21,7 @@ A truncated script cannot start the installer, but an empty response can still l
 If curl reports an error after sending the entire script, Bash can still run it.
 If the download reports an error or nothing appears, [check the release manually](#preview-and-install) before retrying.
 
-Use the verified **0.9.0** release folder and Python 3.10 or newer.
+Use the verified **0.10.0** release folder and Python 3.10 or newer.
 [Check the ZIP and review the installer](#preview-and-install), then open a terminal in the extracted folder.
 On Linux and macOS, use `python3` if `python` is unavailable.
 On a Mac with Apple silicon the one-line command brings its own Python 3.13.18 into `~/.goblins-python`, after your yes and without a password. It loads 23 MB, and 62 MB lie on the disk. Everything of Goblins runs with that one.
@@ -76,6 +76,32 @@ This leaves conversations and previous settings intact and offers to pause newly
 Remove installed files separately using [the removal steps](#remove-from-this-machine).
 
 ## Release notes
+
+**0.10.0** · Work spreads over the room that is free
+
+- Test suites, builds and other heavy runs go [side by side while there is room](goblins/placement.md#heavy-runs-by-the-measured-room), also on your own computer.
+  Before, one ran at a time there and your computer came last.
+  One may always go unless the computer is under pressure, each further one leaves 2 cores and 15% of the memory free for you, and a run that measures time goes alone.
+- A manager ends its turn instead of waiting for its helpers, so your messages reach it at once.
+  At its next turn it looks for helpers that ended without waking it, and the [checker](goblins/schedules.md#monitor-prompt) wakes a manager that missed one.
+- Every item of a report starts with its name, such as `Storefront, PR 42, merged, 1a2b3c4`.
+  Global CEO drops a second one with the same name for seven days, so you read each piece of news once.
+- Work that runs stays on its account until that is used up, and then moves to the next one you allow.
+- In [shared work](#shared-work) a chat looks through the open tasks before it adds one, and an issue has only one open task.
+  A task can say when it is done, and one that nobody needs can be dropped with a reason.
+  The same fact is not saved twice.
+- `read` shows a chat only what is new since its last one, and IDs are short, so shared work costs a chat fewer tokens.
+- Screens get less text.
+  The [screen review](#optional-usability-review) asks what somebody would do wrong without each line, and one that nobody needs goes.
+  A finding is fixed in the number, the label or the layout, not with one more sentence.
+- Goblins reads how much of your Claude plan is left again.
+  Newer versions of Claude Code write the reset time in another way, and 0.9.0 then said that it was unknown.
+- “Check shared work” also says how often a chat waited longer than a second for an answer in the last seven days.
+- If you use shared work, the first `on` after this update changes its database once.
+  It makes a backup before, which stays until you delete it, and [this page](#update-and-go-back) says how to go back to 0.9.0 with it.
+- The installer no longer stops at skills that you keep in another folder and link into a skills folder.
+  It changes nothing behind such a link, and it names a link that it cannot follow or that leads to Goblins itself.
+- An update still never switches shared work on, and it still adds nothing you have not chosen.
 
 **0.9.0** · Your chats can share what they know
 
@@ -651,8 +677,8 @@ Add `--with goblins-design` to an install, update or preview command to include 
 python -B install.py install --with goblins-design
 ```
 
-With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.ps1))) install --with goblins-design` in PowerShell.
-On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.sh | bash -s -- install --with goblins-design`.
+With the one-line commands, use `& ([scriptblock]::Create((irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.10.0/install.ps1))) install --with goblins-design` in PowerShell.
+On macOS or Linux, use `curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.10.0/install.sh | bash -s -- install --with goblins-design`.
 Once it is installed, updates keep it current without the option.
 If you delete it, updates leave it out until you add the option again.
 
@@ -661,6 +687,7 @@ If you delete it, updates leave it out until you add the option again.
 For every new or changed screen, Goblins first looks at real examples of the same job, then has a fresh helper that did not build it review the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
 The helper runs `turtleneck` for the task and `turtleneck-ui` for spacing, both optional skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT).
 If one is not installed, Goblins says so and the helper does the same walk by hand.
+It also asks what somebody would do wrong without each text that is no heading, label, amount or button, and one that nobody needs goes.
 What you chose or liked stays unless you agree to drop it.
 
 In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.
@@ -776,7 +803,7 @@ printf '\nsource: https://github.com/zooperfun/turtleneck/tree/9030e1656bb30f4c8
 
 ### Preview and install
 
-To inspect the release before running anything, download `goblins-0.9.0.zip` and `goblins-0.9.0.zip.sha256` from the [0.9.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.9.0).
+To inspect the release before running anything, download `goblins-0.10.0.zip` and `goblins-0.10.0.zip.sha256` from the [0.10.0 release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.10.0).
 Check the ZIP's SHA-256 against a trusted release digest before extracting it.
 On Windows use `Get-FileHash -Algorithm SHA256 <archive>`, or use `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux.
 Stop if the values differ or you cannot verify the source.
@@ -802,6 +829,8 @@ When you omit `install` and `update`, only `--apply` writes files.
 Repeat the preview and expect no proposed writes.
 A strict verification reports differences for preserved custom companions.
 Inspect them separately.
+Skills that you keep in another folder may stay linked into a skills folder, and nothing behind such a link is ever changed.
+When a link, or one directly in the linked folder, leads to files of Goblins or cannot be followed, the installer stops and names it.
 Preview, details, verification and rollback also leave user instructions unread and unchanged, even with older routing records.
 In older scripts, drop the routing option and each instruction alias option with its path, including from removal commands.
 The installer never installs providers, changes T3 settings or creates threads, workers or schedules.
@@ -867,7 +896,7 @@ If you use [shared work](#shared-work), it needs [a few small steps](#update-and
 If you still have 0.2.2 or 0.2.3, run the installer first and reload Goblins to get these commands.
 
 Run the [install command](README.md#install) again for a managed upgrade.
-The previous public update syntax still works, including `python -B install.py update` from the extracted 0.9.0 folder.
+The previous public update syntax still works, including `python -B install.py update` from the extracted 0.10.0 folder.
 A download URL that names an older release still downloads that version.
 Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
@@ -880,15 +909,15 @@ Declining cancels the proposed changes.
 If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
 To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
-A clean repeat prints only `Goblins 0.9.0 is already up to date.`
+A clean repeat prints only `Goblins 0.10.0 is already up to date.`
 
 Keep a verified old release and a private backup of the files and receipt.
 For a manual core installation, use `python -B install.py install --previous ../old-release` with the verified old folder containing `goblins/SKILL.md` and `goblins/routing.txt`.
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.8.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0), [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --rollback ../old-release` from the 0.9.0 folder.
+For rollback to [0.9.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.9.0), [0.8.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0), [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release beside this one and rename its folder to `old-release`, so that `../old-release/goblins/SKILL.md` is there.
+Preview `python -B install.py --rollback ../old-release` from the 0.10.0 folder.
 It takes back every recorded provider with its own bundle and leaves a copy alone that is older than that folder.
 Append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
@@ -902,6 +931,7 @@ Before going back to 0.3.1 or older, restore the checker's earlier prompt or pau
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases know only IDs there and tell capitals apart.
 If you updated the shipping flow and go back to 0.7.0 or older, also put back that release's copy once all its runs have finished, because older rules know neither the size of a run nor its new roles and question.
+Before going back to 0.9.0, bring [shared work](#shared-work) back to [the backup from before the update](#update-and-go-back) if you use it, because that release cannot read the changed database.
 Before going back to 0.8.0 or older, [switch shared work off](#switch-it-off), because those releases do not know it.
 Your data stays.
 Repeat with `--verify` in place of `--apply` and compare with the backup.
@@ -954,6 +984,7 @@ Check the result and repeat the preview.
 Removal keeps any design skill you edited.
 If you use [shared work](#shared-work), [switch it off](#switch-it-off) first. Your data stays in `~/.goblins-shared`, and the removal says so.
 On a Mac with Apple silicon the Python that the installer brought stays in `~/.goblins-python`. Delete that folder yourself once nothing uses it any more.
+The notes and measurements of heavy runs stay in `~/.goblins-runs`. You can delete that folder when no heavy run is going.
 Other edited managed skills or unsafe skill destinations require manual review before removal.
 After removing skills, the installer tries to remove only intact rules recorded by older installers.
 It preserves links and restores prior rule text only when it can verify the original.
@@ -1044,7 +1075,9 @@ These defaults apply to new schedules only.
 Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
 The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
-It sends one summary only when something material was missed, leaves final results for the manager and never takes over a PR watch.
+It reports only what nobody has reported, such as a chat that stands still or a red check with nobody on it.
+When a helper finished unnoticed, it wakes that helper's manager and reports it only when that fails.
+It leaves final results for the manager and never takes over a PR watch.
 It also compares this machine with the linked ones you allow in setup, and skips that if none are recorded.
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
@@ -1192,13 +1225,14 @@ For example, ask **“Work on catalog filters and checkout validation in paralle
    Each ticket has an observable result, acceptance checks and only real blockers.
    Before each batch it compares ready work with local and authorized linked capacity, CI queues and provider budget.
    It reserves room for integration and review, then fills available slots without a fixed worker cap.
-   Under pressure it reduces starts and prioritizes work that clears blockers.
+   Under pressure nothing new starts, and afterwards work that clears blockers goes first.
    It explains what is queued, why and whether you need to act.
    **Catalog filters** and **Checkout validation** can start together, while **Integration review** waits for both.
 2. For each child, the manager verifies its machine, provider, title, project, parent and direct link, then posts the link with the placement reason.
    A remote link may open read-only until your client is connected.
 3. As each worker finishes, the manager checks the result and posts a short summary with the next step.
-   The manager assigns builds, long tests, installations and reviews to workers.
+   The manager assigns builds, long tests, installations and reviews to workers and ends its turn instead of waiting for them.
+   At the start of its next turn it looks once for helpers that ended without waking it.
    Before ending a turn, it assigns each actionable blocker or reports why work cannot continue.
    For pending PR checks and reviews, the manager uses T3's PR watch and ends the turn.
    Routine progress stays in the parent thread.
@@ -1275,7 +1309,7 @@ The manager specifies `isolation: "worktree"` for each independent writer.
 Each [Git worktree](https://git-scm.com/docs/git-worktree) starts from the parent's commit and excludes uncommitted edits.
 
 Worktrees separate working files.
-They do not isolate databases or automatically merge changes.
+They do not isolate databases or automatically merge changes, so each run gets its own port, home folder, temp folder and database.
 Count other users' workloads on a shared VPS and keep private work off it.
 Test uncommitted edits in their original checkout because a separate machine or new worktree may lack them.
 If checkout depends on a catalog change, the manager checks that the starting commit includes it before work begins.
@@ -1390,14 +1424,17 @@ It runs independent light checks concurrently against the same revision and edit
 Use format, lint and type checks where available, regression tests for changed behavior, integration tests for connected components and browser tests for user flows.
 Keep required gates and report actual commands, counts, failures, skips, blocked or missing checks and zero-test runs separately.
 For migrations, authentication changes and releases, the manager escalates gaps in rollback evidence or approvals.
-Full suites run on GitHub's standard hosted runners for public repositories, and on an approved linked machine or in pull request checks for private ones, after checking their cost.
-Your PC comes last, with one heavy run at a time.
+Full suites run on GitHub's standard hosted runners for public repositories, and on your own computer, an approved linked machine or in pull request checks for private ones, after checking their cost.
+On any computer, also your own, heavy runs go [side by side while there is room](goblins/placement.md#heavy-runs-by-the-measured-room).
+One may always go unless the computer is under pressure, and each further one has to leave 2 cores and 15% of the memory free for you.
+A run that measures time goes alone.
+Notes about these runs and their last measurements lie in `~/.goblins-runs` on that computer.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 ### Verify this package
 
-From the repository root, run `python -B -m unittest discover -s tests` with Python 3.10 or newer.
-The tests of [shared work](#shared-work) run several at a time with `python -B tests/shared/run_tests.py`.
+From the repository root, run `python -B -m unittest discover -s tests` with Python 3.11 or newer.
+The tests of [shared work](#shared-work) also run with 3.10, several at a time, with `python -B tests/shared/run_tests.py`.
 The source checkout's offline tests check installer files, isolated installs, decision rules, worker readiness, placement, duplicate prevention, routing, relative links, schedule examples, status snapshots, archive contents and common signs of private content.
 The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and pushes to `main`.
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
@@ -1480,7 +1517,7 @@ Moving a paused Claude turn, and phone alerts for checker messages, are based on
 Long chats get slower and less sharp, so the end of every step is the moment to choose how to go on.
 A step ends when a plan is settled, a build is finished, a review is done or a release is live, never in the middle of a change.
 In the middle of a step, the only choices are to continue or give the rest to helpers.
-First the branch is pushed and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
+First the branch is pushed, where allowed, and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
 
 1. **Continue** when the next step is expected to finish below about 150,000 tokens or needs the exact conversation.
 2. **Start fresh** in the same chat when everything that matters is written down.
@@ -1611,7 +1648,7 @@ While the program is off, chats cannot read the shared context. What they send w
 
 ### What your chats can do
 
-Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `retire-fact`, `add-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
+Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `retire-fact`, `add-task`, `drop-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
 You can read along in any window:
 
 ```sh
@@ -1626,7 +1663,7 @@ A rule holds for every chat that starts a task. Only you change rules, or an age
 
 Put a text with a `$` in single quotes, because in double quotes most shells replace it. Only cmd is different: it knows only double quotes, and there `$` stays.
 
-To change a rule, name the version you replace. `read` shows each rule with its version:
+To change a rule, name the version you replace. `read --all` shows each rule with its version:
 
 ```sh
 <shared> rule --project my-shop --change <version> "<the whole new text>"
@@ -1698,10 +1735,11 @@ If work waits there that nobody has counted yet, if the machine does not answer,
 
 ### Update, and go back
 
-An update of Goblins never switches shared work on, adds nothing that you have not chosen, and never touches its data.
-If you use it, give `on` from the new Goblins once, without other words. A chat that updates Goblins for you does that.
+An update of Goblins never switches shared work on, adds nothing that you have not chosen, and leaves its data alone until you give `on`.
+If you use it, give `python -B shared on` once in [the folder of the new Goblins](#start-it-in-a-terminal), without other words. With `<shared>` in front it would still be the old program. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
-To go back, do the same from the older Goblins. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
+The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups in `~/.goblins-shared/data/backups`, with `-form-1` at the end of its name.
+To go back to 0.9.0, let the chats save nothing more from now on. While the program still runs, have each command that said `unknown` and has had no other answer since given again in the same chat or terminal, until it has one. That goes for `rule` and `end-claim` too, because no `read` hands those in. 0.9.0 cannot read what is still open, and a later update would carry it out after all. Then stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database either. What was saved after the update is then gone from the shared work, and every claim has ended, so a chat that held a task claims it again. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
 
 ### Backups
 
@@ -1710,7 +1748,7 @@ While the program runs, it makes one backup a day by itself and keeps the last s
 Each backup is checked before it is kept. If the database is damaged, it says so, keeps every older backup and prints the command that brings the newest one back.
 Each name holds the date and the time in UTC, so among these the last name is the newest backup. If you give one a name of your own, Goblins goes by the time of the file.
 All of them lie on this PC, and one PC means one disk. Goblins copies none to another place, so do that yourself now and then.
-`<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies.
+`<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies. Every claim has ended then too, so a chat that held a task claims it again.
 
 ### Move to a new PC
 
@@ -1760,7 +1798,7 @@ Removing Goblins leaves your data alone too.
 
 ### When something does not work
 
-Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and what is wrong, mostly with the way out:
+Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and what is wrong, mostly with the way out. It also says how often a chat on this computer waited longer than a second for an answer in the last seven days:
 
 ```sh
 <shared> check
@@ -1771,7 +1809,7 @@ Say “Check shared work” first, or give this. Each line begins with `works`, 
 | `unknown` | No answer yet. It may or may not be saved | Give the same command again at once. It is not saved twice |
 | `refused` | It does not count. The reason and the current text stand next to it | Read the reason. If the task is finished or taken, take another one |
 | `unknown` again and again | The program does not run, or the first PC is off | Start it there: a Mac does it with `on`, otherwise open its window again. What waits is handled then |
-| "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again. Until then it stays open |
+| "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again, or go on in a new chat. Until then it stays open |
 | "this machine was linked from another PC" | The program still runs on the old PC | Stop it there |
 | "this is another machine than the linked one" | The SSH name leads to another machine now, or that one was set up anew | Lead the name back to the right machine. If it was set up anew, give `link --machine laptop --off --anyway`, then link it again |
 | "trouble with the link to laptop, trying again", with "Permission denied" | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
@@ -1812,6 +1850,7 @@ If only privacy is unanswered, the manager still sends a safe project label, sta
 Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
 This includes a current PR that passed its checks and still needs your merge decision.
+Every report item, except the short notice to an inbox you have not confirmed as private, [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.

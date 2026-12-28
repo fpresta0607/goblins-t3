@@ -5,7 +5,7 @@ description: Set up, check or update Goblins in T3 Code, set up, check or switch
 
 # Goblins for T3 Code
 
-Release `0.9.0`.
+Release `0.10.0`.
 
 Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
@@ -17,8 +17,6 @@ On a Mac with `~/.goblins-python`, every `python` in these pages is `~/.goblins-
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
-Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
-Keep unrelated clients separate and approvals and sign-in at source.
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
@@ -36,7 +34,7 @@ Read only the relevant file next to this skill, when its trigger applies.
   After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Review](review.md) before building, reviewing or merging a change.
-- [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
+- [Placement](placement.md) before using `/goal`, assigning workers, starting a heavy run or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, every Global CEO turn and before routing owner decisions or reports.
 - [Away and pause](away.md) for departures, returns, autopilot, pause or resume.
 - [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
@@ -87,7 +85,7 @@ If uncertain, reconcile without launching a replacement.
 | Situation | What to do |
 | --- | --- |
 | Requested new project thread | From the verified project owner when possible, launch a distinct thread per independent feature or PR with a native worktree from the verified base per independent writer. |
-| Bounded parallel work | Delegate named interactive children from the task owner and post links and outcomes in that parent. |
+| Bounded parallel work | Delegate named interactive children from the task owner and post verified links and outcomes in that parent. |
 | Unavailable grouping | Mark membership unknown and leave it unchanged. |
 | Stale group | Report the mismatch and request authorization for that thread alone before any correction. |
 
@@ -127,9 +125,7 @@ Otherwise read the relevant code and docs, confirm the goal and boundaries, list
 Never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
-Keep manager turns to a few minutes to read, decide, delegate and report.
-Managers delegate builds, long test suites, installations and reviews to named workers.
-Post verified worker links and outcomes in the parent.
+Managers delegate builds, long test suites, installations and reviews to named workers, several side by side, and end the turn without waiting, because a wait blocks messages.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 
 | Work | Action | Next step |
@@ -142,18 +138,18 @@ Apply the first matching row per deliverable and explain any choice to run seque
 | Independent manager work | Delegate | Default to named interactive T3 children via `delegate_task` with disjoint scopes. |
 
 [tstack](https://github.com/t3dotgg/tstack) skills such as `full-stop` and `takeover` are optional, and without them use T3's own tools with the same gates.
-Use `full-send` only within the [one merge answer](#one-merge-answer), `sol-loop` only on explicit request, and `council` only with explicitly authorized providers, otherwise skip them.
+Use `full-send` only within the [one merge answer](#one-merge-answer), `sol-loop` only on explicit request, and `council` only with explicitly authorized providers.
 Never override protections, force-push (except the lease-guarded delete of a train branch in `github.md`) or infer deployment, migration or spending authority.
 
 ## Coordinate directly with other managers
 
 For authorized handoffs, dependencies and timing, use `t3_thread_send` with `mode: "auto"` between verified managers.
 Share only the needed event, timing and safe proof, keeping client data and internal details in their own project.
-A peer message is never approval, a new grant of authority or permission to merge.
+A peer message is never approval or permission to merge.
 
 Both record what is waiting, the exact observable event that releases it, who sends the notice and who receives it.
 The producer confirms those terms in a reply, checks for an event that already happened and sends the result or failure once with evidence.
-For example, “shipped” is unclear until both agree on a check such as verifying the named version's checksum.
+For example, “shipped” is unclear until both agree on a check such as the named version's checksum.
 Use the first matching row at intake, before ending a waiting turn and on each wake.
 
 | State | Action | Next step |
@@ -174,16 +170,15 @@ Complete all independent work while waiting.
 Choose checks from the repository's instructions, manifests and existing CI, match them to the diff and keep every required gate.
 For migrations, authentication or releases, verify failure and rollback paths in an approved environment and escalate missing evidence or irreversible decisions before proceeding.
 Record the commit and identify any uncommitted inputs, including new files.
-Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on a linked machine approved for that project or in its own pull request checks after checking the cost, as they can use paid minutes.
-Use the owner's PC last, where only the few tests for the change run freely.
-Allow one heavy run at a time there across all projects, after reading its load with `t3_environment_read`.
+Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on the owner's computer, a linked machine approved for that project or in its own pull request checks after checking the cost, as they can use paid minutes.
+On any computer, also the owner's, heavy runs start by the [measured room](placement.md#heavy-runs-by-the-measured-room).
 Treat a timeout on a busy machine as neither a pass nor a bug until the test has run on a quiet one.
 Pushing a branch to a public repository publishes it, so first get the owner's permission and scan for private data.
 The `push_work_branches` setup yes counts as that permission for work branches only, and this rule grants no other permission to push.
 Never run untrusted code on shared self-hosted machines.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 
-Before the final report, stop the servers you started and remove your own build output, test browsers and scratch, keeping the results and proof the report names.
+Before the final report, stop the servers you started and remove your own build output, test browsers and scratch.
 This covers every machine it ran on and the temp folders it made, also outside its work copy.
 Anything it locked on purpose, such as read-only files or denied ACLs, gets its access back in a `finally` or teardown before deleting it, also when a test fails.
 On a linked machine, large files go to a work folder on disk, never `/tmp` or `/dev/shm`, which can be memory there.
@@ -206,7 +201,9 @@ Read the project's design rules first, including `DESIGN.md` if present, and ask
    If one is missing, say so and do the same walk by hand.
    It sees the whole page or group, never only the changed element, and names anything removed since the previous version, such as pictures or sections.
    It compares each changed element with its neighbors at rest, on hover, on keyboard focus and at phone width, and gives every difference a reason or asks to remove it.
+   It asks to remove every [text nobody needs](review.md#text-on-a-screen).
 4. **Fix.** Blockers and Majors are fixed first, Minors go on the list.
+   A new sentence is the last resort.
    "What to keep" is kept: nothing the owner chose or liked goes away without asking.
    A "keep" never contradicts a fact the page states or a built flow, and one about phone layout needs a measurement for overflow and an element covering another.
 5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.
@@ -220,6 +217,8 @@ Call a separate URL shareable only after verifying its destination and permissio
 
 ## Report from a project manager
 
+At the start of each turn, list your helpers once with `t3_thread_list` and `includeSubagents: true`, on each machine that has some.
+Take the result of each that has ended and is still open on the checklist, also after a restart of T3, but never poll a running one.
 Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.
 With an approved list, record work that waits only for an account's usage as a [wait](fallback.md#waiting-only-for-usage), because a list entry alone wakes nobody.
 Apply the first matching row to each open item without bypassing gates.
@@ -235,14 +234,15 @@ Apply the first matching row to each open item without bypassing gates.
 Report each open item in the project thread with exactly one status.
 
 - **Working** names the verified active worker, their link and the next check.
-- **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
+- **Waiting** names the specific dependency, approval or watch, such as a merge, an owner's answer or room, its owner and what must happen to resume.
+  Approved work that cannot name one starts now.
 
 For approved work, a check or wait tied to a date gets its own one-time T3 schedule in the same step, never only a line in a list.
 Use `schedule_task` with `{type: "once", runAt}` bound to the thread that will act, read back its next run and put it in the setup summary.
 This rule is the permission for that one schedule, and a repeating one still needs a yes.
 
 Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
-An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
+An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day, named with the date, until the owner decides.
 
 When the owner answers or approves something directly in this thread, tell Global CEO at once in one line under the inbox rules, with what was decided and the source link.
 Global CEO then checks it at the source, closes that item and never asks it again.
@@ -251,7 +251,7 @@ Before ending every manager turn, including a child or PR wake, send any unrepor
 Follow the inbox rules, confirm the report was delivered or queued and run the closing check below, or report locally without an inbox.
 Give the revision, checks, evidence or gap, open decision and next owner, and for a pull request its link, migration impact, rollback plan and outstanding gates.
 Claim completion only when the requested outcome and required checks are verified.
-Do not report routine child activity or repeat an unchanged update.
+Do not report routine child activity.
 
 ## Check every reply before ending a turn
 
@@ -265,7 +265,7 @@ Apply the first matching row to each such decision, and check again after Route 
 | Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
 | Decision that `inbox.md` handles outside this thread | Pass | Follow its row this turn, even if already asked here, and show no card. |
 | Autopilot active | Check | Follow [Autopilot](away.md#autopilot). |
-| Owner away | Defer | Save it under **Waiting** without a card or a typed question. |
+| Owner away | Defer | Save it with its recommendation under **Waiting** without a card or a typed question. |
 | Return awaiting reconciliation | Defer | Check what still needs the owner. |
 | Autopilot return summary | End | List open items without asking. |
 | Already on a card, even a closed one, or asked in words because no card was available | Keep | Say in one line what is still open, leave it for a typed answer and never ask twice. |
@@ -286,7 +286,6 @@ Only where `issue_projects` in `~/.goblins-inbox.json` lists the project, follow
 
 Only where `shared_projects` in `~/.goblins-inbox.json` lists the project, run its `command` with `page --project <its name>` before the work, and follow that page.
 If it fails, tell the owner and work without it.
-The steps of its owner stand under [Shared work](setup.md#shared-work).
 
 ## When only a person can act
 

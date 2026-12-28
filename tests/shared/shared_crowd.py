@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from shared_world import PYTHON, RUN
+from shared_world import PYTHON, RUN, filled
 
 THINGS = ("crane", "ladder", "lantern", "anchor", "barrel", "compass", "rudder", "winch")
 PLACES = ("harbor", "tower", "garden", "bridge", "cellar", "market")
@@ -107,7 +107,7 @@ class CrowdChat:
         ended = time.perf_counter()
         command.calls.append((started, ended))
         try:
-            answers = [json.loads(line) for line in result.stdout.splitlines()]
+            answers = [filled(line) for line in result.stdout.splitlines()]
         except ValueError:
             answers = []
         states = [answer["state"] for answer in answers]
@@ -166,16 +166,15 @@ class CrowdChat:
 
     def work_on_a_task(self):
         # What a claim could take, as far as this chat knows.
-        free = [task["id"] for task in self.give("read")["open_tasks"] if "holder" in task and not task["holder"]]
+        free = [task["id"] for task in self.give("read", "--tasks", is_tasks=True)["open_tasks"] if "holder" not in task]
         if len(free) < 2 or self.random.random() < 0.2:
-            title, mark = self.text()
-            added = self.give("add-task", title, text=title, mark=mark)
+            added = self.write_down()
             if added["state"] == "saved":
-                free.append(added["task"])
+                free.insert(0, added["task"])
         if not free:
             return
         # Everybody likes the oldest ones, so some want the same one at the same time.
-        task = self.random.choice(free[:3])
+        task = self.random.choice(free[-3:])
         answer = self.give("claim", task, task=task)
         if answer["state"] != "saved":
             return
@@ -186,6 +185,8 @@ class CrowdChat:
         text, mark = self.text()
         if self.random.random() < 0.3:
             self.give("release", claim, "--handoff", text, claim=claim, task=task, text=text, mark=mark)
+        elif self.random.random() < 0.1:
+            self.give("drop-task", task, text, claim=claim, task=task, text=text, mark=mark)
         else:
             self.finish(task, claim)
 
@@ -207,9 +208,19 @@ class CrowdChat:
         self.give("add-fact", text, *named, text=text, mark=mark, **about)
 
     def add_task(self, task):
-        named, about = self.for_task(task)
-        text, mark = self.text()
-        self.give("add-task", text, *named, text=text, mark=mark)
+        named, _ = self.for_task(task)
+        self.write_down(*named)
+
+    def write_down(self, *named):
+        """The refusal shows the open tasks of the others, and none of them is ever the same."""
+        number, about = (), {}
+        while True:
+            text, mark = self.text()
+            answer = self.give("add-task", text, *named, *number, text=text, mark=mark, **about)
+            if "none_of_these" not in answer:
+                return answer
+            about = {"none_of_these": answer["none_of_these"]}
+            number = "--none-of-these", str(answer["none_of_these"])
 
     def read_one(self, task):
         named, about = self.for_task(task)

@@ -256,7 +256,7 @@ class ContentTest(unittest.TestCase):
         rules = {} if "rules" not in OPERATIONS[op][1] else {
             "rules": [rule["version"] for rule in self.store._in_use(self.key["project"], "rule").values()]}
         answer = self.store.handle(key or self.key[role], way, request, json.dumps(
-            {"form": 1, "request": request, "chat": chat, "op": op, **rules, **fields}).encode())
+            {"form": 2 if op == "finish" else 1, "request": request, "chat": chat, "op": op, **rules, **fields}).encode())
         self.assertEqual("saved", answer["state"], answer)
         return answer
 
@@ -282,11 +282,12 @@ class ContentTest(unittest.TestCase):
         rule = ask("add_rule", role="owner", text="Say it short")
         rule = ask("change_rule", role="owner", item=rule["item"], version=rule["version"], text="Shorter")
         for fact, text in zip(facts, reversed(texts)):
-            changed = ask("change_fact", item=fact["item"], version=fact["version"], text=text)
+            changed = ask("change_fact", item=fact["item"], version=fact["version"], text=f"{text}!")
             retired = ask("retire_fact", item=fact["item"], version=changed["version"], reason=f"old {text[:9]}")
         ask("change_fact", item=retired["item"], version=retired["version"], text="It is back")
         ask("retire_rule", role="owner", item=rule["item"], version=rule["version"], reason="nobody needs it")
-        tasks = [ask("add_task", title=f"Task {number} \0 \u2028")["task"] for number in range(6)]
+        tasks = [ask("add_task", title=f"Task {number} \0 \u2028")["task"] for number in range(7)]
+        ask("drop_task", form=2, task=tasks[6], reason="twice \0", replaced_by=tasks[5])
         claims = [ask("claim", task=task)["claim"] for task in tasks[:4]]
         ask("renew", claim=claims[0])
         ask("release", claim=claims[0], handoff="half \0 done")
@@ -343,6 +344,10 @@ class ContentTest(unittest.TestCase):
         self.do("retire_fact", item=fact["item"], version=fact["version"], reason="It is green")
         claim = self.do("claim", task=self.do("add_task", title="Paint")["task"])["claim"]
         self.do("release", claim=claim, handoff="Half of it")
+        self.do("add_fact", text="The pier rusts")
+        tasks = [self.do("add_task", form=2, title=title, issue=issue, done_when="It is dry", shown_until=0, none_of_these=None)["task"]
+                 for title, issue in (("Gate", "a/b#1"), ("Fence", "a/b#2"))]
+        self.do("drop_task", form=2, task=tasks[0], reason="The same", replaced_by=tasks[1])
         self.store.back_up(self.folder / "good.db")
         for sql in ("UPDATE versions SET text='The pier is rad' WHERE out_of_use IS NULL", "UPDATE versions SET out_of_use=NULL",
                     "UPDATE versions SET date='2026-01-01'", "UPDATE versions SET out_of_use='x' WHERE out_of_use IS NULL",
@@ -350,13 +355,15 @@ class ContentTest(unittest.TestCase):
                     "UPDATE tasks SET state='done'", "UPDATE tasks SET handoff=''", "UPDATE tasks SET result='x'",
                     "DELETE FROM tasks", "UPDATE entries SET content=replace(content, 'red', 'rad')",
                     "UPDATE entries SET checksum='x' WHERE number=3", "DELETE FROM entries WHERE number=2",
-                    "UPDATE entries SET number=9 WHERE number=6", "UPDATE entries SET project='x' WHERE number=1"):
+                    "UPDATE entries SET number=99 WHERE number=6", "UPDATE entries SET project='x' WHERE number=1",
+                    "UPDATE tasks SET issue='x' WHERE state='dropped'", "UPDATE tasks SET done_when='' WHERE done_when!=''",
+                    "UPDATE tasks SET replaced_by='x'"):
             with self.subTest(sql):
                 shutil.copy(self.folder / "good.db", self.folder / "bad.db")
                 with contextlib.closing(sqlite3.connect(self.folder / "bad.db")) as database:
                     self.assertGreater(database.execute(sql).rowcount, 0)
                     database.commit()
-                with self.assertRaises(sqlite3.DatabaseError) as error:
+                with self.assertRaises(sqlite3.DatabaseError, msg=sql) as error:
                     self.assert_whole(self.folder / "bad.db")
                 self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
 
@@ -538,19 +545,19 @@ class RestoreTest(RestoreCase):
         for in_kept, only_here in ((3, 1), (2, 2), (1, 3)):
             with self.subTest(in_kept=in_kept, only_here=only_here):
                 early = self.world.backup()
-                self.add_facts(in_kept)
+                self.add_facts("before", in_kept)
                 self.world.step("restore", early)
-                self.add_facts(only_here)
+                self.add_facts("after", only_here)
                 kept = max((self.world.data / "replaced").glob("*/main.db"))
                 self.assertIn(f"Entries of harbor that this backup does not hold: {only_here}\n",
                               self.world.step("restore", kept).stdout)
 
-    def add_facts(self, count):
+    def add_facts(self, when, count):
         self.world.start()
         chat = self.world.chat(self.member)
         chat.read()
         for number in range(count):
-            self.assertEqual("saved", chat.ask("add_fact", text=f"Fact {number}")["state"])
+            self.assertEqual("saved", chat.ask("add_fact", text=f"Fact {number} of {count} {when} it")["state"])
         self.world.kill()
 
     def test_a_saved_from_before_it_that_nobody_saw_is_not_shown(self):

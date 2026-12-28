@@ -37,6 +37,11 @@ def in_one_form(text):
     return unicodedata.normalize("NFC", text)
 
 
+def as_it_reads(text):
+    """Without what nobody sees: how many spaces there are, and how an accent is written."""
+    return " ".join(in_one_form(text).split())
+
+
 def words_in(text, most=None):
     """The common ones count only when there are no others."""
     words = re.findall(r"\w+", in_one_form(text).lower())[:most]
@@ -140,15 +145,30 @@ class Search:
                 scores[row, item] += count * score
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
 
+    def that_read_like(self, project, text):
+        """The facts in use with the same text. The index knows only words, and what counts as a word there is up to
+        SQLite. So it looks at each fact, and compares those in full that hold the longest word between two spaces."""
+        wanted = as_it_reads(text)
+        longest = max(wanted.split(" "), key=len)
+        with_it = self.connection.execute("SELECT item, text FROM found WHERE project=? AND instr(text, ?)", (project, longest))
+        return [item for item, there in with_it if as_it_reads(there) == wanted]
+
     def similar(self, project, text):
         """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with
         as many words the same text comes first and then the shortest, so three others never hide the same sentence. It
         goes by words also with the model, because whoever saves a fact waits for this."""
+        return self._with_the_same_words(project, text, ("found", ""), ("aside", "AND kind='fact'"))
+
+    def similar_tasks(self, project, text):
+        """The same for tasks that have ended."""
+        return self._with_the_same_words(project, text, ("aside", "AND kind IN ('task', 'dropped')"))
+
+    def _with_the_same_words(self, project, text, *places):
         words = list(dict.fromkeys(words_in(text, MOST_WORDS)))
         if not words:
             return []
         most = []
-        for table, only in (("found", ""), ("aside", "AND kind='fact'")):
+        for table, only in places:
             each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
             most += self.connection.execute(
                 f"SELECT item, -held, text!=?, length(text) FROM (SELECT place, count(*) AS held FROM ({each})"

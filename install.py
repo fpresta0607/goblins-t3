@@ -12,6 +12,7 @@ import sys
 import time
 from base64 import b64decode, b64encode
 from contextlib import ExitStack, contextmanager, suppress
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from secrets import token_hex
@@ -154,6 +155,7 @@ SHARED_WORK_FILES = (
     "shared/files.py",
     "shared/first_run.py",
     "shared/folder_way.py",
+    "shared/form.py",
     "shared/home.py",
     "shared/line.py",
     "shared/link.py",
@@ -173,6 +175,7 @@ SHARED_WORK_FILES = (
     "shared/sync.py",
 )
 CORE_FILES = (*REVIEW_CORE, *SHARED_WORK_FILES)
+SHARED_WORK_CORE = tuple(name for name in CORE_FILES if name != "shared/form.py")
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -303,6 +306,7 @@ def read_package(root, *, allow_legacy=False):
         set(FALLBACK_CORE),
         set(SHIPPING_CORE),
         set(REVIEW_CORE),
+        set(SHARED_WORK_CORE),
     )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
@@ -561,7 +565,9 @@ def previous_core(skill):
         return set(FALLBACK_CORE)
     if (0, 4, 0) <= version <= (0, 7, 0):
         return set(SHIPPING_CORE)
-    return set(REVIEW_CORE) if version == (0, 8, 0) else set()
+    if version == (0, 8, 0):
+        return set(REVIEW_CORE)
+    return set(SHARED_WORK_CORE) if version == (0, 9, 0) else set()
 
 
 def skill_link_target(path, info):
@@ -619,14 +625,22 @@ def shared_skill_directories(home, names):
     }
 
 
+def file_identity(path):
+    # One folder can have several names, so compare what the system knows it by.
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino
+
+
 def skill_redirects(folder, *, include_skills):
     # Inspect only skills and their direct entries, without opening files or links.
     with os.scandir(folder) as entries:
         for entry in entries:
             info = entry.stat(follow_symlinks=False)
             if is_redirect(info):
-                path = Path(entry.path)
-                yield path, skill_link_target(path, info)
+                yield Path(entry.path), info
             elif include_skills and stat.S_ISDIR(info.st_mode):
                 yield from skill_redirects(entry.path, include_skills=False)
 
@@ -650,16 +664,19 @@ def check_skill_destinations(home, shared, paths, custom_claude):
     }
     if custom_claude:
         siblings.add(custom_claude / "skills")
-    affected = {str(item).casefold() for path in paths for item in (path, *path.parents)}
+    touched = {item for path in paths for item in (path, *path.parents)}
+    affected = {str(item).casefold() for item in touched}
+    elsewhere = []
     try:
         for root in siblings:
+            alias = root
             base = home if root in roots else Path(root.anchor)
             if not checked_path(base, root, directory=True):
                 continue
-            for alias, target in skill_redirects(root, include_skills=True):
+            for alias, info in list(skill_redirects(root, include_skills=True)):
+                target = skill_link_target(alias, info)
                 if allowed.get(alias) == target:
                     continue
-                # Only direct links into known, unchanged skills can be verified.
                 if str(target).casefold() in affected:
                     raise ValueError
                 if target.parent in roots:
@@ -669,11 +686,33 @@ def check_skill_destinations(home, shared, paths, custom_claude):
                         raise ValueError
                 elif target.parent.parent in roots:
                     checked_path(home, target, linked=True)
+                elif any(target.is_relative_to(root) for root in roots):
+                    raise ValueError
                 else:
+                    # Skills kept elsewhere may stay linked, with the links directly in them.
+                    place = Path(os.path.realpath(target, strict=True))
+                    elsewhere.append((alias, place))
+                    if place.is_dir():
+                        for alias, _ in skill_redirects(place, include_skills=False):
+                            place = Path(os.path.realpath(alias, strict=True))
+                            elsewhere.append((alias, place))
+        if elsewhere:
+            identity = cache(file_identity)
+            own_folders = {root / "goblins" for root in roots} | {
+                item for item in touched if item.parent in roots
+            }
+            touched_identities = {identity(item) for item in touched}
+            own_identities = {identity(folder) for folder in own_folders}
+            for alias, place in elsewhere:
+                if identity(place) in touched_identities or any(
+                    identity(parent) in own_identities for parent in place.parents
+                ):
                     raise ValueError
     except (OSError, ValueError):
         raise ValueError(
-            "Review redirected destination manually. Cannot verify separate skill folders."
+            f"Review redirected destination manually: {alias}. This link leads to files that"
+            " Goblins changes or to a place that cannot be checked. Move it aside and run the"
+            " command again."
         ) from None
 
 
@@ -2033,12 +2072,17 @@ def install(home, args):
         state["folders"] = sorted(kept)
     else:
         state["files"] = records | legacy
-        removed = folders & {
-            path.parent.relative_to(home).as_posix()
-            for path, (_, after) in plan.items()
-            if after is None
-            and path.parent.name
-            in ("afk", "rea-design", "goblins-design", "workflows", "shared")
+        removed = {
+            name
+            for name in folders
+            & {
+                path.parent.relative_to(home).as_posix()
+                for path, (_, after) in plan.items()
+                if after is None
+                and path.parent.name
+                in ("afk", "rea-design", "goblins-design", "workflows", "shared")
+            }
+            if not any(key.startswith(name + "/") for key in state["files"])
         }
         folders -= removed
         state["folders"] = sorted(folders | new_folders)

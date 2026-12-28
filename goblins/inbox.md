@@ -29,7 +29,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
   Check the dated local privacy confirmation described in [Setup](setup.md).
   Unknown privacy limits content, never delivery to a verified inbox: send the minimal notice and omit questions, evidence, paths and private details until confirmed.
   Global CEO asks once if unanswered, deferring while away, then reconciles pending notices against the current sources.
-  Never send to yourself, a lookalike, a different environment or an unverified recipient.
+  Never send to yourself.
 - Use `t3_thread_send` with `mode: "auto"` once per question or consolidated report to the inbox.
   Only if Global CEO explicitly refuses `auto` because it is waiting for the owner, send the full report once with `mode: "queue"`, verify it queued and continue, never retrying accepted, uncertain or already queued sends.
   Treat a queued delivery as sent and never restart a turn to push an update through.
@@ -37,7 +37,6 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
   Give the project, revision, evidence and verified source link verbatim.
   Include the verified image path if a relevant image exists and the path is safe to share.
 - Never send credentials, private customer data, logs, transcript excerpts or hidden context.
-  For sensitive requests give only a safe label and a link to the original control.
 
 ## In Global CEO
 
@@ -77,11 +76,9 @@ If a configured inbox cannot be verified, hold the request without sending or ch
 
 #### While away
 
-While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions.
-Only the autopilot blocker rule allows a task to ping instead, even when routing here.
+While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [an autopilot ping](away.md#ping-once).
 Continue approved work, reviews, reporting and routing within existing gates.
-Save each question with its recommendation under **Waiting**.
-Never open or hold a prompt that expires, and save it there as an owner step.
+Never open or hold a prompt that expires, and save it as an owner step under **Waiting**.
 Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
 Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.
@@ -89,10 +86,6 @@ Route that explicit choice first under the owner decision rules and close it onl
 Answer ordinary owner messages and earlier question replies, then end with “AFK is still on. Say **AFK off** when you're back.”
 
 When a manager finishes, look again and return only approved, ready and unassigned work once, never bypassing a newer hold, planned wait, missing permission or blocked dependency.
-
-### Pause until resume
-
-Follow [the steps](away.md#pause-until-resume), and while paused start nothing.
 
 ### Before the first lookup
 
@@ -118,7 +111,7 @@ For one authorized question outside a project, use `delegate_task` with `mode: "
 Report the child in one line with the other dispatches and end the turn without waiting.
 Use a unique title like **Email lookup | Pip, helper**, and for sidebar counts use only verified visible rows, not hidden workers.
 Never use a light model for decisions, prices, customer messages or code.
-If no suitable helper is authorized, hold the lookup, explain the gap once and continue unrelated work.
+If no suitable helper is authorized, hold the lookup and say so once.
 Give only the question and minimum source scope, and require read-only work except for the single authorized draft save, and a short sourced answer.
 
 | Event | Action | Instruction |
@@ -128,12 +121,11 @@ Give only the question and minimum source scope, and require read-only work exce
 | Stop hook continuation | Repeat | Decline learning and edits, save nothing and finish with the full sanitized report again. |
 | Missing answer | Recover | The parent checks its own helper's earlier assistant message with `t3_thread_read` in messages view once before any retry or failure report. |
 
-Match the answer to the original question and source, redact again and suppress duplicate results.
+Match the answer to the original question and source and redact again.
 
 ### Optional work requests and steering
 
-For substantive project work check only the owner, project and revision, live work and authority needed to route it.
-Then immediately hand off to the verified manager.
+For substantive project work check only the owner, project and revision, live work and authority needed to route it, then hand off at once.
 Consolidate only compatible instructions for that owner, project and revision.
 
 | Situation | Response |
@@ -151,9 +143,22 @@ Stay responsive and never launch project workers or implement changes here.
 On receipt, the manager checks the latest direction against work in flight and completed effects before continuing or publishing.
 Distinguish steered, started or queued delivery from a change applied at a revision and verified by checks.
 
-### Optional GitHub costs
+### One report, once
 
-Off by default, under [Status page](status.md#optional-github-costs), read only when requested.
+Every report item but the minimal notice starts with its name, such as `Storefront, PR 42, merged, 1a2b3c4`, and the proof follows.
+
+| About | Name |
+| --- | --- |
+| Pull request | project, number, state, commit: the head, or once merged the merge commit |
+| Task | project, ID, state |
+| Release or deployment | project, version or deployment ID, state |
+| Helper | project, thread or task ID, finished |
+| Failure | project, ID of the failing run, failed or recovered |
+| Question or risk | project, its point in a few words, revision, open or settled |
+
+Drop an item without a word when its name came before, unless its source has left that state since and is back in it.
+Global CEO keeps names for seven days in its private list, also of closed items.
+After a fresh start or a handoff it reads them once from the old messages.
 
 ### Reports and owner decisions
 
@@ -179,7 +184,6 @@ Off by default, under [Status page](status.md#optional-github-costs), read only 
   For an answer, including one in a correction, the recipient must revalidate owner intent, pending topic, revision, scope and newer holds on arrival, including after a queue delay.
   Do not revive a finished child task or forward unrelated client information.
 - Never grant permissions, supply secrets or act on an assumed approval.
-  Native approval, access, authentication and workflow controls stay in their originating surface, so link the owner there and verify resolution before closing the decision.
   Do not start work, publish, spend or contact third parties from a status request, a demo button or an attachment.
 
 Apply the first matching rule to each decision independently, using the latest verified instructions in source order.
@@ -193,7 +197,6 @@ A manager passes a hold on to its unfinished workers at once.
 Only a stop or withdrawn permission stays in force until the owner explicitly lifts it.
 A hold covers the replacement revision.
 Never assume that earlier work was undone.
-Keep the other questions and project details out of each return.
 
 | Event | Action | Effect on this decision |
 | --- | --- | --- |

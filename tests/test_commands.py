@@ -14,6 +14,7 @@ from base64 import b64decode
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
+from itertools import product
 from pathlib import Path
 from ssl import SSLCertVerificationError, SSLError
 from unittest.mock import patch
@@ -37,7 +38,7 @@ ADDED_FILES = (
     *install.REVIEW_FILES,
     *install.SHARED_WORK_FILES,
 )
-PUBLISHED_VERSION = "0.9.0"
+PUBLISHED_VERSION = "0.10.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -681,7 +682,7 @@ try {{
 
         self.assertEqual(
             output,
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (82 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (84 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -732,7 +733,7 @@ try {{
 
                 output = self.run_command("install").stdout
 
-                self.assertIn("(78 skill files and a private receipt)", output)
+                self.assertIn("(80 skill files and a private receipt)", output)
                 self.assertNotIn("?", output)
                 for folder in (self.codex, self.claude):
                     for name in install.CORE_FILES:
@@ -749,7 +750,7 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_to_080_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_090_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
@@ -760,11 +761,12 @@ try {{
             ("0.6.0", "Goblins 0.6.0 shows everything that needs you in one look"),
             ("0.7.0", "Goblins 0.7.0 gives new work to the account with the most room"),
             ("0.8.0", "Goblins 0.8.0 checks every change as hard as its risk needs"),
+            ("0.9.0", "Goblins 0.9.0 lets your chats share what they know"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.9.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.10.0`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.9.0 lets your chats share what they know",
+                    "Goblins 0.10.0 spreads work over the room that is free",
                     notice,
                 ),
             }
@@ -782,7 +784,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.9.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.10.0 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):
@@ -959,7 +961,7 @@ try {{
             output.getvalue(),
             "Replace managed rea-design with goblins-design in shared skills, Claude Code.\n"
             "Kept 1 custom companion file.\n"
-            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (47 skill files and a private receipt).\n"
+            f"Update Goblins {PUBLISHED_VERSION} for Codex, Claude Code (48 skill files and a private receipt).\n"
             "Verified the installed files.\n"
             "Existing Goblins rules were left unchanged.\n"
             f"{NEXT_STEP}\n",
@@ -1639,7 +1641,7 @@ try {{
         flags = ("--agent", "codex", "--bundle", "essentials")
         summary = (
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 63 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 64 files and a private receipt).\n"
         )
 
         preview = self.run_command("install", *flags, "--preview")
@@ -1695,7 +1697,7 @@ try {{
         self.assertEqual(
             output.getvalue(),
             KEPT_AFK
-            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 180 files and a private receipt).\n"
+            + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 182 files and a private receipt).\n"
             + f"Verified the installed files.\n{NEXT_STEP}\n",
         )
         receipt = self.home / install.RECEIPT
@@ -1774,7 +1776,7 @@ try {{
             "install", *flags, "--bundle", "essentials", "--preview"
         )
         self.assertEqual(preview.stdout.count(KEPT_AFK), 1)
-        self.assertIn("18 skills, 127 files", preview.stdout)
+        self.assertIn("18 skills, 129 files", preview.stdout)
         result = self.run_command(*flags, "--apply")
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
         self.assertEqual(custom.read_bytes(), draft)
@@ -1806,7 +1808,7 @@ try {{
         result = self.run_command("install", "--agent", "claude-code", answers="yes\n")
 
         self.assertEqual(result.stdout.count(KEPT_AFK), 1)
-        self.assertIn("44 skills, 90 files", result.stdout)
+        self.assertIn("44 skills, 91 files", result.stdout)
         self.run_command("--uninstall", "--apply")
         self.assertTrue(alias.samefile(folder))
         self.assertEqual(list(folder.iterdir()), [])
@@ -1884,7 +1886,7 @@ try {{
                 self.assertEqual(self.snapshot(), original)
         result = self.run_command("update", answers="yes\n")
 
-        self.assertIn("(85 skill files", result.stdout)
+        self.assertIn("(87 skill files", result.stdout)
         self.assertIn(PROMPT, result.stdout)
         self.assertEqual(
             path.read_bytes(),
@@ -1973,10 +1975,10 @@ try {{
                 flags = ("--agent", "codex", "claude-code")
                 result = self.run_command("install", *flags, answers="yes\n")
 
-                self.assertIn("45 skills, 91 files", result.stdout)
+                self.assertIn("45 skills, 92 files", result.stdout)
                 self.assertEqual(len(list(root.glob("*/SKILL.md"))), 45)
                 state = json.loads((home / install.RECEIPT).read_bytes())
-                self.assertEqual(len(state["files"]), 91)
+                self.assertEqual(len(state["files"]), 92)
                 for key, entry in state["files"].items():
                     file = (home / key).relative_to(root).as_posix()
                     self.assertEqual(
@@ -2044,7 +2046,7 @@ try {{
                     "update", "--with", "goblins-design", answers="yes\n"
                 )
 
-                self.assertIn("Codex, Claude Code (45 skill files", result.stdout)
+                self.assertIn("Codex, Claude Code (46 skill files", result.stdout)
                 self.assertIn(PROMPT, result.stdout)
                 self.assertEqual(
                     (root / "pr/SKILL.md").read_bytes(),
@@ -2269,7 +2271,6 @@ try {{
                     alias / "SKILL.md",
                     other / "SKILL.md",
                     other / "assets",
-                    unknown,
                     unknown / "SKILL.md",
                 },
             )
@@ -2277,16 +2278,154 @@ try {{
                 install.main()
             with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
-            self.link_directory(alias.parent / "unverified", unknown)
-            with (
-                patch.object(sys, "argv", flags),
-                self.assertRaisesRegex(SystemExit, "redirected destination"),
-            ):
+            self.link_directory(alias.parent / "elsewhere", unknown)
+            with patch.object(sys, "argv", flags):
+                install.main()
+            with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
             self.assertEqual(attempts, [])
         self.assertTrue(alias.samefile(other))
         self.assertEqual((other / "SKILL.md").read_bytes(), b"Private")
         self.assertFalse((self.codex / "goblins").exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+
+    def test_links_to_skills_kept_elsewhere_do_not_block_any_action(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        elsewhere = self.base / "own skills"
+        links = []
+        for index, root in enumerate((self.codex, self.claude, self.codex)):
+            folder = elsewhere / f"own-{index}"
+            (folder / "scripts").mkdir(parents=True)
+            (folder / "SKILL.md").write_bytes(b"Private")
+            (folder / "scripts/run.sh").write_bytes(b"Own")
+            links.append(root / folder.name)
+            self.link_directory(links[-1], folder)
+        # One leads there over another link, and one lies inside a skill.
+        self.link_directory(elsewhere / "again", elsewhere / "own-0")
+        nested = self.claude / "local/assets"
+        nested.parent.mkdir()
+        self.link_directory(self.claude / "again", elsewhere / "again")
+        self.link_directory(nested, elsewhere / "own-1")
+        links += [self.claude / "again", nested]
+        targets = [os.readlink(link) for link in links]
+
+        def everything_there():
+            # The time also shows a file that was written again with the same bytes.
+            return {
+                path: (
+                    path.lstat().st_ino,
+                    path.lstat().st_mtime_ns,
+                    path.is_file() and path.read_bytes(),
+                )
+                for path in (elsewhere, *elsewhere.rglob("*"))
+            }
+
+        kept = everything_there()
+        self.assertGreaterEqual(len(kept), 14)
+        original = self.snapshot()
+        flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
+
+        self.run_command("update")
+        self.run_command(*flags, "--verify")
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("--uninstall", "--apply")
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        self.run_command("install", *flags, answers="yes\n")
+        self.run_command(*flags, "--verify")
+
+        self.assertEqual([os.readlink(link) for link in links], targets)
+        self.assertEqual(everything_there(), kept)
+
+    def test_links_over_another_folder_to_goblins_or_nowhere_are_refused_by_name(self):
+        # Only one file differs in the older release, so an update leaves most parts as they are.
+        previous = shutil.copytree(self.package, self.base / "previous")
+        skill = previous / "goblins/SKILL.md"
+        skill.write_bytes(
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.3")
+        )
+        cases = ["skill", "above", "unchanged part", "loop", "missing", "volume", "case"]
+        if os.name != "nt" and os.geteuid() != 0:
+            cases.append("closed")
+        for case, is_inside in product(cases, (False, True)):
+            with self.subTest(case=case, is_inside=is_inside):
+                folder = self.base / f"{case} {is_inside}"
+                home, place, back = (folder / name for name in ("home", "own", "back"))
+                home.mkdir(parents=True)
+                self.environment.update(HOME=str(home), USERPROFILE=str(home))
+                flags = ("--agent", "codex", "--bundle", "core", "--apply")
+                self.run_command(*flags, source=previous)
+                core = home / ".agents/skills/goblins"
+                alias = home / ".claude/skills/own"
+                alias.parent.mkdir(parents=True)
+                target = {
+                    "skill": core,
+                    "above": home / ".agents",
+                    "unchanged part": core / "shared",
+                    "loop": back,
+                    "missing": folder / "gone",
+                    "closed": folder / "closed/skill",
+                    # The same folder under a second name, where the system has one.
+                    "volume": Path("/System/Volumes/Data", *core.parts[1:]),
+                    "case": Path(str(core).swapcase()),
+                }[case]
+                if case in ("volume", "case") and not target.exists():
+                    continue
+                link = place / "team" if is_inside else place
+                link.parent.mkdir(exist_ok=True)
+                self.link_directory(link, target)
+                self.link_directory(alias, place)
+                named = link if is_inside else alias
+                if case == "loop":
+                    self.link_directory(back, named)
+                if case == "closed":
+                    target.mkdir(parents=True)
+                    target.parent.chmod(0)
+                    self.addCleanup(target.parent.chmod, 0o700)
+
+                def installed():
+                    files = (home / install.RECEIPT, *core.rglob("*"))
+                    return {path: path.read_bytes() for path in files if path.is_file()}
+
+                before = installed()
+                self.assertIn(core / "SKILL.md", before)
+
+                for arguments in (("update",), ("--uninstall", "--apply")):
+                    result = self.run_command(*arguments, answers="yes\n", success=False)
+                    self.assertIn(
+                        f"Review redirected destination manually: {named}. This link"
+                        " leads to files that Goblins changes or to a place that cannot"
+                        " be checked. Move it aside and run the command again.",
+                        result.stderr,
+                    )
+                self.assertEqual(installed(), before)
+
+    def test_skill_link_moved_onto_changed_files_stops_the_next_write(self):
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        self.claude.mkdir(parents=True)
+        alias = self.claude / "own"
+        self.link_directory(alias, elsewhere)
+        write = install.write_change
+        writes = []
+
+        def redirect(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            if after is not None:
+                writes.append(path)
+                if len(writes) == 1:
+                    self.link_directory(elsewhere / "team", self.codex / "goblins")
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "--agent", "codex", "--apply"]),
+            patch.object(install, "write_change", side_effect=redirect),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, re.escape(str(elsewhere / "team"))),
+        ):
+            install.main()
+
+        self.assertEqual(len(writes), 1)
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_never_follows_an_unknown_sibling_redirect(self):
@@ -2542,7 +2681,7 @@ try {{
 
         self.assertEqual(
             result.stdout,
-            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 182 files and a private receipt).\n"
+            f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (45 skills, 184 files and a private receipt).\n"
             f"{PROMPT}\nVerified the installed files.\n{NEXT_STEP}\n",
         )
         self.assert_linked(links, b"Shared\n")
@@ -2703,7 +2842,7 @@ try {{
             install.main()
 
         self.assertEqual(attempts, [])
-        self.assertIn("for Codex (45 skills, 91 files", output.getvalue())
+        self.assertIn("for Codex (45 skills, 92 files", output.getvalue())
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_skips_only_that_provider_and_preserves_its_receipt(self):
@@ -2719,7 +2858,7 @@ try {{
         result = self.run_command("update", "--agent", "pi", "claude-code")
 
         self.assertEqual(result.stdout.splitlines()[0], SKIPPED_CLAUDE)
-        self.assertIn("for Pi (41 skill files", result.stdout)
+        self.assertIn("for Pi (42 skill files", result.stdout)
         self.assertEqual(claude.read_bytes(), original)
         self.assertEqual(
             (self.codex / "goblins/SKILL.md").read_bytes(),
@@ -3761,7 +3900,7 @@ try {{
         newer = shutil.copytree(self.package, self.base / "newer")
         skill = newer / "goblins/SKILL.md"
         skill.write_bytes(
-            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.10.0")
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"99.0.0")
         )
         self.run_command("--agent", "codex", "--apply", source=newer)
         original = self.snapshot()

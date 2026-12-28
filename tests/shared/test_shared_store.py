@@ -12,6 +12,7 @@ from unittest import mock
 import shared_world  # noqa: F401, it finds the program
 
 import store as store_module
+from chat import EMPTY
 from files import Refusal
 from store import FOLDER, MEMBER, OWNER, Store, Unreadable
 
@@ -34,7 +35,7 @@ class StoreCase(unittest.TestCase):
 
     def send(self, sender, op, /, *, chat="chat-1", request_id=None, **fields):
         request_id = request_id or secrets.token_hex(16)
-        body = json.dumps({"form": 1, "request": request_id, "chat": chat, "op": op, **fields}).encode()
+        body = json.dumps({"form": 2 if op == "finish" else 1, "request": request_id, "chat": chat, "op": op, **fields}).encode()
         return self.store.handle(sender, self.ways.get(sender, LAPTOP), request_id, body)
 
     def saved(self, *arguments, **fields):
@@ -244,7 +245,7 @@ class RequestTest(StoreCase):
         self.assertEqual(before, "\n".join(self.store.connection.iterdump()))
 
     def test_a_request_of_a_newer_form_is_answered_with_unknown_and_not_saved(self):
-        body = json.dumps({"form": 2, "request": "e" * 32, "chat": "c", "op": "later", "new": {}}).encode()
+        body = json.dumps({"form": 3, "request": "e" * 32, "chat": "c", "op": "later", "new": {}}).encode()
         before = "\n".join(self.store.connection.iterdump())
         answer = self.store.handle(self.member, FOLDER, "e" * 32, body)
         self.assertEqual("unknown", answer["state"])
@@ -253,7 +254,8 @@ class RequestTest(StoreCase):
 
     def test_after_an_update_a_request_of_the_form_before_keeps_its_content_and_its_answer(self):
         old, older = "e" * 32, "f" * 32
-        first = self.send(self.member, "add_fact", request_id=old, text="One", rules=[])
+        with mock.patch.object(store_module, "FORM", 1):
+            first = self.send(self.member, "add_fact", request_id=old, text="One", rules=[])
         with mock.patch.object(store_module, "FORM", 2):
             self.assertEqual(first, self.send(self.member, "add_fact", request_id=old, text="One", rules=[]))
             self.assertEqual("saved", self.send(self.member, "add_fact", request_id=older, text="Two", rules=[])["state"])
@@ -339,7 +341,8 @@ class RightsTest(StoreCase):
                 self.assertEqual("refused", answer["state"])
                 self.assertNotIn("Hidden", json.dumps(answer))
         self.assertEqual([], self.send(self.member, "search", text="hidden fact")["hits"])
-        for op, fields in (("read_all", {}), ("overview", {}), ("read", {"ids": [task, fact["item"], other["project"]]})):
+        for op, fields in (("read_all", {}), ("overview", {"form": 2, **EMPTY["overview"]}),
+                           ("read", {"ids": [task, fact["item"], other["project"]]})):
             answer = self.send(self.member, op, **fields)
             self.assertEqual("read", answer["state"])
             self.assertEqual(fields.get("ids", []), answer.pop("not_found", []))
@@ -417,7 +420,7 @@ class ClaimTest(StoreCase):
     def test_a_fact_or_a_task_for_a_task_needs_the_open_claim_and_renews_it(self):
         fact = self.saved(self.member, "add_fact", text="One", rules=[])
         steps = (("add_fact", {"text": "late"}), ("add_task", {"title": "late"}),
-                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "late"}))
+                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "later"}))
         for number, (op, fields) in enumerate(steps, 1):
             with self.subTest(op):
                 task = self.a_task()
@@ -568,7 +571,7 @@ class SettingsTest(unittest.TestCase):
     def test_other_tables_have_another_form_number(self):
         """Without it a program works with the tables of another one. Whoever changes them changes both values here."""
         tables = hashlib.sha256((store_module.SCHEMA + store_module.SEARCH_SCHEMA).encode()).hexdigest()
-        self.assertEqual((1, "b0b9ec64c7f513fd0f808009d41ec10f0307a29dfed86b291c9079a603e5870d"), (store_module.DATABASE_FORM, tables))
+        self.assertEqual((2, "0bf75885950227a58baa47283d0b2c75cce2becdd5373ae89aa87124ee54c668"), (store_module.DATABASE_FORM, tables))
 
     def test_a_onedrive_folder_is_refused(self):
         with self.assertRaises(Refusal):

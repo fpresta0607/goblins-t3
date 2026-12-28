@@ -86,6 +86,52 @@ class UsabilityReviewTests(unittest.TestCase):
             r"\"keep\" never contradicts a fact the page states or a built flow",
         )
 
+    def test_a_text_that_nobody_needs_goes_and_a_sentence_fixes_nothing(self):
+        review = (ROOT / "goblins/review.md").read_text(encoding="utf-8")
+        text = " ".join(section(review, "### Text on a screen").split())
+        design = (ROOT / "companions/goblins/goblins-design/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        words = " ".join(section(design, "## Text on the screen").split())
+        place = (ROOT / "goblins/placement.md").read_text(encoding="utf-8")
+        brief = " ".join(section(place, "### Keep context in the same project").split())
+
+        self.assertRegex(
+            self.rule,
+            r"3\. \*\*Two reviews\..*It asks to remove every \[text nobody needs\]"
+            r"\(review\.md#text-on-a-screen\)\. 4\. \*\*Fix\.",
+        )
+        self.assertRegex(self.rule, r"A new sentence is the last resort\..*5\. ")
+        self.assertRegex(
+            review, r"Screen reviewer \|.*\[every text\]\(#text-on-a-screen\)"
+        )
+        for rule in (text, words):
+            with self.subTest(rule=rule[:40]):
+                self.assertRegex(rule, r"Headings, labels, amounts and buttons")
+                self.assertRegex(
+                    rule, r"List every other text and say what somebody would do wrong"
+                )
+                self.assertRegex(rule, r"only useful.*behind a tap that is already there")
+                self.assertRegex(rule, r"the number, the label or the layout")
+                self.assertRegex(rule, r"not (?:fixed )?by adding a sentence")
+                self.assertRegex(
+                    rule,
+                    r"Errors, consent, prices, legal notices, required credits and"
+                    r" accessibility labels stay",
+                )
+        self.assertRegex(text, r"a new one that is still needed stands on the owner's card with its reason")
+        self.assertRegex(
+            self.guide, r"each text that is no heading, label, amount or button.*nobody needs goes"
+        )
+        # The shipping flow gets this rule only with its brief.
+        for page in (brief, (ROOT / "goblins/shipping.md").read_text(encoding="utf-8")):
+            with self.subTest(page=page[:40]):
+                self.assertRegex(
+                    page,
+                    r"brief.* starts with the three lines.*rules for its"
+                    r" \[text\]\(review\.md#text-on-a-screen\)",
+                )
+
     def test_the_owner_card_shows_task_fixes_and_what_is_left(self):
         self.assertRegex(
             self.rule,

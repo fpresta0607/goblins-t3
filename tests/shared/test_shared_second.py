@@ -1,6 +1,7 @@
 """The step `link`, and which PC a second machine follows."""
 
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -13,7 +14,7 @@ import time
 import unittest
 
 from shared_steps import kills
-from shared_world import PYTHON, RUN, World
+from shared_world import PYTHON, RUN, World, words_for
 from test_shared_chat import ProgramCase
 
 import pack
@@ -332,7 +333,7 @@ class CloseTest(SecondCase):
         """One project, or all of them at once."""
         for aside, back in ((self.first["harbor"], f"closed/{self.first['harbor']}"), ("", "closed")):
             with self.subTest(back):
-                waited = self.hand_in("waited")
+                waited = self.hand_in(f"waited for {back}")
                 (self.there() / back).parent.mkdir(exist_ok=True)
                 # The helper of the program that was just ended may still look into it.
                 when_free(lambda aside=aside, back=back: (self.there() / "keys" / aside).rename(self.there() / back))
@@ -345,25 +346,31 @@ class CloseTest(SecondCase):
 
     def test_nothing_that_is_handed_in_at_that_moment_is_lost_without_a_word(self):
         """A chat there writes one request after the other while the project is closed."""
-        door, accepted = self.far_chat().door, []
+        door, accepted = self.far_chat().door, set()
+        was_refused, is_over = threading.Event(), threading.Event()
 
         def write():
-            with contextlib.suppress(Refusal):
-                for number in range(100_000):
-                    body = json.dumps({"form": 1, "request": f"{number:032x}", "chat": "far", "op": "add_fact"})
-                    door.hand_in(f"{number:032x}", 1, body)
-                    accepted.append(number)
+            try:
+                for number in itertools.takewhile(lambda _: not is_over.is_set(), itertools.count()):
+                    request = f"{number:032x}"
+                    door.hand_in(request, 1, json.dumps({"form": 1, "request": request, "chat": "far", "op": "add_fact"}))
+                    accepted.add(f"{request}.1.json")
+            except Refusal:
+                was_refused.set()
 
         writer = threading.Thread(target=write)
         self.world.step("link")
         writer.start()
         result = self.world.step("link", "--machine", "laptop", "--off", "--project", "harbor", is_checked=False)
+        is_over.set()
         writer.join()
         self.assertTrue(accepted)
         self.assertEqual(1, result.returncode, result.stdout)
-        lying = len(list((self.there() / "keys" / self.first["harbor"] / "inbox").glob("*.json")))
-        self.assertGreaterEqual(lying, len(accepted))
-        self.assertIn(f'nobody has counted: {lying}, from the chats "far"', result.stderr)
+        lying = {file.name for file in (self.there() / "keys" / self.first["harbor"] / "inbox").glob("*.json")}
+        self.assertLessEqual(accepted, lying)
+        counted = int(re.search(r'nobody has counted: (\d+), from the chats "far"', result.stderr)[1])
+        # On a fast disk the folder is back between two requests. Then the chat goes on, and the project is still open.
+        (self.assertEqual if was_refused.is_set() else self.assertGreaterEqual)(len(lying), counted)
 
     def test_without_an_answer_nothing_is_closed_unless_the_owner_wants_it_anyway(self):
         with self.world.link_away():
@@ -408,7 +415,7 @@ class CloseTest(SecondCase):
                 shown = self.refused(*LINK, "--project", "harbor")
                 self.assertIn("this is another machine", shown)
                 self.assertIn("what waits there is lost", shown)
-                self.world.step(*shown.splitlines()[-1].split()[2:])
+                self.world.step(*words_for(shown.splitlines()[-1]))
                 self.link("--project", "harbor")
                 self.assertEqual({"harbor"}, set(self.open_there()))
 
@@ -419,7 +426,7 @@ class CloseTest(SecondCase):
         self.world.write_settings(settings)
         shown = self.refused("link", "--machine", "notebook", "--ssh", "laptop", "--project", "harbor")
         self.assertIn("linked already, with the name laptop", shown)
-        self.world.step(*shown.splitlines()[-1].split()[2:])
+        self.world.step(*words_for(shown.splitlines()[-1]))
         self.assertEqual({}, self.world.settings()["machines"])
 
 
@@ -603,10 +610,10 @@ class MoveTest(SecondCase):
         waited = self.hand_in("waited there")
         self.move()
         shown = self.refused("link", "--machine", "notebook", "--ssh", "laptop", "--project", "harbor", world=self.other)
-        shown = self.refused(*shown.splitlines()[-1].split()[2:], world=self.other)
+        shown = self.refused(*words_for(shown.splitlines()[-1]), world=self.other)
         self.assertIn("laptop was linked last from another PC, on ", shown)
         self.assertIn("Nobody here can see whether work waits there, so nothing was changed", shown)
-        self.other.step(*shown.splitlines()[-1].split()[2:])
+        self.other.step(*words_for(shown.splitlines()[-1]))
         self.assertEqual(self.open_there(), self.open_there(self.other))
         self.other.start()
         waited.wait_seconds = 15
@@ -649,7 +656,7 @@ class MoveTest(SecondCase):
         self.assertEqual({}, self.other.settings()["machines"])
         self.assertIn("laptop was linked, and this backup does not know it", shown)
         line, = (line for line in shown.splitlines() if "--machine laptop" in line)
-        self.other.step(*line.split()[2:])
+        self.other.step(*words_for(line))
         self.assertEqual({"harbor", "castle"}, set(self.open_there(self.other)))
         self.other.start()
         waited.wait_seconds = 15

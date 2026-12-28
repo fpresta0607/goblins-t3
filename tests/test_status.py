@@ -2150,7 +2150,7 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(action, expected)
 
         briefing, monitor = SCHEDULES.split("### Monitor prompt")
-        self.assertRegex(briefing, r"separate.*opt-in.*inbox.md#optional-github-costs")
+        self.assertRegex(briefing, r"separate.*opt-in.*status.md#optional-github-costs")
         self.assertRegex(monitor, r"Never.*billing")
         self.assertRegex(COSTS, r"Never.*expand access")
         self.assertRegex(
@@ -2328,7 +2328,7 @@ class StatusTests(unittest.TestCase):
 
     def test_near_limit_warning_requires_a_new_crossing_by_actual_spend(self):
         setup = (PACKAGE / "setup.md").read_text(encoding="utf-8")
-        self.assertIn("inbox.md#optional-github-costs", setup)
+        self.assertIn("status.md#optional-github-costs", setup)
         self.assertIn("only in the private inbox", setup)
         percentage = re.search(r"actual net reaches (\d+)% of the agreed limit", COSTS)
         self.assertIsNotNone(percentage)

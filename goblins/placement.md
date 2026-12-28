@@ -13,16 +13,18 @@ For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
 
 - **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
-  If only CPU is high, read it again about a minute later in the same run first.
+  If only CPU is high, the scheduled check, and nobody else, reads it again about a minute later in the same run first.
 - **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
-- **Unknown** means off, unreachable or missing one of these figures, and is never idle.
+- **Unknown** means off, unreachable or missing one of these figures, and is never idle and never has room.
+
+Under pressure start nothing new there, neither an agent nor a run.
+On a machine that is busy without pressure an agent may start, and a heavy run only by the [measured room](#heavy-runs-by-the-measured-room).
 
 Never start or rent a machine without the owner's yes, because it can cost money.
 Page through `t3_thread_list` there with `allProjects: true`, `includeSubagents: true` and active `statuses`.
 Count other users' load on a shared host.
 Check active workflows, CI queues and concurrency, remaining provider budget, pending reviews and human approvals.
 Reserve capacity for integration and independent review, then fill available slots with ready, disjoint work without a fixed worker cap.
-On a busy machine, start a job that must stay there only if it is urgent or unblocks others, otherwise wait for room.
 
 Page through `t3_project_list` and use `t3_project_read` with the destination `environmentId` to match an existing trusted project ID, repository identity and workspace.
 Require current checkout evidence of a clean destination at the exact approved commit with all dependencies and required checks available.
@@ -48,6 +50,61 @@ If none qualifies, continue eligible work locally within the same approvals or r
 | Disallowed data or unavailable checks | Skip | Preserve confidentiality and required verification. |
 | No capacity or no benefit | Skip | Prefer local work when delegation adds delay or crowds out review. |
 | All checks pass | Delegate | Assign this ticket once to the best eligible linked machine to reduce contention or finish sooner. |
+
+### Heavy runs by the measured room
+
+Tests, builds and simulations take cores and memory and hardly any tokens, and agents take tokens and hardly any cores.
+So a heavy run may start when an account is nearly used up, and an agent when the cores are busy.
+The few tests for one change are not heavy and need none of this.
+
+One worker takes all the heavy runs that a manager has to give out, because a run needs no agent while it goes.
+It starts one, looks again with `t3_environment_read` after half a minute and starts the next while there is room, side by side and also on the owner's own computer.
+
+When no other heavy run goes, one may always start as soon as there is no pressure.
+There is room for one more beside others when there is no pressure and each of two sums leaves 2 cores and 15% of the memory free for the person who sits there:
+
+- **Measured:** the load, the runs that started in the last half minute and your run, added up.
+  The load is `cpuCount` times the used share of the CPU and the memory in use, and it does not show the newest runs yet.
+- **Announced:** all runs that go and your run, added up from their notes, because some take their cores late.
+
+A run needs the most that the last five runs of its kind took, or 4 cores, 4 GB and 15 minutes when nobody knows.
+Two who look at the same moment see the same free room, so whoever runs the heavy command announces it first:
+
+1. Put a note into `~/.goblins-runs/` on that computer, in your real home folder and not in one made for the run.
+   Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner, and its one line says the kind, cores, memory, minutes and who.
+   The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
+   Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note there still counts, and leaves one that measures time to somebody who can.
+   If it is not idle, look again each minute, and after half an hour end and say so.
+2. Wait 2 seconds, so that a note of the same second is there too.
+   Then read the load, and after it the other notes.
+   A note that waits counts for two minutes after it was written or renewed, and one that runs until it is gone or twice its minutes have passed.
+3. The lower name goes first, so a waiting note before yours counts in both sums, and when no run goes, the lowest name is the one that may always start.
+   If you may not start, wait in your own shell until a note is gone, at most a minute, renew the time of your note but not its name, and go back to step 2.
+   The worker waits, never a manager.
+   When nothing but pressure has held your run back for half an hour, remove your note, end and say so, and the manager gives the run to another computer or starts it later.
+   When you start, write into the note that it runs, in the same command.
+   If it takes longer than its minutes, write more into the note before twice as many have passed.
+4. After the run, also a failed one, remove your note.
+
+A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one counts, while its note counts no higher name starts, and once it runs nobody does.
+A run that needs more than the machine can ever leave free goes to a larger one, and without one it goes here when no other does, but never where it needs more memory than the machine has.
+
+Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
+Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.
+When another heavy run started or ended in between, write down the memory of your note again.
+Whoever cannot read the processor time of all its processes, as on Windows, writes down the cores of the note again.
+
+Each run has its own port, home folder, temp folder and database, in a container where one runs already, because a work copy of its own keeps only files apart.
+Tasks that touch the same files still go [one after the other](SKILL.md#choose-skills-and-split-the-work).
+
+### When something changes
+
+| What happens | Moves | Waits | Never interrupted |
+| --- | --- | --- | --- |
+| Less room on a machine | The next run, to another one | Runs that must stay there | What already runs |
+| A machine sleeps or is away | Work that has not started | Its runs, until it is back. On a Mac start a long run with `caffeinate -i` | - |
+| An account runs out | What [Accounts](fallback.md#accounts) lets move | The rest, until the reset | A release |
+| Something more urgent from the owner | - | New starts of everything else, and runs that wait, until the urgent work has its room, because its note has the lowest name. A running test or build goes on, and is stopped only when the urgent work cannot wait for its end | A release, a deployment, a database change, a merge or a backup |
 
 ### Verify worker readiness
 
@@ -125,10 +182,12 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Start only approved, ready tickets with disjoint ownership as capacity permits.
+   Give the small tasks of one project to one helper together, because each new helper first reads these pages and the project.
 3. For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`, after reading that machine's `orchestrator_capabilities`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
    If you start it on a busy machine, the brief says why in a few words, such as “needs files only on this PC” or “project isn't set up there”.
+   Say that the helper reports to nobody else, because its last message wakes the manager by itself.
    Give each independent writer its own T3 worktree and have it confirm its starting commit, because worktrees exclude uncommitted edits.
    A reviewer who only reads gets no install and no work copy of its own and reads the exact commit with `git show` and `git diff`.
    A further round of the same work, such as a fix after review, reuses its copy at the exact commit instead of a new one.
@@ -138,8 +197,16 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    On a mismatch, stop the affected dispatch and withhold the link and project details.
    If the read returns a terminal result, process it immediately because it can count as delivered without another wake.
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread.
+   After a further order to a helper that still waits for a command of its own, look once whether its newest run goes, and if T3 refused it, send the order again when that wait has ended or was stopped.
 5. As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
+
+Only where the project [shares work between its chats](SKILL.md#share-work-between-chats), the manager writes a task down with `add-task` before giving it out.
+When several of these tasks belong to one issue, only the first gets `--issue`, and the others name the issue in their title.
+The brief names the ID of that task, and the helper begins with `read` and `claim`.
+If the helper's machine has no shared work, the manager claims the task, keeps it with `read --task <task ID>` at each turn and finishes it with the helper's result.
+A claim ends after an hour without a command, and then the manager claims it again.
+If another chat has taken the task by then, the manager saves the helper's result with `add-fact` and tells that chat, which `read <task ID>` names.
 
 Apart from the shipping flow, use a durable workflow only when explicitly requested, and give the owner the path **Ctrl+K > Open workflows > All runs**.
 
@@ -173,7 +240,7 @@ Never mark the underlying work done, or pause or abandon another goal.
 ### Keep context in the same project
 
 Start each project work brief with the Goblins load instruction, then give the verified project, pinned base commit, decisions, owned files, dependencies, checks and expected result.
-A brief that draws or changes a screen starts with the three lines under [Review a screen](SKILL.md#review-a-screen-before-the-owner-sees-it).
+A brief that draws or changes a screen starts with the three lines under [Review a screen](SKILL.md#review-a-screen-before-the-owner-sees-it) and quotes the rules for its [text](review.md#text-on-a-screen).
 Never copy raw sessions or pass context across clients.
 For authorized related threads, use `t3_thread_transfer` where supported to check `status`, `fork` from an agreed stable point or `merge_back` context into a verified target.
 A fork requires permission for a new chat and a context transfer grants no Git merge approval.

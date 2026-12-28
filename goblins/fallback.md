@@ -60,8 +60,6 @@ While it lists anything, never say “all clear”.
 
 ### Accounts
 
-Use these words before messaging, moving or holding a thread.
-
 - **Room** is a reading of more than 10% left.
 - **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
   A second stop before that reset outweighs the reading, and it is out on every machine sharing it.
@@ -70,7 +68,7 @@ Use these words before messaging, moving or holding a thread.
   But below 5% left, by a real reading, start no database change or release, though a merge may start.
 - **Unknown.** A stopped thread may try an unknown regular entry once, and a stop there proves it out until its reset.
   An unknown reading never resumes paused work, ends a pause or opens a last resort, even after a predicted reset.
-- **Order.** Running work stays on its own account if it has room, otherwise uses the first other entry not out, or holds.
+- **Order.** Running work stays on its own account until that is out, then uses the first other entry not out, or holds.
   List a held thread as **Waiting** for the reset and record its [wait](#waiting-only-for-usage).
   New work goes to the regular entry with the most room left, an unknown reading after the known ones, and to a last resort only once every regular entry is out.
   [Review](review.md) says where its check goes.
@@ -135,7 +133,7 @@ In the same step remove its finished work copies only as [Cleanup](cleanup.md) a
 
 A step ends when a plan is settled, a build is finished, a review is done or a release is live.
 Planning through tickets counts as one step.
-First push the branch and update the list, because work that is not written down does not survive.
+First push the branch, where allowed, and update the list, because work that is not written down does not survive.
 Then, at the end of each step and never in the middle of a change, go through these questions from top to bottom.
 The first yes wins.
 In the middle of a step, only continue or give the rest to helpers.
@@ -143,8 +141,8 @@ In the middle of a step, only continue or give the rest to helpers.
 1. **Continue?** The next step is expected to finish below about 150,000 tokens, or it really needs the exact conversation.
 2. **Start fresh?** The list, branch, pull request and project memory cover everything needed.
    Never show, count or number automatic fresh starts for the owner.
-   The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
-   Wait for helpers or commands still running in that chat, or T3 refuses the fresh start.
+   The manager writes the next step on the list before using `freshContext`.
+   T3 refuses it while helpers or commands run in that chat, so leave it for a later turn.
    Use `t3_thread_send` with `freshContext: true` to send the same chat one message naming the list's address, handoff page, branch and next step.
    Before acting, the new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist as described.
    The manager or Global CEO compares that with the list.

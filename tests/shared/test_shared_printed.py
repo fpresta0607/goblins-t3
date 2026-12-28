@@ -110,7 +110,7 @@ class PrintedTest(unittest.TestCase):
         page = self.step("page", "--project", "harbor", program=self.world.root / "shared.pyz")
         for line in ("\nor in PowerShell:\n", "\nIn cmd, put each text in double quotes"):
             self.assertEqual(os.name == "nt", line in page)
-        self.assert_works(page.replace("`", "").replace("<command>", "read"), '"state": "read"')
+        self.assert_works(page.replace("`", "").replace("<command>", "read"), '"state":"read"')
 
     def test_a_refusal_names_a_path_with_other_letters_as_the_answers_do(self):
         """An agent reads both through a pipe, and Windows has another encoding for that than this program."""

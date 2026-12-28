@@ -349,7 +349,7 @@ class PackageTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(section, rule)
 
-    def test_heavy_checks_avoid_the_owners_pc_without_granting_a_push(self):
+    def test_heavy_checks_follow_the_measured_room_without_granting_a_push(self):
         section = read_policy().split("## Verify the candidate")[1].split("\n### ")[0]
         for rule in (
             r"full suites.*public repository.*GitHub's standard hosted runners",
@@ -357,8 +357,9 @@ class PackageTests(unittest.TestCase):
                 r"private one.*linked machine approved for that project.*pull request checks"
                 r" after checking the cost.*paid minutes"
             ),
-            r"owner's PC last.*few tests for the change",
-            r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
+            r"private one on the owner's computer",
+            r"any computer, also the owner's.*\[measured room\]"
+            r"\(placement\.md#heavy-runs-by-the-measured-room\)",
             r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
             r"Pushing.*public repository publishes.*owner's permission.*private data",
             r"setup yes counts as that permission for work branches only.*grants no other permission to push",
@@ -620,7 +621,13 @@ class PackageTests(unittest.TestCase):
         rows = dict(re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", skill, re.MULTILINE))
         cases = {
             "Requested new project thread": ("verified", "independent", "worktree"),
-            "Bounded parallel work": ("interactive", "links", "outcomes", "parent"),
+            "Bounded parallel work": (
+                "interactive",
+                "verified",
+                "links",
+                "outcomes",
+                "parent",
+            ),
             "Unavailable grouping": ("unknown", "unchanged"),
             "Stale group": ("authorization", "thread alone"),
             "Work already completed": ("verify", "ignore duplicate", "findings"),
@@ -902,7 +909,7 @@ class PackageTests(unittest.TestCase):
         away = inbox.split("#### While away\n")[1].split("\n### ")[0]
         back = (PACKAGE / "away.md").read_text(encoding="utf-8")
         back = back.split("### Explicit return\n")[1].split("\n### ")[0]
-        self.assertRegex(away, r"[Pp]rompt that expires")
+        self.assertRegex(away, r"[Pp]rompt that expires.*under \*\*Waiting\*\*")
         self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
 
     def test_owner_items_carry_a_check_and_are_checked_before_they_are_shown(self):
@@ -1064,10 +1071,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             look, r"machine that holds listed work is unreachable.*report a gap"
         )
-        self.assertRegex(
-            place,
-            r"must stay there only if it is urgent or unblocks others.*wait for room",
-        )
+        self.assertRegex(place, r"Under pressure start nothing new there")
         self.assertRegex(prompt, r"Never approve.*start a worker")
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
@@ -1598,10 +1602,6 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(section, r"sequentially.*one line")
         self.assertRegex(
             section, r"manager.*decisions.*dependencies.*integration.*checks"
-        )
-        self.assertRegex(section, r"verified.*links.*outcomes.*parent")
-        self.assertRegex(
-            section, r"manager turns.*few minutes.*read, decide, delegate and report"
         )
         self.assertRegex(
             section,
@@ -2269,6 +2269,10 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(prompt, r"account or outage notice as a visible reply")
 
     def test_guide_says_a_sleeping_computer_runs_nothing(self):
+        self.assertRegex(
+            SKILL.read_text(encoding="utf-8"),
+            r"cannot intercept system dialogs or watch chats while agents are idle",
+        )
         guide = GUIDE.read_text(encoding="utf-8")
         for heading in ("### Away mode\n", "### Optional schedules\n"):
             with self.subTest(heading=heading):
@@ -2584,7 +2588,7 @@ class ReleaseTests(unittest.TestCase):
         )
         names = "|".join(map(re.escape, later)).encode()
         earlier = re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill.read_bytes())
-        skill.write_bytes(earlier.replace(b"0.9.0", b"0.2.2"))
+        skill.write_bytes(earlier.replace(b"0.10.0", b"0.2.2"))
         (core / "routing.txt").write_bytes(RULE_022.encode() + b"\n")
         files = {}
         for folder in (self.codex, self.claude):
@@ -2732,7 +2736,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(preview.stdout.count("unchanged"), expected_targets)
         self.run_install(*self.agents, "--apply")
         repeat = self.run_install("install")
-        self.assertEqual(repeat.stdout, "Goblins 0.9.0 is already up to date.\n")
+        self.assertEqual(repeat.stdout, "Goblins 0.10.0 is already up to date.\n")
         self.assertEqual(
             files,
             {p: p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()},
