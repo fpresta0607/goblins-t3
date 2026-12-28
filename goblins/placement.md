@@ -88,6 +88,7 @@ Without one it goes alone in the same way, with a note that says so, as soon as 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
 Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.
 When another heavy run started or ended in between, write down the memory of your note again.
+Whoever cannot read the processor time of all its processes, as on Windows, writes down the cores of the note again.
 
 Each run has its own port, home folder, temp folder and database, in a container where one runs already, because a work copy of its own keeps only files apart.
 Tasks that touch the same files still go [one after the other](SKILL.md#choose-skills-and-split-the-work).

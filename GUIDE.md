@@ -955,6 +955,7 @@ Removal keeps any design skill you edited.
 If you use [shared work](#shared-work), [switch it off](#switch-it-off) first. Your data stays in `~/.goblins-shared`, and the removal says so.
 On a Mac with Apple silicon the Python that the installer brought stays in `~/.goblins-python`. Delete that folder yourself once nothing uses it any more.
 Other edited managed skills or unsafe skill destinations require manual review before removal.
+The notes and measurements of heavy runs stay in `~/.goblins-runs`. You can delete that folder when no heavy run is going.
 After removing skills, the installer tries to remove only intact rules recorded by older installers.
 It preserves links and restores prior rule text only when it can verify the original.
 If a rule is unreadable, edited, ambiguous or linked to an unknown or unsafe target, removal leaves it alone and names the file for review.
@@ -1398,6 +1399,7 @@ On any computer, also your own, heavy runs go [side by side while there is room]
 Each start leaves 2 cores and 15% of the memory free for you, except one too big for that, which goes alone.
 A run that measures time goes alone too.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+Notes about these runs and their last measurements lie in `~/.goblins-runs` on that computer.
 
 ### Verify this package
 
