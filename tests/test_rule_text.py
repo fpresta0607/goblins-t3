@@ -90,7 +90,8 @@ class RuleTextTests(unittest.TestCase):
         self.assertEqual(action, "Ask once")
         self.assertRegex(
             step,
-            r"what was saved since the update goes.*After a yes.*`restore` from the folder of"
+            r"what was saved since the update goes and that every held task becomes free\."
+            r" After a yes.*`restore` from the folder of"
             r" 0\.9\.0.*`~/\.goblins-shared/data/backups`.*`-form-1\.db`.*never `on` before it"
             r".*window.*stops it before",
         )

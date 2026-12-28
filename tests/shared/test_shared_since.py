@@ -114,6 +114,16 @@ class LaterReadTest(SinceCase):
         self.assertIn("201 characters", result["cut"])
         self.assertEqual({"id", "title", "state", "date", "result", "cut"}, result.keys())
 
+    def test_it_shows_what_others_have_dropped_with_the_reason_and_the_task_that_stays(self):
+        self.one("drop-task", self.sweep, "The wind has done it")
+        self.assertNotIn("results", self.one("read"))
+        self.one("drop-task", self.oil, "Twice", "--replaced-by", self.paint, chat="chat-2")
+        shown = self.one("read")
+        result, = shown["results"]
+        self.assertEqual({"title": "Oil", "state": "dropped", "result": "Twice", "replaced_by": self.paint},
+                         {name: result[name] for name in ("title", "state", "result", "replaced_by")})
+        self.assertNotIn("changed_tasks", shown)
+
     def test_of_both_it_shows_the_ten_newest_and_counts_the_rest(self):
         for number in range(11):
             self.finish(self.add_tasks(f"Task {number}")[0], f"Done {number}")

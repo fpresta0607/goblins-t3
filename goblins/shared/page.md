@@ -23,7 +23,7 @@ What everybody knows and who does what lies in one place, and one command is the
 **Start**
 
 - Start with `read`. The rules there hold for you, and one ID stands for all of them together.
-- The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has changed since, and under `results` what others have finished. When your tool has shortened this chat, or a helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search again for the facts.
+- The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has changed since, and under `results` what others finished or dropped. When your tool has shortened this chat, or a helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search again for facts.
 - Give one command at a time, and look at its answer before the next one.
 - `read` shows only how many facts there are. Search for the subject before you start. Ask a whole question, because by meaning two or three words find far less.
 - Each hit says how it was found. "By words" holds one of your words, so try other words too. "By meaning" can be about something else, so check whether it answers your question.

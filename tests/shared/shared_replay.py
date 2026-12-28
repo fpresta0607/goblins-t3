@@ -487,7 +487,7 @@ class Replay:
             expected["since"] = since.answer["time"]
             touched = [(op, name) for place, op, chat, name in reversed(history.touched)
                        if since.answer["number"] < place <= number and chat != command.chat.name]
-            results = [history.at(name, number) for op, name in touched if op == "finish"]
+            results = [history.at(name, number) for op, name in touched if op in ("finish", "drop_task")]
             parts = {"changed_tasks": [others[name] for name in dict.fromkeys(name for _, name in touched) if name in others],
                      "results": [{name: task[name] for name in ("id", "title", "state", "date", "result")} for task in results]}
         for name, tasks in parts.items():

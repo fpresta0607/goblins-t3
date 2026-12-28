@@ -887,7 +887,7 @@ For a manual core installation, use `python -B install.py install --previous ../
 Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
-For rollback to [0.8.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0), [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
+For rollback to [0.8.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0), [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release beside this one and rename its folder to `old-release`, so that `../old-release/goblins/SKILL.md` is there.
 Preview `python -B install.py --rollback ../old-release` from the 0.9.0 folder.
 It takes back every recorded provider with its own bundle and leaves a copy alone that is older than that folder.
 Append `--apply` after approval.
@@ -1710,7 +1710,7 @@ An update of Goblins never switches shared work on, adds nothing that you have n
 If you use it, give `python -B shared on` once in [the folder of the new Goblins](#start-it-in-a-terminal), without other words. With `<shared>` in front it would still be the old program. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
 The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups in `~/.goblins-shared/data/backups`, with `-form-1` at the end of its name.
-To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
+To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work, and every claim has ended, so a chat that held a task claims it again. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
 
 ### Backups
 
@@ -1719,7 +1719,7 @@ While the program runs, it makes one backup a day by itself and keeps the last s
 Each backup is checked before it is kept. If the database is damaged, it says so, keeps every older backup and prints the command that brings the newest one back.
 Each name holds the date and the time in UTC, so among these the last name is the newest backup. If you give one a name of your own, Goblins goes by the time of the file.
 All of them lie on this PC, and one PC means one disk. Goblins copies none to another place, so do that yourself now and then.
-`<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies.
+`<shared> restore <backup>` goes back to that moment, with the program stopped. What was saved after it is gone from the shared work, and it says how much that is and where the replaced database lies. Every claim has ended then too, so a chat that held a task claims it again.
 
 ### Move to a new PC
 

@@ -621,13 +621,13 @@ class Store:
                 tasks["none_of_these"] = number
         else:
             tasks = {"since": json.loads(since["content"])["at"]}
-            touched, finished = self._touched_by_others(key, request)
+            touched, ended = self._touched_by_others(key, request)
             open_ones = set(others)
             changed = [task for task in touched if task in open_ones]
             if changed:
                 tasks |= newest("changed_tasks", changed, self._task_in_list)
-            if finished:
-                tasks |= newest("results", finished, lambda task: self._ended_task(task, START_IN_READ))
+            if ended:
+                tasks |= newest("results", ended, lambda task: self._ended_task(task, START_IN_READ))
         rules = list(self._in_use(project, "rule").values())
         rules_now = rules_id(rules_among(rules))
         changed_facts, gone_facts = self._other_versions(project, request["known"])
@@ -660,17 +660,17 @@ class Store:
 
     def _touched_by_others(self, key, request):
         """The IDs of all tasks that an entry of somebody else is about since the one that this chat names, and of those
-        that it finished, the newest first."""
-        touched, finished = {}, []
+        that it finished or dropped, the newest first."""
+        touched, ended = {}, []
         for row in self._all("SELECT content FROM entries WHERE project=? AND number>? ORDER BY number DESC",
                              key["project"], request["since"]):
             entry = json.loads(row["content"])
             if (entry.get("key"), entry.get("chat")) != (key["id"], request["chat"]):
                 tasks = [name.removeprefix("task:") for name in entry["fields"] if name.startswith("task:")]
                 touched |= dict.fromkeys(tasks)
-                if entry["what"] == "finish":
-                    finished += tasks
-        return touched, finished
+                if entry["what"] in ("finish", "drop_task"):
+                    ended += tasks
+        return touched, ended
 
     def _other_versions(self, project, known):
         """Of these facts the ones that have another version now, also one out of use, and the IDs that are gone."""
@@ -809,8 +809,8 @@ class Store:
             rest = {"none_of_these": number}
             way_on = f"If none of them is yours, give the same command again with --none-of-these {number}"
         raise Refused(
-            "first look through the open tasks of the other chats. Here are those that this chat has not looked through yet,"
-            f" and the ones most like yours. If yours is among them, claim that one. {way_on}",
+            "first look through the open tasks of the other chats. Under `open_tasks` stand those that this chat has not"
+            f" looked through yet, and the ones most like yours. If yours is among them, claim that one. {way_on}",
             open_tasks=[task for task in order if task in shown or task in again[:MOST_TASKS_AGAIN]], **rest)
 
     def _tasks_of_others(self, key, request):
