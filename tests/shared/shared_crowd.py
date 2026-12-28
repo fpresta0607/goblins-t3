@@ -166,16 +166,16 @@ class CrowdChat:
 
     def work_on_a_task(self):
         # What a claim could take, as far as this chat knows.
-        free = [task["id"] for task in self.give("read")["open_tasks"] if not {"holder", "claim"} & task.keys()]
+        free = [task["id"] for task in self.give("read", "--tasks", is_tasks=True)["open_tasks"] if "holder" not in task]
         if len(free) < 2 or self.random.random() < 0.2:
             title, mark = self.text()
             added = self.give("add-task", title, text=title, mark=mark)
             if added["state"] == "saved":
-                free.append(added["task"])
+                free.insert(0, added["task"])
         if not free:
             return
         # Everybody likes the oldest ones, so some want the same one at the same time.
-        task = self.random.choice(free[:3])
+        task = self.random.choice(free[-3:])
         answer = self.give("claim", task, task=task)
         if answer["state"] != "saved":
             return

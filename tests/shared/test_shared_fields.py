@@ -87,12 +87,12 @@ class TaskTest(FieldsCase):
         task = self.saved(self.member, "add_task", title="Paint", **fields)
         shown = self.text(task)
         self.assertEqual(fields, {name: shown[name] for name in fields})
-        in_list, = self.send(self.member, "overview")["tasks"]
+        in_list, = self.send(self.member, "overview")["open_tasks"]
         self.assertEqual("pier/works#4", in_list["issue"])
         plain = self.saved(self.member, "add_task", title="Oil the crane")
         self.assertEqual({"id", "title", "state", "handoff", "result", "date", "claim"}, set(self.text(plain)))
         self.assertEqual({"id", "title", "date", "holder", "handoff_waits"},
-                         set(self.send(self.member, "overview")["tasks"][1]))
+                         set(self.send(self.member, "overview")["open_tasks"][0]))
 
     def test_one_issue_has_one_open_task(self):
         task = self.saved(self.member, "add_task", title="Paint", issue="pier/works#4")["task"]
@@ -119,7 +119,7 @@ class TaskTest(FieldsCase):
         for op, fields in (("claim", {}), ("drop_task", {"reason": "twice"})):
             self.assert_refused(self.send(self.member, op, task=task, **fields), "this task was dropped")
         overview = self.send(self.member, "overview")
-        self.assertEqual(([same], 0), ([one["id"] for one in overview["tasks"]], overview["finished"]))
+        self.assertEqual(([same], 0), ([one["id"] for one in overview["open_tasks"]], overview["finished_tasks"]))
         self.assertNotIn("finished_tasks", self.send(self.member, "search", text="twice"))
 
 

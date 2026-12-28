@@ -134,7 +134,7 @@ class PageTest(unittest.TestCase):
         claim = self.row("Ada", "take a task", task_id=self.task)["claim"]
         self.row("Ada", "give a task back, with what the next one needs", claim_id=claim, text="Dana has the key")
         again = self.last("Ada", "claim", self.task)
-        shown, = [task for task in self.last("Ada", "read")["open_tasks"] if task["id"] == self.task]
+        shown, = self.last("Ada", "read")["own_tasks"]
         self.sentence('Work on a task only after `claim` said "saved". It also shows you the last handoff and the ID of your '
                       "claim, which you need to give the task back or to finish it. `read` shows you both again.",
                       again["state"] == "saved", again["current"][f"task:{self.task}"] == {**shown, "result": ""},

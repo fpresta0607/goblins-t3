@@ -56,7 +56,7 @@ class OverviewTest(ReadCase):
         self.assertEqual((500, 200), tuple(json.loads(full)[name] for name in ("facts", "finished_tasks")))
 
         def without_numbers(printed):
-            return re.sub(r'"(facts|finished_tasks|number)":\d+|"(time|date)":"[^"]+"', "", printed)
+            return re.sub(r'"(facts|finished_tasks|none_of_these|number)":\d+|"(time|date)":"[^"]+"', "", printed)
 
         self.assertEqual(without_numbers(empty), without_numbers(full))
 
@@ -67,7 +67,7 @@ class OverviewTest(ReadCase):
         free, waits, held = (self.one("add-task", title)["task"] for title in ("Paint", "Oil", "Sweep"))
         self.one("release", self.one("claim", waits)["claim"], "--handoff", "Dana has the key")
         self.one("claim", held, chat="chat-2")
-        shown = self.one("read")["open_tasks"]
+        shown = sorted(self.one("read", "--tasks")["open_tasks"], key=lambda task: [free, waits, held].index(task["id"]))
         self.assertTrue(all(task.pop("date") for task in shown))
         self.assertEqual([
             {"id": free, "title": "Paint"}, {"id": waits, "title": "Oil", "handoff_waits": True},
@@ -81,7 +81,7 @@ class OverviewTest(ReadCase):
         task = self.one("add-task", "Oil")["task"]
         self.one("release", self.one("claim", task)["claim"], "--handoff", "Dana has the key")
         claim = self.one("claim", task)["claim"]
-        shown, = self.one("read")["open_tasks"]
+        shown, = self.one("read")["own_tasks"]
         self.assertEqual((claim, "Dana has the key"), (shown["claim"], shown["handoff"]))
         self.assertEqual({**shown, "result": ""}, self.one("read", task)["fields"][f"task:{task}"])
         self.assertNotIn(claim, self.command("read", chat="chat-2")[1].out)
@@ -95,7 +95,7 @@ class OverviewTest(ReadCase):
         self.one("release", self.one("claim", task)["claim"], "--handoff", "Dana has the key")
         claim = self.one("claim", task)["claim"]
         printed = [self.command(*arguments, chat=chat)[1].out for chat in ("chat-2", "chat-1") for arguments in (
-            ["claim", task], ["read"], ["read", "--all"], ["read", task], ["read", "--task", task], ["search", "x", "--task", task],
+            ["claim", task], ["read"], ["read", "--tasks"], ["read", "--all"], ["read", task], ["read", "--task", task], ["search", "x", "--task", task],
             ["add-fact", "One", "--task", task], ["add-task", "Two", "--task", task],
             ["finish", claim, "--rules", rules, "--result", "x"], ["release", claim, "--handoff", "x"])]
         lines = [line for out in printed for line in out.splitlines() if claim in line]
@@ -182,9 +182,9 @@ class OverviewTest(ReadCase):
         self.world.start()
         dates = {item[:8]: local_time(date) for item, date in dates.items()}
         claimed = self.one("claim", taken["task"])
-        read = self.one("read")
+        read = self.one("read", "--again")
         in_full = self.one("read", "--all")["fields"].values()
-        for shown in ([*claimed["current"].values(), *read["rule_texts"], *read["open_tasks"]],
+        for shown in ([*claimed["current"].values(), *read["rule_texts"], *read["own_tasks"], *read["open_tasks"]],
                       [field for field in in_full if "id" in field], self.one("search", "pier")["hits"],
                       self.one("read", fact["item"])["fields"].values()):
             self.assertTrue(shown)
@@ -283,11 +283,12 @@ class ChangedFactTest(ReadCase):
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
         self.assertEqual("saved", self.one("change-fact", new["version"], "The pier is green", chat="chat-2")["state"])
 
-    def test_when_the_new_text_does_not_come_nothing_counts_as_read(self):
-        self.one("read", self.red["item"], chat="chat-2")
+    def test_when_one_of_several_answers_does_not_come_nothing_counts_as_read(self):
+        self.one("read", self.red["item"], self.tall["item"], chat="chat-2")
         self.change(self.red, "The pier is blue")
-        lost = ("question = chat.Chat.question; chat.Chat.question = lambda self, op, **more: question(self, op, **more) "
-                "if op != 'read' else {'state': 'unknown', 'reason': 'no answer yet'}")
+        lost = ("chat.MOST_KNOWN = 1; question = chat.Chat.question; "
+                f"chat.Chat.question = lambda self, op, known, **more: question(self, op, known=known, **more) "
+                f"if {self.red['item']!r} in str(known) else {{'state': 'unknown', 'reason': 'no answer yet'}}")
         self.assertEqual("unknown", self.one("read", chat="chat-2", before=lost)["state"])
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
 

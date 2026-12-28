@@ -11,14 +11,16 @@ import secrets
 import sqlite3
 
 from chat import (ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, SHORT, Unreadable,
-                  in_short, one_line, refused, several)
+                  in_short, one_line, refused, rules_among, rules_id, several)
 from files import Refusal, flush_drive, now
 from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search, as_it_reads
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
-# So much of the result of a finished task the search shows.
-START_OF_RESULT = 500
+# So much of the result of a finished task a search shows, and so much a `read`.
+START_OF_RESULT, START_IN_READ = 500, 200
+# So many tasks of each sort stand in a `read`, and behind them how many more there are.
+MOST_TASKS = 10
 NO_HITS = ("no fact holds one of these words, and that does not mean that there is none: try the word that you expect"
            " in the fact, or give `read --all`")
 # All rules together, as `read` prints them: every chat gets all of them each time, and a tool cuts a long answer.
@@ -97,6 +99,10 @@ class Refused(Exception):
     def __init__(self, reason, current=None, **more):
         super().__init__(reason)
         self.answer = {**refused(reason, current), **more}
+
+
+def newest(name, tasks):
+    return {name: tasks[:MOST_TASKS], **({f"more_{name}": len(tasks) - MOST_TASKS} if len(tasks) > MOST_TASKS else {})}
 
 
 def new_id():
@@ -578,26 +584,84 @@ class Store:
         return {"state": "read", "history": versions, **self._last(project)}
 
     def _do_overview(self, key, request):
-        """The rules and the open tasks, and of the facts only their versions, also of those out of use: a chat that has
-        read one has to hear of it. The chat that holds a task sees it whole, with its claim and the handoff that its
-        release replaces, and nobody sees one of these without the other."""
-        project, tasks = key["project"], []
-        for row in self._all("SELECT id FROM tasks WHERE project=? AND state='open'", project):
+        """What a chat needs at its start, or what is new since the entry that it names. After a restore that entry may
+        be missing or another one, and then it is a start again. A tool may cut a long answer, so the rules stand right
+        behind their ID and before everything else."""
+        project, tasks = key["project"], {}
+        number, last_checksum = self.last_entry(project)
+        own, others = self._open_tasks(key, request["chat"])
+        end = {"checksum": last_checksum, **self._last(project)}
+        if request["all_tasks"]:
+            return {"state": "read", **({"own_tasks": own} if own else {}), "open_tasks": list(others.values()),
+                    "none_of_these": number, **end}
+        since = self._one("SELECT content FROM entries WHERE project=? AND number=? AND checksum=?",
+                          project, request["since"], request["checksum"])
+        if since is None:
+            tasks = newest("open_tasks", list(others.values()))
+            if len(others) <= MOST_TASKS:
+                tasks["none_of_these"] = number
+        else:
+            tasks["since"] = json.loads(since["content"])["at"]
+            touched, finished = self._touched_by_others(key, request)
+            changed = [others[task] for task in touched if task in others]
+            if changed:
+                tasks |= newest("changed_tasks", changed)
+            if finished:
+                tasks |= newest("results", finished)
+                tasks["results"] = [self._finished_task(task, START_IN_READ) for task in tasks["results"]]
+        rules = list(self._in_use(project, "rule").values())
+        rules_now = rules_id(rules_among(rules))
+        changed_facts, gone_facts = self._other_versions(project, request["known"])
+        facts = self._one("SELECT count(*) AS count FROM texts t JOIN versions v ON v.id=t.version"
+                          " WHERE t.project=? AND t.kind='fact' AND v.out_of_use IS NULL", project)["count"]
+        done = self._one("SELECT count(*) AS count FROM tasks WHERE project=? AND state='done'", project)["count"]
+        has_rules = since is not None and request["rules_id"] == rules_now
+        return {"state": "read", "rules": rules_now, **({} if has_rules else {"rule_texts": rules}),
+                **({"changed_facts": changed_facts} if changed_facts else {}),
+                **({"gone_facts": gone_facts} if gone_facts else {}), **({"own_tasks": own} if own else {}), **tasks,
+                "facts": facts, "finished_tasks": done, **end}
+
+    def _open_tasks(self, key, chat):
+        """Those of this chat whole, each with its claim and the handoff that its release replaces, and those of all
+        others by their IDs. The newest come first. Nobody sees a claim without the handoff."""
+        own, others = [], {}
+        for row in self._all("SELECT t.id, c.key, c.chat FROM tasks t LEFT JOIN claims c ON c.task=t.id AND c.ended IS NULL"
+                             " WHERE t.project=? AND t.state='open' ORDER BY t.date DESC, t.rowid DESC", key["project"]):
             task, = self._task_field(row["id"]).values()
             holder = task["claim"]
-            if holder and self._one("SELECT key FROM claims WHERE id=?", holder["id"])["key"] == key["id"] and (
-                    holder["chat"] == request["chat"]):
-                tasks.append(task)
+            if (row["key"], row["chat"]) == (key["id"], chat):
+                own.append(task)
             else:
-                tasks.append({**{name: task[name] for name in ("id", "title", "issue", "date") if name in task},
-                              "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
-                              "handoff_waits": holder is None and task["handoff"] != ""})
-        facts = self._all("SELECT t.id, t.version, v.out_of_use IS NULL AS is_in_use FROM texts t"
-                          " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind='fact'", project)
-        finished = self._one("SELECT count(*) AS count FROM tasks WHERE project=? AND state='done'", project)["count"]
-        return {"state": "read", "rules": list(self._in_use(project, "rule").values()), "tasks": tasks,
-                "facts": {row["id"]: row["version"] for row in facts},
-                "facts_in_use": sum(row["is_in_use"] for row in facts), "finished": finished, **self._last(project)}
+                others[row["id"]] = {
+                    **{name: task[name] for name in ("id", "title", "issue", "date") if name in task},
+                    "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
+                    "handoff_waits": holder is None and task["handoff"] != ""}
+        return own, others
+
+    def _touched_by_others(self, key, request):
+        """The IDs of all tasks that an entry of somebody else is about since the one that this chat names, and of those
+        that it finished, the newest first."""
+        touched, finished = {}, []
+        for row in self._all("SELECT content FROM entries WHERE project=? AND number>? ORDER BY number DESC",
+                             key["project"], request["since"]):
+            entry = json.loads(row["content"])
+            if (entry.get("key"), entry.get("chat")) != (key["id"], request["chat"]):
+                tasks = [name.removeprefix("task:") for name in entry["fields"] if name.startswith("task:")]
+                touched |= dict.fromkeys(tasks)
+                if entry["what"] == "finish":
+                    finished += tasks
+        return touched, finished
+
+    def _other_versions(self, project, known):
+        """Of these facts the ones that have another version now, also one out of use, and the IDs that are gone."""
+        changed, gone = [], []
+        for item, version in known.items():
+            row = self._one("SELECT version FROM texts WHERE id=? AND project=? AND kind='fact'", item, project)
+            if row is None:
+                gone.append(item)
+            elif row["version"] != version:
+                changed += self._text_field(item).values()
+        return changed, gone
 
     def _do_search(self, key, request, is_all=False):
         project, question = key["project"], request["text"]
@@ -616,13 +680,13 @@ class Store:
     def _do_search_all(self, key, request):
         return self._do_search(key, request, is_all=True)
 
-    def _finished_task(self, task):
+    def _finished_task(self, task, most=START_OF_RESULT):
         """A long result is cut, and says so."""
         field, = self._task_field(task).values()
         shown = {name: field[name] for name in ("id", "title", "state", "date", "result")}
         length = len(shown["result"])
-        if length > START_OF_RESULT:
-            shown |= {"result": shown["result"][:START_OF_RESULT],
+        if length > most:
+            shown |= {"result": shown["result"][:most],
                       "cut": f"the result has {length} characters, and `read` with this ID shows all of them"}
         return shown
 

@@ -122,14 +122,14 @@ class OutOfUseTest(AgingCase):
             lines, _ = self.command("retire-fact", *arguments) if len(arguments) == 2 else self.rule(*arguments)
             self.assertNotIn("saved", [line["state"] for line in lines])
         self.assertIn("the reason is empty", self.rule("--retire", first["version"], " ")[0][-1]["reason"])
-        self.assertEqual(2, len(self.one("read")["rule_texts"]))
+        self.assertEqual(2, len(self.one("read", "--again")["rule_texts"]))
         (old, retired), _ = self.rule("--retire", first["version"], "Nobody paints any more")
         self.assertEqual(("Rule 1", "saved"), (old["old"], retired["state"]))
         # Who has read the rules before is refused, and the answer shows those that hold now.
         refused = self.fact("The pier is blue")
         self.assertEqual(("refused", ["Rule 2"]), (refused["state"], [one["text"] for one in refused["current"].values()]))
         self.assertEqual("saved", self.fact("The pier is blue")["state"])
-        self.assertEqual([second], self.one("read")["rule_texts"])
+        self.assertEqual([second], self.one("read", "--again")["rule_texts"])
         self.assertNotIn("Rule 1", self.command("read", "--all")[1].out)
         for version in (first["version"], retired["version"]):
             for step in ("--change", "--retire"):
