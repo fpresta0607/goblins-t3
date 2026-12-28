@@ -459,11 +459,15 @@ class Chat:
 
     def check_facts(self):
         """Before a result, which may go by a text that no longer holds. The refusal does not show the new text, or it
-        would open the way for the same command also when nobody has seen it. Without an answer the result is handed
-        in, or no chat on another machine could finish while this one sleeps."""
-        if any({"changed_facts", "gone_facts"} & answer.keys() for answer in self._new_in_parts()):
+        would open the way for the same command also when nobody has seen it. Without any answer the result is handed
+        in, or no chat on another machine could finish while this one sleeps. After a first one it is awake."""
+        first, *more = self._new_in_parts()
+        if any({"changed_facts", "gone_facts"} & answer.keys() for answer in (first, *more)):
             raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows"
                           " what holds now, and finish again if your result still fits")
+        if any(answer["state"] != "read" for answer in more):
+            raise Refusal("only some of the facts that this chat has read could be checked. Give read, it shows what"
+                          " holds now, and finish again if your result still fits")
 
     def search(self, text, is_all=False):
         answer = self.question("search_all" if is_all else "search", text=text)

@@ -376,6 +376,15 @@ class FinishTest(ReadCase):
         self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
         self.assertIn("Give read", self.finish(before=answers_only_about(self.berth["item"]))["reason"])
 
+    def test_when_only_a_part_of_the_check_gets_an_answer_nothing_is_saved(self):
+        other = self.one("add-fact", "The sea is deep")
+        self.one("read", other["item"], chat="chat-2")
+        only_the_berth = answers_only_about(self.berth["item"])
+        self.assertIn("Give read", self.finish(before=only_the_berth)["reason"])
+        self.one("change-fact", other["version"], "The sea is shallow")
+        self.assertIn("Give read", self.finish(before=only_the_berth)["reason"])
+        self.assert_refused_until_a_read("changed_facts")
+
     def test_when_the_answer_to_read_was_lost_the_next_read_shows_the_text_that_holds(self):
         self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
         self.assertEqual("refused", self.finish()["state"])
