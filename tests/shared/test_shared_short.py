@@ -28,9 +28,6 @@ class PrintedTest(unittest.TestCase):
         one, two, other = "a" * 32, "a" * 31 + "b", "c" * 32
         answer = {"state": "read", "fields": {f"fact:{item}": {"id": item, "kind": "fact", "text": item} for item in (one, two, other)}}
         self.assertEqual([f"fact:{one}", f"fact:{two}", "fact:cccccccc"], list(as_printed("read", answer, "Ada")["fields"]))
-        hit = {"id": other, "because": {one: other, two: other}}
-        self.assertEqual({one: "cccccccc", two: "cccccccc"},
-                         as_printed("search", {"state": "read", "hits": [hit]}, "Ada")["hits"][0]["because"])
 
     def test_a_beginning_that_fits_several_names_them_whole(self):
         one, two = "a" * 32, "a" * 31 + "b"
@@ -41,10 +38,9 @@ class PrintedTest(unittest.TestCase):
             the_one("a" * 8, [two, one])
         self.assertIn(f"{one}, {two}", str(refused.exception))
 
-    def test_what_is_empty_is_left_out_except_a_missing_proof_and_a_number(self):
-        answer = {"state": "read", "facts": 0, "open_tasks": [{"id": "a" * 32, "holder": None, "handoff_waits": False}],
-                  "hits": [{"id": "b" * 32, "proof": None}]}
-        self.assertEqual({"state": "read", "facts": 0, "open_tasks": [{"id": "a" * 8}], "hits": [{"id": "b" * 8, "proof": None}]},
+    def test_what_is_empty_is_left_out_but_no_number(self):
+        answer = {"state": "read", "facts": 0, "open_tasks": [{"id": "a" * 32, "holder": None, "handoff_waits": False}], "hits": []}
+        self.assertEqual({"state": "read", "facts": 0, "open_tasks": [{"id": "a" * 8}], "hits": []},
                          as_printed("read", answer, "Ada"))
 
 
@@ -65,21 +61,20 @@ class ShortTest(ShortCase):
     def test_no_answer_prints_a_whole_id_and_each_stands_there_once(self):
         fact = self.printed("add-fact", "The pier is red")
         self.assertEqual({"op", "state", "number", "item", "version", "current"}, fact.keys())
-        self.assertEqual({"kind", "proof", "text", "date"}, fact["current"].keys())
+        self.assertEqual({"kind", "text", "date"}, fact["current"].keys())
         task = self.printed("add-task", "Paint it")
         claim = self.printed("claim", task["task"])
         self.assertEqual({"title", "state", "date"}, claim["current"].keys())
         rules = self.printed("read")["rules"]
         for words in (["read"], ["read", "--all"], ["read", fact["item"]], ["read", task["task"]], ["read", fact["item"], "--history"],
-                      ["search", "pier"], ["add-fact", "The pier is red, says Dana", "--because", fact["item"], "--task", task["task"]],
+                      ["search", "pier"], ["add-fact", "The pier is red, says Dana", "--task", task["task"]],
                       ["change-fact", fact["version"], "The pier is blue"], ["claim", task["task"]],
                       ["finish", claim["claim"], "--rules", rules, "--result", "It is blue"], ["claim", task["task"]]):
             with self.subTest(words):
                 self.printed(*words)
                 for line in self.lines:
                     self.assertIsNone(WHOLE.search(line), line)
-                    # Only a link names another text and its version, and that one may stand in the same answer.
-                    found = re.findall(r'"(?:\w+:)?([0-9a-f]{8})"', re.sub(r'"because":{[^}]*}', "", line))
+                    found = re.findall(r'"(?:\w+:)?([0-9a-f]{8})"', line)
                     self.assertEqual(sorted(set(found)), sorted(found), line)
 
     def test_a_renewal_that_counts_prints_only_that(self):
@@ -148,7 +143,7 @@ class BeginningTest(ShortCase):
                 self.printed("read", "--task", whole_task)
                 self.assertEqual("saved", json.loads(self.lines[0])["state"])
                 self.assertEqual("saved", self.printed("change-fact", version, f"It has {length} posts", "--task", whole_task)["state"])
-                self.assertEqual("saved", self.printed("add-fact", f"So {length} caps", "--because", self.whole("texts", fact["item"])[:length])["state"])
+                self.assertIn("history", self.printed("read", self.whole("texts", fact["item"])[:length], "--history"))
                 self.assertEqual("saved", self.printed("release", self.whole("claims", claim)[:length], "--handoff", "x")["state"])
 
     def test_less_than_eight_signs_are_no_id(self):
@@ -156,7 +151,6 @@ class BeginningTest(ShortCase):
         self.assertEqual([fact["item"][:7]], self.printed("read", fact["item"][:7])["not_found"])
         self.assertIn("not exist", self.printed("claim", task[:7])["reason"])
         self.assertIn("not the version", self.printed("change-fact", fact["version"][:7], "x")["reason"])
-        self.assertIn("has not read", self.printed("add-fact", "x", "--because", fact["item"][:7])["reason"])
         self.assertIn("no fact", self.printed("read", fact["item"][:7], "--history")["reason"])
 
     def test_the_rules_too(self):

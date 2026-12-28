@@ -61,11 +61,6 @@ class StoreCase(unittest.TestCase):
     def fields(self):
         return self.store.fields(self.project)
 
-    def saved_fields(self):
-        """As an entry has them, which does not say what is missing."""
-        return {name: {part: value for part, value in field.items() if (part, value) != ("proof", None)}
-                for name, field in self.fields().items()}
-
     def entries(self):
         return self.store.connection.execute(
             "SELECT * FROM entries WHERE project=? ORDER BY number", (self.project,)).fetchall()
@@ -233,7 +228,7 @@ class RequestTest(StoreCase):
         fields = {}
         for entry in self.entries():
             fields |= json.loads(entry["content"])["fields"]
-        self.assertEqual(self.saved_fields(), fields)
+        self.assertEqual(self.fields(), fields)
 
     def test_nothing_of_a_request_is_saved_when_saving_breaks_off(self):
         before = "\n".join(self.store.connection.iterdump())
@@ -423,7 +418,7 @@ class ClaimTest(StoreCase):
     def test_a_fact_or_a_task_for_a_task_needs_the_open_claim_and_renews_it(self):
         fact = self.saved(self.member, "add_fact", text="One", rules=[])
         steps = (("add_fact", {"text": "late"}), ("add_task", {"title": "late"}),
-                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "late"}))
+                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "later"}))
         for number, (op, fields) in enumerate(steps, 1):
             with self.subTest(op):
                 task = self.a_task()
@@ -574,7 +569,7 @@ class SettingsTest(unittest.TestCase):
     def test_other_tables_have_another_form_number(self):
         """Without it a program works with the tables of another one. Whoever changes them changes both values here."""
         tables = hashlib.sha256((store_module.SCHEMA + store_module.SEARCH_SCHEMA).encode()).hexdigest()
-        self.assertEqual((2, "f17b5fbbf9e3c08426f8659f414194256559e52f49f08ab93f19f6446bb70bee"), (store_module.DATABASE_FORM, tables))
+        self.assertEqual((2, "0bf75885950227a58baa47283d0b2c75cce2becdd5373ae89aa87124ee54c668"), (store_module.DATABASE_FORM, tables))
 
     def test_a_onedrive_folder_is_refused(self):
         with self.assertRaises(Refusal):

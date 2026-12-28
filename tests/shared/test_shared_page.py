@@ -22,8 +22,7 @@ Ask a whole question, because by meaning two or three words find far less.
 "By meaning" can be about something else, so check whether it answers your question.
 A result and a handoff name the ID and the version of each fact they use. If you used none, say so. What others need later is a fact too, because a result only says what was true then.
 If something you need is not there, give the task back with a handoff that says what is missing. Do not wait in a loop.
-A fact says what is true, and a decision says what a person has chosen, such as "The shop closes at six". Save one only when a person said so, never for a choice of your own.
-Short facts, decisions, rules, claims and handoffs. One fact says one thing, in a sentence or two, because the search by meaning reads only its beginning.
+Short facts, rules, claims and handoffs. One fact says one thing, in a sentence or two, because the search by meaning reads only its beginning.
 GitHub stays the list of real tasks: a task names its issue, and the issue decides.
 Write a date, never "today" or "since yesterday", because others read it later.
 No passwords, no keys, no private data of other people.
@@ -34,8 +33,7 @@ Use only this command, and never look for the place where all this is stored.
 Rules, linking a machine, backups, going back and switching off are the owner's steps. Do one only when the owner has asked for exactly that step in this chat.
 """
 HEADINGS = ("# Working on a shared project", "| You want to | Command |", "| --- | --- |", "**Start**", "**What the answers mean**",
-            "**While you hold a task**", "**Subjects**", "**Decisions and proofs**", "**What rests on what**",
-            "**What belongs here**", "**Keep it in order**", "**Limits**")
+            "**While you hold a task**", "**What belongs here**", "**Keep it in order**", "**Limits**")
 
 
 class PageTest(unittest.TestCase):
@@ -96,9 +94,6 @@ class PageTest(unittest.TestCase):
         self.answers()
         self.no_answer()
         self.while_holding()
-        self.subjects()
-        self.decisions()
-        self.links()
         self.in_order()
         self.gone()
         for line in self.left.splitlines():
@@ -262,7 +257,7 @@ class PageTest(unittest.TestCase):
         version = self.last("Ada", "search", "fender")["hits"][0]["version"]
         old = self.last("Ada", "add-fact", "The gate is old")
         added = [self.last("Ada", *words, "--task", task)["state"] for words in (
-            ["add-fact", "The gate is 3"], ["add-decision", "The gate stays", "--proof", "chat of Dana"], ["change-fact", version, "One fender costs $53"],
+            ["add-fact", "The gate is 3"], ["change-fact", version, "One fender costs $53"],
             ["retire-fact", old["version"], "It is new"], ["add-task", "Oil the gate"])]
         self.last("Ada", "add-fact", "The bell rings", "--task", task, wait=1,
                   before="chat.FolderDoor.answer = lambda *arguments: None")
@@ -270,11 +265,11 @@ class PageTest(unittest.TestCase):
         same = self.states(self.lines("Ada", "add-fact", "The bell rings", "--task", task))
         used = self.used_seconds(claim)
         self.last("Ada", "read", "--task", task)
-        self.sentence("Add `--task <task ID>` to `read`, `search`, `add-fact`, `add-decision`, `change-fact`, `retire-fact` and "
-                      '`add-task`. That keeps the task yours. Only a new command does it, and not one that you give again after "unknown". When '
+        self.sentence("Add `--task <task ID>` to `read`, `search`, `add-fact`, `change-fact`, `retire-fact` and `add-task`. That "
+                      'keeps the task yours. Only a new command does it, and not one that you give again after "unknown". When '
                       '`renew` says "refused", you do not hold this task: look at the ID, and claim it again before you go on.',
                       asked == [[("renew", "saved"), ("read", "read")], [("renew", "saved"), ("search", "read")]],
-                      added == ["saved"] * 5, same == [("add_fact", "saved")], used >= 2, self.used_seconds(claim) < 2,
+                      added == ["saved"] * 4, same == [("add_fact", "saved")], used >= 2, self.used_seconds(claim) < 2,
                       self.states(self.lines("Ada", "read", "--task", claim)) == [("renew", "refused"), ("read", "read")])
         self.last("Ben", "search", "fender")
         version = self.last("Ben", "search", "fender")["hits"][0]["version"]
@@ -307,120 +302,19 @@ class PageTest(unittest.TestCase):
 
     def similar(self):
         first = self.last("Ada", "add-fact", "One anchor weighs 40 pounds")
-        twin = self.last("Ben", "add-fact", "One anchor weighs 40 pounds")
+        twin = self.last("Ben", "add-fact", "40 pounds is what one anchor weighs")
         away = self.last("Ben", "retire-fact", twin["version"], "It stands there twice")
         third = self.last("Ben", "add-fact", "One anchor weighs 44 pounds")
         in_full, out_of_use = third["similar"]
-        self.last("Ada", "add-fact", "The chain is rusty", "--new-subject", "anchors")
-        by_subject, = self.last("Ada", "add-fact", "Six men lift it", "--about", "anchors")["similar"]
+        gone = self.last("Ben", "retire-fact", third["version"], "The other one says it now")
         corrected = self.last("Ben", "change-fact", in_full["version"], "One anchor weighs 44 pounds")
-        self.sentence("**`similar`** beside a saved fact shows up to three others, and `found` says how: by many of the same words, "
-                      "by meaning, or as the newest with the same subject. Look at each. If one says the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is "
+        self.sentence("**`similar`** beside a saved fact shows others that hold many of the same words. Look at each. If one says "
+                      "the same, take yours out of use. If one is no longer right, take yours out of use and correct it. If one is "
                       "out of use itself, read why before you rely on yours.",
-                      [(one["text"], one["found"]) for one in twin["similar"]] == [("One anchor weighs 40 pounds", "by words")],
-                      (by_subject["text"], by_subject["found"]) == ("The chain is rusty", "by subject"), away["state"] == "saved",
+                      [one["text"] for one in twin["similar"]] == ["One anchor weighs 40 pounds"], away["state"] == "saved",
                       in_full["id"] == first["item"], corrected["state"] == "saved",
-                      self.last("Ben", "retire-fact", third["version"], "The other one says it now")["state"] == "saved",
+                      gone["state"] == "saved",
                       (out_of_use["id"], out_of_use["out_of_use"]) == (twin["item"], "It stands there twice"))
-
-    def subjects(self):
-        price = self.last("Ada", "add-fact", "Every price is in euros", "--new-subject", "prices,billing")
-        row = self.row("Ada", "say what it is about", text="Bills go out on Monday", subjects="billing")
-        listed = self.last("Ben", "read")["subjects"]
-        changed = self.last("Ada", "change-fact", price["version"], "Every price is in crowns", "--about", "prices")
-        task = self.last("Ada", "add-task", "Print the bills", "--about", "billing")
-        self.sentence("`read` shows the `subjects` of this project in one line, such as `billing, login`. Name one to three of "
-                      "them with every fact, for example `--about billing,login`. `change-fact` and `add-task` take `--about` too.",
-                      listed == "anchors, billing, prices", row["current"][f"fact:{row['item']}"]["about"] == "billing",
-                      changed["current"][f"fact:{price['item']}"]["about"] == "prices",
-                      task["current"][f"task:{task['task']}"]["about"] == "billing",
-                      self.is_refused(self.last("Ada", "add-fact", "x", "--new-subject", "a1,a2,a3,a4"), "at most 3"))
-        unknown = self.last("Ada", "add-fact", "Rebates end in May", "--about", "rebates")
-        new = self.last("Ada", "add-fact", "Rebates end in May", "--new-subject", "rebates")
-        self.sentence("Take one that is there whenever it fits, also when you would call it something else. If none fits, "
-                      "`--new-subject <name>` puts a new one on the list and uses it at once. It has 2 to 30 small letters, digits "
-                      "or hyphens, and a project has at most 40: so name a part of the project and no detail.",
-                      self.is_refused(unknown, "anchors, billing, prices"), new["state"] == "saved",
-                      self.last("Ben", "read")["subjects"] == "anchors, billing, prices, rebates",
-                      self.is_refused(self.last("Ada", "add-fact", "x", "--new-subject", "Tax"), "2 to 30 small letters"))
-        self.sentence("`search` finds a fact by its subjects too.",
-                      "Bills go out on Monday" in str(self.last("Ben", "search", "billing")["hits"]))
-        kept = self.last("Ada", "change-fact", new["version"], "Rebates end in June")
-        other = self.last("Ada", "change-fact", kept["version"], "Rebates end in June", "--about", "billing")
-        away = self.last("Ada", "change-fact", other["version"], "Rebates end in June", "--about", "")
-        self.sentence("`change-fact` keeps the subjects. If you name some, only those count from then on, and `--about ''` takes "
-                      "all away.", [answer["current"][f"fact:{new['item']}"].get("about") for answer in (kept, other, away)]
-                      == ["rebates", "billing", None])
-
-    def decisions(self):
-        row = self.row("Ada", "share what a person has decided", text="The shop closes at six", where_they_said_it="chat of Dana, 3 May")
-        fact = self.last("Ada", "add-fact", "The shop sells rope", "--proof", "the list on the door")
-        name, item = f"decision:{row['item']}", row["item"]
-        count = self.last("Ben", "read")["facts"]
-        hit = self.last("Ben", "search", "closes six")["hits"][0]
-        without = [self.last("Ben", *words) for words in (
-            ["change-fact", hit["version"], "The shop closes at seven"], ["retire-fact", hit["version"], "It is sold"])]
-        later = self.last("Ben", "change-fact", hit["version"], "The shop closes at seven", "--proof", "chat of Dana, 4 May")
-        away = self.last("Ben", "retire-fact", later["version"], "It is sold", "--proof", "chat of Dana, 5 May")
-        self.sentence("Search, read, change and take a decision out of use like a fact, with the same commands. `read` counts it "
-                      "among the facts, and `kind` tells them apart.", (hit["id"], hit["kind"]) == (item, "decision"),
-                      self.last("Ben", "read", item)["fields"][name]["text"] == "The shop closes at seven",
-                      later["state"] == away["state"] == "saved", self.last("Ben", "read")["facts"] == count - 1)
-        self.sentence("`--proof '<line>'` says where others can check it: the chat, issue, file or message, on one line of at most "
-                      "300 characters. A decision needs one, and a new one with each `change-fact` and `retire-fact`, because "
-                      "only a person can change it. Give a fact one too when you know it.",
-                      row["current"][name]["proof"] == "chat of Dana, 3 May",
-                      all(self.is_refused(answer, "needs a proof each time") for answer in without),
-                      self.is_refused(self.last("Ada", "add-fact", "x", "--proof", "x" * 301), "300 characters"),
-                      fact["current"][f"fact:{fact['item']}"]["proof"] == "the list on the door")
-        changed = self.last("Ada", "change-fact", fact["version"], "The shop sells no rope")
-        self.sentence("A proof holds only for the text it came with. After `change-fact` without a new one a fact has none, and "
-                      "`\"proof\": null` says so. Check such a fact before much depends on it.",
-                      changed["current"][f"fact:{fact['item']}"]["proof"] is None)
-
-    def links(self):
-        cheap = self.last("Ada", "add-fact", "Tar is cheap")
-        unread = self.last("Ben", "add-fact", "Tar the roof", "--because", cheap["item"])
-        roof = self.row("Ada", "name what your fact follows from", text="Tar the roof in May", id=cheap["item"])
-        other = self.last("Ada", "add-fact", "Tar the shed in May", "--because", cheap["item"])
-        self.last("Ben", "read", roof["item"])
-        self.last("Ben", "read", cheap["item"])
-        dear = self.last("Ben", "change-fact", cheap["version"], "Tar is dear")
-        self.sentence("When your fact follows from another fact or from a rule, name that with `--because <ID>`, once for each. "
-                      "You must have read it. Whoever changes it later is told of yours.", self.is_refused(unread, "has not read"),
-                      list(roof["current"][f"fact:{roof['item']}"]["because"]) == [cheap["item"]],
-                      {one["id"] for one in dear["builds_on_it"]} == {roof["item"], other["item"]})
-
-        def shown(fact):
-            return self.last("Ben", "read", fact["item"])["fields"][f"fact:{fact['item']}"]
-
-        before = shown(roof)
-        late = self.last("Ada", "change-fact", roof["version"], "Tar the roof in May", "--because", cheap["item"])
-        settled = self.last("Ada", "change-fact", roof["version"], "Tar the roof in May", "--because", cheap["item"])
-        self.sentence("`because` in a fact shows what it rests on, and `reason_changed` which of these were changed or taken out of "
-                      "use since. Read those. If the fact still holds, give `change-fact` with the same text and the same "
-                      "`--because`. If not, correct it or take it out of use.",
-                      list(before["because"]) == before["reason_changed"] == [cheap["item"]],
-                      self.is_refused(late, "was changed since you read it"), settled["state"] == "saved",
-                      "reason_changed" not in shown(roof))
-        rope = self.last("Ada", "add-fact", "Rope is cheap")
-        kept = self.last("Ada", "change-fact", settled["version"], "Tar the roof in June")
-        anew = self.last("Ada", "change-fact", kept["version"], "Tar the roof in June", "--because", rope["item"])
-        self.sentence("Without `--because` a changed fact still rests on the same. With it, only what you name now counts.",
-                      list(kept["current"][f"fact:{roof['item']}"]["because"]) == [cheap["item"]],
-                      list(anew["current"][f"fact:{roof['item']}"]["because"]) == [rope["item"]])
-        for number in range(10):
-            self.last("Ada", "add-fact", f"Order {number} kegs", "--because", rope["item"])
-        many = self.last("Ada", "change-fact", rope["version"], "Rope is dear")
-        self.sentence("**`builds_on_it`** beside a text that you have changed or taken out of use shows the start of up to ten that "
-                      "rest on it, and `more_builds_on_it` how many more there are. Read each in full and see whether it still "
-                      "holds.", len(many["builds_on_it"]) == 10, many["more_builds_on_it"] == 1,
-                      "Order 9 kegs" == many["builds_on_it"][0]["text"])
-        gone = self.row("Ada", "take a fact out of use and name what holds instead", version_you_have_read=other["version"],
-                        why="We tar both", id=roof["item"])
-        self.sentence("`--replaced-by` names a fact that you have read. Whoever finds the old one sees it there under `replaced_by`.",
-                      gone["state"] == "saved", list(shown(other)["replaced_by"]) == [roof["item"]],
-                      self.is_refused(self.last("Ada", "retire-fact", many["version"], "x", "--replaced-by", "y"), "has not read"))
 
     def in_order(self):
         one, two = (self.last("Ada", "add-fact", text) for text in ("The hoist lifts 2 tons", "The hoist lifts two tons, it is red"))

@@ -14,7 +14,6 @@ import backup
 import pack
 from store import DATABASE_FORM
 
-NEW = {"links", "subjects", *(f"waiting{end}" for end in ("", "_config", "_content", "_data", "_docsize", "_idx"))}
 UNKNOWN = DATABASE_FORM + 1
 
 
@@ -45,19 +44,16 @@ class FormCase(unittest.TestCase):
         return result.stderr
 
     def assert_changed(self, path, before=None):
-        """Every row of before is there as it was, in its order. What is new is empty, but for the open tasks."""
+        """Every row of before is there as it was, in its order, and what is new is empty."""
         form, tables = rows(path)
         self.assertEqual(DATABASE_FORM, form)
         before = (before or self.before)[1]
-        self.assertEqual(NEW, tables.keys() - before.keys())
+        self.assertEqual(before.keys(), tables.keys())
         for name, (columns, old) in before.items():
             now, new = tables[name]
             self.assertEqual((columns, old), (now[:len(columns)], [row[:len(columns)] for row in new]), name)
             self.assertEqual({""} if old and len(now) > len(columns) else set(),
                              {value for row in new for value in row[len(columns):]}, name)
-        self.assertEqual(([], []), (tables["subjects"][1], tables["links"][1]))
-        open_tasks = [task[:3] for task in before["tasks"][1] if task[3] == "open"]
-        self.assertEqual([(title, task, project) for task, project, title in open_tasks], tables["waiting"][1])
         with contextlib.closing(sqlite3.connect(path)) as database:
             backup.check_whole(database)
             self.assertEqual([], database.execute("PRAGMA foreign_key_check").fetchall())
@@ -93,8 +89,6 @@ class ChangeTest(FormCase):
         self.world.kill()
         with contextlib.closing(sqlite3.connect(self.main)) as database:
             backup.check_whole(database)
-            found = database.execute("SELECT item FROM waiting WHERE waiting MATCH 'lighthouse'").fetchall()
-        self.assertEqual([(self.old.said["lighthouse"],)], found)
 
     def say(self, *words, **variables):
         return OldHome.say(self.world, *words, **variables)
@@ -267,7 +261,7 @@ class RestoreOldTest(FormCase):
             self.assertIn("Restored: ", shown)
             form, tables = rows(world.data / "main.db")
             self.assertEqual(DATABASE_FORM, form)
-            self.assertEqual(self.before[1]["versions"][1], [row[:7] for row in tables["versions"][1]])
+            self.assertEqual(self.before[1]["versions"][1], tables["versions"][1])
             self.assertEqual([], [claim for claim in tables["claims"][1] if claim[-1] is None])
             self.assertEqual(self.before, rows(made))
             world.start()

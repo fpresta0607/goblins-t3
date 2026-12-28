@@ -82,8 +82,7 @@ class CommandTest(ProgramCase):
 
     def test_every_step_of_a_chat_names_its_project(self):
         """Also when there is only one, or a chat of another client would land in it."""
-        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["add-decision", "x", "--proof", "x"],
-                 ["change-fact", "x", "x"],
+        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"],
                  ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                  ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"])
         for parser in (program.make_parser(), far_program.make_parser()):
@@ -112,8 +111,7 @@ class CommandTest(ProgramCase):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):
             self.assertEqual("read", self.command(*arguments, chat=None)[0][0]["state"])
-        for arguments in (["add-fact", "x"], ["add-decision", "x", "--proof", "x"], ["change-fact", "x", "x"],
-                          ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                           ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"]):
             with self.subTest(arguments):
                 (answer,), result = self.command(*arguments, chat=None)
@@ -243,93 +241,8 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
         self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
-        self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
-        self.assertEqual(3, len(self.command("read", "--all")[0][0]["fields"]))
-
-    def test_the_options_for_subjects(self):
-        self.world.start()
-        self.assertNotIn("subjects", self.command("read")[0][0])
-        first = self.command("add-fact", "One", "--new-subject", "login,reports")[0][0]
-        self.assertEqual("login, reports", self.command("read")[0][0]["subjects"])
-        self.assertIn("On it are: login, reports.", self.command("add-fact", "Two", "--about", "log-in")[0][0]["reason"])
-        both = self.command("add-fact", "Two", "--about", "login", "--about", "reports", "--new-subject", "billing")[0][0]
-        self.assertEqual("billing, login, reports", both["current"][f"fact:{both['item']}"]["about"])
-        versions = [first["version"]]
-        for words, about in (((), "login, reports"), (("--about", "login"), "login"), (("--new-subject", "tax"), "tax"),
-                             (("--about", ""), None)):
-            with self.subTest(words):
-                changed = self.command("change-fact", versions[-1], "One", *words)[0][0]
-                self.assertEqual(about, changed["current"][f"fact:{first['item']}"].get("about"))
-                versions.append(changed["version"])
-        task = self.command("add-task", "Paint", "--about", "tax")[0][0]
-        self.assertEqual("tax", task["current"][f"task:{task['task']}"]["about"])
-
-    def test_the_same_words_with_subjects_are_the_same_request_after_unknown(self):
-        self.world.start()
-        self.command("read")
-        self.world.kill()
-        words = "add-fact", "One", "--new-subject", "login"
-        self.command(*words, wait=0.1)
-        self.world.start()
-        self.assertEqual(1, len(self.command(*words)[0]))
-        self.assertEqual(1, self.command("read")[0][0]["facts"])
-
-    def test_a_decision_and_its_proofs(self):
-        self.world.start()
-        self.command("read")
-        _, missing = self.begin("add-decision", "Dogs may come aboard").communicate()
-        self.assertIn("required: --proof", missing)
-        first = self.command("add-decision", "Dogs may come aboard", "--proof", "chat of Ada, 3 May")[0][0]
-        name = f"decision:{first['item']}"
-        self.assertEqual(("add_decision", "chat of Ada, 3 May"), (first["op"], first["current"][name]["proof"]))
-        refused = self.command("change-fact", first["version"], "Dogs stay ashore")[0][0]
-        self.assertIn("a decision needs a proof each time", refused["reason"])
-        self.assertIn("--proof", refused["reason"])
-        second = self.command("change-fact", first["version"], "Dogs stay ashore", "--proof", "chat of Ada, 4 May")[0][0]
-        self.assertIn("a decision needs a proof", self.command("retire-fact", second["version"], "Sold")[0][0]["reason"])
-        gone = self.command("retire-fact", second["version"], "Sold", "--proof", "chat of Ada, 5 May")[0][0]
-        self.assertEqual("chat of Ada, 5 May", gone["current"][name]["proof"])
-        fact = self.command("add-fact", "The pier is red", "--proof", "the photo of 3 May")[0][0]
-        self.assertEqual("the photo of 3 May", fact["current"][f"fact:{fact['item']}"]["proof"])
-
-    def test_the_options_for_links(self):
-        self.world.start()
-        rule = self.world.chat(self.owner).ask("add_rule", text="Paint in May")
-        self.command("read")
-        cheap = self.command("add-fact", "The paint is cheap")[0][0]
-        named = {one["item"][:8]: one["version"][:8] for one in (rule, cheap)}
-        fact = self.command("add-fact", "Paint now", "--because", rule["item"], "--because", cheap["item"])[0][0]
-        name = f"fact:{fact['item']}"
-        self.assertEqual(named, fact["current"][name]["because"])
-        self.command("read", chat="chat-2")
-        for words in (("add-fact", "Paint it", "--because", cheap["item"]), ("add-fact", "Paint it", "--because", "x")):
-            self.assertIn("has not read", self.command(*words, chat="chat-2")[0][0]["reason"])
-        self.command("read", cheap["item"], chat="chat-2")
-        dear = self.command("change-fact", cheap["version"], "The paint is dear")[0][0]
-        self.assertEqual([fact["item"]], [one["id"] for one in dear["builds_on_it"]])
-        late = self.command("add-fact", "Paint it", "--because", cheap["item"], chat="chat-2")[0][0]
-        self.assertEqual("The paint is dear", late["current"][f"fact:{cheap['item']}"]["text"])
-        kept = self.command("change-fact", fact["version"], "Paint soon")[0][0]
-        self.assertEqual((named, [cheap["item"]]), tuple(kept["current"][name][part] for part in ("because", "reason_changed")))
-        settled = self.command("change-fact", kept["version"], "Paint soon", "--because", cheap["item"])[0][0]
-        self.assertEqual({cheap["item"]: dear["version"]}, settled["current"][name]["because"])
-        gone = self.command("retire-fact", settled["version"], "It is painted", "--replaced-by", cheap["item"])[0][0]
-        self.assertEqual({cheap["item"]: dear["version"]}, gone["current"][name]["replaced_by"])
-
-    def test_a_reason_that_went_out_of_use_can_be_settled_also_when_it_is_a_rule(self):
-        self.world.start()
-        owner = self.world.chat(self.owner)
-        rule = owner.ask("add_rule", text="Paint in May")
-        self.command("read")
-        fact = self.command("add-fact", "Paint now", "--because", rule["item"])[0][0]
-        gone = owner.ask("retire_rule", item=rule["item"], version=rule["version"], reason="No paint")
-        self.command("read")
-        words = "change-fact", fact["version"], "Paint now", "--because", rule["item"]
-        self.assertIn("has not read", self.command(*words)[0][0]["reason"])
-        self.command("read", rule["item"])
-        settled = self.command(*words)[0][0]["current"][f"fact:{fact['item']}"]
-        self.assertEqual(({rule["item"][:8]: gone["version"][:8]}, False), (settled["because"], "reason_changed" in settled))
-        self.assertNotIn("gone_facts", self.command("read")[0][0])
+        self.assertIn("there already", self.command("add-fact", "One")[0][0]["reason"])
+        self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
 
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
@@ -357,19 +270,10 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         self.world.start()
         self.command("read")
         self.world.kill()
-        self.command("add-fact", "One", wait=0.1)
+        self.command("add-task", "One", wait=0.1)
         saved, = self.world.chat(self.member).open_requests()
-        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_fact", "text": "One", "rules": [], **EMPTY["add_fact"]},
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"]},
                          {name: value for name, value in saved["request"].items() if name != "request"})
-
-    def test_a_chat_that_has_read_a_decision_hears_of_its_change(self):
-        self.world.start()
-        ada, ben = (self.world.chat(self.member, name) for name in ("Ada", "Ben"))
-        ada.read()
-        made = ada.ask("add_decision", text="Dogs may come aboard", proof="chat of Ada, 3 May")
-        ben.read((made["item"],))
-        ada.ask("change_fact", item=made["item"], version=made["version"], text="Dogs stay ashore", proof="chat of Ada, 4 May")
-        self.assertEqual(["Dogs stay ashore"], [text["text"] for text in ben.read()["changed_facts"]])
 
     def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
         """Also when no answer came. `check` counts these."""

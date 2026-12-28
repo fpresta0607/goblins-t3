@@ -22,24 +22,17 @@ from files import Busy, Refusal, local_time, lock, now, plain_name, read_json, w
 # The number of the form of a request.
 FORM = 2
 # What came with form 2 and what it is when it is empty: every request carries it, and one of form 1 does not know it.
-WITH_A_TEXT = {"about": "", "new_subjects": [], "proof": "", "because": {}}
 EMPTY = {
     "overview": {"known": {}, "since": 0, "checksum": "", "rules_id": "", "all_tasks": False},
-    "add_fact": WITH_A_TEXT,
-    "add_decision": WITH_A_TEXT,
-    # Without a value the subjects stay as they are.
-    "change_fact": {**WITH_A_TEXT, "about": None},
-    "retire_fact": {"proof": "", "replaced_by": {}},
-    "add_task": {"issue": "", "done_when": "", "about": "", "new_subjects": [], "looked_at": None},
+    "add_task": {"issue": "", "done_when": "", "looked_at": None},
     "drop_task": {"replaced_by": ""},
 }
 # The ways in: a folder on the home PC, or one on another machine that the home PC reaches by itself.
 FOLDER, LINK = "folder", "ssh:"
 MAX_REQUEST_BYTES = 100_000
 QUESTIONS = ("read", "read_all", "history", "overview", "search", "search_all")
-WITH_RULES = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task", "drop_task", "claim", "finish")
-FOR_A_TASK = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task")
-WITH_A_PROOF = ("add_fact", "add_decision", "change_fact", "retire_fact")
+WITH_RULES = ("add_fact", "change_fact", "retire_fact", "add_task", "drop_task", "claim", "finish")
+FOR_A_TASK = ("add_fact", "change_fact", "retire_fact", "add_task")
 # When one of these is refused, the answer shows that rule alone. When another one is, it shows all rules or none.
 ABOUT_ONE_RULE = ("change_rule", "retire_rule")
 NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
@@ -52,7 +45,7 @@ BY_HAND = "by hand"
 # So much of an ID is printed, and every command takes this much or more of it.
 SHORT = 8
 # The fields of an answer that hold one ID or several, and those that hold whole things by their names.
-IDS = ("id", "item", "version", "task", "claim", "rules", "because", "replaced_by", "reason_changed", "gone_facts")
+IDS = ("id", "item", "version", "task", "claim", "rules", "replaced_by", "gone_facts")
 BY_NAME = ("fields", "current")
 CLOSED = "this project is not open to this machine any more"
 
@@ -95,21 +88,15 @@ def the_one(beginning, ids):
 
 
 def by_short_name(things):
-    """With a short ID in each name, such as "fact:ID" or the ID alone. Two that would be the same stay whole."""
+    """With a short ID in each name, such as "fact:ID". Two that would be the same stay whole."""
     short = {name: name[:name.find(":") + 1 + SHORT] for name in things}
     counts = Counter(short.values())
     return {short[name] if counts[short[name]] == 1 else name: thing for name, thing in things.items()}
 
 
-def shortened(ids):
-    if isinstance(ids, dict):
-        return by_short_name({item: version[:SHORT] for item, version in ids.items()})
-    return [one[:SHORT] for one in ids] if isinstance(ids, list) else ids[:SHORT]
-
-
 def in_short(value, chat, shows_chats):
     """What a field is says how it is printed, whatever command it comes from. No text is ever changed, and what is empty
-    is left out, except the proof that a fact should have."""
+    is left out."""
     if isinstance(value, list):
         return [in_short(one, chat, shows_chats) for one in value]
     if not isinstance(value, dict):
@@ -125,10 +112,10 @@ def in_short(value, chat, shows_chats):
             part = by_short_name({one: {field: said for field, said in in_short(thing, chat, shows_chats).items()
                                         if field not in ("id", "kind")} for one, thing in part.items()})
         elif name in IDS and part and not is_holder:
-            part = shortened(part)
+            part = [one[:SHORT] for one in part] if isinstance(part, list) else part[:SHORT]
         else:
             part = in_short(part, chat, shows_chats)
-        if name == "proof" or not (part is None or part is False or part == ""):
+        if not (part is None or part is False or part == ""):
             shown[name] = part
     return shown
 
@@ -226,18 +213,16 @@ class Chat:
 
     def _see(self, shown, has_all_rules=False, gone=()):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
-        out of use is none that holds, so with it the rules that this chat names would not be those of the home. But a fact
-        may rest on it."""
-        seen = {"fact": {}, "rule": {}, "old_rule": {}, "told": {}, **(self.seen() or {})}
+        out of use is none that holds, so with it the rules that this chat names would not be those of the home."""
+        seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {})}
         if has_all_rules:
             seen["rule"] = {}
         for text in shown:
             if text.get("kind") == "rule" and "out_of_use" in text:
                 seen["rule"].pop(text["id"], None)
-                seen["old_rule"][text["id"]] = text["version"]
             elif text.get("kind") == "rule":
                 seen["rule"][text["id"]] = text["version"]
-            elif "kind" in text:
+            elif text.get("kind") == "fact":
                 seen["told"][text["id"]] = text["version"]
         seen["told"] |= dict.fromkeys(gone)
         write_json(self.folder / "seen.json", seen)
@@ -345,7 +330,7 @@ class Chat:
         if answer["state"] == "refused":
             current = answer["current"]
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
-            self._see(current.values(), are_all_rules)
+            self._see([*current.values(), *answer.get("similar", ())], are_all_rules)
             for task in current.values():
                 held = self.claims().get(task.get("id"))
                 if held and held != (task.get("claim") or {}).get("id"):
@@ -421,7 +406,6 @@ class Chat:
         rules, facts = answer["rules"], list(fields.values())
         return self._tell("read", {
             "state": "read", "rules": rules_id(rules_among(rules)), "rule_texts": rules,
-            **({"subjects": answer["subjects"]} if "subjects" in answer else {}),
             **({"changed_facts": facts} if facts else {}), **({"gone_facts": gone} if gone else {}),
             "open_tasks": answer["tasks"], "facts": answer["facts_in_use"], "finished_tasks": answer["finished"],
             "number": answer["number"], "time": answer["time"]},
@@ -455,24 +439,16 @@ def add_steps(steps):
     """The steps for chats, on both machines."""
     needed = {"required": True}
     for_a_task = {"task": {"help": "the task you do this for: its claim is renewed, and work needs it open"}}
-    subjects = {
-        "about": {"action": "append", "help": "what it is about: up to three subjects of the list that read shows"},
-        "new-subject": {"action": "append", "help": "a subject that is not on the list yet"}}
-    where = "the chat, issue, file or message where others can check it"
-    proof = {"proof": {"help": where}}
-    because = {"because": {"action": "append", "help": "the ID of a fact, decision or rule that this follows from"}}
     add_step(steps, "page")
     add_step(steps, "read", all={"action": "store_true", "default": None, "help": "everything, each text in full"},
-             history={"action": "store_true", "default": None, "help": "every version of one fact, decision or rule"},
+             history={"action": "store_true", "default": None, "help": "every version of one fact or rule"},
              **for_a_task).add_argument("ids", nargs="*")
     add_step(steps, "search", "text", **for_a_task, all={
         "action": "store_true", "default": None, "help": "everything that holds one of the words"})
-    add_step(steps, "add-fact", "text", **subjects, **proof, **because, **for_a_task)
-    add_step(steps, "add-decision", "text", proof={"help": where, **needed}, **subjects, **because, **for_a_task)
-    add_step(steps, "change-fact", "version", "text", **subjects, **proof, **because, **for_a_task)
-    add_step(steps, "retire-fact", "version", "why", **proof, **for_a_task, **{
-        "replaced-by": {"help": "the ID of the fact or decision that holds instead"}})
-    add_step(steps, "add-task", "title", **subjects, **for_a_task)
+    add_step(steps, "add-fact", "text", **for_a_task)
+    add_step(steps, "change-fact", "version", "text", **for_a_task)
+    add_step(steps, "retire-fact", "version", "why", **for_a_task)
+    add_step(steps, "add-task", "title", **for_a_task)
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
     add_step(steps, "finish", "claim", rules=needed, result=needed)
@@ -493,31 +469,6 @@ def rules_id(versions):
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
 
 
-def subjects_in(arguments):
-    """Only what was named, because without that a change keeps the subjects."""
-    named = {}
-    if arguments.about:
-        named["about"] = ",".join(arguments.about)
-    if arguments.new_subject:
-        named["new_subjects"] = [name.strip() for names in arguments.new_subject for name in names.split(",")]
-    return named
-
-
-def links_to(chat, name, items):
-    """Each with the version that this chat has read, so the home can tell when there is a newer one."""
-    if not items:
-        return {}
-    seen = chat.seen() or {}
-    versions = {**seen.get("old_rule", {}), **seen.get("rule", {}), **seen.get("fact", {})}
-    named = {}
-    for beginning in items:
-        item = the_one(beginning, versions)
-        if item is None:
-            raise Refusal(f"this chat has not read {beginning}, so it cannot name it yet: read it first")
-        named[item] = versions[item]
-    return {name: named}
-
-
 def claim_on(chat, task):
     claims = chat.claims()
     held = the_one(task, claims)
@@ -536,26 +487,21 @@ def fields_for(chat, arguments):
     claim that it ends and the rules that a result follows, and it knows them only from an answer. So it replaces no
     text and no handoff that it has not been shown, and finishes nothing under a rule that it has not been shown."""
     step = arguments.step
-    op, more = step.replace("-", "_"), {}
-    if op in FOR_A_TASK and arguments.task:
-        more["claim"] = claim_on(chat, arguments.task)
-    if op in WITH_A_PROOF and arguments.proof is not None:
-        more["proof"] = arguments.proof
-    if op in ("add_fact", "add_decision", "change_fact"):
-        more |= {"text": arguments.text, **subjects_in(arguments), **links_to(chat, "because", arguments.because)}
-    if step in ("add-fact", "add-decision"):
-        return op, more
+    for_a_task = {}
+    if step.replace("-", "_") in FOR_A_TASK and arguments.task:
+        for_a_task = {"claim": claim_on(chat, arguments.task)}
+    if step == "add-fact":
+        return "add_fact", {"text": arguments.text, **for_a_task}
     if step in ("change-fact", "retire-fact"):
         items = {version: item for item, version in (chat.seen() or {}).get("fact", {}).items()}
         version = the_one(arguments.version, items)
         if version is None:
             raise Refusal("this is not the version that this chat read last: read the text and name its version")
-        if step == "retire-fact":
-            replaced_by = arguments.replaced_by and [arguments.replaced_by]
-            more |= {"reason": arguments.why, **links_to(chat, "replaced_by", replaced_by)}
-        return op, {"item": items[version], "version": version, **more}
+        what = {"text": arguments.text} if step == "change-fact" else {"reason": arguments.why}
+        return step.replace("-", "_"), {
+            "item": items[version], "version": version, **what, **for_a_task}
     if step == "add-task":
-        return op, {"title": arguments.title, **subjects_in(arguments), **more}
+        return "add_task", {"title": arguments.title, **for_a_task}
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
@@ -586,7 +532,7 @@ def run(chat, arguments, fields_for=fields_for):
                 chat.show("renew", refused(str(refusal)))
         if step == "read" and arguments.history:
             if len(arguments.ids) != 1 or arguments.all:
-                raise Refusal("--history goes with the ID of one fact, decision or rule and nothing else")
+                raise Refusal("--history goes with the ID of one fact or rule and nothing else")
             chat.history(arguments.ids[0])
         elif step == "read" and arguments.all:
             chat.read_all()
