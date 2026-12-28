@@ -355,8 +355,8 @@ class Store:
         return {**({"builds_on_it": shown} if shown else {}), **({"more_builds_on_it": more} if more else {})}
 
     def _saved_text(self, item):
-        """As an entry has it: only what is not empty. A tool may cut a long answer, so the text comes last, behind why it
-        is out of use."""
+        """As an entry has it: only what is not empty. A tool may cut a long answer, so why it is out of use comes before the
+        text."""
         row = self._one("SELECT t.kind, t.version, v.* FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item)
         field = {"id": item, "kind": row["kind"], "version": row["version"], "out_of_use": row["out_of_use"],
                  **self._links(row["version"]), **{name: row[name] for name in ("about", "proof", "text", "date")}}
@@ -556,7 +556,7 @@ class Store:
         there = self._subjects(project)
         if unknown := [name for name in names if name not in there and name not in new]:
             raise Refused(f"not on the list of subjects: {', '.join(unknown)}. On it are: {', '.join(there) or 'none yet'}."
-                          f" Take one of these, or put a new one on the list with --new-subject")
+                          " Take one of these, or put a new one on the list with --new-subject")
         if len({*there, *names}) > MOST_SUBJECTS_IN_A_PROJECT:
             raise Refused(f"a project has at most {MOST_SUBJECTS_IN_A_PROJECT} subjects, so take one of these:"
                           f" {', '.join(there)}")
