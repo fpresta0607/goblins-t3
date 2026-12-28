@@ -428,7 +428,10 @@ class Chat:
         seen, known = self.seen() or {}, list(self._known().items())
         last, since = seen.get("last_read"), {}
         if last:
-            since = {"since": last["number"], "checksum": last["checksum"], "rules_id": rules_id(last["rules"].values())}
+            # After a restore the rules of that `read` can hold again, and the chat was shown others since.
+            has_them = seen["rule"] == last["rules"]
+            since = {"since": last["number"], "checksum": last["checksum"],
+                     "rules_id": rules_id(last["rules"].values()) if has_them else ""}
         for start in range(0, len(known) or 1, MOST_KNOWN):
             answer = self.question("overview", known=dict(known[start:start + MOST_KNOWN]), **since)
             yield answer

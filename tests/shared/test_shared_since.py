@@ -176,6 +176,18 @@ class LaterReadTest(SinceCase):
         self.assertEqual(["Wear a helmet"], [rule["text"] for rule in shown["rule_texts"]])
         self.assertNotIn("since", shown)
 
+    def test_a_rule_that_a_restore_brings_back_is_shown_also_after_a_read_that_did_not_count(self):
+        rule = self.ruler.ask("add_rule", text="Wear a helmet")
+        self.one("read")
+        self.one("search", "pier")
+        backup = self.world.backup()
+        self.ruler.ask("change_rule", item=rule["item"], version=rule["version"], text="Wear a hat")
+        self.assertEqual(["Wear a hat"], [one["text"] for one in self.one("read")["rule_texts"]])
+        self.world.stopped(lambda: self.world.step("restore", backup))
+        shown = self.one("read")
+        self.assertIn("since", shown)
+        self.assertEqual(["Wear a helmet"], [one["text"] for one in shown["rule_texts"]])
+
     def test_a_restore_that_still_knows_the_last_read_shows_only_what_is_new(self):
         backup = self.world.backup()
         self.world.kill()
