@@ -367,9 +367,9 @@ class ShippingPackageTests(unittest.TestCase):
                 self.assertIn("Unexpected setup receipt.", result.stderr)
                 self.assertNotIn("newer", result.stderr)
                 self.assertEqual(self.snapshot(), before)
-        skill.write_bytes(current.replace(VERSION.encode(), b"0.10.0"))
+        skill.write_bytes(current.replace(VERSION.encode(), b"99.0.0"))
         self.assertIn(
-            f"Goblins 0.10.0 is installed, newer than the {VERSION} of this installer.",
+            f"Goblins 99.0.0 is installed, newer than the {VERSION} of this installer.",
             self.run_install("update", success=False).stderr,
         )
 
@@ -678,6 +678,8 @@ class ShippingPackageTests(unittest.TestCase):
     def test_update_from_090_adds_the_change_of_form_and_the_way_back_leaves_no_trace(self):
         older = shutil.copytree(self.package, self.base / "previous")
         (older / "goblins/shared/form.py").unlink()
+        skill = older / "goblins/SKILL.md"
+        skill.write_bytes(skill.read_bytes().replace(VERSION.encode(), b"0.9.0"))
         installer = older / "install.py"
         text = installer.read_text(encoding="utf-8")
         self.assertIn('    "shared/form.py",\n', text)
