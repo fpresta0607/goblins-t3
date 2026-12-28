@@ -68,13 +68,17 @@ class MeasuredRoomTests(unittest.TestCase):
         reserve = re.search(
             r"Afterwards (\d+) cores and (\d+)% of the memory are still free", self.rule
         )
-        unknown = re.search(r"or (\d+) cores and (\d+) GB when nobody knows", self.rule)
+        unknown = re.search(
+            r"or (\d+) cores, (\d+) GB and (\d+) minutes when nobody"
+            r" knows",
+            self.rule,
+        )
         self.assertEqual(reserve.groups(), ("2", "15"))
-        self.assertEqual(unknown.groups(), ("4", "4"))
+        self.assertEqual(unknown.groups(), ("4", "4", "15"))
         self.assertRegex(self.rule, r"`cpuCount` times the unused share of the CPU")
 
         def has_room(used, free_memory, need=None, count=10, total=32, pressure="none"):
-            cores, memory = need or map(int, unknown.groups())
+            cores, memory = need or map(int, unknown.groups()[:2])
             free_cores = count * (100 - used) / 100
             return (
                 pressure == "none"
@@ -97,7 +101,7 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_several_runs_go_side_by_side_also_on_the_owners_computer(self):
         self.assertRegex(
             self.rule,
-            r"Start one heavy run, look again.*after a minute.*start the next while there"
+            r"A worker starts one heavy run, looks again.*after a minute.*starts the next while there"
             r" is room.*side by side.*owner's own computer",
         )
         for name in ("goblins/SKILL.md", "goblins/placement.md"):
@@ -109,9 +113,18 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"measures time always goes alone",
-                r"notes of any age count, except one older than twice its minutes",
-                r"needs more than the machine can ever leave free.*larger one.*or goes alone"
-                r" as soon as there is no pressure",
+                r"notes of any age count, until one is older than twice its minutes and its"
+                r" run no longer goes",
+            ),
+        )
+
+    def test_a_run_too_big_for_the_reserve_goes_to_a_larger_machine_or_alone(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"needs more than the machine can ever leave free goes to a larger one",
+                r"Without one it goes alone in the same way, with a note that says so",
+                r"no pressure.*never where it needs more memory than the machine has",
             ),
         )
 
@@ -133,7 +146,7 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"note into `~/\.goblins-runs/`(?s:.*)UTC time and a random part"
                 r"(?s:.*)kind, cores, memory, minutes and who(?s:.*)project and the command",
-                r"Then read the load and every other note.*last two minutes"
+                r"(?s:.*)Then read the load and every other note.*last two minutes"
                 r"(?s:.*)load already contains",
                 r"lower name goes first(?s:.*)wait a minute in your own shell"
                 r"(?s:.*)step 2(?s:.*)worker waits, never a manager",
@@ -142,6 +155,39 @@ class MeasuredRoomTests(unittest.TestCase):
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(step, rule)
+
+    def test_a_note_of_the_same_second_is_seen_before_the_look(self):
+        self.assertRegex(
+            self.rule, r"(?m)^2\. Wait 2 seconds.*same second.*\n   Then read the load"
+        )
+
+    def test_the_note_lies_where_every_run_of_the_person_sees_it(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"in your real home folder.*not in one made for the run",
+                r"cannot write a note there starts a heavy run only on an idle machine",
+            ),
+        )
+
+    def test_only_the_scheduled_check_waits_for_a_second_look(self):
+        self.assertRegex(
+            self.machines, r"only CPU is high, the scheduled check, and nobody else, reads it again"
+        )
+
+    def test_the_same_command_keeps_one_kind(self):
+        self.assertRegex(
+            self.rule,
+            r"kind is the project and the command in small letters, digits and hyphens.*name"
+            r" already there for the same command is used again",
+        )
+
+    def test_a_disturbed_memory_figure_is_not_recorded(self):
+        self.assertRegex(
+            self.rule,
+            r"another heavy run started or ended in between, write down the memory of your"
+            r" note again",
+        )
 
     def test_a_waiting_run_keeps_its_place_in_the_line(self):
         self.assertRegex(self.rule, r"renew the time of your note but not its name")
@@ -188,7 +234,9 @@ class MeasuredRoomTests(unittest.TestCase):
             "An account runs out": (r"\(fallback\.md#accounts\)", "reset", "release"),
             "Something more urgent from the owner": (
                 "-",
-                "[Nn]ew starts of everything else, until",
+                "[Nn]ew starts of everything else, and runs that wait take their notes away, until"
+                " the urgent work has its room.*running test or build goes on.*stopped only"
+                " when the urgent work cannot wait for its end",
                 "release, a deployment, a database change, a merge or a backup",
             ),
         }.items():
@@ -307,7 +355,7 @@ class GuideTests(unittest.TestCase):
         self.assertRegex(
             today.split("## How managers verify changes\n")[1].split("\n### ")[0],
             r"also your own, heavy runs go \[side by side while there is room\].*\n.*2 cores and"
-            r" 15% of the memory free",
+            r" 15% of the memory free.*except one too big for that, which goes alone",
         )
 
     def test_the_guide_says_that_nothing_new_starts_under_pressure(self):

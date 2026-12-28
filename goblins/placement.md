@@ -13,7 +13,7 @@ For local-only work skip remote placement and keep execution here.
 Check reachability, identity and access, then use `t3_environment_read` locally and on each authorized reachable environment for CPU, pressure, available memory and free disk.
 
 - **Busy** means any pressure other than `none`, CPU at 75% or more, or under 15% of memory available.
-  If only CPU is high, read it again about a minute later in the same run first.
+  If only CPU is high, the scheduled check, and nobody else, reads it again about a minute later in the same run first.
 - **Idle** means no pressure, CPU under 40%, and at least 50% of memory and 4 GB available.
 - **Unknown** means off, unreachable or missing one of these figures, and is never idle and never has room.
 
@@ -57,20 +57,22 @@ Tests, builds and simulations take cores and memory and hardly any tokens, and a
 So a heavy run may start when an account is nearly used up, and an agent when the cores are busy.
 The few tests for one change are not heavy and need none of this.
 
-Start one heavy run, look again with `t3_environment_read` after a minute and start the next while there is room, side by side and also on the owner's own computer.
+A worker starts one heavy run, looks again with `t3_environment_read` after a minute and starts the next while there is room, side by side and also on the owner's own computer.
 There is room for one more when all of this is true:
 
 - There is no pressure.
 - The free cores, which are `cpuCount` times the unused share of the CPU, and the free memory cover what the run needs.
 - Afterwards 2 cores and 15% of the memory are still free for the person who sits there.
 
-A run needs the most that the last five runs of its kind took, or 4 cores and 4 GB when nobody knows.
+A run needs the most that the last five runs of its kind took, or 4 cores, 4 GB and 15 minutes when nobody knows.
 Two who look at the same moment see the same free room, so whoever runs the heavy command announces it first:
 
-1. Put a note into `~/.goblins-runs/` on that computer.
+1. Put a note into `~/.goblins-runs/` on that computer, in your real home folder and not in one made for the run.
    Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, and its one line says the kind, cores, memory, minutes and who.
-   The kind is the project and the command, such as `storefront-tests`.
-2. Then read the load and every other note written or renewed in the last two minutes.
+   The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
+   Whoever cannot write a note there starts a heavy run only on an idle machine.
+2. Wait 2 seconds, so that a note of the same second is there too.
+   Then read the load and every other note written or renewed in the last two minutes.
    Older ones do not count, because the load already contains their runs.
 3. The lower name goes first, so your run has to fit beside the load and the notes before yours.
    If it does not, wait a minute in your own shell, renew the time of your note but not its name, and go back to step 2.
@@ -78,11 +80,13 @@ Two who look at the same moment see the same free room, so whoever runs the heav
 4. After the run, also a failed one, remove your note.
 
 A run that measures time always goes alone: its note says so, it starts only when no lower name is there, and while its note is there no higher name starts.
-For this rule notes of any age count, except one older than twice its minutes, which a broken run left behind.
-A run that needs more than the machine can ever leave free goes to a larger one, or goes alone as soon as there is no pressure.
+For this rule notes of any age count, until one is older than twice its minutes and its run no longer goes.
+A run that needs more than the machine can ever leave free goes to a larger one.
+Without one it goes alone in the same way, with a note that says so, as soon as there is no pressure, but never where it needs more memory than the machine has.
 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, minutes, cores, memory, passed or not, and keeps only the last five lines.
 Cores are the processor time divided by the elapsed time, and memory is what was free before the start less what was free in the middle.
+When another heavy run started or ended in between, write down the memory of your note again.
 
 Each run has its own port, home folder, temp folder and database, in a container where one runs already, because a work copy of its own keeps only files apart.
 Tasks that touch the same files still go [one after the other](SKILL.md#choose-skills-and-split-the-work).
@@ -94,7 +98,7 @@ Tasks that touch the same files still go [one after the other](SKILL.md#choose-s
 | Less room on a machine | The next run, to another one | Runs that must stay there | What already runs |
 | A machine sleeps or is away | Work that has not started | Its runs, until it is back. On a Mac start a long run with `caffeinate -i` | - |
 | An account runs out | What [Accounts](fallback.md#accounts) lets move | The rest, until the reset | A release |
-| Something more urgent from the owner | - | New starts of everything else, until the urgent work has its room | A release, a deployment, a database change, a merge or a backup |
+| Something more urgent from the owner | - | New starts of everything else, and runs that wait take their notes away, until the urgent work has its room. A running test or build goes on, and is stopped only when the urgent work cannot wait for its end | A release, a deployment, a database change, a merge or a backup |
 
 ### Verify worker readiness
 
