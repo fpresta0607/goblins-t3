@@ -74,6 +74,7 @@ Two who look at the same moment see the same free room, so whoever runs the heav
    Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner, and its one line says the kind, cores, memory, minutes and who.
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
    Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note there still counts, and leaves one that measures time to somebody who can.
+   If it is not idle, look again each minute, and after half an hour end and say so.
 2. Wait 2 seconds, so that a note of the same second is there too.
    Then read the load, and after it the other notes.
    A note that waits counts for two minutes after it was written or renewed, and one that runs until it is gone or twice its minutes have passed.
@@ -82,9 +83,10 @@ Two who look at the same moment see the same free room, so whoever runs the heav
    The worker waits, never a manager.
    When nothing but pressure has held your run back for half an hour, remove your note, end and say so, and the manager gives the run to another computer or starts it later.
    When you start, write into the note that it runs, in the same command.
+   If it takes longer than its minutes, write more into the note before twice as many have passed.
 4. After the run, also a failed one, remove your note.
 
-A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one is there, while its note is there no higher name starts, and once it runs nobody does.
+A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one counts, while its note counts no higher name starts, and once it runs nobody does.
 A run that needs more than the machine can ever leave free goes to a larger one, and without one it goes here when no other does, but never where it needs more memory than the machine has.
 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.

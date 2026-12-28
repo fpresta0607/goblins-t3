@@ -139,6 +139,8 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"measures time always goes alone",
                 r"one that runs until it is gone or twice its minutes have passed",
+                r"takes longer than its minutes, write more into the note before twice as many"
+                r" have passed",
             ),
         )
 
@@ -152,6 +154,7 @@ class MeasuredRoomTests(unittest.TestCase):
                 r"nothing but pressure has held your run back for half an hour, remove your"
                 r" note, end and say so, and the manager gives the run to another computer or"
                 r" starts it later",
+                r"not idle, look again each minute, and after half an hour end and say so",
             ),
         )
 
@@ -168,8 +171,8 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_a_run_that_goes_alone_and_a_later_one_never_wait_for_each_other(self):
         self.assertRegex(
             self.rule,
-            r"starts only when no lower name and no running one is there, while its note is"
-            r" there no higher name starts, and once it runs nobody does",
+            r"starts only when no lower name and no running one counts, while its note"
+            r" counts no higher name starts, and once it runs nobody does",
         )
         # A lower name can only leave a run alone when it can see that it goes.
         self.assertRegex(
