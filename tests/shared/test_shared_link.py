@@ -344,7 +344,7 @@ class QuestionsTest(unittest.TestCase):
     def test_a_finish_that_came_in_during_a_long_round_counts_before_the_time_of_this_round(self):
         key, claim = self.claimed_there()
         self.store.claim_seconds = 4
-        body = json.dumps({"form": 1, "request": "d" * 32, "chat": "far", "op": "finish", "claim": claim,
+        body = json.dumps({"form": 2, "request": "d" * 32, "chat": "far", "op": "finish", "claim": claim,
                            "result": "painted", "rules": []})
         questions = "\n".join(map(json.dumps, (["round"], ["round"], ["handle", key, "d" * 32, body], ["round"])))
         way = self.link(f"print({questions!r}, flush=True); sys.stdin.read()")

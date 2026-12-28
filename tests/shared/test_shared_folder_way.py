@@ -56,7 +56,7 @@ class FolderCase(unittest.TestCase):
 
     def put(self, op, number=1, key=None, chat="chat-1", request_id=None, **fields):
         request_id = request_id or secrets.token_hex(16)
-        body = json.dumps({"form": 1, "request": request_id, "chat": chat, "op": op, **fields})
+        body = json.dumps({"form": 2 if op == "finish" else 1, "request": request_id, "chat": chat, "op": op, **fields})
         path = self.folder / "keys" / (key or self.member) / "inbox" / f"{request_id}.{number}.json"
         path.write_text(body, encoding="utf-8")
         return path

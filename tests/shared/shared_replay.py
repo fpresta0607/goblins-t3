@@ -12,7 +12,7 @@ from collections import Counter, defaultdict, deque
 import shared_world  # noqa: F401 - it says where the program lies
 
 from chat import in_local_time, rules_id  # noqa: E402
-from store import checksum  # noqa: E402
+from store import MOST_TASKS, checksum  # noqa: E402
 
 QUESTIONS = ("read", "search")
 FACT_CHANGED = "a fact that this chat has read was changed or went out of use since"
@@ -22,13 +22,15 @@ PERSON, MACHINE = "Ada", "desk"
 
 
 def as_shown(task, chat, shows_chats=False):
-    """The claim is only its ID for the chat that has it, and for the others one line, unless they read this one task."""
+    """The claim is only its ID for the chat that has it, and the others see who holds it: in one line, unless they read
+    this one task."""
     claim = task.get("claim")
-    if not claim or shows_chats and claim["chat"] != chat.name:
+    if not claim:
         return task
     if claim["chat"] == chat.name:
         return {**task, "claim": claim["id"]}
-    return {**task, "claim": None, "holder": f"{claim['person']} on {claim['machine']}"}
+    return {**task, "claim": None, "holder": {name: claim[name] for name in ("chat", "person", "machine")} if shows_chats
+            else f"{claim['person']} on {claim['machine']}"}
 
 
 def words_in(text):
@@ -309,7 +311,7 @@ class Replay:
             answer = command.answer
             # A request that stayed open names those that its chat had read when it was given first.
             rules = [version for ended, version in read if ended <= command.first][-1]
-            command.shown_until = [number for ended, number in looked if ended <= command.first][-1]
+            command.shown_until = [number for given, number in looked if given <= command.first][-1]
             look = {"read": self.look_at_read, "search": self.look_at_search}.get(command.op) or {
                 "saved": self.look_at_saved, "refused": self.look_at_refused}[answer["state"]]
             try:
@@ -321,8 +323,8 @@ class Replay:
             if trouble:
                 self.wrong("answers", f"{command}: {trouble}: {json.dumps(answer)[:600]}")
             known |= {fact["id"]: fact["version"] for fact in facts_in(answer)}
-            if "none_of_these" in answer:
-                looked.append((command.ended, answer["none_of_these"]))
+            if "none_of_these" in command.about:
+                looked.append((command.first, command.about["none_of_these"]))
             shown = [field for field in answer.get("current", {}).values() if field.get("kind") == "rule"]
             if shown or "rules" in answer:
                 read.append((command.ended, answer.get("rules") or self.rules_id(shown)))
@@ -378,8 +380,10 @@ class Replay:
         return None if is_true else "the reason is not true"
 
     def look_at_open_tasks(self, history, command, answer):
-        """Every task that this chat was not shown before is there. A lost answer comes again later, and then without those
+        """Every task that this chat has not answered for is there, or no number. A lost answer comes again later, and then without those
         that have ended."""
+        if "none_of_these" not in answer:
+            return None if answer["more_open_tasks"] and len(answer["open_tasks"]) >= MOST_TASKS else "it names no number"
         chat, given = command.chat.name, command.about.get("none_of_these")
         number, (least, most) = answer["none_of_these"], command.span
         shown = {task["id"] for task in answer["open_tasks"]}
@@ -390,7 +394,7 @@ class Replay:
             return "it shows a task that does not belong there"
         still_open = [task for task in new - shown
                       if all(field["state"] == "open" for field in history.during(f"task:{task}", number, most))]
-        if not len(still_open) <= answer.get("more_open_tasks", 0) <= len(new - shown):
+        if still_open:
             return "it does not show every open task that is new to this chat"
         return None if history.open_tasks_of_others(chat, given or 0, number) else "there was nothing to look through"
 

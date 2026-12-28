@@ -95,8 +95,9 @@ class ShortTest(ShortCase):
         for one in shown:
             self.assertEqual("Ada on desk", one["holder"])
             self.assertNotIn("claim", one)
-        whole = self.printed("read", task, chat="chat-2")["fields"][name]["claim"]
-        self.assertEqual({"id": claim, "chat": "chat-1", "person": "Ada", "machine": "desk"}, whole)
+        whole = self.printed("read", task, chat="chat-2")["fields"][name]
+        self.assertEqual({"chat": "chat-1", "person": "Ada", "machine": "desk"}, whole["holder"])
+        self.assertNotIn("claim", whole)
         self.assertEqual(claim, self.printed("read", task)["fields"][name]["claim"])
 
     def test_the_history_names_the_text_once_and_who_wrote_each_version(self):
@@ -161,6 +162,24 @@ class BeginningTest(ShortCase):
         self.assertIn("not exist", self.printed("claim", task[:7])["reason"])
         self.assertIn("not the version", self.printed("change-fact", fact["version"][:7], "x")["reason"])
         self.assertIn("no fact", self.printed("read", fact["item"][:7], "--history")["reason"])
+
+    def test_a_claim_that_has_ended_is_never_taken_for_one_that_begins_alike(self):
+        tasks = [self.printed("add-task", title)["task"] for title in ("Paint it", "Oil it")]
+        whole = [self.whole("tasks", task) for task in tasks]
+        first, _ = (self.printed("claim", task)["claim"] for task in tasks)
+        self.printed("release", first, "--handoff", "x")
+        ended, held = ("ab" * 4 + end * 24 for end in "12")
+
+        def make_alike():
+            with contextlib.closing(self.world.database()) as database, database:
+                database.executemany("UPDATE claims SET id=? WHERE task=?", zip((ended, held), whole))
+
+        self.world.stopped(make_alike)
+        self.world.chat(self.member)._hold(whole[1], held)
+        rules = self.printed("read")["rules"]
+        for words in (["release", "ab" * 4, "--handoff", "x"], ["finish", "ab" * 4, "--rules", rules, "--result", "x"]):
+            self.assertIn(f"{ended}, {held}", self.printed(*words)["reason"])
+        self.assertEqual("saved", self.printed("release", held[:9], "--handoff", "x")["state"])
 
     def test_the_rules_too(self):
         task = self.printed("add-task", "Paint it")["task"]

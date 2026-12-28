@@ -108,12 +108,13 @@ def in_short(value, chat, shows_chats):
         is_holder = name in ("claim", "holder") and isinstance(part, dict)
         if is_holder and "id" in part and part["chat"] == chat:
             part = part["id"][:SHORT]
-        elif is_holder and not shows_chats:
-            name, part = "holder", f"{part['person']} on {part['machine']}"
+        elif is_holder:
+            name, part = "holder", {field: part[field] for field in ("chat", "person", "machine")} if shows_chats else (
+                f"{part['person']} on {part['machine']}")
         elif name in BY_NAME:
             part = by_short_name({one: {field: said for field, said in in_short(thing, chat, shows_chats).items()
                                         if field not in ("id", "kind")} for one, thing in part.items()})
-        elif name in IDS and part and not is_holder:
+        elif name in IDS and part:
             part = [one[:SHORT] for one in part] if isinstance(part, list) else part[:SHORT]
         else:
             part = in_short(part, chat, shows_chats)
@@ -248,7 +249,8 @@ class Chat:
         seen = self.seen()
         if seen:
             write_json(self.folder / "seen.json", {
-                name: value for name, value in seen.items() if name not in ("last_read", "this_read", "none_of_these")})
+                name: value for name, value in seen.items()
+                if name not in ("last_read", "this_read", "none_of_these", "looked_until")})
 
     def _known(self):
         """The facts that this chat has read, each in the version from before its last answers, because one of these may
@@ -334,7 +336,9 @@ class Chat:
         self.door.forget(request_id)
 
     def remember(self, saved, answer):
-        op = saved["request"]["op"]
+        op, looked_until = saved["request"]["op"], saved["request"].get("none_of_these")
+        if looked_until is not None:
+            self._see((), looked_until=looked_until)
         if answer["state"] == "refused":
             current = answer["current"]
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
@@ -422,27 +426,37 @@ class Chat:
         this = {"number": answer["number"], "checksum": answer.pop("checksum"), "rules": rules}
         return self._tell("read", answer, facts, gone=gone, rule=rules, this_read=this)
 
-    def _what_is_new(self):
-        """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests."""
-        last, known, whole = (self.seen() or {}).get("last_read"), list(self._known().items()), None
-        since = {} if last is None else {
-            "since": last["number"], "checksum": last["checksum"], "rules_id": rules_id(last["rules"].values())}
+    def _new_in_parts(self):
+        """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests, and
+        after one that did not come there is no other."""
+        seen, known = self.seen() or {}, list(self._known().items())
+        last, since = seen.get("last_read"), {}
+        if last:
+            # After a restore the rules of that `read` can hold again, and the chat was shown others since.
+            has_them = seen["rule"] == last["rules"]
+            since = {"since": last["number"], "checksum": last["checksum"],
+                     "rules_id": rules_id(last["rules"].values()) if has_them else ""}
         for start in range(0, len(known) or 1, MOST_KNOWN):
             answer = self.question("overview", known=dict(known[start:start + MOST_KNOWN]), **since)
+            yield answer
+            if answer["state"] != "read":
+                return
+
+    def _what_is_new(self):
+        whole, *more = self._new_in_parts()
+        for answer in more:
             if answer["state"] != "read":
                 return answer
-            whole = whole or answer
-            if answer is not whole:
-                for name in ("changed_facts", "gone_facts"):
-                    if name in answer:
-                        whole[name] = whole.get(name, []) + answer[name]
+            for name in ("changed_facts", "gone_facts"):
+                if name in answer:
+                    whole[name] = whole.get(name, []) + answer[name]
         return whole
 
     def check_facts(self):
         """Before a result, which may go by a text that no longer holds. The refusal does not show the new text, or it
         would open the way for the same command also when nobody has seen it. Without an answer the result is handed
         in, or no chat on another machine could finish while this one sleeps."""
-        if {"changed_facts", "gone_facts"} & self._what_is_new().keys():
+        if any({"changed_facts", "gone_facts"} & answer.keys() for answer in self._new_in_parts()):
             raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows"
                           " what holds now, and finish again if your result still fits")
 
@@ -501,13 +515,13 @@ def rules_id(versions):
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
 
 
-def shown_until(seen, none_of_these):
-    """The last entry when this chat was shown the open tasks of the others. A higher number was never shown to it."""
-    until = seen.get("none_of_these", 0)
-    if none_of_these is not None and none_of_these > until:
+def looked_until(seen, none_of_these):
+    """The number that this chat has named last. What an answer showed since may be lost, so the chat has not looked at it.
+    A higher number than it was shown says nothing."""
+    if none_of_these is not None and none_of_these > seen.get("none_of_these", 0):
         raise Refusal("this chat was not shown this number: give the same command without --none-of-these, and look through"
                       " the open tasks that it shows")
-    return until
+    return seen.get("looked_until", 0)
 
 
 def claim_on(chat, task):
@@ -518,15 +532,10 @@ def claim_on(chat, task):
     return claims[held]
 
 
-def own_claim(chat, claim):
-    """One that this chat does not hold any more goes to the home as it is, which knows why it ended."""
-    return the_one(claim, chat.claims().values()) or claim
-
-
 def fields_for(chat, arguments):
-    """The operation of this step and what its request says. The chat itself names the version that it replaces, the
-    claim that it ends and the rules that a result follows, and it knows them only from an answer. So it replaces no
-    text and no handoff that it has not been shown, and finishes nothing under a rule that it has not been shown."""
+    """The operation of this step and what its request says. The chat itself names the version that it replaces and
+    the rules that a result follows, and it knows them only from an answer. So it replaces no text that it has not been
+    shown, and finishes nothing under a rule that it has not been shown."""
     step = arguments.step
     for_a_task = {}
     if step.replace("-", "_") in FOR_A_TASK and arguments.task:
@@ -549,8 +558,8 @@ def fields_for(chat, arguments):
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
-        return "release", {"claim": own_claim(chat, arguments.claim), "handoff": arguments.handoff}
-    return "finish", {"claim": own_claim(chat, arguments.claim), "result": arguments.result}
+        return "release", {"claim": arguments.claim, "handoff": arguments.handoff}
+    return "finish", {"claim": arguments.claim, "result": arguments.result}
 
 
 def words_of(arguments):
@@ -595,7 +604,7 @@ def run(chat, arguments, fields_for=fields_for):
         if op in WITH_RULES:
             fields["rules"] = rules_in(seen)
         if op == "add_task":
-            fields["shown_until"] = shown_until(seen, arguments.none_of_these)
+            fields["shown_until"] = looked_until(seen, arguments.none_of_these)
         if op == "finish":
             if not those_with(arguments.rules, [rules_id(fields["rules"])]):
                 raise Refusal("these are not the rules that this chat read last: read them and name their ID")
