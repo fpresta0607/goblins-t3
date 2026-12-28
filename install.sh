@@ -102,7 +102,7 @@ from zipfile import BadZipFile, ZipFile, ZIP_STORED
 release = 'goblins-0.9.0'
 url = 'https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/' + release + '.zip'
 # SHA-256 of the sorted, NUL-separated ZIP member names, including the release folder.
-layout = '7e96eb0700b78a48d65a1c609bccd984d59a30fccd9409f75703a22ebea9a39c'
+layout = 'af3595e731a2724b530deaad165f206c771532965c2976063c71171371c42852'
 
 offline = 'The connection to GitHub failed - check your internet connection and run the command again (Nothing installed).'
 insecure = 'The secure connection to GitHub failed - check the date and time on this computer or try another network, then run the command again (Nothing installed).'

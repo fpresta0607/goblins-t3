@@ -154,6 +154,7 @@ SHARED_WORK_FILES = (
     "shared/files.py",
     "shared/first_run.py",
     "shared/folder_way.py",
+    "shared/form.py",
     "shared/home.py",
     "shared/line.py",
     "shared/link.py",
@@ -173,6 +174,7 @@ SHARED_WORK_FILES = (
     "shared/sync.py",
 )
 CORE_FILES = (*REVIEW_CORE, *SHARED_WORK_FILES)
+SHARED_WORK_CORE = tuple(name for name in CORE_FILES if name != "shared/form.py")
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 
@@ -303,6 +305,7 @@ def read_package(root, *, allow_legacy=False):
         set(FALLBACK_CORE),
         set(SHIPPING_CORE),
         set(REVIEW_CORE),
+        set(SHARED_WORK_CORE),
     )
     if not is_legacy and not is_previous and names != set(CORE_FILES):
         raise ValueError(f"Expected only {', '.join(CORE_FILES)} in goblins/")
@@ -561,7 +564,9 @@ def previous_core(skill):
         return set(FALLBACK_CORE)
     if (0, 4, 0) <= version <= (0, 7, 0):
         return set(SHIPPING_CORE)
-    return set(REVIEW_CORE) if version == (0, 8, 0) else set()
+    if version == (0, 8, 0):
+        return set(REVIEW_CORE)
+    return set(SHARED_WORK_CORE) if version == (0, 9, 0) else set()
 
 
 def skill_link_target(path, info):
@@ -2033,12 +2038,17 @@ def install(home, args):
         state["folders"] = sorted(kept)
     else:
         state["files"] = records | legacy
-        removed = folders & {
-            path.parent.relative_to(home).as_posix()
-            for path, (_, after) in plan.items()
-            if after is None
-            and path.parent.name
-            in ("afk", "rea-design", "goblins-design", "workflows", "shared")
+        removed = {
+            name
+            for name in folders
+            & {
+                path.parent.relative_to(home).as_posix()
+                for path, (_, after) in plan.items()
+                if after is None
+                and path.parent.name
+                in ("afk", "rea-design", "goblins-design", "workflows", "shared")
+            }
+            if not any(key.startswith(name + "/") for key in state["files"])
         }
         folders -= removed
         state["folders"] = sorted(folders | new_folders)

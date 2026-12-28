@@ -675,6 +675,21 @@ class ShippingPackageTests(unittest.TestCase):
                     self.assertEqual(self.snapshot(), {})
                     shutil.rmtree(older)
 
+    def test_update_from_090_adds_the_change_of_form_and_the_way_back_leaves_no_trace(self):
+        older = shutil.copytree(self.package, self.base / "previous")
+        (older / "goblins/shared/form.py").unlink()
+        installer = older / "install.py"
+        text = installer.read_text(encoding="utf-8")
+        self.assertIn('    "shared/form.py",\n', text)
+        installer.write_text(text.replace('    "shared/form.py",\n', ""), encoding="utf-8")
+        self.run_install(*BOTH, "--apply", source=older)
+        old = self.snapshot()
+        self.run_install("update")
+        for folder in self.folders:
+            self.assertTrue((folder / "shared/form.py").is_file())
+        self.run_install("--rollback", older, "--apply")
+        self.assertEqual(self.snapshot(), old)
+
     def test_the_way_back_to_080_works_with_one_shared_skills_folder(self):
         for provider in (".agents", ".claude"):
             (self.home / provider).mkdir()
