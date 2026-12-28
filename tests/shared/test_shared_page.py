@@ -34,8 +34,8 @@ Use only this command, and never look for the place where all this is stored.
 Rules, linking a machine, backups, going back and switching off are the owner's steps. Do one only when the owner has asked for exactly that step in this chat.
 """
 HEADINGS = ("# Working on a shared project", "| You want to | Command |", "| --- | --- |", "**Start**", "**What the answers mean**",
-            "**While you hold a task**", "**Subjects**", "**Decisions and proofs**", "**What belongs here**",
-            "**Keep it in order**", "**Limits**")
+            "**While you hold a task**", "**Subjects**", "**Decisions and proofs**", "**What rests on what**",
+            "**What belongs here**", "**Keep it in order**", "**Limits**")
 
 
 class PageTest(unittest.TestCase):
@@ -98,6 +98,7 @@ class PageTest(unittest.TestCase):
         self.while_holding()
         self.subjects()
         self.decisions()
+        self.links()
         self.in_order()
         self.gone()
         for line in self.left.splitlines():
@@ -376,6 +377,50 @@ class PageTest(unittest.TestCase):
         self.sentence("A proof holds only for the text it came with. After `change-fact` without a new one a fact has none, and "
                       "`\"proof\": null` says so. Check such a fact before much depends on it.",
                       changed["current"][f"fact:{fact['item']}"]["proof"] is None)
+
+    def links(self):
+        cheap = self.last("Ada", "add-fact", "Tar is cheap")
+        unread = self.last("Ben", "add-fact", "Tar the roof", "--because", cheap["item"])
+        roof = self.row("Ada", "name what your fact follows from", text="Tar the roof in May", id=cheap["item"])
+        other = self.last("Ada", "add-fact", "Tar the shed in May", "--because", cheap["item"])
+        self.last("Ben", "read", roof["item"])
+        self.last("Ben", "read", cheap["item"])
+        dear = self.last("Ben", "change-fact", cheap["version"], "Tar is dear")
+        self.sentence("When your fact follows from another fact or from a rule, name that with `--because <ID>`, once for each. "
+                      "You must have read it. Whoever changes it later is told of yours.", self.is_refused(unread, "has not read"),
+                      list(roof["current"][f"fact:{roof['item']}"]["because"]) == [cheap["item"]],
+                      {one["id"] for one in dear["builds_on_it"]} == {roof["item"], other["item"]})
+
+        def shown(fact):
+            return self.last("Ben", "read", fact["item"])["fields"][f"fact:{fact['item']}"]
+
+        before = shown(roof)
+        late = self.last("Ada", "change-fact", roof["version"], "Tar the roof in May", "--because", cheap["item"])
+        settled = self.last("Ada", "change-fact", roof["version"], "Tar the roof in May", "--because", cheap["item"])
+        self.sentence("`because` in a fact shows what it rests on, and `reason_changed` which of these were changed or taken out of "
+                      "use since. Read those. If the fact still holds, give `change-fact` with the same text and the same "
+                      "`--because`. If not, correct it or take it out of use.",
+                      list(before["because"]) == before["reason_changed"] == [cheap["item"]],
+                      self.is_refused(late, "was changed since you read it"), settled["state"] == "saved",
+                      "reason_changed" not in shown(roof))
+        rope = self.last("Ada", "add-fact", "Rope is cheap")
+        kept = self.last("Ada", "change-fact", settled["version"], "Tar the roof in June")
+        anew = self.last("Ada", "change-fact", kept["version"], "Tar the roof in June", "--because", rope["item"])
+        self.sentence("Without `--because` a changed fact still rests on the same. With it, only what you name now counts.",
+                      list(kept["current"][f"fact:{roof['item']}"]["because"]) == [cheap["item"]],
+                      list(anew["current"][f"fact:{roof['item']}"]["because"]) == [rope["item"]])
+        for number in range(10):
+            self.last("Ada", "add-fact", f"Order {number} kegs", "--because", rope["item"])
+        many = self.last("Ada", "change-fact", rope["version"], "Rope is dear")
+        self.sentence("**`builds_on_it`** beside a text that you have changed or taken out of use shows the start of up to ten that "
+                      "rest on it, and `more_builds_on_it` how many more there are. Read each in full and see whether it still "
+                      "holds.", len(many["builds_on_it"]) == 10, many["more_builds_on_it"] == 1,
+                      "Order 9 kegs" == many["builds_on_it"][0]["text"])
+        gone = self.row("Ada", "take a fact out of use and name what holds instead", version_you_have_read=other["version"],
+                        why="We tar both", id=roof["item"])
+        self.sentence("`--replaced-by` names a fact that you have read. Whoever finds the old one sees it there under `replaced_by`.",
+                      gone["state"] == "saved", list(shown(other)["replaced_by"]) == [roof["item"]],
+                      self.is_refused(self.last("Ada", "retire-fact", many["version"], "x", "--replaced-by", "y"), "has not read"))
 
     def in_order(self):
         one, two = (self.last("Ada", "add-fact", text) for text in ("The hoist lifts 2 tons", "The hoist lifts two tons, it is red"))

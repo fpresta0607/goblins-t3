@@ -13,8 +13,10 @@ What everybody knows and who does what lies in one place, and one command is the
 | share something you know | `add-fact '<text>'` |
 | say what it is about | `add-fact '<text>' --about <subjects>` |
 | share what a person has decided | `add-decision '<text>' --proof '<where they said it>'` |
+| name what your fact follows from | `add-fact '<text>' --because <ID>` |
 | correct a fact you have read | `change-fact <version you have read> '<whole new text>'` |
 | take a fact out of use that no longer holds | `retire-fact <version you have read> '<why>'` |
+| take a fact out of use and name what holds instead | `retire-fact <version you have read> '<why>' --replaced-by <ID>` |
 | add a task | `add-task '<title>'` |
 | take a task | `claim <task ID>` |
 | give a task back, with what the next one needs | `release <claim ID> --handoff '<text>'` |
@@ -56,6 +58,14 @@ What everybody knows and who does what lies in one place, and one command is the
 - Search, read, change and take a decision out of use like a fact, with the same commands. `read` counts it among the facts, and `kind` tells them apart.
 - `--proof '<line>'` says where others can check it: the chat, issue, file or message, on one line of at most 300 characters. A decision needs one, and a new one with each `change-fact` and `retire-fact`, because only a person can change it. Give a fact one too when you know it.
 - A proof holds only for the text it came with. After `change-fact` without a new one a fact has none, and `"proof": null` says so. Check such a fact before much depends on it.
+
+**What rests on what**
+
+- When your fact follows from another fact or from a rule, name that with `--because <ID>`, once for each. You must have read it. Whoever changes it later is told of yours.
+- `because` in a fact shows what it rests on, and `reason_changed` which of these were changed or taken out of use since. Read those. If the fact still holds, give `change-fact` with the same text and the same `--because`. If not, correct it or take it out of use.
+- Without `--because` a changed fact still rests on the same. With it, only what you name now counts.
+- **`builds_on_it`** beside a text that you have changed or taken out of use shows the start of up to ten that rest on it, and `more_builds_on_it` how many more there are. Read each in full and see whether it still holds.
+- `--replaced-by` names a fact that you have read. Whoever finds the old one sees it there under `replaced_by`.
 
 **While you hold a task**
 
