@@ -378,8 +378,11 @@ class OneReportTests(unittest.TestCase):
         for rule in (
             r"[Ff]or previously unreported.*chats that stand still, red checks with nobody"
             r" on them or finished helpers whose manager cannot be woken only, send one",
-            r"finished helper.*parent and thread ID.*manager has started no turn since.*wake"
-            r" that manager once",
+            r"`t3_thread_list` as in step 2 of the Live overview.*completed in the last day,"
+            r" settled ones too.*manager of each helper by `parentThreadId` or `delegatedFrom`",
+            r"skip a manager on a machine that is not linked here",
+            r"manager does not run and neither a new turn nor the result has reached it since,"
+            r" wake it once with one line that names the helper",
             r"need no `may_move`",
             r"Never read a child's final result or acknowledge its delivery",
             r"name.*“One report, once” in `inbox\.md`",

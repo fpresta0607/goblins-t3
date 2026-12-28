@@ -110,7 +110,8 @@ Report that check as pending until observed.
 > A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
-> When a finished helper, found by its parent and thread ID, stands in no report and its manager has started no turn since, wake that manager once with one line that names it.
+> Page `t3_thread_list` as in step 2 of the Live overview also for threads that completed in the last day, settled ones too, and find the manager of each helper by `parentThreadId` or `delegatedFrom`, but skip a manager on a machine that is not linked here.
+> When that manager does not run and neither a new turn nor the result has reached it since, wake it once with one line that names the helper.
 > From the bundled `fallback.py overview` there, report every run under `attention`, because T3 sends no signal when a run pauses, and name each `not_read` source not reported before, or the command if it stops, as skipped with the reason.
 > Use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.
