@@ -44,8 +44,11 @@ class FormCase(unittest.TestCase):
         return result.stderr
 
     def assert_changed(self, path, before=None):
-        """Every row of before is there as it was, in its order, and what is new is empty."""
+        """Every row of before is there as it was, in its order, and what is new is empty, but for the mark of the change."""
         form, tables = rows(path)
+        columns, notes = tables["notes"]
+        tables["notes"] = columns, [note for note in notes if note[0] != "restored"]
+        self.assertEqual(len(notes) - 1, len(tables["notes"][1]))
         self.assertEqual(DATABASE_FORM, form)
         before = (before or self.before)[1]
         self.assertEqual(before.keys(), tables.keys())
@@ -362,6 +365,22 @@ class WayBackTest(FormCase):
         self.assertEqual(self.before[1]["entries"][1], tables["entries"][1][:len(self.before[1]["entries"][1])])
         self.world.start()
         self.assertEqual("saved", OldHome.say(self.world, "read") and OldHome.say(self.world, "add-fact", "Back")[-1]["state"])
+
+    def test_after_the_way_back_and_the_next_update_a_chat_starts_again(self):
+        """Its last `read` stands in the old database too, and nothing there says what was undone."""
+        self.world.step("on")
+        kept, = self.kept()
+        self.world.start()
+        for words in (["read"], ["search", "pier"]):
+            OldHome.say(self.world, *words)
+        self.assertIn("since", OldHome.say(self.world, "read")[-1])
+        self.world.kill()
+        self.world.program = self.old.old_program
+        self.world.step("restore", kept)
+        self.world.program = self.old.program
+        self.world.step("on")
+        self.world.start()
+        self.assertNotIn("since", OldHome.say(self.world, "read")[-1])
 
 
 if __name__ == "__main__":

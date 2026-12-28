@@ -4,10 +4,12 @@ import contextlib
 import json
 import re
 import unittest
+from unittest import mock
 
 from test_shared_chat import ProgramCase
 from test_shared_store import StoreCase
 
+import store as store_module
 from chat import Refusal, as_printed, the_one
 from store import FOLDER, MEMBER
 
@@ -209,6 +211,22 @@ class SeveralTest(StoreCase):
         self.assertEqual([f"task:{task}" for task in tasks], list(self.send(self.member, "read", ids=["ab" * 4])["fields"]))
         self.assert_refused(self.send(self.member, "claim", task="ab" * 4, rules=[]), ", ".join(tasks))
         self.saved(self.member, "claim", task="ab" * 4 + "1", rules=[])
+
+    def test_a_new_id_begins_like_no_other_of_its_kind(self):
+        """Otherwise a chat that names a short one from before a change could change something else."""
+        first, alike, other, entry = "ab" * 16, "ab" * 4 + "cd" * 12, "ef" * 16, "0" * 32
+
+        def saved(ids, op, **fields):
+            with mock.patch.object(store_module, "new_id", side_effect=[*ids, entry]):
+                return self.saved(self.member, op, rules=[], **fields)
+
+        saved([first, first], "add_fact", text="The pier is red")
+        fact = saved([alike, other, alike, other], "add_fact", text="The crane is tall")
+        self.assertEqual((other, other), (fact["item"], fact["version"]))
+        saved([first], "add_task", title="Paint")
+        self.assertEqual(other, saved([alike, other], "add_task", title="Oil")["task"])
+        saved([first], "claim", task=first)
+        self.assertEqual(other, saved([alike, other], "claim", task=other)["claim"])
 
     def test_an_entry_and_the_answer_name_the_whole_id(self):
         fact, task = self.saved(self.member, "add_fact", text="The pier is red", rules=[])["item"], self.a_task()

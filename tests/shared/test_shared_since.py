@@ -27,6 +27,12 @@ class SinceCase(ReadCase):
     def titles(self, tasks):
         return [task["title"] for task in tasks]
 
+    def texts(self, shown):
+        return [one["text"] for one in shown]
+
+    def restore(self, backup):
+        self.world.stopped(lambda: self.world.step("restore", backup))
+
 
 class FirstReadTest(SinceCase):
     def test_it_shows_the_ten_newest_open_tasks_and_how_many_more_there_are(self):
@@ -186,24 +192,69 @@ class LaterReadTest(SinceCase):
         self.assertEqual(["Wear a helmet"], [rule["text"] for rule in shown["rule_texts"]])
         self.assertNotIn("since", shown)
 
-    def test_a_rule_that_a_restore_brings_back_is_shown_also_after_a_read_that_did_not_count(self):
-        rule = self.ruler.ask("add_rule", text="Wear a helmet")
+    def test_after_a_restore_that_knows_the_last_read_everything_is_shown_too_until_a_read_counts(self):
+        """No entry says that the drop is undone, and an answer can get lost."""
+        backup = self.world.backup()
+        self.one("drop-task", self.oil, "Nobody needs it", chat="chat-2")
+        self.assertEqual(["Oil"], self.titles(self.one("read")["results"]))
+        self.restore(backup)
+        for _ in range(2):
+            shown = self.one("read")
+            self.assertEqual(["Sweep", "Oil", "Paint"], self.titles(shown["open_tasks"]))
+            self.assertNotIn("since", shown)
+        self.one("search", "pier")
+        self.assertIn("since", self.one("read"))
+
+    def test_rules_that_hold_again_are_shown_until_a_read_counts(self):
+        """The chat was shown others meanwhile."""
+        helmet = self.ruler.ask("add_rule", text="Wear a helmet")
         self.one("read")
         self.one("search", "pier")
-        backup = self.world.backup()
-        self.ruler.ask("change_rule", item=rule["item"], version=rule["version"], text="Wear a hat")
-        self.assertEqual(["Wear a hat"], [one["text"] for one in self.one("read")["rule_texts"]])
-        self.world.stopped(lambda: self.world.step("restore", backup))
-        shown = self.one("read")
-        self.assertIn("since", shown)
-        self.assertEqual(["Wear a helmet"], [one["text"] for one in shown["rule_texts"]])
 
-    def test_a_restore_that_still_knows_the_last_read_shows_only_what_is_new(self):
+        def one_came_and_went():
+            hat = self.ruler.ask("add_rule", text="Wear a hat")
+            self.assertEqual({"Wear a hat", "Wear a helmet"}, set(self.texts(self.one("read")["rule_texts"])))
+            self.ruler.ask("retire_rule", item=hat["item"], version=hat["version"], reason="Too warm")
+
+        def a_restore():
+            backup = self.world.backup()
+            self.ruler.ask("change_rule", item=helmet["item"], version=helmet["version"], text="Wear a hat")
+            self.assertEqual(["Wear a hat"], self.texts(self.one("read")["rule_texts"]))
+            self.restore(backup)
+
+        for happens in (one_came_and_went, a_restore):
+            with self.subTest(happens.__name__):
+                happens()
+                for _ in range(2):
+                    self.assertEqual(["Wear a helmet"], self.texts(self.one("read").get("rule_texts", ())))
+                self.one("search", "pier")
+                self.assertNotIn("rule_texts", self.one("read"))
+                self.one("search", "pier")
+
+    def test_a_fact_that_holds_again_is_shown_until_a_read_counts(self):
+        red = self.one("add-fact", "The pier is red", chat="chat-2")
+        self.one("read", red["item"])
+        self.one("search", "crane")
         backup = self.world.backup()
-        self.world.kill()
-        self.world.step("restore", backup)
-        self.world.start()
-        self.assertIn("since", self.one("read"))
+        self.one("change-fact", red["version"], "The pier is blue", chat="chat-2")
+        self.assertEqual(["The pier is blue"], self.texts(self.one("read")["changed_facts"]))
+        self.restore(backup)
+        for _ in range(2):
+            self.assertEqual(["The pier is red"], self.texts(self.one("read").get("changed_facts", ())))
+        self.one("search", "crane")
+        self.assertNotIn("changed_facts", self.one("read"))
+
+    def test_a_version_that_is_not_the_newest_shown_says_that_the_newest_was_not_seen(self):
+        red = self.one("add-fact", "The pier is red", chat="chat-2")
+        self.one("read", red["item"])
+        self.one("search", "crane")
+        blue = self.one("change-fact", red["version"], "The pier is blue", chat="chat-2")
+        self.one("read")
+        self.one("change-fact", blue["version"], "The pier is green", chat="chat-2")
+        self.one("read")
+        for old in (blue, red):
+            self.assertEqual("refused", self.one("change-fact", old["version"], "The pier is old")["state"])
+            self.assertEqual(["The pier is green"], self.texts(self.one("read").get("changed_facts", ())))
 
 
 class NoneOfTheseTest(SinceCase):

@@ -3,7 +3,7 @@
 import contextlib
 import sqlite3
 
-from store import DATABASE_FORM, Store, connect, look_into
+from store import DATABASE_FORM, Store, connect, look_into, new_id
 
 OLD_FORM = 1
 NEW_COLUMNS = (
@@ -32,6 +32,9 @@ def change(path):
         connection.execute("BEGIN IMMEDIATE")
         for statement in NEW_COLUMNS:
             connection.execute(statement)
+        # A chat may know this form already, when somebody went back to the older one since. It starts again then, as
+        # after a restore.
+        connection.execute("INSERT INTO notes VALUES('restored', ?)", (new_id(),))
         if connection.execute("PRAGMA foreign_key_check").fetchone():
             raise sqlite3.DatabaseError("something in it names what is not there")
         connection.execute(f"PRAGMA user_version={DATABASE_FORM}")

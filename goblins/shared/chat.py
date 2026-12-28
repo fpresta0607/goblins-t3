@@ -211,37 +211,45 @@ class Chat:
     def _see(self, shown, has_all_rules=False, gone=(), none_of_these=None, **more):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
         out of use is none that holds, so with it the rules that this chat names would not be those of the home.
-        `none_of_these` is the number of the last entry when this chat was shown the open tasks of the others."""
-        seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {}), **more}
+        `none_of_these` is the number of the last entry when this chat was shown the open tasks of the others.
+
+        Until that next command this answer may be lost, and then the chat goes by what it knew before. Where the two
+        differ, a fact is `unsure` and `rules_id` is empty, and each `read` shows it again, also when the older one holds
+        again by then."""
+        seen = {"fact": {}, "rule": {}, "told": {}, "unsure": [], **(self.seen() or {}), **more}
         if none_of_these is not None:
-            seen["none_of_these"] = none_of_these
-        if has_all_rules:
-            seen["rule"] = {}
+            # The answer to an older request can come later than one that showed more.
+            seen["none_of_these"] = max(none_of_these, seen.get("none_of_these", 0))
+        rules, told = {} if has_all_rules else dict(seen["rule"]), dict.fromkeys(gone)
         for text in shown:
             if text.get("kind") == "rule" and "out_of_use" in text:
-                seen["rule"].pop(text["id"], None)
+                rules.pop(text["id"], None)
             elif text.get("kind") == "rule":
-                seen["rule"][text["id"]] = text["version"]
+                rules[text["id"]] = text["version"]
             elif text.get("kind") == "fact":
-                seen["told"][text["id"]] = text["version"]
-        seen["told"] |= dict.fromkeys(gone)
+                told[text["id"]] = text["version"]
+        if rules != seen["rule"]:
+            seen |= {"rule": rules, "rules_id": ""}
+        known = {**seen["fact"], **seen["told"]}
+        seen["unsure"] = sorted({*seen["unsure"], *(item for item in known.keys() & told.keys() if known[item] != told[item])})
+        seen["told"] |= told
         write_json(self.folder / "seen.json", seen)
 
     def count_as_read(self, may_be_lost, named):
         """At the start of a command, the facts that the last answers have shown and the last `read`. The last answer may
-        be lost, and a chat that still names an older version of such a fact has not seen it. Then each fact stays in
-        the version from before, and the next `read` measures by that."""
+        be lost, and a chat that names another version of a fact than the newest it was shown has not seen it. Then each
+        fact stays in the version from before, and the next `read` measures by that."""
         seen = self.seen()
-        if seen and (seen["told"] or "this_read" in seen):
+        if seen and (seen["told"] or "this_read" in seen or not seen.get("rules_id")):
             before, told = seen["fact"], seen["told"]
-            older = [before[item] for item in before.keys() & told.keys() if before[item] != told[item]]
-            if may_be_lost or named and those_with(named, older):
-                facts = {**told, **before}
+            newest = {item: version for item, version in {**before, **told}.items() if version}
+            if may_be_lost or named and not those_with(named, newest.values()):
+                facts = {item: version for item, version in {**told, **before}.items() if version}
             else:
-                facts, told = {**before, **told}, {}
+                facts, told = newest, {}
+                seen |= {"unsure": [], "rules_id": rules_id(seen["rule"].values())}
                 if "this_read" in seen:
                     seen["last_read"] = seen.pop("this_read")
-            facts = {item: version for item, version in facts.items() if version}
             write_json(self.folder / "seen.json", {**seen, "fact": facts, "told": told})
 
     def _forget_reads(self):
@@ -253,10 +261,10 @@ class Chat:
                 if name not in ("last_read", "this_read", "none_of_these", "looked_until")})
 
     def _known(self):
-        """The facts that this chat has read, each in the version from before its last answers, because one of these may
-        be lost."""
-        seen = self.seen() or {"fact": {}, "told": {}}
-        return {item: version for item, version in {**seen["told"], **seen["fact"]}.items() if version}
+        """The facts that this chat has read. One that is unsure has no version here, so the home shows it in any case."""
+        seen = {"fact": {}, "told": {}, "unsure": [], **(self.seen() or {})}
+        known = {**seen["told"], **seen["fact"], **dict.fromkeys(seen["unsure"], "")}
+        return {item: version for item, version in known.items() if version is not None}
 
     def _hold(self, task, claim):
         claims = self.claims()
@@ -417,14 +425,12 @@ class Chat:
         answer = self._what_is_new()
         if answer["state"] != "read":
             return self._tell("read", answer)
-        last = (self.seen() or {}).get("last_read")
-        if last and "since" not in answer:
-            # A restore took it away, and with it perhaps tasks that this chat has been shown.
+        if "last_read" in (self.seen() or {}) and "since" not in answer:
+            # After a restore nothing counts any more that this chat has been shown of the tasks.
             self._forget_reads()
-        rules = {rule["id"]: rule["version"] for rule in answer["rule_texts"]} if "rule_texts" in answer else last["rules"]
-        facts, gone = answer.get("changed_facts", ()), answer.get("gone_facts", ())
-        this = {"number": answer["number"], "checksum": answer.pop("checksum"), "rules": rules}
-        return self._tell("read", answer, facts, gone=gone, rule=rules, this_read=this)
+        this = {"number": answer["number"], "checksum": answer.pop("checksum")}
+        return self._tell("read", answer, [*answer.get("rule_texts", ()), *answer.get("changed_facts", ())],
+                          has_all_rules="rule_texts" in answer, gone=answer.get("gone_facts", ()), this_read=this)
 
     def _new_in_parts(self):
         """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests, and
@@ -432,10 +438,7 @@ class Chat:
         seen, known = self.seen() or {}, list(self._known().items())
         last, since = seen.get("last_read"), {}
         if last:
-            # After a restore the rules of that `read` can hold again, and the chat was shown others since.
-            has_them = seen["rule"] == last["rules"]
-            since = {"since": last["number"], "checksum": last["checksum"],
-                     "rules_id": rules_id(last["rules"].values()) if has_them else ""}
+            since = {"since": last["number"], "checksum": last["checksum"], "rules_id": seen["rules_id"]}
         for start in range(0, len(known) or 1, MOST_KNOWN):
             answer = self.question("overview", known=dict(known[start:start + MOST_KNOWN]), **since)
             yield answer
