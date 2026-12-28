@@ -621,7 +621,13 @@ class PackageTests(unittest.TestCase):
         rows = dict(re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", skill, re.MULTILINE))
         cases = {
             "Requested new project thread": ("verified", "independent", "worktree"),
-            "Bounded parallel work": ("interactive", "links", "outcomes", "parent"),
+            "Bounded parallel work": (
+                "interactive",
+                "verified",
+                "links",
+                "outcomes",
+                "parent",
+            ),
             "Unavailable grouping": ("unknown", "unchanged"),
             "Stale group": ("authorization", "thread alone"),
             "Work already completed": ("verify", "ignore duplicate", "findings"),
@@ -1597,7 +1603,6 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             section, r"manager.*decisions.*dependencies.*integration.*checks"
         )
-        self.assertRegex(section, r"verified.*links.*outcomes.*parent")
         self.assertRegex(
             section,
             r"Managers delegate.*builds.*long test suites.*installations"

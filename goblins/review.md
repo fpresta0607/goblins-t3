@@ -48,14 +48,10 @@ A reviewer that could not start means “not reviewed”, never “passed”.
 
 ### Text on a screen
 
-Headings, labels, amounts and buttons carry a screen.
-Every other text has to earn its place.
+Headings, labels, amounts and buttons carry a screen, and every other text has to earn its place.
 
-- **Review.** List every other text and say what somebody would do wrong without it.
-  If nothing, ask to remove it.
-  If it is only useful, ask to move it behind a tap that is already there, such as a help button.
-- **Fix.** Correct the number, the label or the layout first, because a finding is not fixed by adding a sentence.
-  A new sentence that is still needed stands on the owner's card with its reason.
+- **Review.** List every other text and say what somebody would do wrong without it: if nothing, ask to remove it, and if it is only useful, ask to move it behind a tap that is already there, such as a help button.
+- **Fix.** Correct the number, the label or the layout first, because a finding is not fixed by adding a sentence, and a new one that is still needed stands on the owner's card with its reason.
 - **Keep.** Errors, consent, prices and accessibility labels stay.
 
 ### Record

@@ -85,7 +85,7 @@ If uncertain, reconcile without launching a replacement.
 | Situation | What to do |
 | --- | --- |
 | Requested new project thread | From the verified project owner when possible, launch a distinct thread per independent feature or PR with a native worktree from the verified base per independent writer. |
-| Bounded parallel work | Delegate named interactive children from the task owner and post links and outcomes in that parent. |
+| Bounded parallel work | Delegate named interactive children from the task owner and post verified links and outcomes in that parent. |
 | Unavailable grouping | Mark membership unknown and leave it unchanged. |
 | Stale group | Report the mismatch and request authorization for that thread alone before any correction. |
 
@@ -145,7 +145,7 @@ Never override protections, force-push (except the lease-guarded delete of a tra
 
 For authorized handoffs, dependencies and timing, use `t3_thread_send` with `mode: "auto"` between verified managers.
 Share only the needed event, timing and safe proof, keeping client data and internal details in their own project.
-A peer message is no approval and no permission to merge.
+A peer message is never approval or permission to merge.
 
 Both record what is waiting, the exact observable event that releases it, who sends the notice and who receives it.
 The producer confirms those terms in a reply, checks for an event that already happened and sends the result or failure once with evidence.
