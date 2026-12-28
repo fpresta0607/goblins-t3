@@ -146,11 +146,12 @@ class Search:
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
 
     def that_read_like(self, project, text):
-        """The facts in use with the same text. It looks at each one, because the index knows only words, and what counts
-        as a word there is up to SQLite."""
+        """The facts in use with the same text. The index knows only words, and what counts as a word there is up to
+        SQLite. So it looks at each fact, and compares those in full that hold the longest word between two spaces."""
         wanted = as_it_reads(text)
-        return [item for item, there in self.connection.execute("SELECT item, text FROM found WHERE project=?", (project,))
-                if as_it_reads(there) == wanted]
+        longest = max(wanted.split(" "), key=len)
+        with_it = self.connection.execute("SELECT item, text FROM found WHERE project=? AND instr(text, ?)", (project, longest))
+        return [item for item, there in with_it if as_it_reads(there) == wanted]
 
     def similar(self, project, text):
         """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with

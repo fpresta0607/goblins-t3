@@ -1,10 +1,12 @@
 """Nothing is written down twice: a task that is there already, and the same text again."""
 
 import unittest
+from unittest import mock
 
 from test_shared_chat import ProgramCase
 from test_shared_fields import FieldsCase
 
+import search as search_module
 from store import FOLDER, MEMBER
 
 
@@ -219,6 +221,16 @@ class SameTextTest(FieldsCase):
             with self.subTest(symbol):
                 self.fact(f"Signal {symbol} means stop")
                 self.assert_refused(self.send(self.member, "add_fact", text=f"Signal {symbol}  means stop"), "there already")
+
+    def test_only_the_texts_that_hold_its_longest_word_are_compared_in_full(self):
+        """In a project with many facts, comparing each one would take most of the time in which a fact is saved."""
+        for number in range(20):
+            self.fact(f"Berth {number} is free")
+        with mock.patch.object(search_module, "as_it_reads", side_effect=search_module.as_it_reads) as compared:
+            self.fact("The crane is rusty")
+            self.assertEqual(1, compared.call_count)
+            self.assert_refused(self.send(self.member, "add_fact", text="The crane  is rusty"), "there already")
+            self.assertEqual(3, compared.call_count)
 
     def test_the_refusal_shows_the_similar_ones_too_as_they_are_now(self):
         """The first answer may be lost, and nothing else would show them."""
