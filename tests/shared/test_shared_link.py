@@ -182,8 +182,8 @@ class LinkTest(ProgramCase):
     def assert_reported_once_and_stops_nobody_else(self, *projects):
         self.world.wait_for(lambda: all(f"the folder of {name} is blocked" in self.world.report() for name in projects))
         helper = self.world.link.helper()
-        for _ in range(3):
-            self.assertEqual("saved", self.far.ask("add_fact", text="The pier is red")["state"])
+        for number in range(3):
+            self.assertEqual("saved", self.far.ask("add_fact", text=f"The pier is red {number}")["state"])
             time.sleep(1)
         self.assertEqual(helper, self.world.link.helper())
         for name in projects:

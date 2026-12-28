@@ -332,7 +332,7 @@ class CloseTest(SecondCase):
         """One project, or all of them at once."""
         for aside, back in ((self.first["harbor"], f"closed/{self.first['harbor']}"), ("", "closed")):
             with self.subTest(back):
-                waited = self.hand_in("waited")
+                waited = self.hand_in(f"waited for {back}")
                 (self.there() / back).parent.mkdir(exist_ok=True)
                 # The helper of the program that was just ended may still look into it.
                 when_free(lambda aside=aside, back=back: (self.there() / "keys" / aside).rename(self.there() / back))

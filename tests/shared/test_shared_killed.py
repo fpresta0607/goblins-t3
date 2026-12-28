@@ -48,12 +48,12 @@ class KilledTest(unittest.TestCase):
             with contextlib.closing(world.database()) as database:
                 return sorted(row[0] for row in database.execute(f"SELECT text FROM {table}"))
 
-        for op, more, out_of_use in (("retire_fact", {"reason": "Sold"}, True), ("change_fact", {"text": "ours again"}, False)):
+        for op, name, out_of_use in (("retire_fact", "reason", True), ("change_fact", "text", False)):
             done = []
 
             def job(step):
                 fact = facts[step]
-                saved = chat.request(op, item=fact["item"], version=fact["version"], **more)
+                saved = chat.request(op, item=fact["item"], version=fact["version"], **{name: f"ours {step}"})
                 (_, first), = chat.send([saved])
                 (_, again), = chat.send([saved])
                 self.assertEqual(("saved", first), (first["state"], again))
@@ -66,7 +66,7 @@ class KilledTest(unittest.TestCase):
             if out_of_use:
                 self.assertEqual((sorted(done), sorted(others)), (lies_in("aside"), lies_in("found")))
             else:
-                self.assertEqual(sorted([*others, *["ours again"] * len(done)]), sorted([*lies_in("aside"), *lies_in("found")]))
+                self.assertEqual(sorted([*others, *(text.replace("pier", "ours") for text in done)]), sorted([*lies_in("aside"), *lies_in("found")]))
         with contextlib.closing(world.database()) as database:
             count, = database.execute("SELECT max(count) FROM (SELECT count(*) AS count FROM versions GROUP BY item)").fetchone()
         self.assertEqual(3, count)
