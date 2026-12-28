@@ -108,12 +108,13 @@ def in_short(value, chat, shows_chats):
         is_holder = name in ("claim", "holder") and isinstance(part, dict)
         if is_holder and "id" in part and part["chat"] == chat:
             part = part["id"][:SHORT]
-        elif is_holder and not shows_chats:
-            name, part = "holder", f"{part['person']} on {part['machine']}"
+        elif is_holder:
+            name, part = "holder", {field: part[field] for field in ("chat", "person", "machine")} if shows_chats else (
+                f"{part['person']} on {part['machine']}")
         elif name in BY_NAME:
             part = by_short_name({one: {field: said for field, said in in_short(thing, chat, shows_chats).items()
                                         if field not in ("id", "kind")} for one, thing in part.items()})
-        elif name in IDS and part and not is_holder:
+        elif name in IDS and part:
             part = [one[:SHORT] for one in part] if isinstance(part, list) else part[:SHORT]
         else:
             part = in_short(part, chat, shows_chats)

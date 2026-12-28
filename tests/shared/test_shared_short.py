@@ -95,8 +95,9 @@ class ShortTest(ShortCase):
         for one in shown:
             self.assertEqual("Ada on desk", one["holder"])
             self.assertNotIn("claim", one)
-        whole = self.printed("read", task, chat="chat-2")["fields"][name]["claim"]
-        self.assertEqual({"id": claim, "chat": "chat-1", "person": "Ada", "machine": "desk"}, whole)
+        whole = self.printed("read", task, chat="chat-2")["fields"][name]
+        self.assertEqual({"chat": "chat-1", "person": "Ada", "machine": "desk"}, whole["holder"])
+        self.assertNotIn("claim", whole)
         self.assertEqual(claim, self.printed("read", task)["fields"][name]["claim"])
 
     def test_the_history_names_the_text_once_and_who_wrote_each_version(self):

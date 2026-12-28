@@ -22,13 +22,15 @@ PERSON, MACHINE = "Ada", "desk"
 
 
 def as_shown(task, chat, shows_chats=False):
-    """The claim is only its ID for the chat that has it, and for the others one line, unless they read this one task."""
+    """The claim is only its ID for the chat that has it, and the others see who holds it: in one line, unless they read
+    this one task."""
     claim = task.get("claim")
-    if not claim or shows_chats and claim["chat"] != chat.name:
+    if not claim:
         return task
     if claim["chat"] == chat.name:
         return {**task, "claim": claim["id"]}
-    return {**task, "claim": None, "holder": f"{claim['person']} on {claim['machine']}"}
+    return {**task, "claim": None, "holder": {name: claim[name] for name in ("chat", "person", "machine")} if shows_chats
+            else f"{claim['person']} on {claim['machine']}"}
 
 
 def words_in(text):
