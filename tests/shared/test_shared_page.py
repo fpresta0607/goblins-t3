@@ -307,20 +307,21 @@ class PageTest(unittest.TestCase):
 
     def similar(self):
         first = self.last("Ada", "add-fact", "One anchor weighs 40 pounds")
-        twin = self.last("Ben", "add-fact", "One anchor weighs 40 pounds")
+        twin = self.last("Ben", "add-fact", "40 pounds is what one anchor weighs")
         away = self.last("Ben", "retire-fact", twin["version"], "It stands there twice")
         third = self.last("Ben", "add-fact", "One anchor weighs 44 pounds")
         in_full, out_of_use = third["similar"]
         self.last("Ada", "add-fact", "The chain is rusty", "--new-subject", "anchors")
         by_subject, = self.last("Ada", "add-fact", "Six men lift it", "--about", "anchors")["similar"]
+        gone = self.last("Ben", "retire-fact", third["version"], "The other one says it now")
         corrected = self.last("Ben", "change-fact", in_full["version"], "One anchor weighs 44 pounds")
         self.sentence("**`similar`** beside a saved fact shows up to three others, and `found` says how: by many of the same words, "
-                      "by meaning, or as the newest with the same subject. Look at each. If one says the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is "
+                      "by meaning, or as the newest with the same subject. Look at each. If one says the same, take yours out of use. If one is no longer right, take yours out of use and correct it. If one is "
                       "out of use itself, read why before you rely on yours.",
                       [(one["text"], one["found"]) for one in twin["similar"]] == [("One anchor weighs 40 pounds", "by words")],
                       (by_subject["text"], by_subject["found"]) == ("The chain is rusty", "by subject"), away["state"] == "saved",
                       in_full["id"] == first["item"], corrected["state"] == "saved",
-                      self.last("Ben", "retire-fact", third["version"], "The other one says it now")["state"] == "saved",
+                      gone["state"] == "saved",
                       (out_of_use["id"], out_of_use["out_of_use"]) == (twin["item"], "It stands there twice"))
 
     def subjects(self):

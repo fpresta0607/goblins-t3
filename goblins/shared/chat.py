@@ -261,7 +261,7 @@ class Chat:
         if answer["state"] == "refused":
             current = answer["current"]
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
-            self._see(current.values(), are_all_rules)
+            self._see([*current.values(), *answer.get("similar", ())], are_all_rules)
             for task in current.values():
                 held = self.claims().get(task.get("id"))
                 if held and held != (task.get("claim") or {}).get("id"):

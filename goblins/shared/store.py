@@ -12,7 +12,7 @@ import sqlite3
 
 from chat import ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
 from files import Refusal, flush_drive, now
-from search import BY_WORDS, MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search
+from search import BY_WORDS, MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search, as_it_reads
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
@@ -111,9 +111,9 @@ class Newer(Exception):
 
 
 class Refused(Exception):
-    def __init__(self, reason, current=None):
+    def __init__(self, reason, current=None, **more):
         super().__init__(reason)
-        self.current = current or {}
+        self.answer = {**refused(reason, current), **more}
 
 
 def new_id():
@@ -442,14 +442,14 @@ class Store:
             try:
                 return self._operate(key, request)
             except Refused as refusal:
-                return refused(str(refusal), refusal.current)
+                return refusal.answer
 
         def work():
             evidence = None
             try:
                 answer = self._operate(key, request)
             except Refused as refusal:
-                answer = refused(str(refusal), refusal.current)
+                answer = refusal.answer
                 if "claim" in request and request["op"] not in ("renew", "end_claim"):
                     evidence = content
             self._run("INSERT INTO requests VALUES(?,?,?,?,?)",
@@ -463,12 +463,11 @@ class Store:
     def _with_text(self, op, answer):
         """A saved answer shows what it is about as it stands now. The first one shows the text as it was saved, because
         a shell can change it on the way, and only the chat can see that."""
-        if answer["state"] == "refused":
-            return answer
-        shown = {**answer, "current": self._task_field(answer["task"]) if "task" in answer
-                 else self._text_field(answer["item"])}
+        shown = dict(answer)
+        if answer["state"] == "saved":
+            shown["current"] = self._task_field(answer["task"]) if "task" in answer else self._text_field(answer["item"])
         # A tool may cut a long answer. So the own text comes before others, and the handoff before the ID of the claim.
-        if op in ("change_fact", "retire_fact", "change_rule", "retire_rule"):
+        if answer["state"] == "saved" and op in ("change_fact", "retire_fact", "change_rule", "retire_rule"):
             shown |= self._builds_on(answer["item"])
         if "similar" in shown:
             # An answer from before form 2 has only the IDs, and all of these were found by words.
@@ -503,7 +502,7 @@ class Store:
             answer["current"] |= self._task_field(item) if kind == "task" else self._text_field(item)
         if any(kind == "rule" for kind, _ in shown) and op not in ABOUT_ONE_RULE:
             answer["current"] |= self._in_use(key["project"], "rule")
-        return answer
+        return self._with_text(op, answer)
 
     def _operate(self, key, request):
         """Every operation checks everything first and raises Refused before it writes anything."""
@@ -539,6 +538,15 @@ class Store:
         if item in named:
             raise Refused("a text can neither rest on itself nor replace itself")
         return [self._check_text(project, (*FACT_OR_DECISION, "rule"), *link) for link in named.items()]
+
+    def _check_is_new(self, project, kind, text, item=None, similar=()):
+        """Of the same text in two places only one would be corrected later. The similar ones are shown here too, because
+        this may be the same command again after an answer that got lost, and then the chat has not seen them."""
+        for other in self.search.begin_alike(project, text):
+            there, = self._text_field(other).values()
+            if other != item and there["kind"] == kind and as_it_reads(there["text"]) == as_it_reads(text):
+                others = [one for one in similar if one[0] != other]
+                raise Refused(f"this {kind} is there already", self._text_field(other), **({"similar": others} if others else {}))
 
     @staticmethod
     def _check_proof(kind, proof):
@@ -713,6 +721,7 @@ class Store:
         self._check_links(project, request["because"])
         about = self._check_subjects(project, request["about"], request["new_subjects"])
         similar = self.search.similar(project, request["text"], about)
+        self._check_is_new(project, kind, request["text"], similar=similar)
         answer = self._add_text(key, request, kind, about=about, because=request["because"])
         self.search.add(project, answer["item"], request["text"], about)
         return {**answer, "similar": similar} if similar else answer
@@ -726,6 +735,7 @@ class Store:
         project = key["project"]
         fact = self._check_text(project, FACT_OR_DECISION, request["item"], request["version"])
         self._check_rules(project, request["rules"])
+        self._check_is_new(project, fact["kind"], request["text"], fact["id"])
         self._check_proof(fact["kind"], request["proof"])
         self._check_links(project, request["because"], fact["id"])
         about = fact.get("about", "")

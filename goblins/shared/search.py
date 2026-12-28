@@ -14,6 +14,8 @@ SIMILAR, FINISHED_TASKS = 3, 2
 MEANING_LIMIT = 0.4494253396987915
 BEFORE_QUESTION = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
 MOST_CHARACTERS, MOST_WORDS = 1000, 100
+# So many words tell a text from nearly all others.
+BEGINNING = 20
 
 # Words that say nothing about the subject of a question.
 COMMON = set(
@@ -37,6 +39,11 @@ def in_one_form(text):
     """Names of files on a Mac carry an accent as a sign of its own, and that would cut a word in two or make it another
     one."""
     return unicodedata.normalize("NFC", text)
+
+
+def as_it_reads(text):
+    """Without what nobody sees: how many spaces there are, and how an accent is written."""
+    return " ".join(in_one_form(text).split())
 
 
 def with_subjects(text, about):
@@ -155,6 +162,15 @@ class Search:
                     (any_of, project)):
                 scores[row, item] += count * score
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
+
+    def begin_alike(self, project, text):
+        """The texts in use that hold the first words of this one, one behind the other. One without any word is only found
+        among all."""
+        words = [word for word in as_it_reads(text.replace("\0", " ")).split() if any(map(str.isalnum, word))][:BEGINNING]
+        phrase = " ".join(words).replace('"', '""')
+        return [item for item, in self.connection.execute(
+            f"SELECT item FROM found WHERE project=? {'AND found MATCH ?' if words else ''}",
+            (project, f'"{phrase}"') if words else (project,))]
 
     def similar(self, project, text, about):
         """What a chat should look at beside its new text, each with the way it was found. The model is asked only when the

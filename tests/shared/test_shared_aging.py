@@ -145,9 +145,9 @@ class OutOfUseTest(AgingCase):
         self.assertEqual("Every color goes", self.in_full(rule["item"])["out_of_use"])
         self.assertEqual("saved", self.fact("The pier is red")["state"])
         # chat-2 has read the rule and has not heard of it.
-        self.assertEqual("refused", self.fact("The pier is red", chat="chat-2")["state"])
+        self.assertEqual("refused", self.fact("The pier is wide", chat="chat-2")["state"])
         self.one("read", chat="chat-2")
-        self.assertEqual("saved", self.fact("The pier is red", chat="chat-2")["state"])
+        self.assertEqual("saved", self.fact("The pier is wide", chat="chat-2")["state"])
 
     def test_an_answer_that_is_given_again_shows_the_mark_and_counts_no_rule(self):
         rules = self.world.chat(self.owner, "rules")
@@ -210,6 +210,7 @@ class SimilarTest(AgingCase):
         shown, = new["similar"]
         self.assertEqual((old["item"], old["version"], "One fender costs 45 crowns"),
                          (shown["id"], shown["version"], shown["text"]))
+        self.one("retire-fact", new["version"], "The other one says it now")
         self.assertEqual("saved", self.one("change-fact", shown["version"], "One fender costs 52 crowns")["state"])
         self.one("read", old["item"], chat="chat-2")
         self.one("retire-fact", self.in_full(old["item"], chat="chat-2")["version"], "Sold", chat="chat-2")
@@ -370,13 +371,15 @@ class SimilarInTheStoreTest(SearchCase):
         shown = [one["id"] for one in self.add("A green tug")[0]["similar"]]
         self.assertEqual((best["item"], 1), (shown[0], shown.count(best["item"])))
 
-    def test_the_same_sentence_is_never_saved_twice_without_a_word(self):
+    def test_the_same_sentence_is_never_saved_twice(self):
         """Whatever it is made of. A sentence of common words alone has no others that could count."""
         for text in ("It is what it is", "Паром отходит в семь", "渡轮七点出发", "تغادر العبارة في السابعة", "नौका सात बजे जाती है",
                      "Cafe\u0301 cre\u0300me", 'He said "45" AND NOT 46', "x_y", "harbor " * 300, " ".join(map(str, range(300)))):
             with self.subTest(text[:20]):
                 self.assertNotIn(text, self.similar(text))
-                self.assertIn(text, self.similar(text))
+                again = self.send(self.member, "add_fact", text=text, rules=[])
+                self.assert_refused(again, "this fact is there already")
+                self.assertEqual([text], [one["text"] for one in again["current"].values()])
 
     def test_the_same_sentence_comes_first_among_those_that_hold_as_many_of_its_words(self):
         """Or three others would hide it."""
@@ -385,14 +388,14 @@ class SimilarInTheStoreTest(SearchCase):
         for name, others in (("longer", longer), ("shorter", shorter)):
             for is_in_use in (True, False):
                 with self.subTest(name, is_in_use=is_in_use):
-                    sender = self.store.add_project(f"{name}-{is_in_use}", "Ada", "desk")[MEMBER]
+                    ids = self.store.add_project(f"{name}-{is_in_use}", "Ada", "desk")
+                    sender = ids[MEMBER]
                     self.ways[sender] = FOLDER
                     *_, same = self.add(*others, "The pier is red", sender=sender)
                     if not is_in_use:
                         self.saved(sender, "retire_fact", item=same["item"], version=same["version"], reason="x", rules=[])
-                    shown = self.add("The pier is red", sender=sender)[0]["similar"]
-                    self.assertEqual((3, same["item"], not is_in_use),
-                                     (len(shown), shown[0]["id"], "out_of_use" in shown[0]))
+                    shown = self.store.search.similar(ids["project"], "The pier is red", "")
+                    self.assertEqual((3, (same["item"], "by words")), (len(shown), shown[0]))
 
     def test_among_those_that_hold_as_many_words_the_shortest_comes_first(self):
         self.add("The red crane at the pier is new", "The pier got a red lamp", "A red pier")
@@ -413,7 +416,7 @@ class SimilarInTheStoreTest(SearchCase):
                     sender = self.store.add_project(f"{ascii(older)} {ascii(newer)}", "Ada", "desk")[MEMBER]
                     self.ways[sender] = FOLDER
                     self.add(older, sender=sender)
-                    self.assertEqual([older], self.similar(newer, sender=sender))
+                    self.assertEqual([older], self.similar(f"{newer} again", sender=sender))
 
     def test_common_words_make_nothing_similar(self):
         self.add("What is the plan for the day?")
@@ -597,12 +600,12 @@ class OutOfUseInTheStoreTest(StoreCase):
         self.assertNotIn("chat-3", json.dumps([fact, self.fields()]))
 
     def test_nothing_expires_merges_or_goes_away_by_itself(self):
-        """The same sentence stands there twice, and each older version too, also twenty years and a new start later."""
+        """Two say the same, and each older version is there too, also twenty years and a new start later."""
         def everything():
             versions = self.store.connection.execute("SELECT * FROM versions ORDER BY rowid").fetchall()
             return self.fields(), [tuple(row) for row in versions], [tuple(row) for row in self.entries()]
 
-        first, _ = (self.saved(self.member, "add_fact", text="The pier is red", rules=[]) for _ in range(2))
+        first, _ = (self.saved(self.member, "add_fact", text=text, rules=[]) for text in ("The pier is red", "The pier is red."))
         self.saved(self.member, "change_fact", item=first["item"], version=first["version"], text="The pier is blue", rules=[])
         self.saved(self.owner, "add_rule", text="Only blue")
         before = everything()

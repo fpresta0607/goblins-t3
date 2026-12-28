@@ -423,7 +423,7 @@ class ClaimTest(StoreCase):
     def test_a_fact_or_a_task_for_a_task_needs_the_open_claim_and_renews_it(self):
         fact = self.saved(self.member, "add_fact", text="One", rules=[])
         steps = (("add_fact", {"text": "late"}), ("add_task", {"title": "late"}),
-                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "late"}))
+                 ("change_fact", {"item": fact["item"], "version": fact["version"], "text": "later"}))
         for number, (op, fields) in enumerate(steps, 1):
             with self.subTest(op):
                 task = self.a_task()

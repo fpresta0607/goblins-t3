@@ -93,10 +93,11 @@ class WordsTest(SearchCase):
         """Whichever of the two forms the fact has."""
         for word in ("Müller", "Größe", "café", "ガラス", "서울"):
             forms = [word, unicodedata.normalize("NFD", word)]
-            self.add(*forms)
+            facts = [forms[0], f"{forms[1]} again"]
+            self.add(*facts)
             for question in forms:
                 with self.subTest(ascii(question)):
-                    self.assertEqual({(form, "by words") for form in forms}, set(self.found(f"ask {question}")))
+                    self.assertEqual({(fact, "by words") for fact in facts}, set(self.found(f"ask {question}")))
 
     def test_when_nothing_is_found_it_says_what_that_means(self):
         self.add(*FACTS)

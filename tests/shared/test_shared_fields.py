@@ -142,9 +142,9 @@ class SubjectTest(FieldsCase):
         other = self.change(kept, about="login", new_subjects=["billing"])
         self.assertEqual("billing, login", self.text(other)["about"])
         self.assertEqual("reports", self.text(self.change(other, new_subjects=["reports"]))["about"])
-        away = self.change(self.change(self.fact("Four", about="login")), about="")
+        away = self.change(self.change(self.fact("Four", about="login"), "Five"), "Six", about="")
         self.assertNotIn("about", self.text(away))
-        self.assertEqual("login", self.text(self.retire(self.fact("Five", about="login")))["about"])
+        self.assertEqual("login", self.text(self.retire(self.fact("Seven", about="login")))["about"])
 
     def test_the_same_name_in_two_projects_is_on_two_lists(self):
         other = self.store.add_project("secret", "Ada", "desk")
@@ -180,7 +180,8 @@ class SameSubjectTest(FieldsCase):
     def test_the_same_text_comes_first_whatever_its_subjects_are(self):
         self.fact("Red pier")
         self.fact("The pier is red", new_subjects=["paint", "harbor", "colors"])
-        self.assertEqual("The pier is red", self.similar("The pier is red")[0][0])
+        decision = self.saved(self.member, "add_decision", text="The pier is red", proof="chat of Ada")
+        self.assertEqual("The pier is red", decision["similar"][0]["text"])
 
     def test_an_answer_from_before_the_update_still_shows_what_was_similar(self):
         old = self.fact("The pier is red")

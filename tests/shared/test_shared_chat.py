@@ -243,8 +243,8 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
         self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
-        self.assertEqual(["saved"], [line["state"] for line in self.command("add-fact", "One")[0]])
-        self.assertEqual(3, len(self.command("read", "--all")[0][0]["fields"]))
+        self.assertIn("there already", self.command("add-fact", "One")[0][0]["reason"])
+        self.assertEqual(2, len(self.command("read", "--all")[0][0]["fields"]))
 
     def test_the_options_for_subjects(self):
         self.world.start()
