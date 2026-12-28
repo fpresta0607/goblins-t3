@@ -63,7 +63,8 @@ class FormTest(FieldsCase):
         for op, name, value in (
                 ("overview", "known", {"a": 1}), ("overview", "known", ["a"]), ("overview", "since", True),
                 ("overview", "since", None), ("overview", "all_tasks", 1), ("add_task", "issue", None),
-                ("add_task", "done_when", 5), ("add_task", "looked_at", "5"), ("add_task", "looked_at", True), ("drop_task", "replaced_by", {})):
+                ("add_task", "done_when", 5), ("add_task", "none_of_these", "5"), ("add_task", "none_of_these", True),
+                ("add_task", "shown_until", None), ("drop_task", "replaced_by", {})):
             with self.subTest(op=op, name=name, value=value):
                 names = store_module.OPERATIONS[op][1] - {"rules"}
                 answer = self.send(self.member, op, **{**dict.fromkeys(names, "x"), name: value})

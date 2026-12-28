@@ -189,8 +189,7 @@ class StepTest(MeaningCase):
                 self.world.wait_for(lambda: BY_WORDS in self.output())
                 self.assert_words_go_on("does not work right now")
                 chat = self.world.chat(self.key, f"works-{len(what)}")
-                chat.read()
-                self.assertEqual("saved", chat.ask("add_task", title=what)["state"])
+                self.assertEqual("saved", chat.ask("add_task", title=what, none_of_these=chat.read()["number"])["state"])
                 self.world.kill()
                 said = self.output()[self.world.before_start:]
                 self.assertIn(reason, said)
@@ -356,8 +355,9 @@ class FactsFromBeforeTest(MeaningCase):
         self.world.start(MODEL_SECONDS="1")
         for key in (self.key, far):
             chat = self.world.chat(key, "waits")
-            chat.read()
-            for work in (chat.read, lambda: chat.search("ferry"), lambda: chat.ask("add_task", title="A new roof")) * 3:
+            number = chat.read()["number"]
+            for work in (chat.read, lambda: chat.search("ferry"),
+                         lambda: chat.ask("add_task", title="A new roof", none_of_these=number)) * 3:
                 started = time.monotonic()
                 self.assertIn(work()["state"], ("read", "saved"))
                 self.assertLess(time.monotonic() - started, 5)

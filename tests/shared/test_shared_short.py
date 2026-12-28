@@ -146,6 +146,15 @@ class BeginningTest(ShortCase):
                 self.assertIn("history", self.printed("read", self.whole("texts", fact["item"])[:length], "--history"))
                 self.assertEqual("saved", self.printed("release", self.whole("claims", claim)[:length], "--handoff", "x")["state"])
 
+    def test_both_tasks_when_one_replaces_the_other(self):
+        stays, twice = (self.printed("add-task", title)["task"] for title in ("Paint it", "Paint it red"))
+        self.assertIn("not exist", self.printed("drop-task", twice, "Twice", "--replaced-by", stays[:7])["reason"])
+        self.assertIn("itself", self.printed("drop-task", twice, "Twice", "--replaced-by", twice)["reason"])
+        dropped = self.printed("drop-task", twice, "Twice", "--replaced-by", stays)
+        self.assertEqual(("saved", stays), (dropped["state"], dropped["current"]["replaced_by"]))
+        saved, = self.world.chat(self.member).read([twice])["fields"].values()
+        self.assertEqual(self.whole("tasks", stays), saved["replaced_by"])
+
     def test_less_than_eight_signs_are_no_id(self):
         fact, task = self.printed("add-fact", "The pier is red"), self.printed("add-task", "Paint it")["task"]
         self.assertEqual([fact["item"][:7]], self.printed("read", fact["item"][:7])["not_found"])

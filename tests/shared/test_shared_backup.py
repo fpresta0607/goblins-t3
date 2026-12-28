@@ -345,7 +345,7 @@ class ContentTest(unittest.TestCase):
         claim = self.do("claim", task=self.do("add_task", title="Paint")["task"])["claim"]
         self.do("release", claim=claim, handoff="Half of it")
         self.do("add_fact", text="The pier rusts")
-        tasks = [self.do("add_task", form=2, title=title, issue=issue, done_when="It is dry", looked_at=None)["task"]
+        tasks = [self.do("add_task", form=2, title=title, issue=issue, done_when="It is dry", shown_until=0, none_of_these=None)["task"]
                  for title, issue in (("Gate", "a/b#1"), ("Fence", "a/b#2"))]
         self.do("drop_task", form=2, task=tasks[0], reason="The same", replaced_by=tasks[1])
         self.store.back_up(self.folder / "good.db")

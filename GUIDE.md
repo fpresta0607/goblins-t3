@@ -1609,7 +1609,7 @@ While the program is off, chats cannot read the shared context. What they send w
 
 ### What your chats can do
 
-Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `retire-fact`, `add-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
+Each chat uses one command: `read`, `search`, `add-fact`, `change-fact`, `retire-fact`, `add-task`, `drop-task`, `claim`, `release`, `finish`. With `page` it reads how to work with them.
 You can read along in any window:
 
 ```sh

@@ -24,7 +24,7 @@ FORM = 2
 # What came with form 2 and what it is when it is empty: every request carries it, and one of form 1 does not know it.
 EMPTY = {
     "overview": {"known": {}, "since": 0, "checksum": "", "rules_id": "", "all_tasks": False},
-    "add_task": {"issue": "", "done_when": "", "looked_at": None},
+    "add_task": {"issue": "", "done_when": "", "shown_until": 0, "none_of_these": None},
     "drop_task": {"replaced_by": ""},
 }
 # The ways in: a folder on the home PC, or one on another machine that the home PC reaches by itself.
@@ -35,7 +35,7 @@ WITH_RULES = ("add_fact", "change_fact", "retire_fact", "add_task", "drop_task",
 FOR_A_TASK = ("add_fact", "change_fact", "retire_fact", "add_task")
 # When one of these is refused, the answer shows that rule alone. When another one is, it shows all rules or none.
 ABOUT_ONE_RULE = ("change_rule", "retire_rule")
-NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
+NEEDS_A_CHAT = (*FOR_A_TASK, "drop_task", "claim", "release", "finish")
 REFUSED_CODE, UNKNOWN_CODE = 3, 4
 WAIT_SECONDS = 10
 # A command that waited longer for an answer is noted in this file in the folder of the key, and `check` counts them.
@@ -207,10 +207,13 @@ class Chat:
     def claims(self):
         return read_json(self.folder / "claims.json", {})
 
-    def _see(self, shown, has_all_rules=False, gone=(), **more):
+    def _see(self, shown, has_all_rules=False, gone=(), none_of_these=None, **more):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
-        out of use is none that holds, so with it the rules that this chat names would not be those of the home."""
+        out of use is none that holds, so with it the rules that this chat names would not be those of the home.
+        `none_of_these` is the number of the last entry when this chat was shown the open tasks of the others."""
         seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {}), **more}
+        if none_of_these is not None:
+            seen["none_of_these"] = none_of_these
         if has_all_rules:
             seen["rule"] = {}
         for text in shown:
@@ -335,7 +338,8 @@ class Chat:
         if answer["state"] == "refused":
             current = answer["current"]
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
-            self._see([*current.values(), *answer.get("similar", ())], are_all_rules)
+            self._see([*current.values(), *answer.get("similar", ())], are_all_rules,
+                      none_of_these=answer.get("none_of_these"))
             for task in current.values():
                 held = self.claims().get(task.get("id"))
                 if held and held != (task.get("claim") or {}).get("id"):
@@ -344,7 +348,7 @@ class Chat:
             self._see([*answer["current"].values(), *answer.get("similar", ())])
             if op == "claim":
                 self._hold(answer["task"], answer["claim"])
-            if op in ("release", "finish"):
+            if op in ("release", "finish", "drop_task"):
                 self._hold(answer["task"], None)
 
     def settle(self, requests):
@@ -370,11 +374,8 @@ class Chat:
     def _tell(self, op, answer, shown=(), **more):
         """Only what was printed counts as read."""
         self.show(op, answer)
-        if "none_of_these" in answer:
-            # All open tasks stood there, and whoever adds one later says so with this number.
-            more["none_of_these"] = answer["none_of_these"]
         if answer["state"] == "read":
-            self._see(shown, **more)
+            self._see(shown, none_of_these=answer.get("none_of_these"), **more)
         return answer
 
     def read(self, ids=()):
@@ -475,7 +476,11 @@ def add_steps(steps):
     add_step(steps, "add-fact", "text", **for_a_task)
     add_step(steps, "change-fact", "version", "text", **for_a_task)
     add_step(steps, "retire-fact", "version", "why", **for_a_task)
-    add_step(steps, "add-task", "title", **for_a_task)
+    add_step(steps, "add-task", "title", **for_a_task, issue={"help": "owner/repo#41, or its address"}, **{
+        "done-when": {"help": "one sentence"},
+        "none-of-these": {"type": int, "help": "the number that came with the open tasks: none of them is this one"}})
+    add_step(steps, "drop-task", "task", "why", **{
+        "replaced-by": {"help": "the task that stays, when both are the same"}})
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
     add_step(steps, "finish", "claim", rules=needed, result=needed)
@@ -494,6 +499,15 @@ def rules_among(texts):
 def rules_id(versions):
     """One ID for all rules together."""
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
+
+
+def shown_until(seen, none_of_these):
+    """The last entry when this chat was shown the open tasks of the others. A higher number was never shown to it."""
+    until = seen.get("none_of_these", 0)
+    if none_of_these is not None and none_of_these > until:
+        raise Refusal("this chat was not shown this number: give the same command without --none-of-these, and look through"
+                      " the open tasks that it shows")
+    return until
 
 
 def claim_on(chat, task):
@@ -528,7 +542,10 @@ def fields_for(chat, arguments):
         return step.replace("-", "_"), {
             "item": items[version], "version": version, **what, **for_a_task}
     if step == "add-task":
-        return "add_task", {"title": arguments.title, **for_a_task}
+        return "add_task", {"title": arguments.title, "issue": arguments.issue or "", "done_when": arguments.done_when or "",
+                            "none_of_these": arguments.none_of_these, **for_a_task}
+    if step == "drop-task":
+        return "drop_task", {"task": arguments.task, "reason": arguments.why, "replaced_by": arguments.replaced_by or ""}
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
@@ -577,6 +594,8 @@ def run(chat, arguments, fields_for=fields_for):
         op, fields = fields_for(chat, arguments)
         if op in WITH_RULES:
             fields["rules"] = rules_in(seen)
+        if op == "add_task":
+            fields["shown_until"] = shown_until(seen, arguments.none_of_these)
         if op == "finish":
             if not those_with(arguments.rules, [rules_id(fields["rules"])]):
                 raise Refusal("these are not the rules that this chat read last: read them and name their ID")
