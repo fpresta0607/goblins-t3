@@ -528,15 +528,10 @@ def claim_on(chat, task):
     return claims[held]
 
 
-def own_claim(chat, claim):
-    """One that this chat does not hold any more goes to the home as it is, which knows why it ended."""
-    return the_one(claim, chat.claims().values()) or claim
-
-
 def fields_for(chat, arguments):
-    """The operation of this step and what its request says. The chat itself names the version that it replaces, the
-    claim that it ends and the rules that a result follows, and it knows them only from an answer. So it replaces no
-    text and no handoff that it has not been shown, and finishes nothing under a rule that it has not been shown."""
+    """The operation of this step and what its request says. The chat itself names the version that it replaces and
+    the rules that a result follows, and it knows them only from an answer. So it replaces no text that it has not been
+    shown, and finishes nothing under a rule that it has not been shown."""
     step = arguments.step
     for_a_task = {}
     if step.replace("-", "_") in FOR_A_TASK and arguments.task:
@@ -559,8 +554,8 @@ def fields_for(chat, arguments):
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
-        return "release", {"claim": own_claim(chat, arguments.claim), "handoff": arguments.handoff}
-    return "finish", {"claim": own_claim(chat, arguments.claim), "result": arguments.result}
+        return "release", {"claim": arguments.claim, "handoff": arguments.handoff}
+    return "finish", {"claim": arguments.claim, "result": arguments.result}
 
 
 def words_of(arguments):

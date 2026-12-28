@@ -571,11 +571,11 @@ def fields_of_owner(owner, arguments):
     if context["state"] != "read":
         raise Refusal("the program does not answer, so nothing was changed. It has to run for this step")
     if arguments.step == "end-claim":
-        claims = {field["id"]: field["claim"]["id"] for field in context["fields"].values() if field.get("claim")}
-        task = chat.the_one(arguments.task, claims)
-        if task is None:
+        claims = {field["id"]: field["claim"] for field in context["fields"].values() if field.get("state") == "open"}
+        claim = claims.get(chat.the_one(arguments.task, claims))
+        if claim is None:
             raise Refusal("nobody holds this task")
-        return "end_claim", {"claim": claims[task]}
+        return "end_claim", {"claim": claim["id"]}
     named = arguments.retire if arguments.change is None else arguments.change
     if named is None:
         return "add_rule", {"text": arguments.text}
