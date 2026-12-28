@@ -125,7 +125,7 @@ Otherwise read the relevant code and docs, confirm the goal and boundaries, list
 Never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
-Managers delegate builds, long test suites, installations and reviews to named workers, several side by side, and end the turn without waiting, because messages arrive only between turns.
+Managers delegate builds, long test suites, installations and reviews to named workers, several side by side, and end the turn without waiting, because a wait blocks messages.
 Post verified worker links and outcomes in the parent.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 

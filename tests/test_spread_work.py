@@ -113,8 +113,8 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"measures time always goes alone",
-                r"notes of any age count, until one is older than twice its minutes and its"
-                r" run no longer goes",
+                r"a note of any age counts, until twice its minutes have passed since it was"
+                r" last renewed and its run no longer goes",
             ),
         )
 
@@ -131,9 +131,23 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_a_run_that_goes_alone_and_a_later_one_never_wait_for_each_other(self):
         self.assertRegex(
             self.rule,
-            r"starts only when no lower name is there, and while its note is there no"
-            r" higher name starts",
+            r"starts only when no lower name and no running one is there, while its note is"
+            r" there no higher name starts, and once it runs nobody does",
         )
+        # A lower name can only leave a run alone when it can see that it goes.
+        self.assertRegex(self.rule, r"When you start, write into the note that it runs")
+
+    def test_an_urgent_run_goes_first_by_its_name(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"`20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner",
+                r"with a new `0-` note a minute, so that a run started just before shows in"
+                r" the load",
+            ),
+        )
+        example = re.search(r"such as `(\d{8}T\d{6}Z-\w+)`", self.rule)[1]
+        self.assertLess(f"0-{example}", example)
 
     def test_the_few_tests_for_a_change_start_without_a_note(self):
         self.assertRegex(self.rule, r"few tests for one change are not heavy")
@@ -166,7 +180,9 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"in your real home folder.*not in one made for the run",
-                r"cannot write a note there starts a heavy run only on an idle machine",
+                r"cannot write a note there waits a random part of a minute, starts a heavy run"
+                r" only if the machine is idle then, and leaves one that measures time to"
+                r" somebody who can",
             ),
         )
 
@@ -197,10 +213,10 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"most that the last five runs of its kind took",
-                r"`~/\.goblins-runs/<kind>\.txt`.*day, minutes, cores, memory, passed or not",
+                r"`~/\.goblins-runs/<kind>\.txt`.*day, command, minutes, cores, memory, passed or not",
                 r"only the last five lines",
                 r"processor time divided by the elapsed time",
-                r"free before the start less what was free in the middle",
+                r"free before the start less the least you read while it ran",
             ),
         )
 
@@ -234,8 +250,8 @@ class MeasuredRoomTests(unittest.TestCase):
             "An account runs out": (r"\(fallback\.md#accounts\)", "reset", "release"),
             "Something more urgent from the owner": (
                 "-",
-                "[Nn]ew starts of everything else, and runs that wait take their notes away, until"
-                " the urgent work has its room.*running test or build goes on.*stopped only"
+                "[Nn]ew starts of everything else, and runs that wait, until the urgent work has"
+                " its room, because its note has the lowest name.*running test or build goes on.*stopped only"
                 " when the urgent work cannot wait for its end",
                 "release, a deployment, a database change, a merge or a backup",
             ),
@@ -269,7 +285,7 @@ class ManagerTurnTests(unittest.TestCase):
         self.assertRegex(
             part("goblins/SKILL.md", "## Choose skills and split the work"),
             r"to named workers, several side by side, and end the turn without waiting,"
-            r" because messages arrive only between turns",
+            r" because a wait blocks messages",
         )
 
     def test_whatever_waits_names_its_reason_or_starts(self):
@@ -303,7 +319,7 @@ class ManagerTurnTests(unittest.TestCase):
         self.assertRegex(
             part("goblins/placement.md", "### Launch and reconcile"),
             r"further order to a helper that still waits for a command of its own, look once"
-            r" whether its newest run goes.*failed, send the order again when that wait has"
+            r" whether its newest run goes, and if T3 refused it, send the order again when that wait has"
             r" ended or was stopped",
         )
 

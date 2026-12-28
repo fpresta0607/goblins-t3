@@ -68,24 +68,25 @@ A run needs the most that the last five runs of its kind took, or 4 cores, 4 GB 
 Two who look at the same moment see the same free room, so whoever runs the heavy command announces it first:
 
 1. Put a note into `~/.goblins-runs/` on that computer, in your real home folder and not in one made for the run.
-   Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, and its one line says the kind, cores, memory, minutes and who.
+   Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner, and its one line says the kind, cores, memory, minutes and who.
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
-   Whoever cannot write a note there starts a heavy run only on an idle machine.
-2. Wait 2 seconds, so that a note of the same second is there too.
+   Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then, and leaves one that measures time to somebody who can.
+2. Wait 2 seconds, so that a note of the same second is there too, and with a new `0-` note a minute, so that a run started just before shows in the load.
    Then read the load and every other note written or renewed in the last two minutes.
    Older ones do not count, because the load already contains their runs.
 3. The lower name goes first, so your run has to fit beside the load and the notes before yours.
    If it does not, wait a minute in your own shell, renew the time of your note but not its name, and go back to step 2.
    The worker waits, never a manager.
+   When you start, write into the note that it runs.
 4. After the run, also a failed one, remove your note.
 
-A run that measures time always goes alone: its note says so, it starts only when no lower name is there, and while its note is there no higher name starts.
-For this rule notes of any age count, until one is older than twice its minutes and its run no longer goes.
+A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one is there, while its note is there no higher name starts, and once it runs nobody does.
+For this rule a note of any age counts, until twice its minutes have passed since it was last renewed and its run no longer goes.
 A run that needs more than the machine can ever leave free goes to a larger one.
 Without one it goes alone in the same way, with a note that says so, as soon as there is no pressure, but never where it needs more memory than the machine has.
 
-Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, minutes, cores, memory, passed or not, and keeps only the last five lines.
-Cores are the processor time divided by the elapsed time, and memory is what was free before the start less what was free in the middle.
+Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
+Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.
 When another heavy run started or ended in between, write down the memory of your note again.
 
 Each run has its own port, home folder, temp folder and database, in a container where one runs already, because a work copy of its own keeps only files apart.
@@ -98,7 +99,7 @@ Tasks that touch the same files still go [one after the other](SKILL.md#choose-s
 | Less room on a machine | The next run, to another one | Runs that must stay there | What already runs |
 | A machine sleeps or is away | Work that has not started | Its runs, until it is back. On a Mac start a long run with `caffeinate -i` | - |
 | An account runs out | What [Accounts](fallback.md#accounts) lets move | The rest, until the reset | A release |
-| Something more urgent from the owner | - | New starts of everything else, and runs that wait take their notes away, until the urgent work has its room. A running test or build goes on, and is stopped only when the urgent work cannot wait for its end | A release, a deployment, a database change, a merge or a backup |
+| Something more urgent from the owner | - | New starts of everything else, and runs that wait, until the urgent work has its room, because its note has the lowest name. A running test or build goes on, and is stopped only when the urgent work cannot wait for its end | A release, a deployment, a database change, a merge or a backup |
 
 ### Verify worker readiness
 
@@ -190,7 +191,7 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    On a mismatch, stop the affected dispatch and withhold the link and project details.
    If the read returns a terminal result, process it immediately because it can count as delivered without another wake.
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread.
-   After a further order to a helper that still waits for a command of its own, look once whether its newest run goes, and if it failed, send the order again when that wait has ended or was stopped.
+   After a further order to a helper that still waits for a command of its own, look once whether its newest run goes, and if T3 refused it, send the order again when that wait has ended or was stopped.
 5. As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
 
