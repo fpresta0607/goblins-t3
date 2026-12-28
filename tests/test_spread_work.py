@@ -142,10 +142,11 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"`20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner",
-                r"with a new `0-` note a minute, so that a run started just before shows in"
-                r" the load",
+                r"has to fit beside the load, the notes before yours and those of runs that"
+                r" already go",
             ),
         )
+        self.assertNotRegex(self.rule, r"new `0-` note a minute")
         example = re.search(r"such as `(\d{8}T\d{6}Z-\w+)`", self.rule)[1]
         self.assertLess(f"0-{example}", example)
 
@@ -181,7 +182,7 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"in your real home folder.*not in one made for the run",
                 r"cannot write a note there waits a random part of a minute, starts a heavy run"
-                r" only if the machine is idle then, and leaves one that measures time to"
+                r" only if the machine is idle then and no note is there, and leaves one that measures time to"
                 r" somebody who can",
             ),
         )

@@ -70,11 +70,11 @@ Two who look at the same moment see the same free room, so whoever runs the heav
 1. Put a note into `~/.goblins-runs/` on that computer, in your real home folder and not in one made for the run.
    Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner, and its one line says the kind, cores, memory, minutes and who.
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
-   Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then, and leaves one that measures time to somebody who can.
-2. Wait 2 seconds, so that a note of the same second is there too, and with a new `0-` note a minute, so that a run started just before shows in the load.
+   Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note is there, and leaves one that measures time to somebody who can.
+2. Wait 2 seconds, so that a note of the same second is there too.
    Then read the load and every other note written or renewed in the last two minutes.
    Older ones do not count, because the load already contains their runs.
-3. The lower name goes first, so your run has to fit beside the load and the notes before yours.
+3. The lower name goes first, so your run has to fit beside the load, the notes before yours and those of runs that already go.
    If it does not, wait a minute in your own shell, renew the time of your note but not its name, and go back to step 2.
    The worker waits, never a manager.
    When you start, write into the note that it runs.
