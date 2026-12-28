@@ -53,6 +53,17 @@ class RuleTextTests(unittest.TestCase):
             r"Away mode adds no permission to merge.*takes none away",
         )
 
+    def test_a_manager_writes_shared_work_down_before_a_helper_gets_it(self):
+        launch = part("placement.md", "### Launch and reconcile")
+        self.assertRegex(
+            launch,
+            r"Only where the project.*SKILL\.md#share-work-between-chats"
+            r".*`add-task` before giving it out",
+        )
+        self.assertRegex(
+            launch, r"brief names the ID.*helper begins with `read` and `claim`"
+        )
+
     def test_shipping_updates_protect_local_edits(self):
         install = part("shipping.md", "## Install, update or remove")
         self.assertRegex(install, r"wait.*`goblins-ship`.*`goblins-ship-tell`")

@@ -141,6 +141,9 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 5. As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
 
+Only where the project [shares work between its chats](SKILL.md#share-work-between-chats), the manager writes a task down with `add-task` before giving it out.
+The brief names the ID of that task, and the helper begins with `read` and `claim`.
+
 Apart from the shipping flow, use a durable workflow only when explicitly requested, and give the owner the path **Ctrl+K > Open workflows > All runs**.
 
 ### Thread groups
