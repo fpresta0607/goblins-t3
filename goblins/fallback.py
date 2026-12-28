@@ -449,9 +449,14 @@ def _summary(windows, now):
 
 
 def _claude_reset(text, zone, now):
-    """Read times such as `9am` and `Dec 22, 9:30am`, which omit the year."""
+    """Read times such as `9am`, `Dec 22, 9:30am` and `Jan 3, 2031 at 9am`.
+
+    Most omit the year, and the system decides between the comma and `at`.
+    """
     match = re.fullmatch(
-        r"(?:([A-Z][a-z]{2}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(am|pm)", text
+        r"(?:([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?(?:,| at) )?"
+        r"(\d{1,2})(?::(\d{2}))?(am|pm)",
+        text,
     )
     if not match:
         raise FallbackError("A reset time is unreadable")
@@ -461,8 +466,9 @@ def _claude_reset(text, zone, now):
         # Windows may lack the database. The CLI prints this machine's zone.
         zone = None
     local = now.astimezone(zone)
-    month, day, hour, minute, half = match.groups()
+    month, day, year, hour, minute, half = match.groups()
     moment = local.replace(
+        year=int(year or local.year),
         month=MONTHS.index(month) // 3 + 1 if month else local.month,
         day=int(day or local.day),
         hour=int(hour) % 12 + 12 * (half == "pm"),

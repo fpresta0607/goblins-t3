@@ -159,6 +159,7 @@ class LimitTests(unittest.TestCase):
             ("new wording", usage().replace("week (all models):", "month:")),
             ("unreadable figure", usage(week="many")),
             ("unreadable reset", usage().replace("Jan 7, 2pm", "next Monday")),
+            ("reset without a time", usage().replace("Jan 7, 2pm", "Jan 7 at")),
             (
                 "extra limit",
                 usage().replace("\\n\\nWhat's", "\\nPool: 100%\\n\\nWhat's"),
@@ -169,10 +170,25 @@ class LimitTests(unittest.TestCase):
                 self.replies["claude"] = report
                 self.assertEqual(self.read(ALPHA)["alpha"]["status"], "unknown")
 
+    def test_a_day_and_its_time_may_be_joined_by_at(self):
+        # The wording follows the date formats of the system, and 2.1.358 writes this.
+        self.replies["claude"] = (
+            usage().replace("Jan 7, 2pm", "Jan 7 at 2pm").replace("Jan 5, 1pm", "Jan 5 at 1:30pm")
+        )
+        reading = self.read({**ALPHA, "model": "sonnet-1"})["alpha"]
+        self.assertEqual(reading["status"], "available")
+        self.assertEqual(
+            [window["resets_at"] for window in reading["windows"]],
+            [iso(5, 23), "2030-01-07T14:00:00+00:00", "2030-01-05T13:30:00+00:00"],
+        )
+
     def test_reset_times_without_a_year_stay_close_to_now(self):
         for now, text, expected in (
             ("2030-01-02T04:07", "Jan 7, 2pm", "2030-01-07T14:00"),
             ("2030-12-30T04:07", "Jan 3, 9am", "2031-01-03T09:00"),
+            ("2030-12-30T04:07", "Jan 3 at 9am", "2031-01-03T09:00"),
+            ("2030-12-30T04:07", "Jan 3, 2031, 9am", "2031-01-03T09:00"),
+            ("2030-12-30T04:07", "Jan 3, 2031 at 9:30am", "2031-01-03T09:30"),
             ("2030-01-02T14:00:30", "Jan 2, 2pm", "2030-01-02T14:00"),
             ("2030-01-01T00:00:30", "Dec 31, 11:59pm", "2029-12-31T23:59"),
             ("2030-01-02T14:00:30", "2pm", "2030-01-02T14:00"),
