@@ -168,14 +168,17 @@ class PageTest(unittest.TestCase):
         first, own = self.last("Cleo", "read"), self.last("Dana", "read", "--again")["own_tasks"]
         self.last("Cleo", "search", "errand")
         self.last("Dana", "finish", claim, "--rules", self.first_rules, "--result", "Sold")
+        dropped = self.last("Dana", "add-task", "Errand in the rain")["task"]
+        self.last("Dana", "drop-task", dropped, "It is dry")
         later, again = self.last("Cleo", "read"), self.last("Cleo", "read", "--again")
         self.sentence("The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has "
-                      "changed since, and under `results` what others have finished. When your tool has shortened this chat, or a "
-                      "helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search again "
-                      "for the facts.",
+                      "changed since, and under `results` what others finished or dropped. When your tool has shortened this chat, "
+                      "or a helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search "
+                      "again for facts.",
                       [task["id"] for task in own] == [tasks[0]],
                       [task["id"] for task in first["open_tasks"]] == tasks[:1:-1] == [task["id"] for task in again["open_tasks"]],
-                      not {"open_tasks", "rule_texts"} & later.keys(), [task["id"] for task in later["results"]] == [tasks[0]],
+                      not {"open_tasks", "rule_texts"} & later.keys(),
+                      [(task["id"], task["state"]) for task in later["results"]] == [(dropped, "dropped"), (tasks[0], "done")],
                       len(first["rule_texts"]) == len(again["rule_texts"]) == 1, again["facts"] > 0,
                       "changed_facts" not in again)
         self.last("Finn", "read")
