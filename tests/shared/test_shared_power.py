@@ -173,7 +173,7 @@ class CommitTest(unittest.TestCase):
 
     def test_everywhere_else_it_waits_for_nothing_more(self):
         for number, platform in enumerate(("win32", "linux")):
-            self.assertEqual(["commit", "saved"], self.answer(platform, number, "add_fact", text="x", rules=[]))
+            self.assertEqual(["commit", "saved"], self.answer(platform, number, "add_fact", text=platform, rules=[]))
         self.assertEqual([], [file.name for file in self.folder.iterdir() if not file.name.startswith("main.db")])
 
 
