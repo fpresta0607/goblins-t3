@@ -218,8 +218,7 @@ class Chat:
         again by then."""
         seen = {"fact": {}, "rule": {}, "told": {}, "unsure": [], **(self.seen() or {}), **more}
         if none_of_these is not None:
-            # The answer to an older request can come later than one that showed more.
-            seen["none_of_these"] = max(none_of_these, seen.get("none_of_these", 0))
+            seen["none_of_these"] = none_of_these
         rules, told = {} if has_all_rules else dict(seen["rule"]), dict.fromkeys(gone)
         for text in shown:
             if text.get("kind") == "rule" and "out_of_use" in text:
@@ -348,10 +347,12 @@ class Chat:
         if looked_until is not None:
             self._see((), looked_until=looked_until)
         if answer["state"] == "refused":
-            current = answer["current"]
+            current, number = answer["current"], answer.get("none_of_these")
+            if number is not None and saved["try"] > 1:
+                # The answer to an older request can come later than one that showed more.
+                number = max(number, (self.seen() or {}).get("none_of_these", 0))
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
-            self._see([*current.values(), *answer.get("similar", ())], are_all_rules,
-                      none_of_these=answer.get("none_of_these"))
+            self._see([*current.values(), *answer.get("similar", ())], are_all_rules, none_of_these=number)
             for task in current.values():
                 held = self.claims().get(task.get("id"))
                 if held and held != (task.get("claim") or {}).get("id"):
@@ -425,8 +426,9 @@ class Chat:
         answer = self._what_is_new()
         if answer["state"] != "read":
             return self._tell("read", answer)
-        if "last_read" in (self.seen() or {}) and "since" not in answer:
-            # After a restore nothing counts any more that this chat has been shown of the tasks.
+        if "since" not in answer:
+            # It shows everything, as at the first time. After a restore nothing else counts any more that this chat has
+            # been shown of the tasks.
             self._forget_reads()
         this = {"number": answer["number"], "checksum": answer.pop("checksum")}
         return self._tell("read", answer, [*answer.get("rule_texts", ()), *answer.get("changed_facts", ())],

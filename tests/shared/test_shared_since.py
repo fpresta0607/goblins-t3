@@ -310,6 +310,20 @@ class NoneOfTheseTest(SinceCase):
         self.one("read")
         self.assertIsNone(self.number())
 
+    def test_after_a_restore_each_answer_with_the_open_tasks_takes_back_a_higher_number(self):
+        """Also when no other command has followed the answer that showed it."""
+        backup = self.world.backup()
+        for words in (["read"], ["read", "--tasks"], ["add-task", "Sweep the hall"]):
+            with self.subTest(words):
+                self.add_tasks("Paint", "Oil", "Tar")
+                lost = self.one("read", "--again")["none_of_these"]
+                self.restore(backup)
+                self.one("read", chat="chat-2")
+                self.add_tasks("Paint")
+                shown = self.one(*words)["none_of_these"]
+                self.assertLess(shown, lost)
+                self.assertIn("was not shown", self.one("add-task", "Count boats", "--none-of-these", str(lost))["reason"])
+
 
 class ManyFactsTest(ReadCase):
     def test_more_than_a_thousand_known_facts_go_in_several_requests(self):
