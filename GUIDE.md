@@ -1404,8 +1404,8 @@ Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/
 
 ### Verify this package
 
-From the repository root, run `python -B -m unittest discover -s tests` with Python 3.10 or newer.
-The tests of [shared work](#shared-work) run several at a time with `python -B tests/shared/run_tests.py`.
+From the repository root, run `python -B -m unittest discover -s tests` with Python 3.11 or newer.
+The tests of [shared work](#shared-work) also run with 3.10, several at a time, with `python -B tests/shared/run_tests.py`.
 The source checkout's offline tests check installer files, isolated installs, decision rules, worker readiness, placement, duplicate prevention, routing, relative links, schedule examples, status snapshots, archive contents and common signs of private content.
 The workflow runs this suite on Ubuntu, Windows and macOS for pull requests and pushes to `main`.
 It tests install, update, repeat and removal in temporary Claude Code and Codex folders with local copies of the release files.
