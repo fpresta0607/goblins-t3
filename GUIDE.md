@@ -1043,7 +1043,9 @@ These defaults apply to new schedules only.
 Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
 The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
-It sends one summary only when something material was missed, leaves final results for the manager and never takes over a PR watch.
+It reports only what nobody has reported, such as a chat that stands still or a red check with nobody on it.
+When a helper finished unnoticed, it wakes that helper's manager and reports it only when that fails.
+It leaves final results for the manager and never takes over a PR watch.
 It also compares this machine with the linked ones you allow in setup, and skips that if none are recorded.
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
 With your permission it also moves threads that [a usage limit stopped](#switch-accounts-when-usage-runs-out).
@@ -1191,13 +1193,14 @@ For example, ask **“Work on catalog filters and checkout validation in paralle
    Each ticket has an observable result, acceptance checks and only real blockers.
    Before each batch it compares ready work with local and authorized linked capacity, CI queues and provider budget.
    It reserves room for integration and review, then fills available slots without a fixed worker cap.
-   Under pressure it reduces starts and prioritizes work that clears blockers.
+   Under pressure nothing new starts, and afterwards work that clears blockers goes first.
    It explains what is queued, why and whether you need to act.
    **Catalog filters** and **Checkout validation** can start together, while **Integration review** waits for both.
 2. For each child, the manager verifies its machine, provider, title, project, parent and direct link, then posts the link with the placement reason.
    A remote link may open read-only until your client is connected.
 3. As each worker finishes, the manager checks the result and posts a short summary with the next step.
-   The manager assigns builds, long tests, installations and reviews to workers.
+   The manager assigns builds, long tests, installations and reviews to workers and ends its turn instead of waiting for them.
+   At the start of its next turn it looks once for helpers that ended without waking it.
    Before ending a turn, it assigns each actionable blocker or reports why work cannot continue.
    For pending PR checks and reviews, the manager uses T3's PR watch and ends the turn.
    Routine progress stays in the parent thread.
@@ -1274,7 +1277,7 @@ The manager specifies `isolation: "worktree"` for each independent writer.
 Each [Git worktree](https://git-scm.com/docs/git-worktree) starts from the parent's commit and excludes uncommitted edits.
 
 Worktrees separate working files.
-They do not isolate databases or automatically merge changes.
+They do not isolate databases or automatically merge changes, so each run gets its own port, home folder, temp folder and database.
 Count other users' workloads on a shared VPS and keep private work off it.
 Test uncommitted edits in their original checkout because a separate machine or new worktree may lack them.
 If checkout depends on a catalog change, the manager checks that the starting commit includes it before work begins.
@@ -1388,8 +1391,10 @@ It runs independent light checks concurrently against the same revision and edit
 Use format, lint and type checks where available, regression tests for changed behavior, integration tests for connected components and browser tests for user flows.
 Keep required gates and report actual commands, counts, failures, skips, blocked or missing checks and zero-test runs separately.
 For migrations, authentication changes and releases, the manager escalates gaps in rollback evidence or approvals.
-Full suites run on GitHub's standard hosted runners for public repositories, and on an approved linked machine or in pull request checks for private ones, after checking their cost.
-Your PC comes last, with one heavy run at a time.
+Full suites run on GitHub's standard hosted runners for public repositories, and on your own computer, an approved linked machine or in pull request checks for private ones, after checking their cost.
+On any computer, also your own, heavy runs go [side by side while there is room](goblins/placement.md#heavy-runs-by-the-measured-room).
+Each start leaves 2 cores and 15% of the memory free for you, except one too big for that, which goes alone.
+A run that measures time goes alone too.
 Keep untrusted code off [shared self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 ### Verify this package
@@ -1478,7 +1483,7 @@ Moving a paused Claude turn, and phone alerts for checker messages, are based on
 Long chats get slower and less sharp, so the end of every step is the moment to choose how to go on.
 A step ends when a plan is settled, a build is finished, a review is done or a release is live, never in the middle of a change.
 In the middle of a step, the only choices are to continue or give the rest to helpers.
-First the branch is pushed and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
+First the branch is pushed, where allowed, and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
 
 1. **Continue** when the next step is expected to finish below about 150,000 tokens or needs the exact conversation.
 2. **Start fresh** in the same chat when everything that matters is written down.
@@ -1811,6 +1816,7 @@ If only privacy is unanswered, the manager still sends a safe project label, sta
 Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
 This includes a current PR that passed its checks and still needs your merge decision.
+Every report item, except the short notice to an inbox you have not confirmed as private, [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.

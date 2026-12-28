@@ -57,7 +57,7 @@ Apply the first matching rule per item, then proceed with independent items.
    Apply manager mappings and only specifically approved creation or promotion in the right project.
 2. Follow the inbox and settings sections here and [Schedules](schedules.md) for approved actions.
    Offer the bundled [project icon](icon.png) with the private project and [status template](status.html) for on-demand reports or an existing briefing.
-   Offer [GitHub costs](inbox.md#optional-github-costs) separately, off by default.
+   Offer [GitHub costs](status.md#optional-github-costs) separately, off by default.
    Confirm the payer, project scope and any positive monthly warning limit with its currency only in the private inbox.
    Allow revocation there and remove any saved preference on undo.
    Never put these choices in shared rules, release files or a schedule prompt.
@@ -442,7 +442,7 @@ Ask the owner to confirm once that a checker reply arrives.
 
 ### Pause and resume
 
-[Pause until resume](inbox.md#pause-until-resume) needs no setup choice.
+[Pause until resume](away.md#pause-until-resume) needs no setup choice.
 List every schedule Goblins creates in the setup summary, so that a pause finds each one and a resume switches on only those.
 An older checker prompt knows no pause, so a pause relies on switching it off.
 Before undoing setup or removing the skill during a pause, tell the owner which schedules it switched off.

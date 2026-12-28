@@ -1064,15 +1064,21 @@ class SmallSessionRuleTests(unittest.TestCase):
 
     def test_a_fresh_start_saves_everything_first_and_is_checked_after(self):
         for rule in (
-            r"pushes? the branch.*updates? the list.*writes? the next step.*before",
+            r"First push the branch, where allowed, and update the list",
+            r"writes the next step on the list before using `freshContext`",
             r"`freshContext: true`",
-            r"helpers or commands.*still running.*refuses",
+            r"refuses it while helpers or commands run.*later turn",
             r"three lines.*open.*compares that with the list",
             r"branch and pull request.*exist as described",
             r"old conversation stays readable in T3",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(self.rule, rf"(?s){rule}")
+
+    def test_the_guide_orders_no_push_that_nobody_allowed(self):
+        self.assertIn(
+            "First the branch is pushed, where allowed, and the list updated", self.guide
+        )
 
     def test_automatic_fresh_starts_stay_private(self):
         for name, text in (("rule", self.rule), ("guide", self.guide)):
