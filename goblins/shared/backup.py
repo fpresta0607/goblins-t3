@@ -13,7 +13,7 @@ from pathlib import Path
 from chat import FOLDER, LINK
 from files import Busy, Refusal, command, is_id, is_name, lock, replace_file, wait_for_drive, write_file
 from form import OLD_FORM
-from store import LINKS, look_into, open_to_write
+from store import look_into, open_to_write
 
 ANSWER_SECONDS = 60
 # So many of those that the program makes by itself stay, one for each day. With 0 it makes none.
@@ -26,8 +26,8 @@ OURS = r"\d{8}-\d{6}-\d{6}Z"
 PART = rf"{OURS}(-daily|-form-1)?\.db\.part({'|'.join(ENDS)})"
 
 # What an entry says of each row there. The second ones came with form 2, and an entry has them only when they are not empty.
-WRITTEN = {"versions": (("text", "date", "out_of_use"), ("about", "proof")),
-           "tasks": (("title", "state", "handoff", "result"), ("issue", "done_when", "about", "replaced_by"))}
+WRITTEN = {"versions": (("text", "date", "out_of_use"), ()),
+           "tasks": (("title", "state", "handoff", "result"), ("issue", "done_when", "replaced_by"))}
 
 
 def new_name():
@@ -101,7 +101,7 @@ def check_entries(database):
 
     A database of form 1 counts as one in which everything that came later is empty."""
     is_old = database.execute("PRAGMA user_version").fetchone()[0] == OLD_FORM
-    said, subjects, links = {"versions": {}, "tasks": {}}, set(), set()
+    said = {"versions": {}, "tasks": {}}
     project = None
     for name, number, right, content in database.execute(
             "SELECT CAST(project AS BLOB), number, CAST(checksum AS BLOB), CAST(content AS BLOB) FROM entries"
@@ -117,23 +117,12 @@ def check_entries(database):
             table, key = ("tasks", value["id"]) if field.startswith("task:") else ("versions", value["version"])
             first, later = WRITTEN[table]
             said[table][key] = [*(value.get(column) for column in first), *(value.get(column, "") for column in later)]
-            subjects |= {(name, subject.encode()) for subject in value.get("about", "").split(", ") if subject}
-            if table == "versions":
-                links |= {tuple(map(str.encode, (key, kind, *link)))
-                          for kind, shown in LINKS.items() for link in value.get(shown, {}).items()}
-
-    def rows(table, *columns):
-        """Each value as bytes."""
-        return database.execute(f"SELECT {', '.join(f'CAST({column} AS BLOB)' for column in columns)} FROM {table}")
-
     for table, (first, later) in WRITTEN.items():
+        columns = ", ".join(f"CAST({column} AS BLOB)" for column in ("id", *first, *(() if is_old else later)))
         there = {row[0]: [*row[1:], *([b""] * len(later) if is_old else [])]
-                 for row in rows(table, "id", *first, *(() if is_old else later))}
+                 for row in database.execute(f"SELECT {columns} FROM {table}")}
         if there != {key.encode(): [None if value is None else value.encode() for value in row] for key, row in said[table].items()}:
             raise sqlite3.DatabaseError(f"what stands in {table} is not what its entries say")
-    if not is_old and (set(map(tuple, rows("subjects", "project", "name"))) != subjects
-                       or set(map(tuple, rows("links", "version", "kind", "target", "target_version"))) != links):
-        raise sqlite3.DatabaseError("what stands in subjects or links is not what the entries say")
 
 
 def digest(content):

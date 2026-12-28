@@ -84,8 +84,6 @@ class SameTextTest(FieldsCase):
     def test_another_kind_another_project_and_one_out_of_use_do_not_count(self):
         fact = self.fact()
         self.saved(self.owner, "add_rule", text="The pier is red")
-        self.saved(self.member, "add_decision", text="The pier is red", proof="chat of Ada")
-        self.assert_refused(self.send(self.member, "add_decision", text="The pier is red", proof="chat of Ada"), "this decision is there")
         castle = self.store.add_project("castle", "Ben", "desk")["member"]
         self.ways[castle] = self.ways[self.member]
         self.saved(castle, "add_fact", rules=[], text="The pier is red")
@@ -97,7 +95,7 @@ class SameTextTest(FieldsCase):
         refused = self.change(blue, "The pier  is red")
         self.assert_refused(refused, "this fact is there already")
         self.assertEqual([f"fact:{red['item']}"], list(refused["current"]))
-        self.assertEqual("the photo", self.text(self.change(blue, "The pier is blue", proof="the photo"))["proof"])
+        self.assertEqual("saved", self.change(blue, "The pier is  blue")["state"])
         gone = self.retire(red)
         other = self.fact("The pier is red")
         self.assert_refused(self.change(gone, "The pier is red"), "this fact is there already")

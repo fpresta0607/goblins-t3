@@ -569,7 +569,7 @@ class SettingsTest(unittest.TestCase):
     def test_other_tables_have_another_form_number(self):
         """Without it a program works with the tables of another one. Whoever changes them changes both values here."""
         tables = hashlib.sha256((store_module.SCHEMA + store_module.SEARCH_SCHEMA).encode()).hexdigest()
-        self.assertEqual((2, "f17b5fbbf9e3c08426f8659f414194256559e52f49f08ab93f19f6446bb70bee"), (store_module.DATABASE_FORM, tables))
+        self.assertEqual((2, "0bf75885950227a58baa47283d0b2c75cce2becdd5373ae89aa87124ee54c668"), (store_module.DATABASE_FORM, tables))
 
     def test_a_onedrive_folder_is_refused(self):
         with self.assertRaises(Refusal):

@@ -270,19 +270,10 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         self.world.start()
         self.command("read")
         self.world.kill()
-        self.command("add-fact", "One", wait=0.1)
+        self.command("add-task", "One", wait=0.1)
         saved, = self.world.chat(self.member).open_requests()
-        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_fact", "text": "One", "rules": [], **EMPTY["add_fact"]},
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"]},
                          {name: value for name, value in saved["request"].items() if name != "request"})
-
-    def test_a_chat_that_has_read_a_decision_hears_of_its_change(self):
-        self.world.start()
-        ada, ben = (self.world.chat(self.member, name) for name in ("Ada", "Ben"))
-        ada.read()
-        made = ada.ask("add_decision", text="Dogs may come aboard", proof="chat of Ada, 3 May")
-        ben.read((made["item"],))
-        ada.ask("change_fact", item=made["item"], version=made["version"], text="Dogs stay ashore", proof="chat of Ada, 4 May")
-        self.assertEqual(["Dogs stay ashore"], [text["text"] for text in ben.read()["changed_facts"]])
 
     def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
         """Also when no answer came. `check` counts these."""

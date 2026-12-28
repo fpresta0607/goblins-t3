@@ -23,14 +23,12 @@ COMMON = set(
     " me must my no not of on or our should so than that the their them then there these they this those to us was we"
     " were what when where which who whom whose why will with would you your".split())
 
-# What lies aside is never a hit, and neither is an open task, which waits. Each has a table of its own, because each text
-# in a table changes the scores there.
+# What lies aside is never a hit. It has a table of its own, because each text in a table changes the scores there.
 SCHEMA = """
 CREATE VIRTUAL TABLE found USING fts5(
     text, item UNINDEXED, project UNINDEXED, tokenize='porter unicode61');
 CREATE VIRTUAL TABLE aside USING fts5(
     text, item UNINDEXED, project UNINDEXED, kind UNINDEXED, tokenize='porter unicode61');
-CREATE VIRTUAL TABLE waiting USING fts5(text, item UNINDEXED, project UNINDEXED, tokenize='porter unicode61');
 CREATE TABLE vectors(item TEXT PRIMARY KEY, project TEXT NOT NULL, vector BLOB NOT NULL);
 """
 
@@ -74,7 +72,7 @@ class Search:
             self.model, self.trouble = None, str(error)
             return None
 
-    # These run inside the transaction that saves the text.
+    # These three run inside the transaction that saves the text.
 
     def add(self, project, item, text):
         """The model reads it later, so nobody waits for that."""
@@ -83,14 +81,6 @@ class Search:
 
     def set_aside(self, project, item, kind, text):
         self.connection.execute("INSERT INTO aside VALUES(?,?,?,?)", (in_one_form(text), item, project, kind))
-
-    def add_waiting(self, project, task, title, done_when):
-        """The title and when it is done, each on a line of its own."""
-        text = "\n".join(filter(None, (title, done_when)))
-        self.connection.execute("INSERT INTO waiting VALUES(?,?,?)", (in_one_form(text), task, project))
-
-    def remove_waiting(self, task):
-        self.connection.execute("DELETE FROM waiting WHERE item=?", (task,))
 
     def remove(self, item):
         """SQLite has to look at each text for that, so only what changes a text does it."""
@@ -174,7 +164,7 @@ class Search:
         if not words:
             return []
         most = []
-        for table, only in (("found", ""), ("aside", "AND kind!='task'")):
+        for table, only in (("found", ""), ("aside", "AND kind='fact'")):
             each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
             most += self.connection.execute(
                 f"SELECT item, -held, text!=?, length(text) FROM (SELECT place, count(*) AS held FROM ({each})"

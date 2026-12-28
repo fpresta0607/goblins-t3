@@ -38,26 +38,17 @@ CREATE TABLE requests(
     key TEXT NOT NULL REFERENCES keys, request TEXT NOT NULL, checksum TEXT NOT NULL, answer TEXT NOT NULL,
     evidence TEXT, PRIMARY KEY(key, request));
 CREATE TABLE texts(
-    id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects,
-    kind TEXT NOT NULL CHECK(kind IN ('fact', 'rule', 'decision')),
+    id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, kind TEXT NOT NULL CHECK(kind IN ('fact', 'rule')),
     version TEXT NOT NULL REFERENCES versions DEFERRABLE INITIALLY DEFERRED);
 CREATE TABLE versions(
     id TEXT PRIMARY KEY, item TEXT NOT NULL REFERENCES texts, text TEXT NOT NULL, date TEXT NOT NULL, out_of_use TEXT,
-    key TEXT NOT NULL REFERENCES keys, chat TEXT NOT NULL,
-    about TEXT NOT NULL DEFAULT '', proof TEXT NOT NULL DEFAULT '');
+    key TEXT NOT NULL REFERENCES keys, chat TEXT NOT NULL);
 CREATE TABLE tasks(
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, title TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'open', handoff TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '',
     date TEXT NOT NULL,
-    issue TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', about TEXT NOT NULL DEFAULT '',
-    replaced_by TEXT NOT NULL DEFAULT '');
+    issue TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', replaced_by TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX one_open_task_for_an_issue ON tasks(project, issue) WHERE state='open' AND issue!='';
-CREATE TABLE subjects(project TEXT NOT NULL REFERENCES projects, name TEXT NOT NULL, PRIMARY KEY(project, name));
-CREATE TABLE links(
-    version TEXT NOT NULL REFERENCES versions, kind TEXT NOT NULL CHECK(kind IN ('because of', 'replaced by')),
-    target TEXT NOT NULL REFERENCES texts, target_version TEXT NOT NULL REFERENCES versions,
-    PRIMARY KEY(version, kind, target));
-CREATE INDEX links_to ON links(target);
 CREATE TABLE claims(
     id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks, key TEXT NOT NULL REFERENCES keys,
     chat TEXT NOT NULL, used REAL NOT NULL DEFAULT 0, ended TEXT);
@@ -76,7 +67,6 @@ OPERATIONS = {
     "search": (MEMBER, {"text"}),
     "search_all": (MEMBER, {"text"}),
     "add_fact": (MEMBER, {"text", "rules"}),
-    "add_decision": (MEMBER, {"text", "rules"}),
     "change_fact": (MEMBER, {"item", "version", "text", "rules"}),
     "retire_fact": (MEMBER, {"item", "version", "reason", "rules"}),
     "add_task": (MEMBER, {"title", "rules"}),
@@ -93,16 +83,9 @@ OPERATIONS = {
 # Every other value without an empty one to go by is a text.
 KINDS = {"ids": list, "rules": list, "looked_at": int}
 TEXTS = {"text", "title", "result", "handoff", "reason"}
-LINES = {"proof", "issue", "done_when"}
+LINES = {"issue", "done_when"}
 MOST_IN_A_LINE = 300
-SUBJECT = "[a-z0-9-]{2,30}"
 GITHUB_ISSUE = r"(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/(\d+)(?:[/?#].*)?"
-MOST_SUBJECTS, MOST_SUBJECTS_IN_A_PROJECT = 3, 40
-# The kinds of a link, and how an answer names them.
-BECAUSE_OF, REPLACED_BY = "because of", "replaced by"
-LINKS = {BECAUSE_OF: "because", REPLACED_BY: "replaced_by"}
-# What a chat may change. Rules are the owner's.
-FACT_OR_DECISION = ("fact", "decision")
 
 
 class Newer(Exception):
@@ -327,24 +310,19 @@ class Store:
         self._run("INSERT INTO entries VALUES(?,?,?,?)", project, number + 1, checksum(previous + content), content)
         return number + 1
 
-    def _links(self, version):
-        """As an answer names them, and only what is there."""
-        links = {}
-        for row in self._all("SELECT * FROM links WHERE version=? ORDER BY rowid", version):
-            links.setdefault(LINKS[row["kind"]], {})[row["target"]] = row["target_version"]
-        return links
-
     def _text_field(self, item):
-        """Only what is not empty. A tool may cut a long answer, so why it is out of use comes before the text."""
-        row = self._one("SELECT t.kind, t.version, v.* FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item)
-        field = {"id": item, "kind": row["kind"], "version": row["version"], "out_of_use": row["out_of_use"],
-                 **self._links(row["version"]), **{name: row[name] for name in ("about", "proof", "text", "date")}}
-        return {f"{row['kind']}:{item}": {name: value for name, value in field.items() if value}}
+        """A tool may cut a long answer, so the reason why it is out of use stands before the text."""
+        row = dict(self._one(
+            "SELECT t.id, t.kind, t.version, v.out_of_use, v.text, v.date"
+            " FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item))
+        if row["out_of_use"] is None:
+            del row["out_of_use"]
+        return {f"{row['kind']}:{item}": row}
 
     def _task_field(self, task):
-        row = dict(self._one("SELECT id, title, state, issue, done_when, about, replaced_by, handoff, result, date"
+        row = dict(self._one("SELECT id, title, state, issue, done_when, replaced_by, handoff, result, date"
                              " FROM tasks WHERE id=?", task))
-        for name in ("issue", "done_when", "about", "replaced_by"):
+        for name in ("issue", "done_when", "replaced_by"):
             if not row[name]:
                 del row[name]
         claim = self._one(
@@ -363,8 +341,7 @@ class Store:
         """Everything but what is out of use, and the rules first."""
         fields = self._in_use(project, "rule")
         fields["project"] = {"name": self._one("SELECT name FROM projects WHERE id=?", project)["name"]}
-        for kind in FACT_OR_DECISION:
-            fields |= self._in_use(project, kind)
+        fields |= self._in_use(project, "fact")
         for row in self._all("SELECT id FROM tasks WHERE project=?", project):
             fields |= self._task_field(row["id"])
         return fields
@@ -496,55 +473,23 @@ class Store:
 
     # Checks by ID
 
-    def _check_text(self, project, kinds, item, version):
-        row = self._one("SELECT kind FROM texts WHERE id=? AND project=?", item, project)
-        if row is None or row["kind"] not in kinds:
-            raise Refused(f"this {kinds[0]} does not exist in this project")
+    def _check_text(self, project, kind, item, version):
+        if self._one("SELECT 1 FROM texts WHERE id=? AND project=? AND kind=?", item, project, kind) is None:
+            raise Refused(f"this {kind} does not exist in this project")
         field = self._text_field(item)
         text, = field.values()
         if text["version"] != version:
-            raise Refused(f"this {text['kind']} was changed since you read it", field)
+            raise Refused(f"this {kind} was changed since you read it", field)
         return text
 
-    def _check_links(self, project, named, item=None):
-        """The facts, decisions and rules that this one names, each in the version that the chat has read."""
-        if item in named:
-            raise Refused("a text can neither rest on itself nor replace itself")
-        return [self._check_text(project, (*FACT_OR_DECISION, "rule"), *link) for link in named.items()]
-
-    def _check_is_new(self, project, kind, text, item=None, similar=()):
+    def _check_is_new(self, project, text, item=None, similar=()):
         """Of the same text in two places only one would be corrected later. The similar ones are shown here too, because
         this may be the same command again after an answer that got lost, and then the chat has not seen them."""
         for other in self.search.begin_alike(project, text):
             there, = self._text_field(other).values()
-            if other != item and there["kind"] == kind and as_it_reads(there["text"]) == as_it_reads(text):
+            if other != item and as_it_reads(there["text"]) == as_it_reads(text):
                 others = [one for one in similar if one != other]
-                raise Refused(f"this {kind} is there already", self._text_field(other), **({"similar": others} if others else {}))
-
-    @staticmethod
-    def _check_proof(kind, proof):
-        if kind == "decision" and not proof:
-            raise Refused("a decision needs a proof each time: the chat, issue, file or message where a person decided it")
-
-    def _check_subjects(self, project, about, new):
-        """Gives back the line that is saved. A name that nobody has put on the list may be another word for one there."""
-        names = sorted({name for part in about.split(",") if (name := part.strip())} | set(new))
-        if wrong := [name for name in names if not re.fullmatch(SUBJECT, name)]:
-            raise Refused(f"a subject has 2 to 30 small letters, digits or hyphens, and this is none: {', '.join(wrong)}")
-        if len(names) > MOST_SUBJECTS:
-            raise Refused(f"a text or a task has at most {MOST_SUBJECTS} subjects")
-        there = [row["name"] for row in self._all("SELECT name FROM subjects WHERE project=? ORDER BY name", project)]
-        if unknown := [name for name in names if name not in there and name not in new]:
-            raise Refused(f"not on the list of subjects: {', '.join(unknown)}. On it are: {', '.join(there) or 'none yet'}."
-                          " Take one of these, or put a new one on the list with --new-subject")
-        if len({*there, *names}) > MOST_SUBJECTS_IN_A_PROJECT:
-            raise Refused(f"a project has at most {MOST_SUBJECTS_IN_A_PROJECT} subjects, so take one of these:"
-                          f" {', '.join(there)}")
-        return ", ".join(names)
-
-    def _add_subjects(self, project, about):
-        for name in filter(None, about.split(", ")):
-            self._run("INSERT OR IGNORE INTO subjects VALUES(?,?)", project, name)
+                raise Refused("this fact is there already", self._text_field(other), **({"similar": others} if others else {}))
 
     @staticmethod
     def _check_issue(issue):
@@ -604,13 +549,12 @@ class Store:
             raise Refused("no fact and no rule of this project has this ID")
         current, = self._text_field(item).values()
         versions = []
-        for row in self._all("SELECT v.*, k.person, k.machine FROM versions v"
+        for row in self._all("SELECT v.id, v.out_of_use, v.text, v.date, v.chat, k.person, k.machine FROM versions v"
                              " JOIN keys k ON k.id=v.key WHERE v.item=? ORDER BY v.rowid", item):
             versions.append({
                 "id": item, "kind": current["kind"], "version": row["id"],
                 **({} if row["id"] == current["version"] else {"outdated": True}),
                 **({} if row["out_of_use"] is None else {"out_of_use": row["out_of_use"]}),
-                **self._links(row["id"]), **{name: row[name] for name in ("about", "proof") if row[name]},
                 "text": row["text"], "date": row["date"],
                 "written_by": {name: row[name] for name in ("chat", "person", "machine")}})
         return {"state": "read", "history": versions, **self._last(project)}
@@ -627,11 +571,11 @@ class Store:
                     holder["chat"] == request["chat"]):
                 tasks.append(task)
             else:
-                tasks.append({**{name: task[name] for name in ("id", "title", "issue", "about", "date") if name in task},
+                tasks.append({**{name: task[name] for name in ("id", "title", "issue", "date") if name in task},
                               "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
                               "handoff_waits": holder is None and task["handoff"] != ""})
         facts = self._all("SELECT t.id, t.version, v.out_of_use IS NULL AS is_in_use FROM texts t"
-                          " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind!='rule'", project)
+                          " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind='fact'", project)
         finished = self._one("SELECT count(*) AS count FROM tasks WHERE project=? AND state='done'", project)["count"]
         return {"state": "read", "rules": list(self._in_use(project, "rule").values()), "tasks": tasks,
                 "facts": {row["id"]: row["version"] for row in facts},
@@ -666,73 +610,47 @@ class Store:
 
     # Facts and rules
 
-    def _add_text(self, key, request, kind, **more):
+    def _add_text(self, key, request, kind):
         item = new_id()
         self._run("INSERT INTO texts VALUES(?,?,?,'')", item, key["project"], kind)
-        return self._save_version(key, request, item, request["text"], **more)
+        return self._save_version(key, request, item, request["text"])
 
-    def _save_version(self, key, request, item, text, out_of_use=None, about="", because=None, replaced_by=None):
-        """Its proof is only the one that came with it."""
+    def _save_version(self, key, request, item, text, out_of_use=None):
         version = new_id()
-        self._run("INSERT INTO versions VALUES(?,?,?,?,?,?,?,?,?)", version, item, text, now(), out_of_use, key["id"],
-                  request["chat"], about, request.get("proof", ""))
+        self._run("INSERT INTO versions VALUES(?,?,?,?,?,?,?)",
+                  version, item, text, now(), out_of_use, key["id"], request["chat"])
         self._run("UPDATE texts SET version=? WHERE id=?", version, item)
-        self._add_subjects(key["project"], about)
-        for kind, named in ((BECAUSE_OF, because), (REPLACED_BY, replaced_by)):
-            for target, target_version in (named or {}).items():
-                self._run("INSERT INTO links VALUES(?,?,?,?)", version, kind, target, target_version)
         return self._save(key, request, self._text_field(item), item=item, version=version)
 
     def _retire(self, key, request, text):
         """The text stays as it was and gets a new version with the reason, so nothing is ever taken away."""
         if "out_of_use" in text:
             raise Refused(f"this {text['kind']} is out of use already", self._text_field(text["id"]))
-        return self._save_version(key, request, text["id"], text["text"], request["reason"], text.get("about", ""),
-                                  text.get("because"), request.get("replaced_by"))
+        return self._save_version(key, request, text["id"], text["text"], request["reason"])
 
-    def _do_add_fact(self, key, request, kind="fact"):
-        project = key["project"]
-        self._check_rules(project, request["rules"])
-        self._check_proof(kind, request["proof"])
-        self._check_links(project, request["because"])
-        about = self._check_subjects(project, request["about"], request["new_subjects"])
-        similar = self.search.similar(project, request["text"])
-        self._check_is_new(project, kind, request["text"], similar=similar)
-        answer = self._add_text(key, request, kind, about=about, because=request["because"])
-        self.search.add(project, answer["item"], request["text"])
+    def _do_add_fact(self, key, request):
+        self._check_rules(key["project"], request["rules"])
+        similar = self.search.similar(key["project"], request["text"])
+        self._check_is_new(key["project"], request["text"], similar=similar)
+        answer = self._add_text(key, request, "fact")
+        self.search.add(key["project"], answer["item"], request["text"])
         return {**answer, "similar": similar} if similar else answer
 
-    def _do_add_decision(self, key, request):
-        return self._do_add_fact(key, request, "decision")
-
     def _do_change_fact(self, key, request):
-        """That of a fact out of use brings it back. It takes along what it rests on, and its subjects too, unless the
-        request names others."""
-        project = key["project"]
-        fact = self._check_text(project, FACT_OR_DECISION, request["item"], request["version"])
-        self._check_rules(project, request["rules"])
-        self._check_is_new(project, fact["kind"], request["text"], fact["id"])
-        self._check_proof(fact["kind"], request["proof"])
-        self._check_links(project, request["because"], fact["id"])
-        about = fact.get("about", "")
-        if request["about"] is not None or request["new_subjects"]:
-            about = self._check_subjects(project, request["about"] or "", request["new_subjects"])
+        """That of a fact out of use brings it back."""
+        fact = self._check_text(key["project"], "fact", request["item"], request["version"])
+        self._check_rules(key["project"], request["rules"])
+        self._check_is_new(key["project"], request["text"], fact["id"])
         self.search.remove(fact["id"])
-        self.search.add(project, fact["id"], request["text"])
-        return self._save_version(key, request, fact["id"], request["text"], about=about,
-                                  because=request["because"] or fact.get("because"))
+        self.search.add(key["project"], fact["id"], request["text"])
+        return self._save_version(key, request, fact["id"], request["text"])
 
     def _do_retire_fact(self, key, request):
-        project = key["project"]
-        fact = self._check_text(project, FACT_OR_DECISION, request["item"], request["version"])
-        self._check_rules(project, request["rules"])
-        self._check_proof(fact["kind"], request["proof"])
-        for other in self._check_links(project, request["replaced_by"], fact["id"]):
-            if "out_of_use" in other:
-                raise Refused(f"this {other['kind']} is out of use itself, so it replaces nothing", self._text_field(other["id"]))
+        fact = self._check_text(key["project"], "fact", request["item"], request["version"])
+        self._check_rules(key["project"], request["rules"])
         answer = self._retire(key, request, fact)
         self.search.remove(fact["id"])
-        self.search.set_aside(project, fact["id"], fact["kind"], fact["text"])
+        self.search.set_aside(key["project"], fact["id"], "fact", fact["text"])
         return answer
 
     def _check_room(self, project, item, text):
@@ -749,14 +667,14 @@ class Store:
         return self._add_text(key, request, "rule")
 
     def _do_change_rule(self, key, request):
-        rule = self._check_text(key["project"], ("rule",), request["item"], request["version"])
+        rule = self._check_text(key["project"], "rule", request["item"], request["version"])
         if "out_of_use" in rule:
             raise Refused("this rule is out of use, so add it again instead", self._text_field(rule["id"]))
         self._check_room(key["project"], rule["id"], request["text"])
         return self._save_version(key, request, rule["id"], request["text"])
 
     def _do_retire_rule(self, key, request):
-        rule = self._check_text(key["project"], ("rule",), request["item"], request["version"])
+        rule = self._check_text(key["project"], "rule", request["item"], request["version"])
         return self._retire(key, request, rule)
 
     # Tasks and claims
@@ -765,15 +683,12 @@ class Store:
         project, title, done_when = key["project"], request["title"], request["done_when"]
         self._check_rules(project, request["rules"])
         issue = self._check_issue(request["issue"])
-        about = self._check_subjects(project, request["about"], request["new_subjects"])
         same = self._one("SELECT id FROM tasks WHERE project=? AND issue=? AND issue!='' AND state='open'", project, issue)
         if same:
             raise Refused("this issue has an open task already", self._task_field(same["id"]))
         task = new_id()
-        self._run("INSERT INTO tasks(id, project, title, date, issue, done_when, about) VALUES(?,?,?,?,?,?,?)",
-                  task, project, title, now(), issue, done_when, about)
-        self._add_subjects(project, about)
-        self.search.add_waiting(project, task, title, done_when)
+        self._run("INSERT INTO tasks(id, project, title, date, issue, done_when) VALUES(?,?,?,?,?,?)",
+                  task, project, title, now(), issue, done_when)
         return self._save(key, request, self._task_field(task), task=task)
 
     def _do_drop_task(self, key, request):
@@ -792,7 +707,6 @@ class Store:
             self._run("UPDATE claims SET ended='dropped' WHERE id=?", holder["id"])
         self._run("UPDATE tasks SET state='dropped', result=?, replaced_by=?, date=? WHERE id=?",
                   request["reason"], other, now(), task["id"])
-        self.search.remove_waiting(task["id"])
         return self._save(key, request, self._task_field(task["id"]), task=task["id"])
 
     def _do_claim(self, key, request):
@@ -825,7 +739,6 @@ class Store:
         self._run("UPDATE tasks SET state='done', result=?, date=? WHERE id=?", request["result"], now(), claim["task"])
         task = self._task_field(claim["task"])
         title = task[f"task:{claim['task']}"]["title"]
-        self.search.remove_waiting(claim["task"])
         self.search.set_aside(key["project"], claim["task"], "task", f"{title}\n{request['result']}")
         return self._save(key, request, task, claim=claim["id"], task=claim["task"])
 
@@ -927,8 +840,8 @@ class Store:
         if row is None:
             return None
         rules, facts = (self._one("SELECT count(*) AS count FROM texts t JOIN versions v ON v.id=t.version"
-                                  " WHERE t.project=? AND (t.kind='rule')=? AND v.out_of_use IS NULL", row["id"], is_rule)["count"]
-                        for is_rule in (True, False))
+                                  " WHERE t.project=? AND t.kind=? AND v.out_of_use IS NULL", row["id"], kind)["count"]
+                        for kind in ("rule", "fact"))
         titles = [task["title"] for task in self._all(
             "SELECT title FROM tasks WHERE project=? AND state='open' ORDER BY date DESC, rowid DESC", row["id"])]
         return rules, facts, len(titles), titles[:most]

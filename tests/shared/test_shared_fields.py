@@ -1,4 +1,4 @@
-"""The requests of form 2 and what they save: subjects, proofs, links, and what a task says beside its title."""
+"""The requests of form 2, and what a task says beside its title."""
 
 import json
 import secrets
@@ -7,9 +7,8 @@ import unittest
 from test_shared_store import StoreCase
 
 import store as store_module
-from backup import check_entries
 from chat import EMPTY
-from store import FOLDER, MEMBER, OWNER
+from store import FOLDER, MEMBER
 
 LONG = "x" * 301
 
@@ -23,27 +22,18 @@ class FieldsCase(StoreCase):
         return self.store.handle(sender, self.ways[sender], request_id, body)
 
     def text(self, answer):
-        """What this answer shows of its text or its task."""
+        """What this answer shows of its fact or its task."""
         shown, = answer["current"].values()
         return shown
 
     def fact(self, text="The pier is red", **fields):
         return self.saved(self.member, "add_fact", text=text, **fields)
 
-    def change(self, old, text="The pier is blue", **fields):
-        return self.send(self.member, "change_fact", item=old["item"], version=old["version"], text=text, **fields)
+    def change(self, old, text):
+        return self.send(self.member, "change_fact", item=old["item"], version=old["version"], text=text)
 
-    def retire(self, old, **fields):
-        return self.send(self.member, "retire_fact", item=old["item"], version=old["version"], reason="It is gone", **fields)
-
-    def history(self, item):
-        return self.send(self.member, "history", item=item)["history"]
-
-    def subjects(self):
-        return [row["name"] for row in self.store._all("SELECT name FROM subjects WHERE project=? ORDER BY name", self.project)]
-
-    def waiting(self):
-        return [tuple(row) for row in self.store._all("SELECT text, item, project FROM waiting ORDER BY rowid")]
+    def retire(self, old):
+        return self.send(self.member, "retire_fact", item=old["item"], version=old["version"], reason="It is gone")
 
 
 class FormTest(FieldsCase):
@@ -56,15 +46,8 @@ class FormTest(FieldsCase):
         self.saved(self.member, "retire_fact", form=1, item=old["item"], version=old["version"], reason="It is gone")
         self.saved(self.member, "add_task", form=1, title="Paint the pier")
 
-    def test_a_change_of_form_1_keeps_the_subjects_and_the_links_that_it_does_not_know(self):
-        reason = self.fact("The paint is cheap")
-        old = self.fact(about="paint", new_subjects=["paint"], because={reason["item"]: reason["version"]})
-        new = self.saved(self.member, "change_fact", form=1, item=old["item"], version=old["version"], text="Blue")
-        self.assertEqual(("paint", {reason["item"]: reason["version"]}),
-                         tuple(self.text(new)[name] for name in ("about", "because")))
-
     def test_each_form_has_exactly_its_own_fields(self):
-        self.assert_refused(self.send(self.member, "add_fact", form=1, text="x", proof="a letter"), "wrong fields")
+        self.assert_refused(self.send(self.member, "add_task", form=1, title="x", issue="a/b#1"), "wrong fields")
         for op, empty in EMPTY.items():
             role, names = store_module.OPERATIONS[op]
             whole = {**{name: [] if name == "rules" else "x" for name in names}, **empty}
@@ -79,180 +62,33 @@ class FormTest(FieldsCase):
     def test_a_value_of_another_kind_is_refused(self):
         for op, name, value in (
                 ("overview", "known", {"a": 1}), ("overview", "known", ["a"]), ("overview", "since", True),
-                ("overview", "since", None), ("overview", "all_tasks", 1), ("add_fact", "about", None),
-                ("add_fact", "new_subjects", "paint"), ("add_fact", "new_subjects", [1]), ("add_fact", "proof", 5),
-                ("add_fact", "because", ["a"]), ("change_fact", "about", ["paint"]), ("retire_fact", "replaced_by", "a"),
-                ("add_task", "looked_at", "5"), ("add_task", "looked_at", True), ("drop_task", "replaced_by", {})):
+                ("overview", "since", None), ("overview", "all_tasks", 1), ("add_task", "issue", None),
+                ("add_task", "done_when", 5), ("add_task", "looked_at", "5"), ("add_task", "looked_at", True), ("drop_task", "replaced_by", {})):
             with self.subTest(op=op, name=name, value=value):
                 names = store_module.OPERATIONS[op][1] - {"rules"}
                 answer = self.send(self.member, op, **{**dict.fromkeys(names, "x"), name: value})
                 self.assert_refused(answer, f"wrong value for {name}")
 
     def test_what_a_line_holds_is_one_line_of_at_most_300_characters(self):
-        for op, name, fields in (("add_fact", "proof", {"text": "x"}), ("add_task", "issue", {"title": "x"}),
-                                 ("add_task", "done_when", {"title": "x"})):
+        for name in ("issue", "done_when"):
             for value, reason in (("a\nb", "one line"), ("a\n", "one line"), (LONG, "300 characters"), ("  ", "is empty")):
                 with self.subTest(name=name, value=value[:5]):
-                    self.assert_refused(self.send(self.member, op, **fields, **{name: value}), reason)
-            self.saved(self.member, op, **fields, **{name: LONG[1:]})
+                    self.assert_refused(self.send(self.member, "add_task", title="x", **{name: value}), reason)
+            self.saved(self.member, "add_task", title="x", **{name: LONG[1:]})
 
     def test_a_repeat_of_form_2_gets_its_saved_answer(self):
-        request = {"request_id": "a" * 32, "text": "The pier is red", "proof": "the letter of 3 May"}
-        self.assertEqual(self.saved(self.member, "add_fact", **request), self.send(self.member, "add_fact", **request))
-
-
-class SubjectTest(FieldsCase):
-    def test_subjects_are_saved_as_one_sorted_line_and_a_new_one_comes_on_the_list_of_its_project(self):
-        first = self.fact(about="reports,login", new_subjects=["reports", "login"])
-        self.assertEqual("login, reports", self.text(first)["about"])
-        self.assertEqual("billing, login", self.text(self.fact("Two", about="login", new_subjects=["billing"]))["about"])
-        self.assertEqual("login", self.text(self.fact("Three", about=" login , login"))["about"])
-        self.assertEqual(["billing", "login", "reports"], self.subjects())
-
-    def test_a_subject_that_is_not_on_the_list_is_refused_with_the_list(self):
-        self.fact(about="", new_subjects=["login", "reports"])
-        answer = self.send(self.member, "add_fact", text="x", about="login,log-in")
-        self.assert_refused(answer, "log-in")
-        self.assertIn("login, reports", answer["reason"])
-        self.assert_refused(self.send(self.member, "add_task", title="x", about="pier"), "login, reports")
-        self.assertEqual(["login", "reports"], self.subjects())
-
-    def test_the_limits_of_a_subject_of_a_text_and_of_a_project(self):
-        for name in ("a", "Login", "log in", "x" * 31, "größe", "a_b", ""):
-            with self.subTest(name):
-                self.assert_refused(self.send(self.member, "add_fact", text="x", new_subjects=[name]), "2 to 30 small letters")
-        self.saved(self.member, "add_fact", text="x", new_subjects=["ab", "x" * 30, "a-1"])
-        self.assert_refused(self.send(self.member, "add_fact", text="x", about="ab,a-1", new_subjects=["cd", "ef"]), "at most 3")
-        for number in range(0, 37, 3):
-            self.fact(f"Fact {number}", new_subjects=[f"subject-{one}" for one in range(number, min(number + 3, 37))])
-        self.assert_refused(self.send(self.member, "add_fact", text="x", new_subjects=["one-more"]), "at most 40")
-        self.fact("An old one", new_subjects=["ab"])
-        self.assertEqual(40, len(self.subjects()))
-
-    def test_a_refused_request_puts_no_subject_on_the_list(self):
-        self.assert_refused(self.send(self.member, "add_decision", text="x", new_subjects=["login"]), "proof")
-        self.assert_refused(self.send(self.member, "add_fact", text="x", new_subjects=["login"], because={"a": "b"}), "exist")
-        self.assertEqual([], self.subjects())
-
-    def test_a_change_keeps_the_subjects_unless_it_names_others(self):
-        fact = self.fact(new_subjects=["login", "reports"])
-        kept = self.saved(self.member, "change_fact", item=fact["item"], version=fact["version"], text="Two")
-        self.assertEqual("login, reports", self.text(kept)["about"])
-        other = self.change(kept, about="login", new_subjects=["billing"])
-        self.assertEqual("billing, login", self.text(other)["about"])
-        self.assertEqual("reports", self.text(self.change(other, new_subjects=["reports"]))["about"])
-        away = self.change(self.change(self.fact("Four", about="login"), "Five"), "Six", about="")
-        self.assertNotIn("about", self.text(away))
-        self.assertEqual("login", self.text(self.retire(self.fact("Seven", about="login")))["about"])
-
-    def test_the_same_name_in_two_projects_is_on_two_lists(self):
-        other = self.store.add_project("secret", "Ada", "desk")
-        self.ways |= {other[MEMBER]: FOLDER}
-        self.fact(new_subjects=["login"])
-        self.assert_refused(self.send(other[MEMBER], "add_fact", rules=[], text="x", about="login"), "not on the list")
-
-
-class DecisionTest(FieldsCase):
-    def decide(self, text="Dogs may come aboard", **fields):
-        return self.saved(self.member, "add_decision", text=text, **{"proof": "chat of Ada, 3 May", **fields})
-
-    def test_a_decision_is_read_found_changed_and_taken_out_of_use_like_a_fact(self):
-        one = self.decide()
-        name = f"decision:{one['item']}"
-        self.assertEqual(("decision", "chat of Ada, 3 May"), tuple(one["current"][name][part] for part in ("kind", "proof")))
-        self.assertEqual({name}, self.send(self.member, "read", ids=[one["item"]])["fields"].keys())
-        self.assertIn(name, self.send(self.member, "read_all")["fields"])
-        overview = self.send(self.member, "overview")
-        self.assertEqual(({one["item"]: one["version"]}, 1), (overview["facts"], overview["facts_in_use"]))
-        self.assertEqual((0, 1, 0, []), self.store.for_new_chats("harbor", 5))
-        self.assertEqual(["decision"], [hit["kind"] for hit in self.send(self.member, "search", text="dogs")["hits"]])
-        self.assertEqual([one["item"]], [fact["id"] for fact in self.fact("Dogs may come")["similar"]])
-        two = self.change(one, "Dogs stay ashore", proof="chat of Ada, 4 May")
-        away = self.retire(two, proof="chat of Ada, 5 May")
-        self.assertEqual(["saved", "saved"], [two["state"], away["state"]])
-        self.assertEqual("It is gone", away["current"][name]["out_of_use"])
-        self.assertEqual(one["item"], self.fact("Dogs stay")["similar"][0]["id"])
-        self.assertEqual([f"chat of Ada, {day} May" for day in (3, 4, 5)], [one["proof"] for one in self.history(one["item"])])
-
-    def test_a_decision_needs_a_proof_each_time(self):
-        self.assert_refused(self.send(self.member, "add_decision", text="Dogs may come"), "needs a proof")
-        one = self.decide()
-        self.assert_refused(self.change(one), "needs a proof")
-        self.assert_refused(self.retire(one), "needs a proof")
-        old = self.send(self.member, "change_fact", form=1, item=one["item"], version=one["version"], text="x")
-        self.assert_refused(old, "needs a proof")
-
-    def test_a_proof_holds_only_for_the_version_it_came_with(self):
-        one = self.fact(proof="the letter of 3 May")
-        self.assertEqual("the letter of 3 May", self.text(one)["proof"])
-        two = self.change(one)
-        self.assertNotIn("proof", self.text(two))
-        self.assertEqual(["the letter of 3 May", None], [version.get("proof") for version in self.history(one["item"])])
-
-    def test_an_outdated_version_of_a_decision_is_refused_with_the_new_text(self):
-        one = self.decide()
-        self.change(one, "Dogs stay ashore", proof="chat of Ada, 4 May")
-        late = self.change(one, "Dogs may swim", proof="chat of Ben, 4 May")
-        self.assert_refused(late, "this decision was changed since you read it")
-        self.assertEqual("Dogs stay ashore", self.text(late)["text"])
-
-
-class LinkTest(FieldsCase):
-    def test_a_text_names_what_it_rests_on_and_a_new_version_takes_that_along(self):
-        rule, fact = self.saved(self.owner, "add_rule", text="Paint in May"), self.fact("The paint is cheap")
-        because = {one["item"]: one["version"] for one in (rule, fact)}
-        one = self.fact(because=because)
-        self.assertEqual(because, self.text(one)["because"])
-        self.change(fact, "The paint is dear")
-        two = self.change(one)
-        self.assertEqual(because, self.text(two)["because"])
-        three = self.change(two, because={rule["item"]: rule["version"]})
-        self.assertEqual({rule["item"]: rule["version"]}, self.text(three)["because"])
-        self.assertEqual({rule["item"]: rule["version"]}, self.text(self.retire(three))["because"])
-        self.assertEqual([2, 2, 1, 1], [len(version["because"]) for version in self.history(one["item"])])
-
-    def test_a_link_to_another_version_than_the_newest_is_refused_with_the_new_text(self):
-        reason, fact = self.fact("The paint is cheap"), self.fact()
-        self.change(reason, "The paint is dear")
-        old = {reason["item"]: reason["version"]}
-        for answer in (self.send(self.member, "add_fact", text="x", because=old), self.change(fact, because=old),
-                       self.retire(fact, replaced_by=old)):
-            self.assert_refused(answer, "this fact was changed since you read it")
-            self.assertEqual("The paint is dear", self.text(answer)["text"])
-
-    def test_a_link_to_nothing_or_to_itself_is_refused(self):
-        other = self.store.add_project("secret", "Ada", "desk")
-        self.ways |= {other[MEMBER]: FOLDER}
-        hidden = self.saved(other[MEMBER], "add_fact", rules=[], text="Hidden")
-        fact = self.fact()
-        for named in ({"a" * 32: "b" * 32}, {hidden["item"]: hidden["version"]}):
-            answer = self.send(self.member, "add_fact", text="x", because=named)
-            self.assert_refused(answer, "does not exist in this project")
-            self.assertNotIn("Hidden", json.dumps(answer))
-        itself = {fact["item"]: fact["version"]}
-        self.assert_refused(self.change(fact, because=itself), "itself")
-        self.assert_refused(self.retire(fact, replaced_by=itself), "itself")
-
-    def test_a_text_out_of_use_shows_what_replaced_it_until_it_is_brought_back(self):
-        new, old = self.fact("The pier is wide"), self.fact()
-        replaced_by = {new["item"]: new["version"]}
-        away = self.retire(old, replaced_by=replaced_by)
-        self.assertEqual(replaced_by, self.text(away)["replaced_by"])
-        self.assertNotIn("replaced_by", self.text(self.change(away)))
-
-    def test_only_a_text_in_use_can_replace_another_one(self):
-        gone, fact = self.retire(self.fact("Two")), self.fact()
-        self.assert_refused(self.retire(fact, replaced_by={gone["item"]: gone["version"]}), "out of use itself")
+        request = {"request_id": "a" * 32, "title": "Paint the pier", "done_when": "It is dry"}
+        self.assertEqual(self.saved(self.member, "add_task", **request), self.send(self.member, "add_task", **request))
 
 
 class TaskTest(FieldsCase):
-    def test_a_task_says_its_issue_when_it_is_done_and_its_subjects(self):
+    def test_a_task_says_its_issue_and_when_it_is_done(self):
         fields = {"issue": "pier/works#4", "done_when": "It is dry"}
-        task = self.saved(self.member, "add_task", title="Paint", new_subjects=["paint"], **fields)
+        task = self.saved(self.member, "add_task", title="Paint", **fields)
         shown = self.text(task)
-        self.assertEqual({**fields, "about": "paint"}, {name: shown[name] for name in (*fields, "about")})
+        self.assertEqual(fields, {name: shown[name] for name in fields})
         in_list, = self.send(self.member, "overview")["tasks"]
-        self.assertEqual(("pier/works#4", "paint"), (in_list["issue"], in_list["about"]))
+        self.assertEqual("pier/works#4", in_list["issue"])
         plain = self.saved(self.member, "add_task", title="Oil the crane")
         self.assertEqual({"id", "title", "state", "handoff", "result", "date", "claim"}, set(self.text(plain)))
         self.assertEqual({"id", "title", "date", "holder", "handoff_waits"},
@@ -285,33 +121,6 @@ class TaskTest(FieldsCase):
         overview = self.send(self.member, "overview")
         self.assertEqual(([same], 0), ([one["id"] for one in overview["tasks"]], overview["finished"]))
         self.assertNotIn("finished_tasks", self.send(self.member, "search", text="twice"))
-
-    def test_the_open_tasks_lie_in_a_search_table_of_their_own(self):
-        one = self.saved(self.member, "add_task", title="Paint the cafe\u0301", done_when="It is dry")["task"]
-        two, three = (self.saved(self.member, "add_task", title=title)["task"] for title in ("Oil", "Tar"))
-        self.assertEqual([("Paint the caf\u00e9\nIt is dry", one, self.project), ("Oil", two, self.project),
-                          ("Tar", three, self.project)], self.waiting())
-        self.saved(self.member, "finish", claim=self.claim(one), result="done")
-        self.saved(self.member, "drop_task", task=two, reason="no oil")
-        self.assertEqual([three], [item for _, item, _ in self.waiting()])
-
-
-class EntryTest(FieldsCase):
-    def test_the_entries_hold_everything_that_the_tables_hold(self):
-        fact = self.fact(new_subjects=["paint"], proof="the letter of 3 May")
-        named = {fact["item"]: fact["version"]}
-        self.saved(self.member, "add_decision", text="Paint it", proof="chat of Ada", because=named, about="paint")
-        self.retire(self.fact("The pier is wet"), replaced_by=named)
-        task = self.saved(self.member, "add_task", title="Paint", issue="pier/works#4", done_when="It is dry", about="paint")
-        self.saved(self.member, "drop_task", task=task["task"], reason="no paint")
-        fields = {}
-        for entry in self.entries():
-            fields |= json.loads(entry["content"])["fields"]
-        in_use = {name: field for name, field in fields.items() if "out_of_use" not in field}
-        self.assertEqual(self.fields(), in_use)
-        about = {name for field in fields.values() for name in field.get("about", "").split(", ") if name}
-        self.assertEqual(self.subjects(), sorted(about))
-        check_entries(self.store.connection)
 
 
 if __name__ == "__main__":

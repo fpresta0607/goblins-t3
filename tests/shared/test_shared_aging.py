@@ -394,8 +394,8 @@ class SimilarInTheStoreTest(SearchCase):
                     *_, same = self.add(*others, "The pier is red", sender=sender)
                     if not is_in_use:
                         self.saved(sender, "retire_fact", item=same["item"], version=same["version"], reason="x", rules=[])
-                    shown = self.store.search.similar(ids["project"], "The pier is red", "")
-                    self.assertEqual((3, (same["item"], "by words")), (len(shown), shown[0]))
+                    shown = self.store.search.similar(ids["project"], "The pier is red")
+                    self.assertEqual((3, same["item"]), (len(shown), shown[0]))
 
     def test_among_those_that_hold_as_many_words_the_shortest_comes_first(self):
         self.add("The red crane at the pier is new", "The pier got a red lamp", "A red pier")
