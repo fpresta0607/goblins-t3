@@ -168,8 +168,7 @@ class CrowdChat:
         # What a claim could take, as far as this chat knows.
         free = [task["id"] for task in self.give("read")["open_tasks"] if "holder" in task and not task["holder"]]
         if len(free) < 2 or self.random.random() < 0.2:
-            title, mark = self.text()
-            added = self.give("add-task", title, text=title, mark=mark)
+            added = self.write_down()
             if added["state"] == "saved":
                 free.append(added["task"])
         if not free:
@@ -207,9 +206,19 @@ class CrowdChat:
         self.give("add-fact", text, *named, text=text, mark=mark, **about)
 
     def add_task(self, task):
-        named, about = self.for_task(task)
-        text, mark = self.text()
-        self.give("add-task", text, *named, text=text, mark=mark)
+        named, _ = self.for_task(task)
+        self.write_down(*named)
+
+    def write_down(self, *named):
+        """The refusal shows the open tasks of the others, and none of them is ever the same."""
+        number, about = (), {}
+        while True:
+            text, mark = self.text()
+            answer = self.give("add-task", text, *named, *number, text=text, mark=mark, **about)
+            if "none_of_these" not in answer:
+                return answer
+            about = {"none_of_these": answer["none_of_these"]}
+            number = "--none-of-these", str(answer["none_of_these"])
 
     def read_one(self, task):
         named, about = self.for_task(task)

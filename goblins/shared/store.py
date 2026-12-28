@@ -12,7 +12,7 @@ import sqlite3
 
 from chat import ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, Unreadable, refused
 from files import Refusal, flush_drive, now
-from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, Search, as_it_reads
+from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, SIMILAR, Search, as_it_reads, words_in
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
@@ -20,6 +20,8 @@ CLAIM_SECONDS = 3600
 START_OF_RESULT = 500
 NO_HITS = ("no fact holds one of these words, and that does not mean that there is none: try the word that you expect"
            " in the fact, or give `read --all`")
+# Before a new task so many open ones of other chats are shown, and so many again of those that the chat has seen.
+MOST_TASKS, MOST_TASKS_AGAIN = 60, 5
 # All rules together, as `read` prints them: every chat gets all of them each time, and a tool cuts a long answer.
 MOST_FOR_RULES = 8000
 # Why a second claim of the chat that has the task is refused.
@@ -81,7 +83,7 @@ OPERATIONS = {
     "end_claim": (OWNER, {"claim"}),
 }
 # Every other value without an empty one to go by is a text.
-KINDS = {"ids": list, "rules": list, "looked_at": int}
+KINDS = {"ids": list, "rules": list, "none_of_these": int}
 TEXTS = {"text", "title", "result", "handoff", "reason"}
 LINES = {"issue", "done_when"}
 MOST_IN_A_LINE = 300
@@ -424,7 +426,11 @@ class Store:
             shown["current"] = self._task_field(answer["task"]) if "task" in answer else self._text_field(answer["item"])
         # A tool may cut a long answer. So the own text comes before others, and the handoff before the ID of the claim.
         if "similar" in shown:
-            shown["similar"] = [self._similar_fact(item) for item in shown.pop("similar")]
+            similar = self._ended_task if "task" in answer else self._similar_fact
+            shown["similar"] = [similar(item) for item in shown.pop("similar")]
+        if "open_tasks" in shown:
+            tasks = [task for item in shown["open_tasks"] for task in self._task_field(item).values()]
+            shown["open_tasks"] = [self._task_to_compare(task) for task in tasks if task["state"] == "open"]
         if "claim" in shown:
             shown["claim"] = shown.pop("claim")
         return shown
@@ -434,6 +440,14 @@ class Store:
         and without its version this does not count as read."""
         fact, = self._text_field(item).values()
         return {name: fact[name] for name in ("id", "out_of_use", "date")} if "out_of_use" in fact else fact
+
+    @staticmethod
+    def _holder(claim):
+        return claim and {name: claim[name] for name in ("chat", "person", "machine")}
+
+    def _task_to_compare(self, task):
+        return {**{name: task[name] for name in ("id", "title", "done_when") if name in task},
+                **({"holder": self._holder(task["claim"])} if task["claim"] else {})}
 
     def _answer_again(self, key, request, answer):
         """The saved answer, and "current" is what is now. But a saved claim, a saved renewal and HAS_TASK also say that
@@ -572,7 +586,7 @@ class Store:
                 tasks.append(task)
             else:
                 tasks.append({**{name: task[name] for name in ("id", "title", "issue", "date") if name in task},
-                              "holder": holder and {name: holder[name] for name in ("chat", "person", "machine")},
+                              "holder": self._holder(holder),
                               "handoff_waits": holder is None and task["handoff"] != ""})
         facts = self._all("SELECT t.id, t.version, v.out_of_use IS NULL AS is_in_use FROM texts t"
                           " JOIN versions v ON v.id=t.version WHERE t.project=? AND t.kind='fact'", project)
@@ -592,16 +606,16 @@ class Store:
             note = ". ".join(filter(None, (note, NO_HITS)))
         return {"state": "read", "number": self.last_entry(project)[0], **({"note": note} if note else {}),
                 "hits": hits, **({"more_facts": more_facts} if more_facts else {}),
-                **({"finished_tasks": [self._finished_task(task) for task in tasks]} if tasks else {}),
+                **({"finished_tasks": [self._ended_task(task) for task in tasks]} if tasks else {}),
                 **({"more_finished_tasks": more_tasks} if more_tasks else {})}
 
     def _do_search_all(self, key, request):
         return self._do_search(key, request, is_all=True)
 
-    def _finished_task(self, task):
-        """A long result is cut, and says so."""
+    def _ended_task(self, task):
+        """A long result is cut, and says so. That of a dropped one is its reason."""
         field, = self._task_field(task).values()
-        shown = {name: field[name] for name in ("id", "title", "state", "date", "result")}
+        shown = {name: field[name] for name in ("id", "title", "state", "date", "replaced_by", "result") if name in field}
         length = len(shown["result"])
         if length > START_OF_RESULT:
             shown |= {"result": shown["result"][:START_OF_RESULT],
@@ -679,6 +693,52 @@ class Store:
 
     # Tasks and claims
 
+    def _check_looked_through(self, key, request):
+        """Nobody writes a task down without having looked through the open ones of the other chats. This is the transaction
+        that saves, so one that was added meanwhile is seen too. A request of form 1 cannot say that it has looked."""
+        project, given = key["project"], request["none_of_these"]
+        number, _ = self.last_entry(project)
+        until = request["shown_until"] if given is None else given
+        if until > number:
+            # It is from before a backup was brought back, and says nothing about what came after that.
+            until = 0
+        added = self._tasks_of_others(key, request)
+        unseen = [task for task, entry in added.items() if entry > until]
+        if request["form"] == 1 or not added or given is not None and not unseen:
+            return
+        words, in_common = set(words_in(f"{request['title']}\n{request['done_when']}")), {}
+        for row in self._all("SELECT id, title, done_when FROM tasks WHERE project=? AND state='open'", project):
+            in_common[row["id"]] = len(words.intersection(words_in(f"{row['title']}\n{row['done_when']}")))
+        order = sorted(added, key=lambda task: (-in_common[task], -added[task]))
+        shown = [task for task in order if task in unseen][:MOST_TASKS]
+        again = [task for task in order if task not in unseen and in_common[task]] if given is None else []
+        more = len(unseen) - len(shown)
+        raise Refused(
+            "first look through the open tasks of the other chats. Here are those that this chat was not shown yet, and the"
+            " ones most like yours. If yours is among them, claim that one. If none of them is yours, give the same command"
+            f" again with --none-of-these {number}", none_of_these=number,
+            open_tasks=[task for task in order if task in shown or task in again[:MOST_TASKS_AGAIN]],
+            **({"more_open_tasks": more} if more else {}))
+
+    def _tasks_of_others(self, key, request):
+        """The open tasks that this chat has not added and does not hold, each with the number of its first entry."""
+        project, chat = key["project"], request["chat"]
+        is_open = {row["id"] for row in self._all(
+            "SELECT id FROM tasks WHERE project=? AND state='open' AND id NOT IN"
+            " (SELECT task FROM claims WHERE ended IS NULL AND key=? AND chat=?)", project, key["id"], chat)}
+        # In a text the quotes would have a backslash.
+        entries = [(row["number"], json.loads(row["content"])) for row in self._all(
+            "SELECT number, content FROM entries WHERE project=? AND instr(content, ?)", project, '"what":"add_task"')]
+        return {entry["task"]: number for number, entry in entries
+                if entry["task"] in is_open and (entry["key"], entry["chat"]) != (key["id"], chat)}
+
+    def _tasks_like(self, project, title, issue):
+        """Those that have ended, because each open one was shown before."""
+        same_issue = [row["id"] for row in self._all(
+            "SELECT id FROM tasks WHERE project=? AND issue=? AND issue!='' AND state!='open' ORDER BY date DESC, rowid DESC",
+            project, issue)]
+        return list(dict.fromkeys([*same_issue, *self.search.similar_tasks(project, title)]))[:SIMILAR]
+
     def _do_add_task(self, key, request):
         project, title, done_when = key["project"], request["title"], request["done_when"]
         self._check_rules(project, request["rules"])
@@ -686,10 +746,13 @@ class Store:
         same = self._one("SELECT id FROM tasks WHERE project=? AND issue=? AND issue!='' AND state='open'", project, issue)
         if same:
             raise Refused("this issue has an open task already", self._task_field(same["id"]))
+        self._check_looked_through(key, request)
+        similar = self._tasks_like(project, title, issue)
         task = new_id()
         self._run("INSERT INTO tasks(id, project, title, date, issue, done_when) VALUES(?,?,?,?,?,?)",
                   task, project, title, now(), issue, done_when)
-        return self._save(key, request, self._task_field(task), task=task)
+        answer = self._save(key, request, self._task_field(task), task=task)
+        return {**answer, "similar": similar} if similar else answer
 
     def _do_drop_task(self, key, request):
         """Its reason stands where a finished one has its result."""

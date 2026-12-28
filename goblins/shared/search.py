@@ -160,11 +160,18 @@ class Search:
         """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with
         as many words the same text comes first and then the shortest, so three others never hide the same sentence. It
         goes by words also with the model, because whoever saves a fact waits for this."""
+        return self._with_the_same_words(project, text, ("found", ""), ("aside", "AND kind='fact'"))
+
+    def similar_tasks(self, project, text):
+        """The same for tasks that have ended."""
+        return self._with_the_same_words(project, text, ("aside", "AND kind IN ('task', 'dropped')"))
+
+    def _with_the_same_words(self, project, text, *places):
         words = list(dict.fromkeys(words_in(text, MOST_WORDS)))
         if not words:
             return []
         most = []
-        for table, only in (("found", ""), ("aside", "AND kind='fact'")):
+        for table, only in places:
             each = " UNION ALL ".join([f"SELECT rowid AS place FROM {table} WHERE {table} MATCH ?"] * len(words))
             most += self.connection.execute(
                 f"SELECT item, -held, text!=?, length(text) FROM (SELECT place, count(*) AS held FROM ({each})"

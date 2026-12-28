@@ -16,6 +16,7 @@ from store import checksum  # noqa: E402
 
 QUESTIONS = ("read", "search")
 FACT_CHANGED = "a fact that this chat has read was changed or went out of use since"
+LOOK_FIRST = "first look through the open tasks of the other chats"
 NOT_READ_LAST = "this is not the version that this chat read last"
 PERSON, MACHINE = "Ada", "desk"
 
@@ -29,6 +30,7 @@ class History:
 
     def __init__(self):
         self.things = defaultdict(list)
+        self.added_by = {}
         self.last = 0
 
     def put(self, number, name, field):
@@ -44,6 +46,12 @@ class History:
 
     def in_use(self, kind, number):
         return [field for field in self.all_at(kind, number) if "out_of_use" not in field]
+
+    def open_tasks_of_others(self, chat, until, number):
+        """What stood open there after entry `number` and came after entry `until`, and is not one of this chat."""
+        return {task["id"] for task in self.all_at("task", number) if task["state"] == "open"
+                and self.things[f"task:{task['id']}"][0][0] > until and self.added_by[task["id"]] != chat
+                and (task["claim"] or {}).get("chat") != chat}
 
     def during(self, name, first, last):
         """Everything that this was from after entry `first` until after entry `last`."""
@@ -147,6 +155,8 @@ class Replay:
         old = history.things[name][-1][1] if history.things.get(name) else None
         kind = name.split(":")[0]
         rules = rules_id(rule["version"] for rule in history.in_use("rule", before))
+        if op == "add_task":
+            history.added_by[name.split(":")[1]] = command.chat.name
         if op.startswith("add_"):
             new = {"id": name.split(":")[1], **({"title": text, "state": "open", "handoff": "", "result": "", "claim": None}
                                                if op == "add_task" else {"kind": kind, "text": text})}
@@ -262,11 +272,12 @@ class Replay:
     # What each chat has heard
 
     def look_at_answers(self, chat):
-        history, known, read = self.histories[chat.project], {}, [(0, None)]
+        history, known, read, looked = self.histories[chat.project], {}, [(0, None)], [(0, 0)]
         for command in chat.heard:
             answer = command.answer
             # A request that stayed open names those that its chat had read when it was given first.
             rules = [version for ended, version in read if ended <= command.first][-1]
+            command.shown_until = [number for ended, number in looked if ended <= command.first][-1]
             look = {"read": self.look_at_read, "search": self.look_at_search}.get(command.op) or {
                 "saved": self.look_at_saved, "refused": self.look_at_refused}[answer["state"]]
             try:
@@ -278,6 +289,8 @@ class Replay:
             if trouble:
                 self.wrong("answers", f"{command}: {trouble}: {json.dumps(answer)[:600]}")
             known |= {fact["id"]: fact["version"] for fact in facts_in(answer)}
+            if "none_of_these" in answer:
+                looked.append((command.ended, answer["none_of_these"]))
             shown = [field["version"] for field in answer.get("current", {}).values() if field.get("kind") == "rule"]
             if shown or "rules" in answer:
                 read.append((command.ended, answer.get("rules") or rules_id(shown)))
@@ -288,6 +301,13 @@ class Replay:
         for name, field in answer["current"].items():
             if field not in history.during(name, answer["number"], most):
                 return f"{name} was never like that"
+        if command.op == "add_task":
+            until = command.about.get("none_of_these", 0)
+            if history.open_tasks_of_others(command.chat.name, until, answer["number"] - 1):
+                return "there was an open task that this chat had not been shown"
+            return None if all(any(task == {name: field[name] for name in task} for field in history.during(
+                f"task:{task['id']}", answer["number"] - 1, most)) for task in answer.get("similar", ())) else (
+                "a similar task was never like that")
         for fact in answer.get("similar", ()):
             fields = history.during(f"fact:{fact['id']}", answer["number"] - 1, most)
             if fact not in fields and fact not in [
@@ -302,6 +322,8 @@ class Replay:
             return None if is_true else "no fact that this chat has read was changed"
         if reason.startswith(NOT_READ_LAST) and command.op in ("change_fact", "retire_fact"):
             return None if known[command.about["item"]] != command.about["version"] else "it is the version it read last"
+        if reason.startswith(LOOK_FIRST) and command.op == "add_task":
+            return self.look_at_open_tasks(history, command, answer)
         for name, field in current.items():
             if field not in history.during(name, least, most):
                 return f"{name} was never like that"
@@ -320,6 +342,23 @@ class Replay:
         else:
             return "nobody expected this reason"
         return None if is_true else "the reason is not true"
+
+    def look_at_open_tasks(self, history, command, answer):
+        """Every task that this chat was not shown before is there. A lost answer comes again later, and then without those
+        that have ended."""
+        chat, given = command.chat.name, command.about.get("none_of_these")
+        number, (least, most) = answer["none_of_these"], command.span
+        shown = {task["id"] for task in answer["open_tasks"]}
+        new = history.open_tasks_of_others(chat, command.shown_until if given is None else given, number)
+        if not least <= number <= most:
+            return f"only the numbers {least} to {most} fit"
+        if not shown <= history.open_tasks_of_others(chat, 0, number) or given is not None and not shown <= new:
+            return "it shows a task that does not belong there"
+        still_open = [task for task in new - shown
+                      if all(field["state"] == "open" for field in history.during(f"task:{task}", number, most))]
+        if not len(still_open) <= answer.get("more_open_tasks", 0) <= len(new - shown):
+            return "it does not show every open task that is new to this chat"
+        return None if history.open_tasks_of_others(chat, given or 0, number) else "there was nothing to look through"
 
     def look_at_read(self, history, command, answer, known, rules):
         number = answer["number"]
