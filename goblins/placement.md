@@ -198,6 +198,8 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 Only where the project [shares work between its chats](SKILL.md#share-work-between-chats), the manager writes a task down with `add-task` before giving it out.
 The brief names the ID of that task, and the helper begins with `read` and `claim`.
+If the helper's machine has no shared work, the manager claims the task, keeps it with `read --task <task ID>` at each turn and finishes it with the helper's result.
+A claim ends after an hour without a command, and then the manager claims it again.
 
 Apart from the shipping flow, use a durable workflow only when explicitly requested, and give the owner the path **Ctrl+K > Open workflows > All runs**.
 

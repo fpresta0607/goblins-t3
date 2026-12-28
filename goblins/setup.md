@@ -244,7 +244,8 @@ Apply the first matching row.
 | “Use shared work” | Join | Run the `command` of the entry below with `page --project <name>` and follow that page. If there is no entry for this project, say so. |
 | “Switch shared work off” | Ask once | Say that the program, its start and the entries for Claude and Codex go and that the notes stay. After a yes give `off`. If it says that shared work is not switched off yet, do what it says and give it again. Then show what it could not take out, and remove the entries below. |
 | Told that it was switched on or off in a terminal, or has moved to this computer | List | After a yes write or remove the entry below for each of these projects. |
-| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
+| Goblins was updated and `~/.goblins-shared/shared.pyz` exists | Bring along | Give `on` without other words from the new Goblins folder, which adds nothing. The first one after 0.9.0 changes the database once, so name the way back to 0.9.0 before it. Where the program runs in a window, the owner stops it before the update and starts it again afterwards. The linked machine needs nothing. |
+| Goblins goes back to 0.9.0 | Ask once | Say that what was saved since the update goes. After a yes give `restore` from the folder of 0.9.0, with the newest file in `~/.goblins-shared/data/backups` that ends in `-form-1.db`, and never `on` before it. Where the program runs in a window, the owner stops it before and starts it again afterwards. |
 | Goblins goes back to a release before 0.9.0 | Remind | Say before it that `off` comes first. |
 
 #### One question for shared work
