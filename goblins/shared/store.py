@@ -103,8 +103,8 @@ class Refused(Exception):
         self.answer = {**refused(reason, current), **more}
 
 
-def newest(name, tasks):
-    return {name: tasks[:MOST_IN_READ],
+def newest(name, tasks, show):
+    return {name: [show(task) for task in tasks[:MOST_IN_READ]],
             **({f"more_{name}": len(tasks) - MOST_IN_READ} if len(tasks) > MOST_IN_READ else {})}
 
 
@@ -602,28 +602,28 @@ class Store:
         """What a chat needs at its start, or what is new since the entry that it names. After a restore that entry may
         be missing or another one, and then it is a start again. A tool may cut a long answer, so the rules stand right
         behind their ID and before everything else."""
-        project, tasks = key["project"], {}
+        project = key["project"]
         number, last_checksum = self.last_entry(project)
         own, others = self._open_tasks(key, request["chat"])
         end = {"checksum": last_checksum, **self._last(project)}
         if request["all_tasks"]:
-            return {"state": "read", **({"own_tasks": own} if own else {}), "open_tasks": list(others.values()),
-                    "none_of_these": number, **end}
+            return {"state": "read", **({"own_tasks": own} if own else {}),
+                    "open_tasks": [self._task_in_list(task) for task in others], "none_of_these": number, **end}
         since = self._one("SELECT content FROM entries WHERE project=? AND number=? AND checksum=?",
                           project, request["since"], request["checksum"])
         if since is None:
-            tasks = newest("open_tasks", list(others.values()))
+            tasks = newest("open_tasks", others, self._task_in_list)
             if len(others) <= MOST_IN_READ:
                 tasks["none_of_these"] = number
         else:
-            tasks["since"] = json.loads(since["content"])["at"]
+            tasks = {"since": json.loads(since["content"])["at"]}
             touched, finished = self._touched_by_others(key, request)
-            changed = [others[task] for task in touched if task in others]
+            open_ones = set(others)
+            changed = [task for task in touched if task in open_ones]
             if changed:
-                tasks |= newest("changed_tasks", changed)
+                tasks |= newest("changed_tasks", changed, self._task_in_list)
             if finished:
-                tasks |= newest("results", finished)
-                tasks["results"] = [self._ended_task(task, START_IN_READ) for task in tasks["results"]]
+                tasks |= newest("results", finished, lambda task: self._ended_task(task, START_IN_READ))
         rules = list(self._in_use(project, "rule").values())
         rules_now = rules_id(rules_among(rules))
         changed_facts, gone_facts = self._other_versions(project, request["known"])
@@ -637,21 +637,22 @@ class Store:
                 "facts": facts, "finished_tasks": done, **end}
 
     def _open_tasks(self, key, chat):
-        """Those of this chat whole, each with its claim and the handoff that its release replaces, and those of all
-        others by their IDs. The newest come first. Nobody sees a claim without the handoff."""
-        own, others = [], {}
+        """Those of this chat whole, each with its claim and the handoff that its release replaces, and the IDs of those
+        of all others. The newest come first."""
+        own, others = [], []
         for row in self._all("SELECT t.id, c.key, c.chat FROM tasks t LEFT JOIN claims c ON c.task=t.id AND c.ended IS NULL"
                              " WHERE t.project=? AND t.state='open' ORDER BY t.date DESC, t.rowid DESC", key["project"]):
-            task, = self._task_field(row["id"]).values()
-            holder = task["claim"]
             if (row["key"], row["chat"]) == (key["id"], chat):
-                own.append(task)
+                own += self._task_field(row["id"]).values()
             else:
-                others[row["id"]] = {
-                    **{name: task[name] for name in ("id", "title", "issue", "date") if name in task},
-                    "holder": self._holder(holder),
-                    "handoff_waits": holder is None and task["handoff"] != ""}
+                others.append(row["id"])
         return own, others
+
+    def _task_in_list(self, task):
+        """What another chat sees of it: never the claim, and that a handoff waits, but not which."""
+        field, = self._task_field(task).values()
+        return {**{name: field[name] for name in ("id", "title", "issue", "date") if name in field},
+                "holder": self._holder(field["claim"]), "handoff_waits": field["claim"] is None and field["handoff"] != ""}
 
     def _touched_by_others(self, key, request):
         """The IDs of all tasks that an entry of somebody else is about since the one that this chat names, and of those
