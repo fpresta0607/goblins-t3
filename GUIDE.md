@@ -1713,7 +1713,7 @@ An update of Goblins never switches shared work on, adds nothing that you have n
 If you use it, give `python -B shared on` once in [the folder of the new Goblins](#start-it-in-a-terminal), without other words. With `<shared>` in front it would still be the old program. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
 The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups in `~/.goblins-shared/data/backups`, with `-form-1` at the end of its name.
-To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work, and every claim has ended, so a chat that held a task claims it again. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
+To go back to 0.9.0, first let each chat whose last answer was `unknown` give `read` while the program still runs, because 0.9.0 cannot read what such a chat still has open. Then stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database either. What was saved after the update is then gone from the shared work, and every claim has ended, so a chat that held a task claims it again. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
 
 ### Backups
 
@@ -1783,7 +1783,7 @@ Say “Check shared work” first, or give this. Each line begins with `works`, 
 | `unknown` | No answer yet. It may or may not be saved | Give the same command again at once. It is not saved twice |
 | `refused` | It does not count. The reason and the current text stand next to it | Read the reason. If the task is finished or taken, take another one |
 | `unknown` again and again | The program does not run, or the first PC is off | Start it there: a Mac does it with `on`, otherwise open its window again. What waits is handled then |
-| "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again. Until then it stays open |
+| "the home of this project needs a newer program" | You went back to an older Goblins, and this request is from the newer one | Update again, or go on in a new chat. Until then it stays open |
 | "this machine was linked from another PC" | The program still runs on the old PC | Stop it there |
 | "this is another machine than the linked one" | The SSH name leads to another machine now, or that one was set up anew | Lead the name back to the right machine. If it was set up anew, give `link --machine laptop --off --anyway`, then link it again |
 | "trouble with the link to laptop, trying again", with "Permission denied" | The SSH sign-in no longer works | Sign in once by hand and repair that first. The program tries again every five minutes |
