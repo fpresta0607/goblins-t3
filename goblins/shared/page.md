@@ -29,10 +29,10 @@ What everybody knows and who does what lies in one place, and one command is the
 - Each hit says how it was found. "By words" holds one of your words, so try other words too. "By meaning" can be about something else, so check whether it answers your question.
 - `more_facts` says how many other facts hold one of your words. Take a rarer word, or give `search --all '<words>'`.
 - When `search` finds nothing, that does not mean that there is nothing. Try the word that you expect in the fact, or give `read --all`.
-- `finished_tasks` shows what others did and found out, with the date. It was true then. What holds now is a fact.
+- `finished_tasks` in a `search` shows what others did and found out, with the date. It was true then. What holds now is a fact.
 - A task without `holder` is free. Work on it only after `claim` said "saved". It also shows you the last handoff and the ID of your claim, which you need to give the task back or to finish it. `read` shows you both again.
 - Before you add a task, look through the open ones with `read --tasks`. If one of them is yours, claim that one. If none is, add `--none-of-these` with the number that stands under `none_of_these`. Without it you are refused while other chats have open tasks, and see those that are new to you. When there is an issue, add `--issue <owner/repo#41>`: it has only one open task.
-- A fact keeps its ID, and every change gives it a new version. To correct it, name the version you have read. If somebody has changed the fact since then, you are refused and see the new text.
+- A fact keeps its ID, and every change gives it a new version. To correct it, name the version you have read. If somebody has changed it since then, you are refused and see the new text. The first eight signs of an ID are enough.
 
 **What the answers mean**
 
@@ -42,7 +42,7 @@ What everybody knows and who does what lies in one place, and one command is the
 - **refused:** it does not count, and the reason says why. If a text has changed, the current one stands next to it. If none does, give `read`. Give the command again only if it still fits.
   If somebody else has the task or it is finished, leave it alone and take another one. If the rules changed, read them first. If this chat has the task already, it is yours, unless a helper of this chat works on it. If your claim has ended, the task is no longer yours: claim it again before you go on.
 - **unknown:** no answer came yet, and it may be saved or not. Give the same command again at once, that is the same request and not a second one. If you give another command first, that one hands the open request in and shows its answer: look there, and do not repeat what says "saved". Until it says "saved", do not go on as if it were.
-- **no answer, or only a part of one,** because your tool cut it off: your command may count already, and a changed fact that you did not see may count as read. Give plain `read`, with no ID and no `--all`, before any other command. If that answer is lost too, just give it once more: until you give another command, it shows the same changes again. After a lost `add-fact` search for its words too, because `read` only counts the facts.
+- **no answer, or only a part of one,** because your tool cut it off: your command may count already, and a changed fact that you did not see may count as read. Give plain `read`, with no ID and no `--all`, before any other command. If that answer is lost too, give it once more: until you give another command, it shows the same changes again. After a lost `add-fact` search for its words too, and after a lost `add-task` give `read --tasks`.
 - **unknown, and it stays so:** the program may not be running on the first PC. Tell your person and stop trying.
 
 **While you hold a task**
@@ -65,7 +65,6 @@ What everybody knows and who does what lies in one place, and one command is the
 - When you see that a fact is wrong, correct it. When it no longer holds, take it out of use and say why. When two say the same, put all of it into one and take the other out of use. Do it right away.
 - When a task is there twice, drop one and name the one that stays with `--replaced-by <task ID>`. You cannot drop what somebody else holds.
 - Nothing gets lost by it. `read <ID>` still shows a fact out of use, `change-fact` with its version brings it back, and `read <ID> --history` shows every version there was and who wrote it.
-- An old date does not make a fact wrong. It tells you to look twice.
 - When your person asks you to tidy up: `read --all`, then one subject after the other. What you cannot check stays as it is, and you tell your person which facts these are.
 
 **Limits**
