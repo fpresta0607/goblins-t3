@@ -87,7 +87,7 @@ You can also [download and inspect the release](https://github.com/fpresta0607/g
 ## Keep working when an account runs out
 
 Approve a list of accounts, and Goblins moves a stopped chat to the next one and continues it once.
-The conversation and your unsaved edits stay.
+The conversation and your uncommitted edits stay.
 You can keep one account as a last resort.
 
 An optional checker looks every 15 minutes on an account you choose and, if you allow it, rescues stopped chats while you’re away.
@@ -104,7 +104,7 @@ Everything below is optional, and [guided setup](GUIDE.md#what-setup-can-do) ask
 - **Away mode.** Type **AFK on** to hold questions and **AFK off** to catch up. You can [reply while away](GUIDE.md#away-mode).
 - **Daily briefing.** Get one private summary of decisions, changes and priorities.
 - **Linked machines.** Send independent work to [another computer you approve](GUIDE.md#how-a-linked-machine-qualifies).
-- **Shared work.** Let the chats of a project, also on a second machine of yours, share [facts, tasks and handoffs](GUIDE.md#shared-work).
+- **Shared work.** Let the chats of a project, also on a second Mac or Linux machine of yours, share [facts, tasks and handoffs](GUIDE.md#shared-work).
 - **Routing rule.** Add a [short rule](goblins/routing.txt) that tells agents when to use Goblins. Setup leaves [shared or edited instructions](GUIDE.md#optional-routing-in-t3) for you to review.
 
 ## Providers
@@ -122,17 +122,19 @@ Automatic discovery depends on your CLI version, profile and T3 settings, so see
 ## Update or remove
 
 **Update:** say **“Update Goblins”** to review the changes before anything is installed, or run the [install command](#install) again.
+The install command asks only for a fresh install, a new skill or a change to its own Python.
 Ask **“Is Goblins up to date?”** for a read-only check.
 From 0.2.2 or 0.2.3, use the install command.
 
 **Remove:** tell T3 **“Undo my Goblins setup.”** to reverse setup choices.
+If you use shared work, [switch it off](GUIDE.md#switch-it-off) before you remove the files.
 To remove the files, open the [extracted release folder](GUIDE.md#remove-from-this-machine), review `python -B install.py --uninstall`, then run
 
 ```sh
 python -B install.py --uninstall --apply
 ```
 
-Use `python3` on macOS or Linux if needed.
+On macOS or Linux use `python3` if needed, or `~/.goblins-python/bin/python3` where the installer brought its own Python.
 Your own skills, conversations, T3 settings and schedules stay.
 The [upgrade guide](GUIDE.md#update-and-roll-back) covers manual installs and going back to an older version.
 
