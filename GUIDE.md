@@ -1699,7 +1699,8 @@ If work waits there that nobody has counted yet, if the machine does not answer,
 An update of Goblins never switches shared work on, adds nothing that you have not chosen, and never touches its data.
 If you use it, give `on` from the new Goblins once, without other words. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
-To go back, do the same from the older Goblins. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
+The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups, with `-form-1` at the end of its name.
+To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.
 
 ### Backups
 
@@ -1758,7 +1759,7 @@ Removing Goblins leaves your data alone too.
 
 ### When something does not work
 
-Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and what is wrong, mostly with the way out:
+Say “Check shared work” first, or give this. Each line begins with `works`, or with `look` and what is wrong, mostly with the way out. It also says how often a chat on this computer waited longer than a second for an answer in the last seven days:
 
 ```sh
 <shared> check
