@@ -110,6 +110,10 @@ class LookedThroughTest(TaskCase):
         self.assertNotIn("more_open_tasks", self.add("Paint", shown_until=self.last() - 60))
         answer = self.add("Paint")
         self.assertEqual((tasks[:0:-1], 1), ([task["id"] for task in answer["open_tasks"]], answer["more_open_tasks"]))
+        # With the number the chat would say that it has looked at the one that is left out.
+        self.assertNotIn("none_of_these", answer)
+        self.assert_refused(answer, "1 more")
+        self.assertIn("`read --tasks`", answer["reason"])
 
     def test_of_those_shown_before_at_most_five_come_again_and_only_with_words_in_common(self):
         self.there("Oil the crane", "chat-2")
@@ -258,10 +262,29 @@ class CommandTest(ProgramCase):
         number = refused["none_of_these"]
         self.assertEqual(["Oil the crane"], [task["title"] for task in refused["open_tasks"]])
         self.assertIn("was not shown", self.one(*words, "--none-of-these", str(number + 1))["reason"])
-        self.assertEqual([], self.one(*words)["open_tasks"])
         saved = self.one(*words, "--none-of-these", str(number))
         task = saved["current"][f"task:{saved['task']}"]
         self.assertEqual(("saved", "It is dry", "harbor/app#41"), (saved["state"], task["done_when"], task["issue"]))
+
+    def test_a_task_comes_again_until_the_chat_itself_has_named_the_number(self):
+        """A refusal may be lost on its way, and then nobody has looked at what it shows."""
+        def shown(*words):
+            answer = self.one("add-task", "Sell the hut", *words)
+            return [task["title"] for task in answer["open_tasks"]], str(answer["none_of_these"])
+
+        self.one("add-task", "Oil the crane", chat="chat-2")
+        self.one("read", "--tasks")
+        for _ in range(2):
+            titles, number = shown()
+            self.assertEqual(["Oil the crane"], titles)
+        self.one("add-task", "Count boats", chat="chat-2")
+        for words in (["--none-of-these", number], []):
+            titles, newer = shown(*words)
+            self.assertEqual(["Count boats"], titles)
+        self.one("add-task", "Sweep the hall", "--none-of-these", newer)
+        self.assertEqual([], shown()[0])
+        self.one("read", "--again")
+        self.assertEqual(["Count boats", "Oil the crane"], shown()[0])
 
     def test_a_refusal_that_came_only_after_unknown_counts_as_shown_from_the_next_command_on(self):
         self.one("add-task", "Oil the crane", chat="chat-2")

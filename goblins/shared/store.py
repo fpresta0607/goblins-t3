@@ -801,12 +801,17 @@ class Store:
         shown = [task for task in order if task in unseen][:MOST_TASKS]
         again = [task for task in order if task not in unseen and in_common[task]] if given is None else []
         more = len(unseen) - len(shown)
+        if more:
+            # The number would say that the chat has looked at these too.
+            rest = {"more_open_tasks": more}
+            way_on = f"Not shown here: {more} more. `read --tasks` shows all of them, with the number for --none-of-these"
+        else:
+            rest = {"none_of_these": number}
+            way_on = f"If none of them is yours, give the same command again with --none-of-these {number}"
         raise Refused(
-            "first look through the open tasks of the other chats. Here are those that this chat was not shown yet, and the"
-            " ones most like yours. If yours is among them, claim that one. If none of them is yours, give the same command"
-            f" again with --none-of-these {number}", none_of_these=number,
-            open_tasks=[task for task in order if task in shown or task in again[:MOST_TASKS_AGAIN]],
-            **({"more_open_tasks": more} if more else {}))
+            "first look through the open tasks of the other chats. Here are those that this chat has not looked through yet,"
+            f" and the ones most like yours. If yours is among them, claim that one. {way_on}",
+            open_tasks=[task for task in order if task in shown or task in again[:MOST_TASKS_AGAIN]], **rest)
 
     def _tasks_of_others(self, key, request):
         """The open tasks that this chat has not added and does not hold, each with the number of its first entry."""

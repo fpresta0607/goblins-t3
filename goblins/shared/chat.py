@@ -248,7 +248,8 @@ class Chat:
         seen = self.seen()
         if seen:
             write_json(self.folder / "seen.json", {
-                name: value for name, value in seen.items() if name not in ("last_read", "this_read", "none_of_these")})
+                name: value for name, value in seen.items()
+                if name not in ("last_read", "this_read", "none_of_these", "looked_until")})
 
     def _known(self):
         """The facts that this chat has read, each in the version from before its last answers, because one of these may
@@ -334,7 +335,9 @@ class Chat:
         self.door.forget(request_id)
 
     def remember(self, saved, answer):
-        op = saved["request"]["op"]
+        op, looked_until = saved["request"]["op"], saved["request"].get("none_of_these")
+        if looked_until is not None:
+            self._see((), looked_until=looked_until)
         if answer["state"] == "refused":
             current = answer["current"]
             are_all_rules = op not in ABOUT_ONE_RULE and any(name.startswith("rule:") for name in current)
@@ -511,13 +514,13 @@ def rules_id(versions):
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
 
 
-def shown_until(seen, none_of_these):
-    """The last entry when this chat was shown the open tasks of the others. A higher number was never shown to it."""
-    until = seen.get("none_of_these", 0)
-    if none_of_these is not None and none_of_these > until:
+def looked_until(seen, none_of_these):
+    """The number that this chat has named last. What an answer showed since may be lost, so the chat has not looked at it.
+    A higher number than it was shown says nothing."""
+    if none_of_these is not None and none_of_these > seen.get("none_of_these", 0):
         raise Refusal("this chat was not shown this number: give the same command without --none-of-these, and look through"
                       " the open tasks that it shows")
-    return until
+    return seen.get("looked_until", 0)
 
 
 def claim_on(chat, task):
@@ -600,7 +603,7 @@ def run(chat, arguments, fields_for=fields_for):
         if op in WITH_RULES:
             fields["rules"] = rules_in(seen)
         if op == "add_task":
-            fields["shown_until"] = shown_until(seen, arguments.none_of_these)
+            fields["shown_until"] = looked_until(seen, arguments.none_of_these)
         if op == "finish":
             if not those_with(arguments.rules, [rules_id(fields["rules"])]):
                 raise Refusal("these are not the rules that this chat read last: read them and name their ID")

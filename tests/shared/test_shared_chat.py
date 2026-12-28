@@ -273,8 +273,7 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         self.world.kill()
         self.command("add-task", "One", wait=0.1)
         saved, = self.world.chat(self.member).open_requests()
-        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"],
-                          "shown_until": 1},
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"]},
                          {name: value for name, value in saved["request"].items() if name != "request"})
 
     def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
