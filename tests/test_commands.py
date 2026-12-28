@@ -2269,7 +2269,6 @@ try {{
                     alias / "SKILL.md",
                     other / "SKILL.md",
                     other / "assets",
-                    unknown,
                     unknown / "SKILL.md",
                 },
             )
@@ -2277,16 +2276,110 @@ try {{
                 install.main()
             with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
-            self.link_directory(alias.parent / "unverified", unknown)
-            with (
-                patch.object(sys, "argv", flags),
-                self.assertRaisesRegex(SystemExit, "redirected destination"),
-            ):
+            self.link_directory(alias.parent / "elsewhere", unknown)
+            with patch.object(sys, "argv", flags):
+                install.main()
+            with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
             self.assertEqual(attempts, [])
         self.assertTrue(alias.samefile(other))
         self.assertEqual((other / "SKILL.md").read_bytes(), b"Private")
         self.assertFalse((self.codex / "goblins").exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+
+    def test_links_to_skills_kept_elsewhere_do_not_block_any_action(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        elsewhere = self.base / "own skills"
+        links = []
+        for index, root in enumerate((self.codex, self.claude, self.codex)):
+            folder = elsewhere / f"own-{index}"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_bytes(b"Private")
+            links.append(root / folder.name)
+            self.link_directory(links[-1], folder)
+        # One leads there over another link, and one lies inside a skill.
+        self.link_directory(elsewhere / "again", elsewhere / "own-0")
+        nested = self.claude / "local/assets"
+        nested.parent.mkdir()
+        self.link_directory(self.claude / "again", elsewhere / "again")
+        self.link_directory(nested, elsewhere / "own-1")
+        links += [self.claude / "again", nested]
+        targets = [os.readlink(link) for link in links]
+        kept = {path: path.read_bytes() for path in elsewhere.rglob("*.md")}
+        original = self.snapshot()
+        flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
+
+        self.run_command("update")
+        self.run_command(*flags, "--verify")
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("--uninstall", "--apply")
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        self.run_command("install", *flags, answers="yes\n")
+        self.run_command(*flags, "--verify")
+
+        self.assertEqual([os.readlink(link) for link in links], targets)
+        self.assertEqual(
+            {path: path.read_bytes() for path in elsewhere.rglob("*.md")}, kept
+        )
+
+    def test_links_over_another_folder_to_changed_files_are_refused_by_name(self):
+        for case in ("skill", "above", "inside", "loop", "missing"):
+            with self.subTest(case=case):
+                home = self.base / case / "home"
+                home.mkdir(parents=True)
+                self.environment.update(HOME=str(home), USERPROFILE=str(home))
+                self.run_command("--agent", "codex", "--bundle", "core", "--apply")
+                core = home / ".agents/skills/goblins"
+                alias = home / ".claude/skills/own"
+                alias.parent.mkdir(parents=True)
+                target = home.parent / "own"
+                if case == "skill":
+                    self.link_directory(target, core)
+                elif case == "above":
+                    self.link_directory(target, home / ".agents")
+                elif case == "inside":
+                    target.mkdir()
+                    self.link_directory(target / "team", core)
+                elif case == "loop":
+                    self.link_directory(target, alias)
+                self.link_directory(alias, target)
+
+                for arguments in (("--uninstall",), ("--uninstall", "--apply")):
+                    result = self.run_command(*arguments, success=False)
+                    self.assertIn(
+                        f"Review redirected destination manually: {alias}.",
+                        result.stderr,
+                    )
+                self.assertTrue((core / "SKILL.md").is_file())
+                self.assertTrue((home / install.RECEIPT).is_file())
+
+    def test_skill_link_moved_onto_changed_files_stops_the_next_write(self):
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        self.claude.mkdir(parents=True)
+        alias = self.claude / "own"
+        self.link_directory(alias, elsewhere)
+        write = install.write_change
+        writes = []
+
+        def redirect(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            if after is not None:
+                writes.append(path)
+                if len(writes) == 1:
+                    self.link_directory(elsewhere / "team", self.codex / "goblins")
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "--agent", "codex", "--apply"]),
+            patch.object(install, "write_change", side_effect=redirect),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, re.escape(str(alias))),
+        ):
+            install.main()
+
+        self.assertEqual(len(writes), 1)
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_never_follows_an_unknown_sibling_redirect(self):

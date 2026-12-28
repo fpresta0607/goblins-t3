@@ -630,8 +630,7 @@ def skill_redirects(folder, *, include_skills):
         for entry in entries:
             info = entry.stat(follow_symlinks=False)
             if is_redirect(info):
-                path = Path(entry.path)
-                yield path, skill_link_target(path, info)
+                yield Path(entry.path), info
             elif include_skills and stat.S_ISDIR(info.st_mode):
                 yield from skill_redirects(entry.path, include_skills=False)
 
@@ -658,13 +657,14 @@ def check_skill_destinations(home, shared, paths, custom_claude):
     affected = {str(item).casefold() for path in paths for item in (path, *path.parents)}
     try:
         for root in siblings:
+            alias = root
             base = home if root in roots else Path(root.anchor)
             if not checked_path(base, root, directory=True):
                 continue
-            for alias, target in skill_redirects(root, include_skills=True):
+            for alias, info in list(skill_redirects(root, include_skills=True)):
+                target = skill_link_target(alias, info)
                 if allowed.get(alias) == target:
                     continue
-                # Only direct links into known, unchanged skills can be verified.
                 if str(target).casefold() in affected:
                     raise ValueError
                 if target.parent in roots:
@@ -674,11 +674,23 @@ def check_skill_destinations(home, shared, paths, custom_claude):
                         raise ValueError
                 elif target.parent.parent in roots:
                     checked_path(home, target, linked=True)
-                else:
+                elif any(target.is_relative_to(root) for root in roots):
                     raise ValueError
+                else:
+                    # Skills kept elsewhere may stay linked while no changed file is there.
+                    place = Path(os.path.realpath(target, strict=True))
+                    places = [place]
+                    if place.is_dir():
+                        places += [
+                            Path(os.path.realpath(path))
+                            for path, _ in skill_redirects(place, include_skills=False)
+                        ]
+                    if any(str(item).casefold() in affected for item in places):
+                        raise ValueError
     except (OSError, ValueError):
         raise ValueError(
-            "Review redirected destination manually. Cannot verify separate skill folders."
+            f"Review redirected destination manually: {alias}. "
+            "Cannot verify separate skill folders."
         ) from None
 
 
