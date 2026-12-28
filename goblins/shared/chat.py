@@ -138,13 +138,15 @@ class Chat:
 
     def _see(self, shown, has_all_rules=False, gone=()):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
-        out of use is none that holds, so with it the rules that this chat names would not be those of the home."""
-        seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {})}
+        out of use is none that holds, so with it the rules that this chat names would not be those of the home. But a fact
+        may rest on it."""
+        seen = {"fact": {}, "rule": {}, "old_rule": {}, "told": {}, **(self.seen() or {})}
         if has_all_rules:
             seen["rule"] = {}
         for text in shown:
             if text.get("kind") == "rule" and "out_of_use" in text:
                 seen["rule"].pop(text["id"], None)
+                seen["old_rule"][text["id"]] = text["version"]
             elif text.get("kind") == "rule":
                 seen["rule"][text["id"]] = text["version"]
             elif "kind" in text:
@@ -362,15 +364,17 @@ def add_steps(steps):
     """The steps for chats, on both machines."""
     needed = {"required": True}
     for_a_task = {"task": {"help": "the task you do this for: its claim is renewed, and work needs it open"}}
+    because = {"because": {"action": "append", "help": "the ID of a fact or rule that this follows from"}}
     add_step(steps, "page")
     add_step(steps, "read", all={"action": "store_true", "default": None, "help": "everything, each text in full"},
              history={"action": "store_true", "default": None, "help": "every version of one fact or rule"},
              **for_a_task).add_argument("ids", nargs="*")
     add_step(steps, "search", "text", **for_a_task, all={
         "action": "store_true", "default": None, "help": "everything that holds one of the words"})
-    add_step(steps, "add-fact", "text", **for_a_task)
-    add_step(steps, "change-fact", "version", "text", **for_a_task)
-    add_step(steps, "retire-fact", "version", "why", **for_a_task)
+    add_step(steps, "add-fact", "text", **because, **for_a_task)
+    add_step(steps, "change-fact", "version", "text", **because, **for_a_task)
+    add_step(steps, "retire-fact", "version", "why", **for_a_task, **{
+        "replaced-by": {"help": "the ID of the fact that holds instead"}})
     add_step(steps, "add-task", "title", **for_a_task)
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
@@ -392,6 +396,16 @@ def rules_id(versions):
     return hashlib.sha256(" ".join(sorted(versions)).encode()).hexdigest()[:16]
 
 
+def links_to(chat, items):
+    """Each with the version that this chat has read, so the home can tell when there is a newer one."""
+    seen = chat.seen() or {}
+    versions = {**seen.get("old_rule", {}), **seen.get("rule", {}), **seen.get("fact", {})}
+    for item in items:
+        if item not in versions:
+            raise Refusal(f"this chat has not read {item}, so it cannot name it yet: read it first")
+    return {item: versions[item] for item in items}
+
+
 def claim_on(chat, task):
     claim = chat.claims().get(task)
     if claim is None:
@@ -408,12 +422,16 @@ def fields_for(chat, arguments):
     if step.replace("-", "_") in FOR_A_TASK and arguments.task:
         for_a_task = {"claim": claim_on(chat, arguments.task)}
     if step == "add-fact":
-        return "add_fact", {"text": arguments.text, **for_a_task}
+        return "add_fact", {"text": arguments.text, "because": links_to(chat, arguments.because or ()), **for_a_task}
     if step in ("change-fact", "retire-fact"):
         items = {version: item for item, version in (chat.seen() or {}).get("fact", {}).items()}
         if arguments.version not in items:
             raise Refusal("this is not the version that this chat read last: read the text and name its version")
-        what = {"text": arguments.text} if step == "change-fact" else {"reason": arguments.why}
+        if step == "change-fact":
+            what = {"text": arguments.text, "because": links_to(chat, arguments.because or ())}
+        else:
+            replaced_by = [arguments.replaced_by] if arguments.replaced_by else []
+            what = {"reason": arguments.why, "replaced_by": links_to(chat, replaced_by)}
         return step.replace("-", "_"), {
             "item": items[arguments.version], "version": arguments.version, **what, **for_a_task}
     if step == "add-task":

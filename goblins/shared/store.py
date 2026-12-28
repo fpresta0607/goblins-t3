@@ -18,6 +18,8 @@ MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
 # So much of the result of a finished task the search shows.
 START_OF_RESULT = 500
+# Of the texts that rest on a changed one so many are shown, and so much of each.
+BUILDS_ON_IT, START_OF_TEXT = 10, 100
 NO_HITS = ("no fact holds one of these words, and that does not mean that there is none: try the word that you expect"
            " in the fact, or give `read --all`")
 # All rules together, as `read` prints them: every chat gets all of them each time, and a tool cuts a long answer.
@@ -334,7 +336,24 @@ class Store:
         return links
 
     def _text_field(self, item):
-        """Only what is not empty. A tool may cut a long answer, so the text comes last, behind why it is out of use."""
+        """As an answer shows it: what it rests on may have another version by now."""
+        (name, text), = self._saved_text(item).items()
+        changed = [target for target, version in text.get("because", {}).items()
+                   if self._one("SELECT version FROM texts WHERE id=?", target)["version"] != version]
+        return {name: {"reason_changed": changed, **text} if changed else text}
+
+    def _builds_on(self, item):
+        """The start of the newest texts in use that rest on this one, and how many more there are."""
+        texts = self._all("SELECT t.id, t.kind, v.text FROM links l JOIN versions v ON v.id=l.version JOIN texts t ON t.version=v.id"
+                          " AND t.id=v.item WHERE l.target=? AND l.kind=? AND v.out_of_use IS NULL ORDER BY v.rowid DESC",
+                          item, BECAUSE_OF)
+        shown = [{**dict(text), "text": text["text"][:START_OF_TEXT]} for text in texts[:BUILDS_ON_IT]]
+        more = len(texts) - len(shown)
+        return {**({"builds_on_it": shown} if shown else {}), **({"more_builds_on_it": more} if more else {})}
+
+    def _saved_text(self, item):
+        """As an entry has it: only what is not empty. A tool may cut a long answer, so the text comes last, behind why it
+        is out of use."""
         row = self._one("SELECT t.kind, t.version, v.* FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item)
         field = {"id": item, "kind": row["kind"], "version": row["version"], "out_of_use": row["out_of_use"],
                  **self._links(row["version"]), **{name: row[name] for name in ("about", "proof", "text", "date")}}
@@ -432,13 +451,13 @@ class Store:
                     evidence = content
             self._run("INSERT INTO requests VALUES(?,?,?,?,?)",
                       key_id, request_id, content_checksum, canonical(answer), evidence)
-            return self._with_text(answer)
+            return self._with_text(request["op"], answer)
 
         answer = self._transaction(work)
         flush_drive(self.flushed)
         return answer
 
-    def _with_text(self, answer):
+    def _with_text(self, op, answer):
         """A saved answer shows what it is about as it stands now. The first one shows the text as it was saved, because
         a shell can change it on the way, and only the chat can see that."""
         if answer["state"] == "refused":
@@ -446,6 +465,8 @@ class Store:
         shown = {**answer, "current": self._task_field(answer["task"]) if "task" in answer
                  else self._text_field(answer["item"])}
         # A tool may cut a long answer. So the own text comes before others, and the handoff before the ID of the claim.
+        if op in ("change_fact", "retire_fact", "change_rule", "retire_rule"):
+            shown |= self._builds_on(answer["item"])
         if "similar" in shown:
             shown["similar"] = [self._similar_fact(item) for item in shown.pop("similar")]
         if "claim" in shown:
@@ -456,7 +477,9 @@ class Store:
         """The text of one out of use may be what nobody should see any more, for example a password. So it stays out,
         and without its version this does not count as read."""
         fact, = self._text_field(item).values()
-        return {name: fact[name] for name in ("id", "out_of_use", "date")} if "out_of_use" in fact else fact
+        if "out_of_use" not in fact:
+            return fact
+        return {name: fact[name] for name in ("id", "out_of_use", "replaced_by", "date") if name in fact}
 
     def _answer_again(self, key, request, answer):
         """The saved answer, and "current" is what is now. But a saved claim, a saved renewal and HAS_TASK also say that
@@ -468,7 +491,7 @@ class Store:
             if claim["ended"]:
                 return refused(has_ended(claim, key, request), self._task_field(claim["task"]))
         if is_saved:
-            return self._with_text(answer)
+            return self._with_text(op, answer)
         shown = [name.split(":") for name in answer["current"]]
         answer["current"] = {}
         for kind, item in shown:
@@ -663,7 +686,7 @@ class Store:
         for kind, named in ((BECAUSE_OF, because), (REPLACED_BY, replaced_by)):
             for target, target_version in (named or {}).items():
                 self._run("INSERT INTO links VALUES(?,?,?,?)", version, kind, target, target_version)
-        return self._save(key, request, self._text_field(item), item=item, version=version)
+        return self._save(key, request, self._saved_text(item), item=item, version=version)
 
     def _retire(self, key, request, text):
         """The text stays as it was and gets a new version with the reason, so nothing is ever taken away."""

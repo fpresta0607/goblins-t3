@@ -11,8 +11,10 @@ What everybody knows and who does what lies in one place, and one command is the
 | see one thing in full | `read <ID>` |
 | find a fact | `search '<words>'` |
 | share something you know | `add-fact '<text>'` |
+| name what your fact follows from | `add-fact '<text>' --because <ID>` |
 | correct a fact you have read | `change-fact <version you have read> '<whole new text>'` |
 | take a fact out of use that no longer holds | `retire-fact <version you have read> '<why>'` |
+| take a fact out of use and name what holds instead | `retire-fact <version you have read> '<why>' --replaced-by <ID>` |
 | add a task | `add-task '<title>'` |
 | take a task | `claim <task ID>` |
 | give a task back, with what the next one needs | `release <claim ID> --handoff '<text>'` |
@@ -40,6 +42,14 @@ What everybody knows and who does what lies in one place, and one command is the
 - **unknown:** no answer came yet, and it may be saved or not. Give the same command again at once, that is the same request and not a second one. If you give another command first, that one hands the open request in and shows its answer: look there, and do not repeat what says "saved". Until it says "saved", do not go on as if it were.
 - **no answer, or only a part of one,** because your tool cut it off: your command may count already, and a changed fact that you did not see may count as read. Give plain `read`, with no ID and no `--all`, before any other command. If that answer is lost too, just give it once more: until you give another command, it shows the same changes again. After a lost `add-fact` search for its words too, because `read` only counts the facts.
 - **unknown, and it stays so:** the program may not be running on the first PC. Tell your person and stop trying.
+
+**What rests on what**
+
+- When your fact follows from another fact or from a rule, name that with `--because <ID>`, once for each. You must have read it. Whoever changes it later is told of yours.
+- `because` in a fact shows what it rests on, and `reason_changed` which of these were changed or taken out of use since. Read those. If the fact still holds, give `change-fact` with the same text and the same `--because`. If not, correct it or take it out of use.
+- Without `--because` a changed fact still rests on the same. With it, only what you name now counts.
+- **`builds_on_it`** beside a text that you have changed or taken out of use shows the start of up to ten that rest on it, and `more_builds_on_it` how many more there are. Read each in full and see whether it still holds.
+- `--replaced-by` names a fact that you have read. Whoever finds the old one sees it there under `replaced_by`.
 
 **While you hold a task**
 
