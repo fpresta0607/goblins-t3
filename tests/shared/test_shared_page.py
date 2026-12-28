@@ -164,12 +164,14 @@ class PageTest(unittest.TestCase):
         self.last("Dana", "finish", claim, "--rules", self.first_rules, "--result", "Sold")
         later, again = self.last("Cleo", "read"), self.last("Cleo", "read", "--again")
         self.sentence("The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has "
-                      "changed since, and under `results` what others have finished. When your tool has shortened this chat, give "
-                      "`read --again`: it shows everything as at the first time.",
+                      "changed since, and under `results` what others have finished. When your tool has shortened this chat, or a "
+                      "helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search again "
+                      "for the facts.",
                       [task["id"] for task in own] == [tasks[0]],
                       [task["id"] for task in first["open_tasks"]] == tasks[:1:-1] == [task["id"] for task in again["open_tasks"]],
                       not {"open_tasks", "rule_texts"} & later.keys(), [task["id"] for task in later["results"]] == [tasks[0]],
-                      len(first["rule_texts"]) == len(again["rule_texts"]) == 1)
+                      len(first["rule_texts"]) == len(again["rule_texts"]) == 1, again["facts"] > 0,
+                      "changed_facts" not in again)
         self.last("Finn", "read")
         without = self.last("Finn", "add-task", "Errand 12")
         listed = self.row("Cleo", "see every open task")
@@ -368,8 +370,8 @@ class PageTest(unittest.TestCase):
         without_a_reason = self.last("Ada", "retire-fact", two["version"], "")
         away = self.last("Ada", "retire-fact", two["version"], f"All of it stands in {one['item']}")
         self.sentence("When you see that a fact is wrong, correct it. When it no longer holds, take it out of use and say why. When "
-                      "two say the same, put all of it into one and take the other out of use. Do it right away, because nobody "
-                      "tidies up later.", kept["state"] == away["state"] == "saved", without_a_reason["state"] == "refused",
+                      "two say the same, put all of it into one and take the other out of use. Do it right away.",
+                      kept["state"] == away["state"] == "saved", without_a_reason["state"] == "refused",
                       [hit["id"] for hit in self.last("Ben", "search", "hoist")["hits"]] == [one["item"]])
         shown = self.last("Ben", "read", two["item"])["fields"][f"fact:{two['item']}"]
         history = self.last("Ben", "read", two["item"], "--history")["history"]

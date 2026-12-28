@@ -23,7 +23,7 @@ What everybody knows and who does what lies in one place, and one command is the
 **Start**
 
 - Start with `read`. The rules there hold for you, and one ID stands for all of them together.
-- The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has changed since, and under `results` what others have finished. When your tool has shortened this chat, give `read --again`: it shows everything as at the first time.
+- The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has changed since, and under `results` what others have finished. When your tool has shortened this chat, or a helper inside it uses this command too, give `read --again`: it shows what the first `read` did. Search again for the facts.
 - Give one command at a time, and look at its answer before the next one.
 - `read` shows only how many facts there are. Search for the subject before you start. Ask a whole question, because by meaning two or three words find far less.
 - Each hit says how it was found. "By words" holds one of your words, so try other words too. "By meaning" can be about something else, so check whether it answers your question.
@@ -62,7 +62,7 @@ What everybody knows and who does what lies in one place, and one command is the
 
 **Keep it in order**
 
-- When you see that a fact is wrong, correct it. When it no longer holds, take it out of use and say why. When two say the same, put all of it into one and take the other out of use. Do it right away, because nobody tidies up later.
+- When you see that a fact is wrong, correct it. When it no longer holds, take it out of use and say why. When two say the same, put all of it into one and take the other out of use. Do it right away.
 - When a task is there twice, drop one and name the one that stays with `--replaced-by <task ID>`. You cannot drop what somebody else holds.
 - Nothing gets lost by it. `read <ID>` still shows a fact out of use, `change-fact` with its version brings it back, and `read <ID> --history` shows every version there was and who wrote it.
 - An old date does not make a fact wrong. It tells you to look twice.
