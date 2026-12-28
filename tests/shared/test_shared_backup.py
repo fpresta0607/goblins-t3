@@ -256,7 +256,7 @@ class ContentTest(unittest.TestCase):
         rules = {} if "rules" not in OPERATIONS[op][1] else {
             "rules": [rule["version"] for rule in self.store._in_use(self.key["project"], "rule").values()]}
         answer = self.store.handle(key or self.key[role], way, request, json.dumps(
-            {"form": 1, "request": request, "chat": chat, "op": op, **rules, **fields}).encode())
+            {"form": 2 if op == "finish" else 1, "request": request, "chat": chat, "op": op, **rules, **fields}).encode())
         self.assertEqual("saved", answer["state"], answer)
         return answer
 

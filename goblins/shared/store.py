@@ -167,8 +167,9 @@ def check_fields(request):
     if op not in OPERATIONS:
         raise Refused("unknown operation")
     role, names = OPERATIONS[op]
-    if op == "overview" and request["form"] == 1:
-        # Only a command from before the update asks so, and it does not know the shape of this answer.
+    if op in ("overview", "finish") and request["form"] == 1:
+        # Only a command from before the update asks so. It does not know the shape of the overview, and so it would
+        # finish without having looked whether its facts still hold.
         raise Refused("Goblins was updated while this command waited, so give it again")
     if "claim" in request and op in FOR_A_TASK:
         names = names | {"claim"}

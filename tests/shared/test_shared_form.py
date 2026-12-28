@@ -109,7 +109,8 @@ class ChangeTest(FormCase):
         texts = [row[2] for row in rows(self.main)[1]["versions"][1]]
         self.assertEqual(1, texts.count("The buoy is green"))
 
-    def test_a_command_of_the_release_that_waited_during_the_update_gets_an_answer_that_it_understands(self):
+    def test_a_command_of_the_release_that_waited_during_the_update_says_that_it_has_to_be_given_again(self):
+        """Its look at the facts gets no answer that it knows, so it would finish without having looked."""
         self.world.program = self.old.old_program
         self.world.start()
         rules = self.say("read")[-1]["rules"]
@@ -120,10 +121,33 @@ class ChangeTest(FormCase):
         self.world.step("on")
         self.world.start()
         self.world.program = self.old.old_program
-        answer = self.say("read")[-1]
-        self.assertEqual("refused", answer["state"])
-        self.assertIn("give it again", answer["reason"])
-        self.assertEqual("saved", self.say("finish", claim, "--rules", rules, "--result", "It turns again")[-1]["state"])
+        finish = "finish", claim, "--rules", rules, "--result", "It turns again"
+        for words in (["read"], finish):
+            answer = self.say(*words)[-1]
+            self.assertEqual("refused", answer["state"])
+            self.assertIn("give it again", answer["reason"])
+        self.world.program = self.old.program
+        self.assertEqual("saved", self.say(*finish)[-1]["state"])
+
+    def test_a_finish_that_was_saved_before_the_update_still_gets_its_answer_after_it(self):
+        self.world.program = self.old.old_program
+        self.world.start()
+        rules = self.say("read")[-1]["rules"]
+        task = self.say("add-task", "Oil the winch")[-1]["task"]
+        finish = "finish", self.say("claim", task)[-1]["claim"], "--rules", rules, "--result", "It turns again"
+        self.world.kill()
+        self.world.constants["chat.WAIT_SECONDS"] = 0.1
+        self.assertEqual("unknown", self.say(*finish)[-1]["state"])
+        del self.world.constants["chat.WAIT_SECONDS"]
+        self.world.start()
+        self.world.wait_for(lambda: self.say("read", task, chat="chat-2")[-1]["fields"][f"task:{task}"]["state"] == "done")
+        self.world.kill()
+        self.world.program = self.old.program
+        self.world.step("on")
+        self.world.start()
+        self.world.program = self.old.old_program
+        answer, = self.say(*finish)
+        self.assertEqual(("saved", task), (answer["state"], answer["task"]))
 
     def test_an_on_that_is_refused_after_the_change_leaves_the_program_that_knows_the_new_form(self):
         self.assertIn("a project harbor already", self.refused("on", "--project", "harbor", "--person", "Ben", "--machine", "desk"))

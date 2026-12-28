@@ -43,6 +43,7 @@ class FormTest(FieldsCase):
         self.assertEqual({"id", "kind", "version", "text", "date"}, set(self.text(old)))
         self.assertEqual(set(self.text(old)), set(self.text(new)))
         self.assert_refused(self.send(self.member, "overview", form=1), "give it again")
+        self.assert_refused(self.send(self.member, "finish", form=1, claim="x", result="x"), "give it again")
         self.saved(self.member, "retire_fact", form=1, item=old["item"], version=old["version"], reason="It is gone")
         self.saved(self.member, "add_task", form=1, title="Paint the pier")
 

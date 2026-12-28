@@ -35,7 +35,7 @@ class StoreCase(unittest.TestCase):
 
     def send(self, sender, op, /, *, chat="chat-1", request_id=None, **fields):
         request_id = request_id or secrets.token_hex(16)
-        body = json.dumps({"form": 1, "request": request_id, "chat": chat, "op": op, **fields}).encode()
+        body = json.dumps({"form": 2 if op == "finish" else 1, "request": request_id, "chat": chat, "op": op, **fields}).encode()
         return self.store.handle(sender, self.ways.get(sender, LAPTOP), request_id, body)
 
     def saved(self, *arguments, **fields):
