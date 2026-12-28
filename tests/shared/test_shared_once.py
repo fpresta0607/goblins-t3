@@ -1,8 +1,59 @@
-"""Nothing is written down twice: the same text again."""
+"""Nothing is written down twice: an issue and the same text again."""
 
 import unittest
 
 from test_shared_fields import FieldsCase
+
+
+class TaskCase(FieldsCase):
+    def add(self, title, **fields):
+        return self.send(self.member, "add_task", title=title, **fields)
+
+    def there(self, title, **fields):
+        """A task that is saved whatever is there already."""
+        return self.saved(self.member, "add_task", title=title, looked_at=self.store.last_entry(self.project)[0], **fields)["task"]
+
+    def finish(self, task, result="It is done"):
+        self.saved(self.member, "finish", claim=self.claim(task), result=result)
+        return task
+
+    def drop(self, task, reason="It is not needed", **fields):
+        self.saved(self.member, "drop_task", task=task, reason=reason, **fields)
+        return task
+
+    def found(self, title, **fields):
+        """The tasks that could be the same, in the order in which they are shown, each with the way it was found."""
+        answer = self.add(title, **fields)
+        self.assert_refused(answer, f"--none-of-these {answer['number']}")
+        return [(one["id"], one["found"]) for one in answer["could_be_the_same"]]
+
+
+class IssueTest(TaskCase):
+    def test_every_way_to_write_an_issue_of_github_is_the_same_issue(self):
+        for issue in ("Harbor/App#41", " harbor/app#41 ", "https://github.com/Harbor/app/issues/41",
+                      "http://www.github.com/harbor/app/pull/41/files", "github.com/harbor/app/issues/41#issuecomment-5",
+                      "https://github.com/harbor/app/issues/41?a=b", "https://github.com/harbor/app/issues/41/"):
+            with self.subTest(issue):
+                task = self.there("Paint", issue=issue)
+                self.assertEqual("harbor/app#41", self.fields()[f"task:{task}"]["issue"])
+                again = self.add("Something else", issue="harbor/app#41")
+                self.assert_refused(again, "this issue has an open task already")
+                self.assertEqual([f"task:{task}"], list(again["current"]))
+                self.drop(task)
+
+    def test_a_bare_number_is_refused_and_any_other_name_is_taken_in_small_letters(self):
+        for issue in ("41", "#41", " # 41"):
+            with self.subTest(issue):
+                self.assert_refused(self.add("Paint", issue=issue), "owner/repo#41")
+        for issue, saved in (("WORKS-7", "works-7"), ("https://example.org/A/B/issues/41", "https://example.org/a/b/issues/41"),
+                             ("github.com/harbor/app", "github.com/harbor/app"), ("Pier 41", "pier 41")):
+            with self.subTest(issue):
+                task = self.there("Paint", issue=issue)
+                self.assertEqual(saved, self.fields()[f"task:{task}"]["issue"])
+
+    def test_no_number_opens_a_second_task_for_an_open_issue(self):
+        self.there("Paint", issue="harbor/app#41")
+        self.assert_refused(self.add("Paint", issue="harbor/app#41", looked_at=self.store.last_entry(self.project)[0]), "open task already")
 
 
 class SameTextTest(FieldsCase):

@@ -98,6 +98,7 @@ TEXTS = {"text", "title", "result", "handoff", "reason"}
 LINES = {"proof", "issue", "done_when"}
 MOST_IN_A_LINE = 300
 SUBJECT = "[a-z0-9-]{2,30}"
+GITHUB_ISSUE = r"(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/(\d+)(?:[/?#].*)?"
 MOST_SUBJECTS, MOST_SUBJECTS_IN_A_PROJECT = 3, 40
 # The kinds of a link, and how an answer names them.
 BECAUSE_OF, REPLACED_BY = "because of", "replaced by"
@@ -577,6 +578,15 @@ class Store:
         for name in filter(None, about.split(", ")):
             self._run("INSERT OR IGNORE INTO subjects VALUES(?,?)", project, name)
 
+    @staticmethod
+    def _check_issue(issue):
+        """The one way in which it is saved."""
+        issue = issue.strip().lower()
+        if re.fullmatch(r"#?\s*\d+", issue):
+            raise Refused("a project can have several repositories, so name the issue as owner/repo#41 or with its address")
+        address = re.fullmatch(GITHUB_ISSUE, issue)
+        return f"{address[1]}#{address[2]}" if address else issue
+
     def _check_open_task(self, project, task):
         row = self._one("SELECT * FROM tasks WHERE id=? AND project=?", task, project)
         if row is None:
@@ -786,8 +796,9 @@ class Store:
     # Tasks and claims
 
     def _do_add_task(self, key, request):
-        project, title, issue, done_when = key["project"], request["title"], request["issue"], request["done_when"]
+        project, title, done_when = key["project"], request["title"], request["done_when"]
         self._check_rules(project, request["rules"])
+        issue = self._check_issue(request["issue"])
         about = self._check_subjects(project, request["about"], request["new_subjects"])
         same = self._one("SELECT id FROM tasks WHERE project=? AND issue=? AND issue!='' AND state='open'", project, issue)
         if same:
