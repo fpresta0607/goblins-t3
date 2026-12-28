@@ -2293,8 +2293,9 @@ try {{
         links = []
         for index, root in enumerate((self.codex, self.claude, self.codex)):
             folder = elsewhere / f"own-{index}"
-            folder.mkdir(parents=True)
+            (folder / "scripts").mkdir(parents=True)
             (folder / "SKILL.md").write_bytes(b"Private")
+            (folder / "scripts/run.sh").write_bytes(b"Own")
             links.append(root / folder.name)
             self.link_directory(links[-1], folder)
         # One leads there over another link, and one lies inside a skill.
@@ -2305,7 +2306,20 @@ try {{
         self.link_directory(nested, elsewhere / "own-1")
         links += [self.claude / "again", nested]
         targets = [os.readlink(link) for link in links]
-        kept = {path: path.read_bytes() for path in elsewhere.rglob("*.md")}
+
+        def everything_there():
+            # The time also shows a file that was written again with the same bytes.
+            return {
+                path: (
+                    path.lstat().st_ino,
+                    path.lstat().st_mtime_ns,
+                    path.is_file() and path.read_bytes(),
+                )
+                for path in (elsewhere, *elsewhere.rglob("*"))
+            }
+
+        kept = everything_there()
+        self.assertGreaterEqual(len(kept), 14)
         original = self.snapshot()
         flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
 
@@ -2319,9 +2333,7 @@ try {{
         self.run_command(*flags, "--verify")
 
         self.assertEqual([os.readlink(link) for link in links], targets)
-        self.assertEqual(
-            {path: path.read_bytes() for path in elsewhere.rglob("*.md")}, kept
-        )
+        self.assertEqual(everything_there(), kept)
 
     def test_links_over_another_folder_to_changed_files_are_refused_by_name(self):
         for case in ("skill", "above", "inside", "loop", "missing"):
