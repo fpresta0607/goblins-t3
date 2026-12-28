@@ -11,12 +11,12 @@ Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
 If one is missing, say once in one line what is missing and what you will use instead.
 Continue independent work without bypassing an approval or silently substituting a provider.
+Goblins cannot intercept system dialogs or watch chats while agents are idle.
 On a Mac with `~/.goblins-python`, every `python` in these pages is `~/.goblins-python/bin/python3`.
 
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
-Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).

@@ -78,7 +78,7 @@ If a configured inbox cannot be verified, hold the request without sending or ch
 
 While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions.
 Continue approved work, reviews, reporting and routing within existing gates.
-Never open or hold a prompt that expires, and save it there as an owner step.
+Never open or hold a prompt that expires, and save it as an owner step under **Waiting**.
 Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
 Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.

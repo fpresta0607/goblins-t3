@@ -903,7 +903,7 @@ class PackageTests(unittest.TestCase):
         away = inbox.split("#### While away\n")[1].split("\n### ")[0]
         back = (PACKAGE / "away.md").read_text(encoding="utf-8")
         back = back.split("### Explicit return\n")[1].split("\n### ")[0]
-        self.assertRegex(away, r"[Pp]rompt that expires")
+        self.assertRegex(away, r"[Pp]rompt that expires.*under \*\*Waiting\*\*")
         self.assertRegex(back, r"expiring prompt.*fresh.*one at a time")
 
     def test_owner_items_carry_a_check_and_are_checked_before_they_are_shown(self):
@@ -2264,6 +2264,10 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(prompt, r"account or outage notice as a visible reply")
 
     def test_guide_says_a_sleeping_computer_runs_nothing(self):
+        self.assertRegex(
+            SKILL.read_text(encoding="utf-8"),
+            r"cannot intercept system dialogs or watch chats while agents are idle",
+        )
         guide = GUIDE.read_text(encoding="utf-8")
         for heading in ("### Away mode\n", "### Optional schedules\n"):
             with self.subTest(heading=heading):
