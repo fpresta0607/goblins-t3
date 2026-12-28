@@ -182,7 +182,7 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"in your real home folder.*not in one made for the run",
                 r"cannot write a note there waits a random part of a minute, starts a heavy run"
-                r" only if the machine is idle then and no note is there, and leaves one that measures time to"
+                r" only if the machine is idle then and no note there still counts, and leaves one that measures time to"
                 r" somebody who can",
             ),
         )
