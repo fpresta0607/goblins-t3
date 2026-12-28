@@ -2381,7 +2381,13 @@ try {{
                     target.mkdir(parents=True)
                     target.parent.chmod(0)
                     self.addCleanup(target.parent.chmod, 0o700)
-                before = self.snapshot()
+
+                def installed():
+                    files = (home / install.RECEIPT, *core.rglob("*"))
+                    return {path: path.read_bytes() for path in files if path.is_file()}
+
+                before = installed()
+                self.assertIn(core / "SKILL.md", before)
 
                 for arguments in (("update",), ("--uninstall", "--apply")):
                     result = self.run_command(*arguments, answers="yes\n", success=False)
@@ -2391,8 +2397,7 @@ try {{
                         " be checked. Move it aside and run the command again.",
                         result.stderr,
                     )
-                self.assertEqual(self.snapshot(), before)
-                self.assertTrue((core / "SKILL.md").is_file())
+                self.assertEqual(installed(), before)
 
     def test_skill_link_moved_onto_changed_files_stops_the_next_write(self):
         elsewhere = self.base / "elsewhere"
