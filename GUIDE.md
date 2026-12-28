@@ -1483,7 +1483,7 @@ Moving a paused Claude turn, and phone alerts for checker messages, are based on
 Long chats get slower and less sharp, so the end of every step is the moment to choose how to go on.
 A step ends when a plan is settled, a build is finished, a review is done or a release is live, never in the middle of a change.
 In the middle of a step, the only choices are to continue or give the rest to helpers.
-First the branch is pushed and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
+First the branch is pushed, where allowed, and the list updated, then the first yes of [five questions](goblins/fallback.md#keep-sessions-small) wins.
 
 1. **Continue** when the next step is expected to finish below about 150,000 tokens or needs the exact conversation.
 2. **Start fresh** in the same chat when everything that matters is written down.

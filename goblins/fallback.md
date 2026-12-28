@@ -133,7 +133,7 @@ In the same step remove its finished work copies only as [Cleanup](cleanup.md) a
 
 A step ends when a plan is settled, a build is finished, a review is done or a release is live.
 Planning through tickets counts as one step.
-First push the branch and update the list, because work that is not written down does not survive.
+First push the branch, where allowed, and update the list, because work that is not written down does not survive.
 Then, at the end of each step and never in the middle of a change, go through these questions from top to bottom.
 The first yes wins.
 In the middle of a step, only continue or give the rest to helpers.
@@ -141,7 +141,7 @@ In the middle of a step, only continue or give the rest to helpers.
 1. **Continue?** The next step is expected to finish below about 150,000 tokens, or it really needs the exact conversation.
 2. **Start fresh?** The list, branch, pull request and project memory cover everything needed.
    Never show, count or number automatic fresh starts for the owner.
-   The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
+   The manager writes the next step on the list before using `freshContext`.
    T3 refuses it while helpers or commands run in that chat, so leave it for a later turn.
    Use `t3_thread_send` with `freshContext: true` to send the same chat one message naming the list's address, handoff page, branch and next step.
    Before acting, the new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist as described.

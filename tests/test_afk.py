@@ -483,7 +483,7 @@ class AwayModeTests(unittest.TestCase):
             self.away, r"Recheck authority.*before acting on any saved answer"
         )
         self.assertIn("only after source confirmation", self.away)
-        self.assertRegex(self.away, r"suspend all selectors.*all typed questions")
+        self.assertRegex(self.away, r"suspend all selectors.*all typed questions, except \[a ping\]\(away\.md#ping-once\)")
         self.assertIn("Leave existing automations unchanged", self.away)
 
     def test_status_queries_do_not_override_ordinary_afk_controls(self):

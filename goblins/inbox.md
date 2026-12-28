@@ -76,7 +76,7 @@ If a configured inbox cannot be verified, hold the request without sending or ch
 
 #### While away
 
-While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions.
+While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [a ping](away.md#ping-once).
 Continue approved work, reviews, reporting and routing within existing gates.
 Never open or hold a prompt that expires, and save it as an owner step under **Waiting**.
 Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away and starts no service, polling, timer or schedule.
