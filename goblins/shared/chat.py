@@ -422,27 +422,34 @@ class Chat:
         this = {"number": answer["number"], "checksum": answer.pop("checksum"), "rules": rules}
         return self._tell("read", answer, facts, gone=gone, rule=rules, this_read=this)
 
-    def _what_is_new(self):
-        """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests."""
-        last, known, whole = (self.seen() or {}).get("last_read"), list(self._known().items()), None
-        since = {} if last is None else {
-            "since": last["number"], "checksum": last["checksum"], "rules_id": rules_id(last["rules"].values())}
+    def _new_in_parts(self):
+        """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests, and
+        after one that did not come there is no other."""
+        seen, known = self.seen() or {}, list(self._known().items())
+        last, since = seen.get("last_read"), {}
+        if last:
+            since = {"since": last["number"], "checksum": last["checksum"], "rules_id": rules_id(last["rules"].values())}
         for start in range(0, len(known) or 1, MOST_KNOWN):
             answer = self.question("overview", known=dict(known[start:start + MOST_KNOWN]), **since)
+            yield answer
+            if answer["state"] != "read":
+                return
+
+    def _what_is_new(self):
+        whole, *more = self._new_in_parts()
+        for answer in more:
             if answer["state"] != "read":
                 return answer
-            whole = whole or answer
-            if answer is not whole:
-                for name in ("changed_facts", "gone_facts"):
-                    if name in answer:
-                        whole[name] = whole.get(name, []) + answer[name]
+            for name in ("changed_facts", "gone_facts"):
+                if name in answer:
+                    whole[name] = whole.get(name, []) + answer[name]
         return whole
 
     def check_facts(self):
         """Before a result, which may go by a text that no longer holds. The refusal does not show the new text, or it
         would open the way for the same command also when nobody has seen it. Without an answer the result is handed
         in, or no chat on another machine could finish while this one sleeps."""
-        if {"changed_facts", "gone_facts"} & self._what_is_new().keys():
+        if any({"changed_facts", "gone_facts"} & answer.keys() for answer in self._new_in_parts()):
             raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows"
                           " what holds now, and finish again if your result still fits")
 

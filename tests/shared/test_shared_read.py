@@ -21,6 +21,13 @@ from files import local_time, now
 from store import FOLDER, MEMBER, Store
 
 
+def answers_only_about(item):
+    """In front of a command: each known fact goes in a request of its own, and only that with this one gets an answer."""
+    return ("chat.MOST_KNOWN = 1; question = chat.Chat.question; "
+            f"chat.Chat.question = lambda self, op, known, **more: question(self, op, known=known, **more) "
+            f"if {item!r} in str(known) else {{'state': 'unknown', 'reason': 'no answer yet'}}")
+
+
 class ReadCase(ProgramCase):
     def setUp(self):
         super().setUp()
@@ -286,10 +293,7 @@ class ChangedFactTest(ReadCase):
     def test_when_one_of_several_answers_does_not_come_nothing_counts_as_read(self):
         self.one("read", self.red["item"], self.tall["item"], chat="chat-2")
         self.change(self.red, "The pier is blue")
-        lost = ("chat.MOST_KNOWN = 1; question = chat.Chat.question; "
-                f"chat.Chat.question = lambda self, op, known, **more: question(self, op, known=known, **more) "
-                f"if {self.red['item']!r} in str(known) else {{'state': 'unknown', 'reason': 'no answer yet'}}")
-        self.assertEqual("unknown", self.one("read", chat="chat-2", before=lost)["state"])
+        self.assertEqual("unknown", self.one("read", chat="chat-2", before=answers_only_about(self.red["item"]))["state"])
         self.assertEqual(1, len(self.one("read", chat="chat-2")["changed_facts"]))
 
     def test_a_fact_that_a_restore_has_taken_away_is_named_and_forgotten(self):
@@ -365,6 +369,12 @@ class FinishTest(ReadCase):
         self.world.start()
         self.claim()
         self.assert_refused_until_a_read("gone_facts")
+
+    def test_a_change_counts_also_when_the_answer_about_the_next_facts_does_not_come(self):
+        other = self.one("add-fact", "The sea is deep")
+        self.one("read", other["item"], chat="chat-2")
+        self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
+        self.assertIn("Give read", self.finish(before=answers_only_about(self.berth["item"]))["reason"])
 
     def test_when_the_answer_to_read_was_lost_the_next_read_shows_the_text_that_holds(self):
         self.one("change-fact", self.berth["version"], "One berth costs 60 crowns")
