@@ -334,7 +334,15 @@ class Store:
         return links
 
     def _text_field(self, item):
-        """Only what is not empty. A tool may cut a long answer, so the text comes last, behind why it is out of use."""
+        """As an answer shows it: a fact in use without a proof says so."""
+        (name, text), = self._saved_text(item).items()
+        if text["kind"] == "fact" and "out_of_use" not in text:
+            text.setdefault("proof", None)
+        return {name: text}
+
+    def _saved_text(self, item):
+        """As an entry has it: only what is not empty. A tool may cut a long answer, so the text comes last, behind why it
+        is out of use."""
         row = self._one("SELECT t.kind, t.version, v.* FROM texts t JOIN versions v ON v.id=t.version WHERE t.id=?", item)
         field = {"id": item, "kind": row["kind"], "version": row["version"], "out_of_use": row["out_of_use"],
                  **self._links(row["version"]), **{name: row[name] for name in ("about", "proof", "text", "date")}}
@@ -515,7 +523,8 @@ class Store:
     @staticmethod
     def _check_proof(kind, proof):
         if kind == "decision" and not proof:
-            raise Refused("a decision needs a proof each time: the chat, issue, file or message where a person decided it")
+            raise Refused("a decision needs a proof each time: name the chat, issue, file or message where a person decided it"
+                          " with --proof")
 
     def _check_subjects(self, project, about, new):
         """Gives back the line that is saved. A name that nobody has put on the list may be another word for one there."""
@@ -583,7 +592,7 @@ class Store:
         """Every version of one fact or rule, the oldest first. Nothing else says who wrote it."""
         project, item = key["project"], request["item"]
         if self._one("SELECT 1 FROM texts WHERE id=? AND project=?", item, project) is None:
-            raise Refused("no fact and no rule of this project has this ID")
+            raise Refused("no fact, no decision and no rule of this project has this ID")
         current, = self._text_field(item).values()
         versions = []
         for row in self._all("SELECT v.*, k.person, k.machine FROM versions v"
@@ -663,7 +672,7 @@ class Store:
         for kind, named in ((BECAUSE_OF, because), (REPLACED_BY, replaced_by)):
             for target, target_version in (named or {}).items():
                 self._run("INSERT INTO links VALUES(?,?,?,?)", version, kind, target, target_version)
-        return self._save(key, request, self._text_field(item), item=item, version=version)
+        return self._save(key, request, self._saved_text(item), item=item, version=version)
 
     def _retire(self, key, request, text):
         """The text stays as it was and gets a new version with the reason, so nothing is ever taken away."""

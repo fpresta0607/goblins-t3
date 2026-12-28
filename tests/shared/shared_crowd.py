@@ -28,6 +28,10 @@ MOST_CALLS = 10
 NOT_HANDED_IN = "the program does not answer, so nothing was changed"
 
 
+def without_empty_proof(found):
+    return {name: value for name, value in found.items() if (name, value) != ("proof", None)}
+
+
 class Enough(Exception):
     """This chat has given all its commands."""
 
@@ -107,7 +111,8 @@ class CrowdChat:
         ended = time.perf_counter()
         command.calls.append((started, ended))
         try:
-            answers = [json.loads(line) for line in result.stdout.splitlines()]
+            # An entry does not say what is missing, and the replay compares the two.
+            answers = [json.loads(line, object_hook=without_empty_proof) for line in result.stdout.splitlines()]
         except ValueError:
             answers = []
         states = [answer["state"] for answer in answers]

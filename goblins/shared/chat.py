@@ -38,6 +38,7 @@ MAX_REQUEST_BYTES = 100_000
 QUESTIONS = ("read", "read_all", "history", "overview", "search", "search_all")
 WITH_RULES = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task", "drop_task", "claim", "finish")
 FOR_A_TASK = ("add_fact", "add_decision", "change_fact", "retire_fact", "add_task")
+WITH_A_PROOF = ("add_fact", "add_decision", "change_fact", "retire_fact")
 # When one of these is refused, the answer shows that rule alone. When another one is, it shows all rules or none.
 ABOUT_ONE_RULE = ("change_rule", "retire_rule")
 NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
@@ -362,15 +363,18 @@ def add_steps(steps):
     """The steps for chats, on both machines."""
     needed = {"required": True}
     for_a_task = {"task": {"help": "the task you do this for: its claim is renewed, and work needs it open"}}
+    where = "the chat, issue, file or message where others can check it"
+    proof = {"proof": {"help": where}}
     add_step(steps, "page")
     add_step(steps, "read", all={"action": "store_true", "default": None, "help": "everything, each text in full"},
-             history={"action": "store_true", "default": None, "help": "every version of one fact or rule"},
+             history={"action": "store_true", "default": None, "help": "every version of one fact, decision or rule"},
              **for_a_task).add_argument("ids", nargs="*")
     add_step(steps, "search", "text", **for_a_task, all={
         "action": "store_true", "default": None, "help": "everything that holds one of the words"})
-    add_step(steps, "add-fact", "text", **for_a_task)
-    add_step(steps, "change-fact", "version", "text", **for_a_task)
-    add_step(steps, "retire-fact", "version", "why", **for_a_task)
+    add_step(steps, "add-fact", "text", **proof, **for_a_task)
+    add_step(steps, "add-decision", "text", proof={"help": where, **needed}, **for_a_task)
+    add_step(steps, "change-fact", "version", "text", **proof, **for_a_task)
+    add_step(steps, "retire-fact", "version", "why", **proof, **for_a_task)
     add_step(steps, "add-task", "title", **for_a_task)
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
@@ -404,20 +408,21 @@ def fields_for(chat, arguments):
     claim that it ends and the rules that a result follows, and it knows them only from an answer. So it replaces no
     text and no handoff that it has not been shown, and finishes nothing under a rule that it has not been shown."""
     step = arguments.step
-    for_a_task = {}
-    if step.replace("-", "_") in FOR_A_TASK and arguments.task:
-        for_a_task = {"claim": claim_on(chat, arguments.task)}
-    if step == "add-fact":
-        return "add_fact", {"text": arguments.text, **for_a_task}
+    op, more = step.replace("-", "_"), {}
+    if op in FOR_A_TASK and arguments.task:
+        more["claim"] = claim_on(chat, arguments.task)
+    if op in WITH_A_PROOF and arguments.proof is not None:
+        more["proof"] = arguments.proof
+    if step in ("add-fact", "add-decision"):
+        return op, {"text": arguments.text, **more}
     if step in ("change-fact", "retire-fact"):
         items = {version: item for item, version in (chat.seen() or {}).get("fact", {}).items()}
         if arguments.version not in items:
             raise Refusal("this is not the version that this chat read last: read the text and name its version")
         what = {"text": arguments.text} if step == "change-fact" else {"reason": arguments.why}
-        return step.replace("-", "_"), {
-            "item": items[arguments.version], "version": arguments.version, **what, **for_a_task}
+        return op, {"item": items[arguments.version], "version": arguments.version, **what, **more}
     if step == "add-task":
-        return "add_task", {"title": arguments.title, **for_a_task}
+        return op, {"title": arguments.title, **more}
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
@@ -448,7 +453,7 @@ def run(chat, arguments, fields_for=fields_for):
                 chat.show("renew", refused(str(refusal)))
         if step == "read" and arguments.history:
             if len(arguments.ids) != 1 or arguments.all:
-                raise Refusal("--history goes with the ID of one fact or rule and nothing else")
+                raise Refusal("--history goes with the ID of one fact, decision or rule and nothing else")
             chat.history(arguments.ids[0])
         elif step == "read" and arguments.all:
             chat.read_all()

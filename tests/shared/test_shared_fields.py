@@ -50,7 +50,7 @@ class FormTest(FieldsCase):
     def test_a_request_of_form_1_counts_and_what_it_does_not_know_is_empty(self):
         old = self.saved(self.member, "add_fact", form=1, text="The pier is red")
         new = self.fact("The pier is wide")
-        self.assertEqual({"id", "kind", "version", "text", "date"}, set(self.text(old)))
+        self.assertEqual({"id", "kind", "version", "text", "date", "proof"}, set(self.text(old)))
         self.assertEqual(set(self.text(old)), set(self.text(new)))
         self.assertEqual("read", self.send(self.member, "overview", form=1)["state"])
         self.saved(self.member, "retire_fact", form=1, item=old["item"], version=old["version"], reason="It is gone")
@@ -186,8 +186,20 @@ class DecisionTest(FieldsCase):
         one = self.fact(proof="the letter of 3 May")
         self.assertEqual("the letter of 3 May", self.text(one)["proof"])
         two = self.change(one)
-        self.assertNotIn("proof", self.text(two))
+        self.assertIsNone(self.text(two)["proof"])
         self.assertEqual(["the letter of 3 May", None], [version.get("proof") for version in self.history(one["item"])])
+
+    def test_a_fact_in_use_without_a_proof_says_so_wherever_it_is_shown(self):
+        one, rule = self.fact(), self.saved(self.owner, "add_rule", text="Paint in May")
+        item, request = one["item"], {"item": one["item"], "version": "x", "text": "y"}
+        for shown in (one["current"], self.send(self.member, "read", ids=[item])["fields"],
+                      self.send(self.member, "read_all")["fields"], self.send(self.member, "change_fact", **request)["current"]):
+            self.assertIsNone(shown[f"fact:{item}"]["proof"])
+        self.assertIsNone(self.send(self.member, "search", text="pier")["hits"][0]["proof"])
+        self.assertIsNone(self.fact("The pier is wide")["similar"][0]["proof"])
+        self.assertNotIn("proof", self.text(rule))
+        self.assertNotIn("proof", self.text(self.retire(one)))
+        self.assertNotIn('"proof"', " ".join(entry["content"] for entry in self.entries()))
 
     def test_an_outdated_version_of_a_decision_is_refused_with_the_new_text(self):
         one = self.decide()
@@ -308,7 +320,7 @@ class EntryTest(FieldsCase):
         for entry in self.entries():
             fields |= json.loads(entry["content"])["fields"]
         in_use = {name: field for name, field in fields.items() if "out_of_use" not in field}
-        self.assertEqual(self.fields(), in_use)
+        self.assertEqual(self.saved_fields(), in_use)
         about = {name for field in fields.values() for name in field.get("about", "").split(", ") if name}
         self.assertEqual(self.subjects(), sorted(about))
         check_entries(self.store.connection)
