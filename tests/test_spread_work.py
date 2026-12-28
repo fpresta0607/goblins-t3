@@ -382,8 +382,9 @@ class OneReportTests(unittest.TestCase):
             r"`t3_thread_list` as in step 2 of the Live overview.*completed in the last day,"
             r" settled ones too.*manager of each helper by `parentThreadId` or `delegatedFrom`",
             r"skip a manager on a machine that is not linked here",
-            r"manager does not run and neither a new turn nor the result has reached it since,"
-            r" wake it once with one line that names the helper",
+            r"manager's last turn completed and since the helper finished neither a turn began"
+            r" there nor the result came, a `notification` in `view: \"activity\"`, wake it once"
+            r" with one line that names the helper",
             r"need no `may_move`",
             r"Never read a child's final result or acknowledge its delivery",
             r"name.*“One report, once” in `inbox\.md`",
