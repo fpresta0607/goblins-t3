@@ -243,7 +243,7 @@ class GuideTest(unittest.TestCase):
         versions = self.chat("one", f"read {fact['item']} --history")["history"]
         self.assertEqual(["The yard buys old rope"] * 2, [version["text"] for version in versions])
         self.assertEqual("The yard has closed", versions[-1]["out_of_use"])
-        rule, = self.chat("one", "read")["rule_texts"]
+        rule, = self.chat("one", "read --again")["rule_texts"]
         self.next('<shared> rule --project my-shop --retire <version> "<why it no longer holds>"',
                   version=rule["version"], why_it_no_longer_holds="Nobody needs it")
         self.assertEqual([], self.chat("one", "read")["rule_texts"])

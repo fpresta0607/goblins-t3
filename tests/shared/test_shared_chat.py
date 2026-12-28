@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from shared_world import SHARED, World
+from shared_world import SHARED, World, filled
 
 import far_program
 import program
@@ -42,7 +42,7 @@ class ProgramCase(unittest.TestCase):
     def end(self, process):
         process.out, process.errors = process.communicate(timeout=60)
         self.assertNotIn("Traceback", process.errors)
-        return [json.loads(line) for line in process.out.splitlines()], process
+        return [filled(line) for line in process.out.splitlines()], process
 
     def command(self, *arguments, **options):
         return self.end(self.begin(*arguments, **options))
@@ -74,7 +74,7 @@ class CommandTest(ProgramCase):
         claimed = self.command("claim", task, chat="chat-2")[0][0]
         self.assertEqual("saved", claimed["state"])
         shown = claimed["current"][f"task:{task}"]
-        self.assertEqual(("half done", "chat-2"), (shown["handoff"], shown["claim"]["chat"]))
+        self.assertEqual(("half done", claimed["claim"]), (shown["handoff"], shown["claim"]))
         self.assertEqual("The pier is green", self.command("search", "pier colour")[0][0]["hits"][0]["text"])
         done = self.command(
             "finish", claimed["claim"], "--rules", first_read["rules"], "--result", "painted", chat="chat-2")[0][0]
@@ -273,7 +273,8 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         self.world.kill()
         self.command("add-task", "One", wait=0.1)
         saved, = self.world.chat(self.member).open_requests()
-        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"]},
+        self.assertEqual({"form": FORM, "chat": "chat-1", "op": "add_task", "title": "One", "rules": [], **EMPTY["add_task"],
+                          "shown_until": 1},
                          {name: value for name, value in saved["request"].items() if name != "request"})
 
     def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
@@ -331,7 +332,7 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         tasks = [self.command("add-task", str(number))[0][0]["task"] for number in range(4)]
         for lines, _ in map(self.end, [self.begin("claim", task) for task in tasks]):
             self.assertEqual(["saved"], [line["state"] for line in lines])
-        self.assertEqual(set(tasks), set(self.world.chat(self.member).claims()))
+        self.assertEqual(set(tasks), {task[:8] for task in self.world.chat(self.member).claims()})
 
     def test_a_command_that_waits_too_long_for_another_one_has_saved_nothing(self):
         self.world.start()

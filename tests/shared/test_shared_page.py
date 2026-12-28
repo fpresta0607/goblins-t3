@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 
-from shared_world import PYTHON, SHARED, World
+from shared_world import PYTHON, SHARED, World, filled
 
 from files import lock
 
@@ -53,7 +53,7 @@ class PageTest(unittest.TestCase):
     def lines(self, chat, *words, **options):
         done = subprocess.run(**self.arguments(chat, words, **options), timeout=60)
         self.assertEqual("", done.stderr)
-        return [json.loads(line) for line in done.stdout.splitlines()]
+        return [filled(line) for line in done.stdout.splitlines()]
 
     def last(self, chat, *words, **options):
         return self.lines(chat, *words, **options)[-1]
@@ -83,7 +83,7 @@ class PageTest(unittest.TestCase):
     def used_seconds(self, claim):
         """How much of its time this claim has used, as the database says it."""
         self.world.kill()
-        used, = self.world.database().execute("SELECT used FROM claims WHERE id=?", (claim,)).fetchone()
+        used, = self.world.database().execute("SELECT used FROM claims WHERE id LIKE ?||'%'", (claim,)).fetchone()
         self.world.start()
         return used
 
@@ -106,7 +106,7 @@ class PageTest(unittest.TestCase):
         first = self.row("Ada", "see the rules and the open tasks")
         self.last("Ben", "read")
         self.sentence("Start with `read`. The rules there hold for you, and one ID stands for all of them together.",
-                      self.is_refused(never_read, "read the context first"), len(first["rules"]) == 16,
+                      self.is_refused(never_read, "read the context first"), len(first["rules"]) == 8,
                       [rule["text"] for rule in first["rule_texts"]] == ["Name your source"])
         self.fact = self.row("Ada", "share something you know", text="One fender costs $45")
         started = self.last("Ben", "read")
@@ -134,11 +134,11 @@ class PageTest(unittest.TestCase):
         claim = self.row("Ada", "take a task", task_id=self.task)["claim"]
         self.row("Ada", "give a task back, with what the next one needs", claim_id=claim, text="Dana has the key")
         again = self.last("Ada", "claim", self.task)
-        shown, = [task for task in self.last("Ada", "read")["open_tasks"] if task["id"] == self.task]
+        shown, = self.last("Ada", "read")["own_tasks"]
         self.sentence('Work on a task only after `claim` said "saved". It also shows you the last handoff and the ID of your '
                       "claim, which you need to give the task back or to finish it. `read` shows you both again.",
-                      again["state"] == "saved", again["current"][f"task:{self.task}"] == shown,
-                      (shown["handoff"], shown["claim"]["id"]) == ("Dana has the key", again["claim"]))
+                      again["state"] == "saved", again["current"][f"task:{self.task}"] == {**shown, "result": ""},
+                      (shown["handoff"], shown["claim"]) == ("Dana has the key", again["claim"]))
         self.row("Ada", "finish a task", claim_id=again["claim"], id_of_the_rules_you_have_read=first["rules"], text="It is blue")
         finished, = self.last("Ben", "search", "blue")["finished_tasks"]
         self.sentence("`finished_tasks` shows what others did and found out, with the date. It was true then. What holds now is a "
@@ -157,8 +157,8 @@ class PageTest(unittest.TestCase):
     def answers(self):
         line = f"'{PYTHON}' '{self.world.root / 'shared.pyz'}' add-fact \"One rope costs $45\" --project harbor"
         shell = ["powershell", "-NoProfile", "-Command", f"& {line}"] if sys.platform == "win32" else ["sh", "-c", line]
-        changed = json.loads(subprocess.run(shell, capture_output=True, encoding="utf-8",
-                                            env=self.world.variables(T3CODE_THREAD_ID="Ada")).stdout)
+        changed = filled(subprocess.run(shell, capture_output=True, encoding="utf-8",
+                                        env=self.world.variables(T3CODE_THREAD_ID="Ada")).stdout)
         arrived = changed["current"][f"fact:{changed['item']}"]["text"]
         right = self.last("Ada", "change-fact", changed["version"], "One rope costs $45")
         done = self.last("Ben", "read", self.task)["fields"][f"task:{self.task}"]

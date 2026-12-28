@@ -162,7 +162,7 @@ class SimilarTaskTest(TaskCase):
         shown = self.similar("Paint the pier", issue="harbor/app#41")
         self.assertEqual([(issue, "done", "x" * 500), (words, "done", "It is red")],
                          [(task["id"], task["state"], task["result"]) for task in shown])
-        self.assertIn(f"read {issue}", shown[0]["cut"])
+        self.assertIn("`read` with this ID", shown[0]["cut"])
         self.assertEqual([], self.similar("Sell the hut"))
 
     def test_at_most_three_are_shown_and_no_open_one(self):
@@ -253,7 +253,7 @@ class CommandTest(ProgramCase):
     def test_only_a_number_that_the_chat_was_shown_goes_on(self):
         self.one("add-task", "Oil the crane", chat="chat-2")
         words = "add-task", "Paint the pier", "--done-when", "It is dry", "--issue", "Harbor/App#41"
-        self.assertIn("was not shown", self.one(*words, "--none-of-these", "1")["reason"])
+        self.assertIn("was not shown", self.one(*words, "--none-of-these", "2")["reason"])
         refused = self.one(*words)
         number = refused["none_of_these"]
         self.assertEqual(["Oil the crane"], [task["title"] for task in refused["open_tasks"]])
@@ -284,7 +284,7 @@ class CommandTest(ProgramCase):
         self.assertEqual(("saved", "dropped", "It is twice", other),
                          (dropped["state"], *(field[name] for name in ("state", "result", "replaced_by"))))
         self.assertIn("holds no claim", self.command("read", "--task", task)[0][0]["reason"])
-        self.assertEqual([other], [one["id"] for one in self.one("read")["open_tasks"]])
+        self.assertEqual([other], [one["id"] for one in self.one("read", "--tasks")["open_tasks"]])
         self.assertEqual("saved", self.one("drop-task", other, "No oil", chat="chat-2")["state"])
 
     def test_of_two_chats_at_the_same_moment_the_second_is_shown_the_task_of_the_first(self):

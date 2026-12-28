@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from shared_world import PYTHON, RUN
+from shared_world import PYTHON, RUN, filled
 
 THINGS = ("crane", "ladder", "lantern", "anchor", "barrel", "compass", "rudder", "winch")
 PLACES = ("harbor", "tower", "garden", "bridge", "cellar", "market")
@@ -107,7 +107,7 @@ class CrowdChat:
         ended = time.perf_counter()
         command.calls.append((started, ended))
         try:
-            answers = [json.loads(line) for line in result.stdout.splitlines()]
+            answers = [filled(line) for line in result.stdout.splitlines()]
         except ValueError:
             answers = []
         states = [answer["state"] for answer in answers]
@@ -166,15 +166,15 @@ class CrowdChat:
 
     def work_on_a_task(self):
         # What a claim could take, as far as this chat knows.
-        free = [task["id"] for task in self.give("read")["open_tasks"] if "holder" in task and not task["holder"]]
+        free = [task["id"] for task in self.give("read", "--tasks", is_tasks=True)["open_tasks"] if "holder" not in task]
         if len(free) < 2 or self.random.random() < 0.2:
             added = self.write_down()
             if added["state"] == "saved":
-                free.append(added["task"])
+                free.insert(0, added["task"])
         if not free:
             return
         # Everybody likes the oldest ones, so some want the same one at the same time.
-        task = self.random.choice(free[:3])
+        task = self.random.choice(free[-3:])
         answer = self.give("claim", task, task=task)
         if answer["state"] != "saved":
             return

@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import secrets
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -28,6 +29,30 @@ PYTHON_VARIABLES = {"__PYVENV_LAUNCHER__": sys.executable} if PYTHON != sys.exec
 # Takes the place of `launchctl` and knows no program. The real one would end the program of whoever runs the tests on
 # their Mac, because it has the same name there. `Mac` in shared_launchd.py brings one that can do something.
 NO_LAUNCHCTL = [sys.executable, "-I", "-c", "raise SystemExit(1)"]
+
+
+def words_for(line):
+    """The words of a printed command after its Python, whose path may hold a space, and the program file."""
+    return (line.split() if os.name == "nt" else shlex.split(line))[2:]
+
+
+def filled(line):
+    """A printed answer with what it leaves out, because that stands there already or is empty. So a test can ask for each
+    part by its name, as in an answer of the home. What a line really holds is tested in test_shared_short.py."""
+    answer = json.loads(line)
+    if answer["state"] == "saved" and "current" in answer:
+        kind, item = answer["current"].get("kind", "task"), answer.get("item") or answer["task"]
+        beside = {name: answer[name] for name in ("version", "claim") if name in answer and (name, answer["op"]) not in (
+            ("claim", "release"), ("claim", "finish"), ("claim", "end_claim"))}
+        answer["current"] = {f"{kind}:{item}": {**beside, **answer["current"]}}
+    for version in answer.get("history", ()):
+        version |= {name: answer[name] for name in ("id", "kind")}
+    for things in (answer.get("current", {}), answer.get("fields", {})):
+        for name, thing in things.items():
+            kind, _, item = name.partition(":")
+            things[name] = thing if kind == "project" else {
+                "id": item, **({"handoff": "", "result": "", "claim": None} if kind == "task" else {"kind": kind}), **thing}
+    return answer
 
 
 def process(process_id):
@@ -192,8 +217,11 @@ class World:
         keys = [json.loads(file.read_text(encoding="utf-8"))["key"] for file in self.root.glob("keys/*.json") if file.is_file()]
         inbox = next(inbox for key in keys if (inbox := self.data / "keys" / key / "inbox").is_dir())
         name = f"{secrets.token_hex(16)}.1.json"
-        (inbox / name).write_text(
+        # In one step, as a chat does it. Otherwise a fast program reads half of it and sets it aside.
+        part = inbox / f"{name}.part"
+        part.write_text(
             json.dumps({"form": 1, "request": name[:32], "chat": "start", "op": "read", "ids": ["none"]}), encoding="utf-8")
+        os.replace(part, inbox / name)
         answer = inbox.parent / "answers" / name
         give_up = time.monotonic() + 1
         while time.monotonic() < give_up:

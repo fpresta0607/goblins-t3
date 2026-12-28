@@ -15,6 +15,7 @@ import os
 import secrets
 import sys
 import time
+from collections import Counter
 
 from files import Busy, Refusal, local_time, lock, now, plain_name, read_json, when_free, without_ids, write_json
 
@@ -41,6 +42,13 @@ WAIT_SECONDS = 10
 SLOW_SECONDS, SLOW = 1, "slow.txt"
 # Who reads or gives a step of the owner in a normal window, where there is no thread.
 BY_HAND = "by hand"
+# So many facts that a chat has read go in one request, or it would be too long.
+MOST_KNOWN = 1000
+# So much of an ID is printed, and every command takes this much or more of it.
+SHORT = 8
+# The fields of an answer that hold one ID or several, and those that hold whole things by their names.
+IDS = ("id", "item", "version", "task", "claim", "rules", "replaced_by", "gone_facts")
+BY_NAME = ("fields", "current")
 CLOSED = "this project is not open to this machine any more"
 
 
@@ -62,7 +70,79 @@ def in_local_time(answer):
         return [in_local_time(one) for one in answer]
     if not isinstance(answer, dict):
         return answer
-    return {name: (local_time if name in ("time", "date") else in_local_time)(value) for name, value in answer.items()}
+    return {name: (local_time if name in ("time", "date", "since") else in_local_time)(value) for name, value in answer.items()}
+
+
+def those_with(beginning, ids):
+    return sorted(one for one in ids if len(beginning) >= SHORT and one.startswith(beginning))
+
+
+def several(beginning, ids):
+    return f"several IDs begin with {beginning}, so give more of the one you mean: {', '.join(ids)}"
+
+
+def the_one(beginning, ids):
+    """The ID that begins like this, or None."""
+    found = those_with(beginning, ids)
+    if len(found) > 1:
+        raise Refusal(several(beginning, found))
+    return found[0] if found else None
+
+
+def by_short_name(things):
+    """With a short ID in each name, such as "fact:ID". Two that would be the same stay whole."""
+    short = {name: name[:name.find(":") + 1 + SHORT] for name in things}
+    counts = Counter(short.values())
+    return {short[name] if counts[short[name]] == 1 else name: thing for name, thing in things.items()}
+
+
+def in_short(value, chat, shows_chats):
+    """What a field is says how it is printed, whatever command it comes from. No text is ever changed, and what is empty
+    is left out."""
+    if isinstance(value, list):
+        return [in_short(one, chat, shows_chats) for one in value]
+    if not isinstance(value, dict):
+        return value
+    shown = {}
+    for name, part in value.items():
+        is_holder = name in ("claim", "holder") and isinstance(part, dict)
+        if is_holder and "id" in part and part["chat"] == chat:
+            part = part["id"][:SHORT]
+        elif is_holder and not shows_chats:
+            name, part = "holder", f"{part['person']} on {part['machine']}"
+        elif name in BY_NAME:
+            part = by_short_name({one: {field: said for field, said in in_short(thing, chat, shows_chats).items()
+                                        if field not in ("id", "kind")} for one, thing in part.items()})
+        elif name in IDS and part and not is_holder:
+            part = [one[:SHORT] for one in part] if isinstance(part, list) else part[:SHORT]
+        else:
+            part = in_short(part, chat, shows_chats)
+        if not (part is None or part is False or part == ""):
+            shown[name] = part
+    return shown
+
+
+def one_line(value):
+    """The signs between two parts cost a chat as much as the parts, so there is no space there."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def as_printed(op, answer, chat, shows_chats=False):
+    """An answer of the home with nothing in it twice. `chat` is the one that reads it."""
+    if (op, answer["state"]) == ("renew", "saved"):
+        return {"state": "saved"}
+    shown = in_short(answer, chat, shows_chats)
+    if answer["state"] == "saved":
+        # The one thing that this answer is about, and its IDs stand beside it already.
+        (name, current), = shown["current"].items()
+        kind = name.split(":")[0]
+        shown["current"] = {**({} if kind == "task" else {"kind": kind}),
+                            **{field: said for field, said in current.items() if field not in IDS or said != shown.get(field)}}
+    if "history" in answer:
+        first = shown["history"][0]
+        shown = {"state": shown["state"], "id": first["id"], "kind": first["kind"], **shown, "history": [
+            {field: said for field, said in one.items() if field not in ("id", "kind")} for one in shown["history"]]}
+    return shown
 
 
 class FolderDoor:
@@ -100,12 +180,6 @@ class FolderDoor:
                 continue
 
 
-def changes(known, versions):
-    """Which of these facts stand there in another version now, and which are gone."""
-    return ([item for item, version in known.items() if versions.get(item, version) != version],
-            [item for item in known if item not in versions])
-
-
 class Chat:
     def __init__(self, folder, name, wait_seconds=None, show=lambda op, answer: None):
         """`folder` is the one of a key. `show` gets each answer before the chat remembers what it says."""
@@ -133,11 +207,11 @@ class Chat:
     def claims(self):
         return read_json(self.folder / "claims.json", {})
 
-    def _see(self, shown, has_all_rules=False, gone=(), none_of_these=None):
+    def _see(self, shown, has_all_rules=False, gone=(), none_of_these=None, **more):
         """These texts were printed in full. A rule counts as read at once, a fact only from the next command on. A rule
         out of use is none that holds, so with it the rules that this chat names would not be those of the home.
         `none_of_these` is the number of the last entry when this chat was shown the open tasks of the others."""
-        seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {})}
+        seen = {"fact": {}, "rule": {}, "told": {}, **(self.seen() or {}), **more}
         if none_of_these is not None:
             seen["none_of_these"] = none_of_these
         if has_all_rules:
@@ -153,19 +227,28 @@ class Chat:
         write_json(self.folder / "seen.json", seen)
 
     def count_as_read(self, may_be_lost, named):
-        """At the start of a command, the facts that the last answers have shown. The last one may be lost, and a chat
-        that still names an older version of such a fact has not seen it. Then each fact stays in the version from
-        before, and the next `read` measures by that."""
+        """At the start of a command, the facts that the last answers have shown and the last `read`. The last answer may
+        be lost, and a chat that still names an older version of such a fact has not seen it. Then each fact stays in
+        the version from before, and the next `read` measures by that."""
         seen = self.seen()
-        if seen and seen["told"]:
+        if seen and (seen["told"] or "this_read" in seen):
             before, told = seen["fact"], seen["told"]
             older = [before[item] for item in before.keys() & told.keys() if before[item] != told[item]]
-            if may_be_lost or named in older:
+            if may_be_lost or named and those_with(named, older):
                 facts = {**told, **before}
             else:
                 facts, told = {**before, **told}, {}
+                if "this_read" in seen:
+                    seen["last_read"] = seen.pop("this_read")
             facts = {item: version for item, version in facts.items() if version}
             write_json(self.folder / "seen.json", {**seen, "fact": facts, "told": told})
+
+    def _forget_reads(self):
+        """The next `read` shows everything, as at the first time."""
+        seen = self.seen()
+        if seen:
+            write_json(self.folder / "seen.json", {
+                name: value for name, value in seen.items() if name not in ("last_read", "this_read", "none_of_these")})
 
     def _known(self):
         """The facts that this chat has read, each in the version from before its last answers, because one of these may
@@ -292,13 +375,13 @@ class Chat:
         """Only what was printed counts as read."""
         self.show(op, answer)
         if answer["state"] == "read":
-            self._see(shown, **more)
+            self._see(shown, none_of_these=answer.get("none_of_these"), **more)
         return answer
 
     def read(self, ids=()):
         """These things in full, or without any what a chat needs at its start and before its end."""
         if not ids:
-            return self._read_overview()
+            return self._read_what_is_new()
         answer = self.question("read", ids=list(ids))
         return self._tell("read", answer, answer.get("fields", {}).values())
 
@@ -315,34 +398,51 @@ class Chat:
         # Only the newest one counts as read, not those that it replaced.
         return self._tell("read", answer, answer.get("history", ())[-1:])
 
-    def _read_overview(self):
-        """The home names the version of each fact, and only those that this chat has read in another one are fetched.
-        A tool may cut a long answer, so the rules stand right behind their ID and before everything else."""
-        answer = self.question("overview")
+    def read_again(self):
+        """For a chat that has lost its beginning."""
+        self._forget_reads()
+        return self._read_what_is_new()
+
+    def read_tasks(self):
+        """All open ones."""
+        answer = self.question("overview", all_tasks=True)
+        answer.pop("checksum", None)
+        return self._tell("read", answer)
+
+    def _read_what_is_new(self):
+        answer = self._what_is_new()
         if answer["state"] != "read":
             return self._tell("read", answer)
-        known, versions = self._known(), answer["facts"]
-        changed, gone = changes(known, versions)
-        fields = {}
-        if changed:
-            fetched = self.question("read", ids=changed)
-            if fetched["state"] != "read":
-                return self._tell("read", fetched)
-            fields = fetched["fields"]
-        rules, facts = answer["rules"], list(fields.values())
-        return self._tell("read", {
-            "state": "read", "rules": rules_id(rules_among(rules)), "rule_texts": rules,
-            **({"changed_facts": facts} if facts else {}), **({"gone_facts": gone} if gone else {}),
-            "open_tasks": answer["tasks"], "facts": answer["facts_in_use"], "finished_tasks": answer["finished"],
-            "number": answer["number"], "time": answer["time"]},
-            [*rules, *facts], has_all_rules=True, gone=gone)
+        last = (self.seen() or {}).get("last_read")
+        if last and "since" not in answer:
+            # A restore took it away, and with it perhaps tasks that this chat has been shown.
+            self._forget_reads()
+        rules = {rule["id"]: rule["version"] for rule in answer["rule_texts"]} if "rule_texts" in answer else last["rules"]
+        facts, gone = answer.get("changed_facts", ()), answer.get("gone_facts", ())
+        this = {"number": answer["number"], "checksum": answer.pop("checksum"), "rules": rules}
+        return self._tell("read", answer, facts, gone=gone, rule=rules, this_read=this)
+
+    def _what_is_new(self):
+        """Since the last `read` that counts. The first answer says it all but the facts that go in the next requests."""
+        last, known, whole = (self.seen() or {}).get("last_read"), list(self._known().items()), None
+        since = {} if last is None else {
+            "since": last["number"], "checksum": last["checksum"], "rules_id": rules_id(last["rules"].values())}
+        for start in range(0, len(known) or 1, MOST_KNOWN):
+            answer = self.question("overview", known=dict(known[start:start + MOST_KNOWN]), **since)
+            if answer["state"] != "read":
+                return answer
+            whole = whole or answer
+            if answer is not whole:
+                for name in ("changed_facts", "gone_facts"):
+                    if name in answer:
+                        whole[name] = whole.get(name, []) + answer[name]
+        return whole
 
     def check_facts(self):
         """Before a result, which may go by a text that no longer holds. The refusal does not show the new text, or it
         would open the way for the same command also when nobody has seen it. Without an answer the result is handed
         in, or no chat on another machine could finish while this one sleeps."""
-        answer = self.question("overview")
-        if answer["state"] == "read" and any(changes(self._known(), answer["facts"])):
+        if {"changed_facts", "gone_facts"} & self._what_is_new().keys():
             raise Refusal("a fact that this chat has read was changed or went out of use since. Give read, it shows"
                           " what holds now, and finish again if your result still fits")
 
@@ -367,6 +467,8 @@ def add_steps(steps):
     for_a_task = {"task": {"help": "the task you do this for: its claim is renewed, and work needs it open"}}
     add_step(steps, "page")
     add_step(steps, "read", all={"action": "store_true", "default": None, "help": "everything, each text in full"},
+             again={"action": "store_true", "default": None, "help": "as at the first time, after your tool shortened the chat"},
+             tasks={"action": "store_true", "default": None, "help": "all open tasks"},
              history={"action": "store_true", "default": None, "help": "every version of one fact or rule"},
              **for_a_task).add_argument("ids", nargs="*")
     add_step(steps, "search", "text", **for_a_task, all={
@@ -409,10 +511,16 @@ def shown_until(seen, none_of_these):
 
 
 def claim_on(chat, task):
-    claim = chat.claims().get(task)
-    if claim is None:
+    claims = chat.claims()
+    held = the_one(task, claims)
+    if held is None:
         raise Refusal("this chat holds no claim on this task")
-    return claim
+    return claims[held]
+
+
+def own_claim(chat, claim):
+    """One that this chat does not hold any more goes to the home as it is, which knows why it ended."""
+    return the_one(claim, chat.claims().values()) or claim
 
 
 def fields_for(chat, arguments):
@@ -427,11 +535,12 @@ def fields_for(chat, arguments):
         return "add_fact", {"text": arguments.text, **for_a_task}
     if step in ("change-fact", "retire-fact"):
         items = {version: item for item, version in (chat.seen() or {}).get("fact", {}).items()}
-        if arguments.version not in items:
+        version = the_one(arguments.version, items)
+        if version is None:
             raise Refusal("this is not the version that this chat read last: read the text and name its version")
         what = {"text": arguments.text} if step == "change-fact" else {"reason": arguments.why}
         return step.replace("-", "_"), {
-            "item": items[arguments.version], "version": arguments.version, **what, **for_a_task}
+            "item": items[version], "version": version, **what, **for_a_task}
     if step == "add-task":
         return "add_task", {"title": arguments.title, "issue": arguments.issue or "", "done_when": arguments.done_when or "",
                             "none_of_these": arguments.none_of_these, **for_a_task}
@@ -440,8 +549,8 @@ def fields_for(chat, arguments):
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":
-        return "release", {"claim": arguments.claim, "handoff": arguments.handoff}
-    return "finish", {"claim": arguments.claim, "result": arguments.result}
+        return "release", {"claim": own_claim(chat, arguments.claim), "handoff": arguments.handoff}
+    return "finish", {"claim": own_claim(chat, arguments.claim), "result": arguments.result}
 
 
 def words_of(arguments):
@@ -465,12 +574,18 @@ def run(chat, arguments, fields_for=fields_for):
                 chat.ask("renew", words=renewal, claim=claim_on(chat, arguments.task))
             except Refusal as refusal:
                 chat.show("renew", refused(str(refusal)))
+        if step == "read" and sum(map(bool, (arguments.ids, arguments.all, arguments.again, arguments.tasks))) > 1:
+            raise Refusal("read takes one of these at a time: IDs, --all, --again or --tasks")
         if step == "read" and arguments.history:
-            if len(arguments.ids) != 1 or arguments.all:
+            if len(arguments.ids) != 1:
                 raise Refusal("--history goes with the ID of one fact or rule and nothing else")
             chat.history(arguments.ids[0])
         elif step == "read" and arguments.all:
             chat.read_all()
+        elif step == "read" and arguments.again:
+            chat.read_again()
+        elif step == "read" and arguments.tasks:
+            chat.read_tasks()
         elif step == "read":
             chat.read(arguments.ids)
         else:
@@ -482,7 +597,7 @@ def run(chat, arguments, fields_for=fields_for):
         if op == "add_task":
             fields["shown_until"] = shown_until(seen, arguments.none_of_these)
         if op == "finish":
-            if arguments.rules != rules_id(fields["rules"]):
+            if not those_with(arguments.rules, [rules_id(fields["rules"])]):
                 raise Refusal("these are not the rules that this chat read last: read them and name their ID")
             chat.check_facts()
         chat.ask(op, words=words, **fields)
@@ -493,14 +608,15 @@ def run_step(arguments, key_folder, fields_for=fields_for):
     # What is printed must never stop the program, whatever the text holds.
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     states = []
+    op, folder, thread = arguments.step.replace("-", "_"), None, os.environ.get("T3CODE_THREAD_ID")
 
     def show(op, answer):
         states.append(answer["state"])
-        print(json.dumps({"op": op, **answer}, ensure_ascii=False), flush=True)
+        # Only a question for this one task names the chat that holds it, because one of T3 has 75 signs.
+        shown = as_printed(op, answer, thread or BY_HAND, shows_chats=bool(arguments.step == "read" and arguments.ids))
+        print(one_line({"op": op, **shown}), flush=True)
 
-    op, folder = arguments.step.replace("-", "_"), None
     try:
-        thread = os.environ.get("T3CODE_THREAD_ID")
         if not thread and op in NEEDS_A_CHAT:
             raise Refusal("only a chat may do this, and there is no thread here: T3CODE_THREAD_ID is not set")
         folder = key_folder(arguments.project)

@@ -39,6 +39,10 @@ class AgentCase(unittest.TestCase):
         self.user = Path(folder.name).resolve()
         self.folder = self.user / "agent"
         self.folder.mkdir()
+        # A Mac that uses Goblins has its Python in the real home folder, and `on` would look for that one.
+        user = mock.patch.dict(os.environ, {"HOME": str(self.user), "USERPROFILE": str(self.user)})
+        user.start()
+        self.addCleanup(user.stop)
         self.home = SimpleNamespace(program=self.user / "Ada & Ben" / ".goblins-shared" / "shared.pyz")
         self.agent = self.kind(self.folder, self.home)
         self.file = self.folder / self.name

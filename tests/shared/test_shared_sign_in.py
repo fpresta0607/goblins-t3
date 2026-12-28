@@ -19,7 +19,7 @@ from unittest import mock
 
 from shared_launchd import Mac
 from shared_steps import kills
-from shared_world import PYTHON, RUN, SHARED, World
+from shared_world import PYTHON, RUN, SHARED, World, words_for
 from test_shared_owner import FIRST
 
 import files
@@ -329,7 +329,7 @@ class StepsTest(MacCase):
                 (self.mac.folder / "is_away").unlink()
                 self.world.step("on")
                 fact = chat.ask("add_fact", text=f"Saved after {step[0]}")["item"]
-                self.assertIn(RUNS, self.world.step(*last.split()[2:]).stdout)
+                self.assertIn(RUNS, self.world.step(*words_for(last)).stdout)
                 self.assertIn(f"fact:{fact}", chat.read_all()["fields"])
 
     def test_after_a_move_of_the_whole_home_restore_says_that_the_choices_came_along(self):
