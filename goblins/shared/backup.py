@@ -12,7 +12,8 @@ from pathlib import Path
 
 from chat import FOLDER, LINK
 from files import Busy, Refusal, command, is_id, is_name, lock, replace_file, wait_for_drive, write_file
-from store import look_into, open_to_write
+from form import OLD_FORM
+from store import LINKS, look_into, open_to_write
 
 ANSWER_SECONDS = 60
 # So many of those that the program makes by itself stay, one for each day. With 0 it makes none.
@@ -22,7 +23,11 @@ TIME = "%Y%m%d-%H%M%S-%f"
 ENDS = ("", "-wal", "-shm", "-journal")
 OURS = r"\d{8}-\d{6}-\d{6}Z"
 # Of any other name nobody knows whether somebody else is still copying it there.
-PART = rf"{OURS}(-daily)?\.db\.part({'|'.join(ENDS)})"
+PART = rf"{OURS}(-daily|-form-1)?\.db\.part({'|'.join(ENDS)})"
+
+# What an entry says of each row there. The second ones came with form 2, and an entry has them only when they are not empty.
+WRITTEN = {"versions": (("text", "date", "out_of_use"), ("about", "proof")),
+           "tasks": (("title", "state", "handoff", "result"), ("issue", "done_when", "about", "replaced_by"))}
 
 
 def new_name():
@@ -92,8 +97,11 @@ def check_whole(database):
 
 def check_entries(database):
     """SQLite looks only at the form of its pages. What a chat has written stands in an entry too, and each entry has the
-    checksum of all before it. Everything is read as bytes, because damaged ones may be no text any more."""
-    said = {"versions": {}, "tasks": {}}
+    checksum of all before it. Everything is read as bytes, because damaged ones may be no text any more.
+
+    A database of form 1 counts as one in which everything that came later is empty."""
+    is_old = database.execute("PRAGMA user_version").fetchone()[0] == OLD_FORM
+    said, subjects, links = {"versions": {}, "tasks": {}}, set(), set()
     project = None
     for name, number, right, content in database.execute(
             "SELECT CAST(project AS BLOB), number, CAST(checksum AS BLOB), CAST(content AS BLOB) FROM entries"
@@ -104,15 +112,28 @@ def check_entries(database):
             raise sqlite3.DatabaseError("an entry does not match its checksum")
         last, previous = number, right
         for field, value in json.loads(content)["fields"].items():
-            if field.startswith("task:"):
-                said["tasks"][value["id"]] = [value[column] for column in ("title", "state", "handoff", "result")]
-            elif field != "project":
-                said["versions"][value["version"]] = [value["text"], value["date"], value.get("out_of_use")]
-    for table, columns in (("versions", ("text", "date", "out_of_use")), ("tasks", ("title", "state", "handoff", "result"))):
-        there = {row[0]: list(row[1:]) for row in database.execute(
-            f"SELECT {', '.join(f'CAST({column} AS BLOB)' for column in ('id', *columns))} FROM {table}")}
+            if field == "project":
+                continue
+            table, key = ("tasks", value["id"]) if field.startswith("task:") else ("versions", value["version"])
+            first, later = WRITTEN[table]
+            said[table][key] = [*(value.get(column) for column in first), *(value.get(column, "") for column in later)]
+            subjects |= {(name, subject.encode()) for subject in value.get("about", "").split(", ") if subject}
+            if table == "versions":
+                links |= {tuple(map(str.encode, (key, kind, *link)))
+                          for kind, shown in LINKS.items() for link in value.get(shown, {}).items()}
+
+    def rows(table, *columns):
+        """Each value as bytes."""
+        return database.execute(f"SELECT {', '.join(f'CAST({column} AS BLOB)' for column in columns)} FROM {table}")
+
+    for table, (first, later) in WRITTEN.items():
+        there = {row[0]: [*row[1:], *([b""] * len(later) if is_old else [])]
+                 for row in rows(table, "id", *first, *(() if is_old else later))}
         if there != {key.encode(): [None if value is None else value.encode() for value in row] for key, row in said[table].items()}:
             raise sqlite3.DatabaseError(f"what stands in {table} is not what its entries say")
+    if not is_old and (set(map(tuple, rows("subjects", "project", "name"))) != subjects
+                       or set(map(tuple, rows("links", "version", "kind", "target", "target_version"))) != links):
+        raise sqlite3.DatabaseError("what stands in subjects or links is not what the entries say")
 
 
 def digest(content):
@@ -174,15 +195,16 @@ def copy_whole(backup, target):
             look_into(backup)) as source, contextlib.closing(open_to_write(target)) as copy:
         source.backup(copy)
         check_whole(copy)
+        refuse_changed(backup, copy)
 
 
 def refuse_changed(backup, copy):
     """The IDs and names in it become paths, here and on the second machine. A trigger could change them after this."""
     def column(sql):
-        return [value for value, in copy.connection.execute(sql)]
+        return [value for value, in copy.execute(sql)]
 
     ways = [way for way in column("SELECT way FROM keys") if way != FOLDER]
-    notes = dict(copy.connection.execute("SELECT name, value FROM notes").fetchall())
+    notes = dict(copy.execute("SELECT name, value FROM notes").fetchall())
     ids = [notes.get("home"), notes.get("installation"), *column("SELECT id FROM keys"),
            *(way.removeprefix(LINK) for way in ways)]
     names = column("SELECT name FROM projects UNION ALL SELECT machine FROM keys")
