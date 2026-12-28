@@ -14,6 +14,7 @@ from base64 import b64decode
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
+from itertools import product
 from pathlib import Path
 from ssl import SSLCertVerificationError, SSLError
 from unittest.mock import patch
@@ -2269,7 +2270,6 @@ try {{
                     alias / "SKILL.md",
                     other / "SKILL.md",
                     other / "assets",
-                    unknown,
                     unknown / "SKILL.md",
                 },
             )
@@ -2277,16 +2277,154 @@ try {{
                 install.main()
             with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
-            self.link_directory(alias.parent / "unverified", unknown)
-            with (
-                patch.object(sys, "argv", flags),
-                self.assertRaisesRegex(SystemExit, "redirected destination"),
-            ):
+            self.link_directory(alias.parent / "elsewhere", unknown)
+            with patch.object(sys, "argv", flags):
+                install.main()
+            with patch.object(sys, "argv", ["install.py", "--uninstall", "--apply"]):
                 install.main()
             self.assertEqual(attempts, [])
         self.assertTrue(alias.samefile(other))
         self.assertEqual((other / "SKILL.md").read_bytes(), b"Private")
         self.assertFalse((self.codex / "goblins").exists())
+        self.assertFalse((self.home / install.RECEIPT).exists())
+
+    def test_links_to_skills_kept_elsewhere_do_not_block_any_action(self):
+        previous = self.install_previous(bundle="essentials", version="0.2.4")
+        elsewhere = self.base / "own skills"
+        links = []
+        for index, root in enumerate((self.codex, self.claude, self.codex)):
+            folder = elsewhere / f"own-{index}"
+            (folder / "scripts").mkdir(parents=True)
+            (folder / "SKILL.md").write_bytes(b"Private")
+            (folder / "scripts/run.sh").write_bytes(b"Own")
+            links.append(root / folder.name)
+            self.link_directory(links[-1], folder)
+        # One leads there over another link, and one lies inside a skill.
+        self.link_directory(elsewhere / "again", elsewhere / "own-0")
+        nested = self.claude / "local/assets"
+        nested.parent.mkdir()
+        self.link_directory(self.claude / "again", elsewhere / "again")
+        self.link_directory(nested, elsewhere / "own-1")
+        links += [self.claude / "again", nested]
+        targets = [os.readlink(link) for link in links]
+
+        def everything_there():
+            # The time also shows a file that was written again with the same bytes.
+            return {
+                path: (
+                    path.lstat().st_ino,
+                    path.lstat().st_mtime_ns,
+                    path.is_file() and path.read_bytes(),
+                )
+                for path in (elsewhere, *elsewhere.rglob("*"))
+            }
+
+        kept = everything_there()
+        self.assertGreaterEqual(len(kept), 14)
+        original = self.snapshot()
+        flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
+
+        self.run_command("update")
+        self.run_command(*flags, "--verify")
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual(self.snapshot(), original)
+        self.run_command("--uninstall", "--apply")
+        self.assertFalse((self.home / install.RECEIPT).exists())
+        self.run_command("install", *flags, answers="yes\n")
+        self.run_command(*flags, "--verify")
+
+        self.assertEqual([os.readlink(link) for link in links], targets)
+        self.assertEqual(everything_there(), kept)
+
+    def test_links_over_another_folder_to_goblins_or_nowhere_are_refused_by_name(self):
+        # Only one file differs in the older release, so an update leaves most parts as they are.
+        previous = shutil.copytree(self.package, self.base / "previous")
+        skill = previous / "goblins/SKILL.md"
+        skill.write_bytes(
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.2.3")
+        )
+        cases = ["skill", "above", "unchanged part", "loop", "missing", "volume", "case"]
+        if os.name != "nt" and os.geteuid() != 0:
+            cases.append("closed")
+        for case, is_inside in product(cases, (False, True)):
+            with self.subTest(case=case, is_inside=is_inside):
+                folder = self.base / f"{case} {is_inside}"
+                home, place, back = (folder / name for name in ("home", "own", "back"))
+                home.mkdir(parents=True)
+                self.environment.update(HOME=str(home), USERPROFILE=str(home))
+                flags = ("--agent", "codex", "--bundle", "core", "--apply")
+                self.run_command(*flags, source=previous)
+                core = home / ".agents/skills/goblins"
+                alias = home / ".claude/skills/own"
+                alias.parent.mkdir(parents=True)
+                target = {
+                    "skill": core,
+                    "above": home / ".agents",
+                    "unchanged part": core / "shared",
+                    "loop": back,
+                    "missing": folder / "gone",
+                    "closed": folder / "closed/skill",
+                    # The same folder under a second name, where the system has one.
+                    "volume": Path("/System/Volumes/Data", *core.parts[1:]),
+                    "case": Path(str(core).swapcase()),
+                }[case]
+                if case in ("volume", "case") and not target.exists():
+                    continue
+                link = place / "team" if is_inside else place
+                link.parent.mkdir(exist_ok=True)
+                self.link_directory(link, target)
+                self.link_directory(alias, place)
+                named = link if is_inside else alias
+                if case == "loop":
+                    self.link_directory(back, named)
+                if case == "closed":
+                    target.mkdir(parents=True)
+                    target.parent.chmod(0)
+                    self.addCleanup(target.parent.chmod, 0o700)
+
+                def installed():
+                    files = (home / install.RECEIPT, *core.rglob("*"))
+                    return {path: path.read_bytes() for path in files if path.is_file()}
+
+                before = installed()
+                self.assertIn(core / "SKILL.md", before)
+
+                for arguments in (("update",), ("--uninstall", "--apply")):
+                    result = self.run_command(*arguments, answers="yes\n", success=False)
+                    self.assertIn(
+                        f"Review redirected destination manually: {named}. This link"
+                        " leads to files that Goblins changes or to a place that cannot"
+                        " be checked. Move it aside and run the command again.",
+                        result.stderr,
+                    )
+                self.assertEqual(installed(), before)
+
+    def test_skill_link_moved_onto_changed_files_stops_the_next_write(self):
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        self.claude.mkdir(parents=True)
+        alias = self.claude / "own"
+        self.link_directory(alias, elsewhere)
+        write = install.write_change
+        writes = []
+
+        def redirect(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            if after is not None:
+                writes.append(path)
+                if len(writes) == 1:
+                    self.link_directory(elsewhere / "team", self.codex / "goblins")
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(sys, "argv", ["install.py", "--agent", "codex", "--apply"]),
+            patch.object(install, "write_change", side_effect=redirect),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(SystemExit, re.escape(str(elsewhere / "team"))),
+        ):
+            install.main()
+
+        self.assertEqual(len(writes), 1)
         self.assertFalse((self.home / install.RECEIPT).exists())
 
     def test_custom_claude_never_follows_an_unknown_sibling_redirect(self):

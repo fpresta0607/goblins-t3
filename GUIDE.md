@@ -803,6 +803,8 @@ When you omit `install` and `update`, only `--apply` writes files.
 Repeat the preview and expect no proposed writes.
 A strict verification reports differences for preserved custom companions.
 Inspect them separately.
+Skills that you keep in another folder may stay linked into a skills folder, and nothing behind such a link is ever changed.
+When a link, or one directly in the linked folder, leads to files of Goblins or cannot be followed, the installer stops and names it.
 Preview, details, verification and rollback also leave user instructions unread and unchanged, even with older routing records.
 In older scripts, drop the routing option and each instruction alias option with its path, including from removal commands.
 The installer never installs providers, changes T3 settings or creates threads, workers or schedules.
