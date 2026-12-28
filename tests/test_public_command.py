@@ -21,7 +21,7 @@ import install
 import release
 from offline_github import OFFLINE_CURL
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 DOWNLOAD = f"https://github.com/fpresta0607/goblins-t3/releases/download/v{VERSION}"
 WEBSITE = "https://goblins.siqstack.com"
 POWERSHELL_INSTALL = f"irm {WEBSITE}/install.ps1 | iex"

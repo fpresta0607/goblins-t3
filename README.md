@@ -40,13 +40,13 @@ A Mac with Apple silicon needs no Python: the installer brings its own.
 **Windows · PowerShell**
 
 ```powershell
-irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.ps1 | iex
+irm https://github.com/fpresta0607/goblins-t3/releases/download/v0.10.0/install.ps1 | iex
 ```
 
 **macOS or Linux · Interactive terminal with curl and bash**
 
 ```sh
-curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.9.0/install.sh | bash
+curl -fsSL https://github.com/fpresta0607/goblins-t3/releases/download/v0.10.0/install.sh | bash
 ```
 
 If an earlier version stopped on your Mac with “Goblins download failed”, run this command again.
@@ -70,8 +70,8 @@ Start with one request, such as **“What’s blocking this project? Show me the
 A new install offers 44 companion skills, an icon, a status template, three helpers and the program for [shared work](GUIDE.md#shared-work) alongside Goblins.
 Shared work stays off until you switch it on.
 The [design checklist](GUIDE.md#optional-design-checklist) is optional and installs only when you ask for it.
-The commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.9.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.9.0/install.sh) installer for **0.9.0**.
-You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.9.0) and [install it manually](GUIDE.md#preview-and-install).
+The commands run the [PowerShell](https://github.com/fpresta0607/goblins-t3/blob/v0.10.0/install.ps1) or [bash](https://github.com/fpresta0607/goblins-t3/blob/v0.10.0/install.sh) installer for **0.10.0**.
+You can also [download and inspect the release](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.10.0) and [install it manually](GUIDE.md#preview-and-install).
 
 </details>
 

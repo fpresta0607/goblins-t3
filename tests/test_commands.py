@@ -38,7 +38,7 @@ ADDED_FILES = (
     *install.REVIEW_FILES,
     *install.SHARED_WORK_FILES,
 )
-PUBLISHED_VERSION = "0.9.0"
+PUBLISHED_VERSION = "0.10.0"
 PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager coordination and the optional private inbox.
   Keep direct tasks in their verified project and let managers split independent work into named T3 children.
   Global CEO routes substantive requests to the verified manager via `t3_thread_send` with `mode: "auto"`, reports the destination link and delivery state including queued, then ends the turn.
@@ -750,7 +750,7 @@ try {{
                 self.assertEqual(self.snapshot(), {})
                 shutil.rmtree(previous)
 
-    def test_upgrade_from_025_to_080_replaces_changed_files_and_rolls_back(self):
+    def test_upgrade_from_025_to_090_replaces_changed_files_and_rolls_back(self):
         for version, notice in (
             ("0.2.5", "Goblins 0.2.5 adds fallback accounts for usage limits"),
             ("0.2.6", "Goblins 0.2.6 fixes the install command on Macs"),
@@ -761,11 +761,12 @@ try {{
             ("0.6.0", "Goblins 0.6.0 shows everything that needs you in one look"),
             ("0.7.0", "Goblins 0.7.0 gives new work to the account with the most room"),
             ("0.8.0", "Goblins 0.8.0 checks every change as hard as its risk needs"),
+            ("0.9.0", "Goblins 0.9.0 lets your chats share what they know"),
         ):
             changed = {
-                "SKILL.md": ("Release `0.9.0`.", f"Release `{version}`."),
+                "SKILL.md": ("Release `0.10.0`.", f"Release `{version}`."),
                 "schedules.md": (
-                    "Goblins 0.9.0 lets your chats share what they know",
+                    "Goblins 0.10.0 spreads work over the room that is free",
                     notice,
                 ),
             }
@@ -783,7 +784,7 @@ try {{
 
                     output = self.run_command("install").stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.9.0 for "))
+                    self.assertTrue(output.startswith("Update Goblins 0.10.0 for "))
                     self.assertIn("(4 skill files and a private receipt)", output)
                     self.assertNotIn("?", output)
                     for folder in (self.codex, self.claude):
