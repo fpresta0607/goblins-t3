@@ -526,7 +526,7 @@ class UnshippedPolicyTests(unittest.TestCase):
         self.assertRegex(
             self.read("github.md"), r"(?s)Before a release.*chosen, but not in it"
         )
-        self.assertRegex(skill, r"(?s)same day.*every day until.*never final")
+        self.assertRegex(skill, r"same day.*and every day, named with the date, until the owner decides\.")
         schedules = self.read("schedules.md")
         self.assertRegex(
             schedules, r"(?s)fallback\.py unshipped.*one line per project.*oldest"

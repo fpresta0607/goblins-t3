@@ -241,7 +241,7 @@ Use `schedule_task` with `{type: "once", runAt}` bound to the thread that will a
 This rule is the permission for that one schedule, and a repeating one still needs a yes.
 
 Work that exists only in a local branch or work copy is “built, not live”, never “done”, until it is on the default branch or in an open pull request.
-An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day until the owner decides, because “Waiting” is never final.
+An item waiting on someone outside goes back to the owner the same day, for example “Go live without the answer?”, and every day, named with the date, until the owner decides.
 
 When the owner answers or approves something directly in this thread, tell Global CEO at once in one line under the inbox rules, with what was decided and the source link.
 Global CEO then checks it at the source, closes that item and never asks it again.
