@@ -3761,7 +3761,7 @@ try {{
         newer = shutil.copytree(self.package, self.base / "newer")
         skill = newer / "goblins/SKILL.md"
         skill.write_bytes(
-            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"0.10.0")
+            skill.read_bytes().replace(PUBLISHED_VERSION.encode(), b"99.0.0")
         )
         self.run_command("--agent", "codex", "--apply", source=newer)
         original = self.snapshot()
