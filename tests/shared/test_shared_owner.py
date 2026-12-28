@@ -396,17 +396,22 @@ class RuleTest(ProgramCase):
         self.assertEqual("saved", self.rule(task, step="end-claim")[0][0]["state"])
         self.assertIn("ended: by hand", self.command("release", claim, "--handoff", "x")[0][0]["reason"])
 
-    def test_a_free_task_is_never_taken_for_a_held_one_that_begins_alike(self):
-        free, held = ("ab" * 4 + end * 24 for end in "12")
+    def test_a_task_that_nobody_holds_is_never_taken_for_a_held_one_that_begins_alike(self):
+        pairs = [(state, *(beginning * 4 + end * 24 for end in "12"))
+                 for state, beginning in (("open", "ab"), ("done", "cd"), ("dropped", "ef"))]
         with contextlib.closing(self.world.database()) as database, database:
-            database.executemany("INSERT INTO tasks(id, project, title, date) VALUES(?,?,'Paint','2026-01-02T03:04:05+00:00')",
-                                 [(task, self.owner["project"]) for task in (free, held)])
+            database.executemany(
+                "INSERT INTO tasks(id, project, title, state, date) VALUES(?,?,'Paint',?,'2026-01-02T03:04:05+00:00')",
+                [(task, self.owner["project"], its_state) for state, other, held in pairs
+                 for task, its_state in ((other, state), (held, "open"))])
         self.world.start()
         self.command("read")
-        self.command("claim", held)
-        self.assertIn(f"{free}, {held}", self.rule("ab" * 4, step="end-claim")[0][0]["reason"])
-        self.assertIn("nobody holds", self.rule(free, step="end-claim")[0][0]["reason"])
-        self.assertEqual("saved", self.rule(held, step="end-claim")[0][0]["state"])
+        for state, other, held in pairs:
+            with self.subTest(state):
+                self.command("claim", held)
+                self.assertIn(f"{other}, {held}", self.rule(held[:8], step="end-claim")[0][0]["reason"])
+                self.assertIn("nobody holds", self.rule(other, step="end-claim")[0][0]["reason"])
+                self.assertEqual("saved", self.rule(held, step="end-claim")[0][0]["state"])
 
     def test_without_the_program_it_says_so(self):
         self.world.constants["chat.WAIT_SECONDS"] = 0

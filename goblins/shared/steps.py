@@ -571,7 +571,8 @@ def fields_of_owner(owner, arguments):
     if context["state"] != "read":
         raise Refusal("the program does not answer, so nothing was changed. It has to run for this step")
     if arguments.step == "end-claim":
-        claims = {field["id"]: field["claim"] for field in context["fields"].values() if field.get("state") == "open"}
+        # Of all tasks, or the short ID of one that has just ended could mean another one.
+        claims = {field["id"]: field["claim"] for field in context["fields"].values() if "claim" in field}
         claim = claims.get(chat.the_one(arguments.task, claims))
         if claim is None:
             raise Refusal("nobody holds this task")
