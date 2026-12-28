@@ -1,0 +1,327 @@
+"""Work spreads by the measured room, and every result is reported once."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def part(name, heading):
+    level = heading.split(" ")[0]
+    text = f"\n{read(name)}".split(f"\n{heading}\n", 1)[1]
+    return re.split(rf"(?m)^#{{1,{len(level)}}} ", text)[0]
+
+
+def table(text, header):
+    """The rows below a header line, by their first cell."""
+    lines = text.split(f"{header}\n", 1)[1].splitlines()[1:]
+    rows = {}
+    for line in lines:
+        if not line.startswith("|"):
+            break
+        first, *rest = [cell.strip() for cell in line.strip("|").split("|")]
+        rows[first] = rest
+    return rows
+
+
+class MeasuredRoomTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rule = part("goblins/placement.md", "### Heavy runs by the measured room")
+        cls.machines = part("goblins/placement.md", "### Choose a machine")
+
+    def assert_rules(self, text, rules):
+        for rule in rules:
+            with self.subTest(rule=rule):
+                self.assertRegex(text, rule)
+
+    def test_runs_and_agents_draw_from_two_purses(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"[Tt]ests, builds and simulations take cores and memory and hardly any tokens",
+                r"agents take tokens and hardly any cores",
+                r"an agent when the cores are busy",
+                r"heavy run may start when an account is nearly used up",
+            ),
+        )
+
+    def test_a_busy_machine_takes_agents_but_nothing_new_under_pressure(self):
+        self.assert_rules(
+            self.machines,
+            (
+                r"\*\*Unknown\*\*.*never idle and never has room",
+                r"Under pressure start nothing new there, neither an agent nor a run",
+                r"busy without pressure.*agent may start.*heavy run.*"
+                r"\(#heavy-runs-by-the-measured-room\)",
+            ),
+        )
+        self.assertNotRegex(self.machines, r"only if it is urgent")
+
+    def test_the_next_run_starts_only_into_free_room(self):
+        # Read the published numbers instead of repeating them here.
+        reserve = re.search(
+            r"Afterwards (\d+) cores and (\d+)% of the memory are still free", self.rule
+        )
+        unknown = re.search(r"or (\d+) cores and (\d+) GB when nobody knows", self.rule)
+        self.assertEqual(reserve.groups(), ("2", "15"))
+        self.assertEqual(unknown.groups(), ("4", "4"))
+        self.assertRegex(self.rule, r"`cpuCount` times the unused share of the CPU")
+
+        def has_room(used, free_memory, need=None, count=10, total=32, pressure="none"):
+            cores, memory = need or map(int, unknown.groups())
+            free_cores = count * (100 - used) / 100
+            return (
+                pressure == "none"
+                and free_cores - cores >= int(reserve[1])
+                and free_memory - memory >= total * int(reserve[2]) / 100
+            )
+
+        for case, answer, expected in (
+            ("quiet", has_room(10, 20), True),
+            ("just enough cores", has_room(40, 20), True),
+            ("a core too few", has_room(50, 20), False),
+            ("memory of the person", has_room(10, 8), False),
+            ("small known need", has_room(60, 20, need=(2, 1)), True),
+            ("large known need", has_room(10, 20, need=(8, 4)), False),
+            ("pressure", has_room(10, 20, pressure="some"), False),
+        ):
+            with self.subTest(case=case):
+                self.assertEqual(answer, expected)
+
+    def test_several_runs_go_side_by_side_also_on_the_owners_computer(self):
+        self.assertRegex(
+            self.rule,
+            r"Start one heavy run, look again.*after a minute.*start the next while there"
+            r" is room.*side by side.*owner's own computer",
+        )
+        for name in ("goblins/SKILL.md", "goblins/placement.md"):
+            with self.subTest(name=name):
+                self.assertNotRegex(read(name), r"owner's PC last|one heavy run at a time")
+
+    def test_a_run_that_measures_time_goes_alone(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"measures time always goes alone",
+                r"notes of any age count, except one older than twice its minutes",
+                r"needs more than the machine can ever leave free.*larger one.*or goes alone"
+                r" as soon as there is no pressure",
+            ),
+        )
+
+    def test_a_run_that_goes_alone_and_a_later_one_never_wait_for_each_other(self):
+        self.assertRegex(
+            self.rule,
+            r"starts only when no lower name is there, and while its note is there no"
+            r" higher name starts",
+        )
+
+    def test_the_few_tests_for_a_change_start_without_a_note(self):
+        self.assertRegex(self.rule, r"few tests for one change are not heavy")
+
+    def test_a_run_is_announced_before_the_look(self):
+        steps = re.findall(r"(?m)^\d\. (.*(?:\n   .*)*)", self.rule)
+        self.assertEqual(len(steps), 4)
+        for step, rule in zip(
+            steps,
+            (
+                r"note into `~/\.goblins-runs/`(?s:.*)UTC time and a random part"
+                r"(?s:.*)kind, cores, memory, minutes and who(?s:.*)project and the command",
+                r"Then read the load and every other note.*last two minutes"
+                r"(?s:.*)load already contains",
+                r"lower name goes first(?s:.*)wait a minute in your own shell"
+                r"(?s:.*)step 2(?s:.*)worker waits, never a manager",
+                r"After the run.*failed.*remove your note",
+            ),
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(step, rule)
+
+    def test_a_waiting_run_keeps_its_place_in_the_line(self):
+        self.assertRegex(self.rule, r"renew the time of your note but not its name")
+
+    def test_the_need_comes_from_the_last_five_runs_of_the_kind(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"most that the last five runs of its kind took",
+                r"`~/\.goblins-runs/<kind>\.txt`.*day, minutes, cores, memory, passed or not",
+                r"only the last five lines",
+                r"processor time divided by the elapsed time",
+                r"free before the start less what was free in the middle",
+            ),
+        )
+
+    def test_only_separate_runs_go_side_by_side(self):
+        self.assertRegex(
+            self.rule,
+            r"own port, home folder, temp folder and database.*container.*one runs"
+            r" already.*work copy.*only files apart",
+        )
+        self.assertIn(
+            "| Shared files or dependency | Sequence |",
+            part("goblins/SKILL.md", "## Choose skills and split the work"),
+        )
+
+    def test_a_change_says_what_moves_waits_and_is_never_interrupted(self):
+        rows = table(
+            part("goblins/placement.md", "### When something changes"),
+            "| What happens | Moves | Waits | Never interrupted |",
+        )
+        for event, cells in {
+            "Less room on a machine": (
+                "next run.*another",
+                "must stay there",
+                "already runs",
+            ),
+            "A machine sleeps or is away": (
+                "not started",
+                "until it is back.*`caffeinate -i`",
+                "-",
+            ),
+            "An account runs out": (r"\(fallback\.md#accounts\)", "reset", "release"),
+            "Something more urgent from the owner": (
+                "-",
+                "[Nn]ew starts of everything else, until",
+                "release, a deployment, a database change, a merge or a backup",
+            ),
+        }.items():
+            for cell, expected in zip(rows[event], cells):
+                with self.subTest(event=event, cell=cell):
+                    self.assertRegex(cell, expected)
+
+    def test_whoever_starts_a_heavy_run_is_led_to_the_rule(self):
+        trigger = re.search(
+            r"(?m)^- \[Placement\]\(placement\.md\) (.*)$", read("goblins/SKILL.md")
+        )[1]
+        self.assertIn("heavy run", trigger)
+        self.assertIn(
+            "(placement.md#heavy-runs-by-the-measured-room)",
+            part("goblins/SKILL.md", "## Verify the candidate"),
+        )
+
+
+class ManagerTurnTests(unittest.TestCase):
+    def test_a_manager_never_waits_inside_a_turn(self):
+        self.assertRegex(
+            part("goblins/SKILL.md", "## Choose skills and split the work"),
+            r"to named workers, several side by side, and end the turn without waiting,"
+            r" because messages arrive only between turns",
+        )
+
+    def test_whatever_waits_names_its_reason_or_starts(self):
+        self.assertRegex(
+            part("goblins/SKILL.md", "## Report from a project manager"),
+            r"\*\*Waiting\*\* names.*a merge, an owner's answer or room.*\n"
+            r".*[Aa]pproved work that cannot name one starts now",
+        )
+
+    def test_a_lost_wake_up_is_found_at_the_start_of_the_next_turn(self):
+        self.assertRegex(
+            part("goblins/SKILL.md", "## Report from a project manager"),
+            r"At the start of each turn.*once.*`t3_thread_list`.*`includeSubagents: true`"
+            r".*each machine.*\n.*result of each.*ended.*not closed yet.*restart.*never poll",
+        )
+
+
+class OneReportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.names = part("goblins/inbox.md", "### One report, once")
+        cls.prompt = read("goblins/schedules.md").split("### Monitor prompt\n")[1]
+
+    def test_every_kind_of_report_has_one_form_of_name(self):
+        rows = table(self.names, "| About | Name |")
+        self.assertEqual(
+            {about: name for about, (name,) in rows.items()},
+            {
+                "Pull request": "project, number, state, commit: the head, or once merged"
+                " the merge commit",
+                "Task": "project, ID, state",
+                "Release or deployment": "project, version or deployment ID, state",
+                "Helper": "project, thread or task ID, finished",
+                "Failure": "project, ID of the failing run, failed or recovered",
+                "Question or risk": "project, its point in a few words, revision, open or"
+                " settled",
+            },
+        )
+        self.assertRegex(self.names, r"Every report item starts with its name.*proof follows")
+
+    def test_a_second_report_with_the_same_name_is_dropped(self):
+        self.assertRegex(
+            self.names, r"Drop.*without a word.*its name came before, unless.*another state since"
+        )
+
+    def test_the_names_survive_a_restart_and_a_handoff(self):
+        self.assertRegex(
+            self.names,
+            r"Global CEO keeps names for seven days in its private list, also of closed"
+            r" items, across restarts and handoffs",
+        )
+
+    def test_a_helper_reports_to_its_manager_alone(self):
+        self.assertRegex(
+            part("goblins/placement.md", "### Launch and reconcile"),
+            r"helper reports to nobody else.*last message wakes the manager by itself",
+        )
+
+    def test_the_monitor_reports_only_what_nobody_has_reported(self):
+        for rule in (
+            r"[Ff]or previously unreported.*chats that stand still, red checks with nobody"
+            r" on them or finished helpers only, send one",
+            r"finished helper.*parent and thread ID.*manager has had no turn since.*wake"
+            r" that manager once",
+            r"need no `may_move`",
+            r"Never read a child's final result or acknowledge its delivery",
+            r"name.*“One report, once” in `inbox\.md`",
+        ):
+            with self.subTest(rule=rule):
+                self.assertRegex(self.prompt, rule)
+
+
+class GuideTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.guide = read("GUIDE.md")
+
+    def test_the_guide_describes_todays_rule_and_leaves_the_history(self):
+        today = self.guide.split("## Start in one T3 thread\n")[1]
+        history = self.guide.split("## Start in one T3 thread\n")[0]
+        self.assertNotRegex(today, r"PC comes last|PC last|one heavy run at a time")
+        self.assertIn("with your PC last and one heavy run at a time", history)
+        self.assertRegex(
+            today.split("## How managers verify changes\n")[1].split("\n### ")[0],
+            r"also your own, heavy runs go \[side by side while there is room\].*\n.*2 cores and"
+            r" 15% of the memory free",
+        )
+
+    def test_the_guide_says_that_nothing_new_starts_under_pressure(self):
+        work = part("GUIDE.md", "## How parallel work fits together")
+        self.assertRegex(work, r"Under pressure nothing new starts")
+
+    def test_the_guide_says_that_a_manager_ends_its_turn_and_looks_again(self):
+        self.assertRegex(
+            part("GUIDE.md", "## How parallel work fits together"),
+            r"ends its turn instead of waiting for them\.\n.*start of its next turn it looks"
+            r" once for helpers that ended without waking it",
+        )
+
+    def test_the_guide_says_how_a_result_is_reported_once(self):
+        self.assertRegex(
+            part("GUIDE.md", "## Privacy and approvals"),
+            r"starts with its name.*seven days.*drops a second one with the same name",
+        )
+        self.assertRegex(
+            part("GUIDE.md", "### Optional schedules"),
+            r"reports only what nobody has reported.*finished helper.*wakes.*manager",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,14 +11,12 @@ Use native T3 tools and existing events.
 Check the capabilities available in this session before choosing a tool, model or skill.
 If one is missing, say once in one line what is missing and what you will use instead.
 Continue independent work without bypassing an approval or silently substituting a provider.
-Goblins cannot intercept system dialogs or watch chats while agents are idle.
 On a Mac with `~/.goblins-python`, every `python` in these pages is `~/.goblins-python/bin/python3`.
 
 ## Start with the request
 
 Work directly in the verified project thread without a required manager or inbox.
 Global CEO delegates investigations, routes all approved ready work to verified owners, then asks only unresolved questions.
-Keep unrelated clients separate and approvals and sign-in at source.
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
@@ -36,7 +34,7 @@ Read only the relevant file next to this skill, when its trigger applies.
   After an update, list every option that is new, or approved but still off, and offer it once.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Review](review.md) before building, reviewing or merging a change.
-- [Placement](placement.md) before using `/goal`, assigning workers or handling a dependency, failure, retry or wake.
+- [Placement](placement.md) before using `/goal`, assigning workers, starting a heavy run or handling a dependency, failure, retry or wake.
 - [Inbox](inbox.md) for AFK, every Global CEO turn and before routing owner decisions or reports.
 - [Away and pause](away.md) for departures, returns, autopilot, pause or resume.
 - [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
@@ -127,8 +125,7 @@ Otherwise read the relevant code and docs, confirm the goal and boundaries, list
 Never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
-Keep manager turns to a few minutes to read, decide, delegate and report.
-Managers delegate builds, long test suites, installations and reviews to named workers.
+Managers delegate builds, long test suites, installations and reviews to named workers, several side by side, and end the turn without waiting, because messages arrive only between turns.
 Post verified worker links and outcomes in the parent.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 
@@ -174,16 +171,15 @@ Complete all independent work while waiting.
 Choose checks from the repository's instructions, manifests and existing CI, match them to the diff and keep every required gate.
 For migrations, authentication or releases, verify failure and rollback paths in an approved environment and escalate missing evidence or irreversible decisions before proceeding.
 Record the commit and identify any uncommitted inputs, including new files.
-Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on a linked machine approved for that project or in its own pull request checks after checking the cost, as they can use paid minutes.
-Use the owner's PC last, where only the few tests for the change run freely.
-Allow one heavy run at a time there across all projects, after reading its load with `t3_environment_read`.
+Run full suites for a public repository on GitHub's standard hosted runners, and for a private one on the owner's computer, a linked machine approved for that project or in its own pull request checks after checking the cost, as they can use paid minutes.
+On any computer, also the owner's, heavy runs start by the [measured room](placement.md#heavy-runs-by-the-measured-room).
 Treat a timeout on a busy machine as neither a pass nor a bug until the test has run on a quiet one.
 Pushing a branch to a public repository publishes it, so first get the owner's permission and scan for private data.
 The `push_work_branches` setup yes counts as that permission for work branches only, and this rule grants no other permission to push.
 Never run untrusted code on shared self-hosted machines.
 Report commands, test counts and evidence links, separating failures, missing checks, blocked runs, skips and zero tests from passes.
 
-Before the final report, stop the servers you started and remove your own build output, test browsers and scratch, keeping the results and proof the report names.
+Before the final report, stop the servers you started and remove your own build output, test browsers and scratch.
 This covers every machine it ran on and the temp folders it made, also outside its work copy.
 Anything it locked on purpose, such as read-only files or denied ACLs, gets its access back in a `finally` or teardown before deleting it, also when a test fails.
 On a linked machine, large files go to a work folder on disk, never `/tmp` or `/dev/shm`, which can be memory there.
@@ -220,6 +216,8 @@ Call a separate URL shareable only after verifying its destination and permissio
 
 ## Report from a project manager
 
+At the start of each turn, list your helpers once with `t3_thread_list` and `includeSubagents: true`, on each machine that has some.
+Take the result of each that has ended and is not closed yet, also after a restart of T3, but never poll a running one.
 Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.
 With an approved list, record work that waits only for an account's usage as a [wait](fallback.md#waiting-only-for-usage), because a list entry alone wakes nobody.
 Apply the first matching row to each open item without bypassing gates.
@@ -235,7 +233,8 @@ Apply the first matching row to each open item without bypassing gates.
 Report each open item in the project thread with exactly one status.
 
 - **Working** names the verified active worker, their link and the next check.
-- **Waiting** names the specific dependency, approval or watch, its owner and what must happen to resume.
+- **Waiting** names the specific dependency, approval or watch, such as a merge, an owner's answer or room, its owner and what must happen to resume.
+  Approved work that cannot name one starts now.
 
 For approved work, a check or wait tied to a date gets its own one-time T3 schedule in the same step, never only a line in a list.
 Use `schedule_task` with `{type: "once", runAt}` bound to the thread that will act, read back its next run and put it in the setup summary.
@@ -251,7 +250,7 @@ Before ending every manager turn, including a child or PR wake, send any unrepor
 Follow the inbox rules, confirm the report was delivered or queued and run the closing check below, or report locally without an inbox.
 Give the revision, checks, evidence or gap, open decision and next owner, and for a pull request its link, migration impact, rollback plan and outstanding gates.
 Claim completion only when the requested outcome and required checks are verified.
-Do not report routine child activity or repeat an unchanged update.
+Do not report routine child activity.
 
 ## Check every reply before ending a turn
 
@@ -286,7 +285,6 @@ Only where `issue_projects` in `~/.goblins-inbox.json` lists the project, follow
 
 Only where `shared_projects` in `~/.goblins-inbox.json` lists the project, run its `command` with `page --project <its name>` before the work, and follow that page.
 If it fails, tell the owner and work without it.
-The steps of its owner stand under [Shared work](setup.md#shared-work).
 
 ## When only a person can act
 

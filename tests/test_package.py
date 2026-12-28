@@ -349,7 +349,7 @@ class PackageTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertRegex(section, rule)
 
-    def test_heavy_checks_avoid_the_owners_pc_without_granting_a_push(self):
+    def test_heavy_checks_follow_the_measured_room_without_granting_a_push(self):
         section = read_policy().split("## Verify the candidate")[1].split("\n### ")[0]
         for rule in (
             r"full suites.*public repository.*GitHub's standard hosted runners",
@@ -357,8 +357,9 @@ class PackageTests(unittest.TestCase):
                 r"private one.*linked machine approved for that project.*pull request checks"
                 r" after checking the cost.*paid minutes"
             ),
-            r"owner's PC last.*few tests for the change",
-            r"one heavy run at a time.*all projects.*after.*`t3_environment_read`",
+            r"private one on the owner's computer",
+            r"any computer, also the owner's.*\[measured room\]"
+            r"\(placement\.md#heavy-runs-by-the-measured-room\)",
             r"timeout on a busy machine.*neither a pass nor a bug.*quiet one",
             r"Pushing.*public repository publishes.*owner's permission.*private data",
             r"setup yes counts as that permission for work branches only.*grants no other permission to push",
@@ -1064,10 +1065,7 @@ class PackageTests(unittest.TestCase):
         self.assertRegex(
             look, r"machine that holds listed work is unreachable.*report a gap"
         )
-        self.assertRegex(
-            place,
-            r"must stay there only if it is urgent or unblocks others.*wait for room",
-        )
+        self.assertRegex(place, r"Under pressure start nothing new there")
         self.assertRegex(prompt, r"Never approve.*start a worker")
         launch = place.split("### Launch and reconcile\n")[1].split("\n### ")[0]
         self.assertRegex(launch, r"busy machine.*brief.*why.*needs files only on this")
@@ -1600,9 +1598,6 @@ class PackageTests(unittest.TestCase):
             section, r"manager.*decisions.*dependencies.*integration.*checks"
         )
         self.assertRegex(section, r"verified.*links.*outcomes.*parent")
-        self.assertRegex(
-            section, r"manager turns.*few minutes.*read, decide, delegate and report"
-        )
         self.assertRegex(
             section,
             r"Managers delegate.*builds.*long test suites.*installations"

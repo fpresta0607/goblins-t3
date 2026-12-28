@@ -60,8 +60,6 @@ While it lists anything, never say “all clear”.
 
 ### Accounts
 
-Use these words before messaging, moving or holding a thread.
-
 - **Room** is a reading of more than 10% left.
 - **Out.** An account reads `out`, `orchestrator_capabilities` shows it disabled or signed out, or a run stopped there with its reset ahead and no later reading or finished run shows room.
   A second stop before that reset outweighs the reading, and it is out on every machine sharing it.
