@@ -4,6 +4,7 @@ import json
 import secrets
 import unittest
 
+from test_shared_search import StandIn
 from test_shared_store import StoreCase
 
 import store as store_module
@@ -150,6 +151,71 @@ class SubjectTest(FieldsCase):
         self.ways |= {other[MEMBER]: FOLDER}
         self.fact(new_subjects=["login"])
         self.assert_refused(self.send(other[MEMBER], "add_fact", rules=[], text="x", about="login"), "not on the list")
+
+
+class SameSubjectTest(FieldsCase):
+    def similar(self, text="Refunds take a week", **fields):
+        return [(one.get("text", one.get("out_of_use")), one["found"]) for one in self.fact(text, **fields).get("similar", ())]
+
+    def test_similar_ends_with_the_newest_of_the_same_subject_and_each_says_how_it_was_found(self):
+        self.fact("Invoices go out on Monday", new_subjects=["billing"])
+        self.fact("The invoice shows the tax", about="billing", new_subjects=["reports"])
+        self.fact("Every report is a PDF", about="reports")
+        self.fact("The bridge opens at noon", new_subjects=["bridge"])
+        self.assertEqual([], self.similar("Dana has the key"))
+        self.assertEqual([("Every report is a PDF", "by subject"), ("The invoice shows the tax", "by subject"),
+                          ("Invoices go out on Monday", "by subject")], self.similar(about="billing,reports"))
+        self.assertEqual([("Invoices go out on Monday", "by words"), ("Refunds take a week", "by subject"),
+                          ("The invoice shows the tax", "by subject")],
+                         self.similar("Invoices go out on Friday", about="billing"))
+
+    def test_of_the_same_subject_only_those_in_use_and_of_this_project_are_shown(self):
+        other = self.store.add_project("secret", "Ada", "desk")
+        self.ways |= {other[MEMBER]: FOLDER}
+        self.saved(other[MEMBER], "add_fact", rules=[], text="Hidden", new_subjects=["billing"])
+        self.retire(self.fact("Invoices go out on Monday", new_subjects=["billing"]))
+        self.fact("Old bills lie in the cellar", new_subjects=["old-billing"])
+        self.assertEqual([], self.similar(about="billing"))
+
+    def test_the_same_text_comes_first_whatever_its_subjects_are(self):
+        self.fact("Red pier")
+        self.fact("The pier is red", new_subjects=["paint", "harbor", "colors"])
+        self.assertEqual("The pier is red", self.similar("The pier is red")[0][0])
+
+    def test_an_answer_from_before_the_update_still_shows_what_was_similar(self):
+        old = self.fact("The pier is red")
+        request = {"request_id": "a" * 32, "text": "The pier is blue"}
+        self.fact(**request)
+        kept = json.loads(self.store._one("SELECT answer FROM requests WHERE request=?", "a" * 32)["answer"])
+        self.store._run("UPDATE requests SET answer=? WHERE request=?",
+                        json.dumps({**kept, "similar": [old["item"]]}), "a" * 32)
+        shown, = self.fact(**request)["similar"]
+        self.assertEqual((old["item"], "by words"), (shown["id"], shown["found"]))
+
+
+class SubjectSearchTest(FieldsCase):
+    def found(self, words):
+        return [hit["text"] for hit in self.send(self.member, "search", text=words)["hits"]]
+
+    def test_a_text_is_found_by_its_subjects_as_they_are_now(self):
+        fact = self.fact(new_subjects=["harbor-works"])
+        self.assertEqual(["The pier is red"], self.found("harbor works"))
+        fact = self.change(fact, new_subjects=["paint"])
+        self.assertEqual(([], ["The pier is blue"]), (self.found("harbor works"), self.found("paint")))
+        self.assertEqual("saved", self.change(fact, about="")["state"])
+        self.assertEqual([], self.found("paint"))
+
+    def test_the_model_reads_the_text_without_its_subjects(self):
+        self.store.search.model = StandIn()
+        self.fact(new_subjects=["paint"])
+        self.store.search.read_in_one()
+        self.assertEqual("The pier is red", self.store.search.model.texts[-1])
+
+    def test_an_overview_names_the_subjects_of_its_project_in_one_line(self):
+        self.assertNotIn("subjects", self.send(self.member, "overview"))
+        self.fact(new_subjects=["reports", "billing"])
+        self.fact("Two", new_subjects=["login"])
+        self.assertEqual("billing, login, reports", self.send(self.member, "overview")["subjects"])
 
 
 class DecisionTest(FieldsCase):

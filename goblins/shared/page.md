@@ -11,6 +11,7 @@ What everybody knows and who does what lies in one place, and one command is the
 | see one thing in full | `read <ID>` |
 | find a fact | `search '<words>'` |
 | share something you know | `add-fact '<text>'` |
+| say what it is about | `add-fact '<text>' --about <subjects>` |
 | correct a fact you have read | `change-fact <version you have read> '<whole new text>'` |
 | take a fact out of use that no longer holds | `retire-fact <version you have read> '<why>'` |
 | add a task | `add-task '<title>'` |
@@ -33,13 +34,20 @@ What everybody knows and who does what lies in one place, and one command is the
 **What the answers mean**
 
 - **saved:** it counts, and the answer shows your text as it was saved. Look at it, because a shell can change a text on the way, for example `$45` or a quote. Begin a text with a letter or a number, because `-` or `/` at its start can be taken for something else. Correct a fact with `change-fact`, and a handoff or a result with a new fact that says so.
-- **`similar`** beside a saved fact shows others that hold many of the same words. Look at each. If one says the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is out of use itself, read why before you rely on yours.
+- **`similar`** beside a saved fact shows up to three others, and `found` says how: by many of the same words, by meaning, or as the newest with the same subject. Look at each. If one says the same, take yours out of use. If one is no longer right, correct it and take yours out of use. If one is out of use itself, read why before you rely on yours.
 - **`gone_facts`** beside the open tasks are IDs of facts that you have read and that are not there any more, because your person went back to an older backup. Do not rely on them, and add again what you know still holds. A fact that was changed after that backup comes back under `changed_facts` with its older text.
 - **refused:** it does not count, and the reason says why. If a text has changed, the current one stands next to it. If none does, give `read`. Give the command again only if it still fits.
   If somebody else has the task or it is finished, leave it alone and take another one. If the rules changed, read them first. If this chat has the task already, it is yours, unless a helper of this chat works on it. If your claim has ended, the task is no longer yours: claim it again before you go on.
 - **unknown:** no answer came yet, and it may be saved or not. Give the same command again at once, that is the same request and not a second one. If you give another command first, that one hands the open request in and shows its answer: look there, and do not repeat what says "saved". Until it says "saved", do not go on as if it were.
 - **no answer, or only a part of one,** because your tool cut it off: your command may count already, and a changed fact that you did not see may count as read. Give plain `read`, with no ID and no `--all`, before any other command. If that answer is lost too, just give it once more: until you give another command, it shows the same changes again. After a lost `add-fact` search for its words too, because `read` only counts the facts.
 - **unknown, and it stays so:** the program may not be running on the first PC. Tell your person and stop trying.
+
+**Subjects**
+
+- `read` shows the `subjects` of this project in one line, such as `billing, login`. Name one to three of them with every fact, for example `--about billing,login`. `change-fact` and `add-task` take `--about` too.
+- Take one that is there whenever it fits, also when you would call it something else. If none fits, `--new-subject <name>` puts a new one on the list and uses it at once. It has 2 to 30 small letters, digits or hyphens, and a project has at most 40: so name a part of the project and no detail.
+- `search` finds a fact by its subjects too.
+- `change-fact` keeps the subjects. If you name some, only those count from then on, and `--about ''` takes all away.
 
 **While you hold a task**
 
