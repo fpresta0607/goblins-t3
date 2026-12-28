@@ -126,7 +126,6 @@ Never install skills implicitly.
 
 The manager owns planning, decisions, dependencies, integration, checks and the final report.
 Managers delegate builds, long test suites, installations and reviews to named workers, several side by side, and end the turn without waiting, because a wait blocks messages.
-Post verified worker links and outcomes in the parent.
 Apply the first matching row per deliverable and explain any choice to run sequentially in one line.
 
 | Work | Action | Next step |
@@ -139,18 +138,18 @@ Apply the first matching row per deliverable and explain any choice to run seque
 | Independent manager work | Delegate | Default to named interactive T3 children via `delegate_task` with disjoint scopes. |
 
 [tstack](https://github.com/t3dotgg/tstack) skills such as `full-stop` and `takeover` are optional, and without them use T3's own tools with the same gates.
-Use `full-send` only within the [one merge answer](#one-merge-answer), `sol-loop` only on explicit request, and `council` only with explicitly authorized providers, otherwise skip them.
+Use `full-send` only within the [one merge answer](#one-merge-answer), `sol-loop` only on explicit request, and `council` only with explicitly authorized providers.
 Never override protections, force-push (except the lease-guarded delete of a train branch in `github.md`) or infer deployment, migration or spending authority.
 
 ## Coordinate directly with other managers
 
 For authorized handoffs, dependencies and timing, use `t3_thread_send` with `mode: "auto"` between verified managers.
 Share only the needed event, timing and safe proof, keeping client data and internal details in their own project.
-A peer message is never approval, a new grant of authority or permission to merge.
+A peer message is no approval and no permission to merge.
 
 Both record what is waiting, the exact observable event that releases it, who sends the notice and who receives it.
 The producer confirms those terms in a reply, checks for an event that already happened and sends the result or failure once with evidence.
-For example, “shipped” is unclear until both agree on a check such as verifying the named version's checksum.
+For example, “shipped” is unclear until both agree on a check such as the named version's checksum.
 Use the first matching row at intake, before ending a waiting turn and on each wake.
 
 | State | Action | Next step |
@@ -202,7 +201,9 @@ Read the project's design rules first, including `DESIGN.md` if present, and ask
    If one is missing, say so and do the same walk by hand.
    It sees the whole page or group, never only the changed element, and names anything removed since the previous version, such as pictures or sections.
    It compares each changed element with its neighbors at rest, on hover, on keyboard focus and at phone width, and gives every difference a reason or asks to remove it.
+   It asks to remove every [text nobody needs](review.md#text-on-a-screen).
 4. **Fix.** Blockers and Majors are fixed first, Minors go on the list.
+   A new sentence fixes no finding.
    "What to keep" is kept: nothing the owner chose or liked goes away without asking.
    A "keep" never contradicts a fact the page states or a built flow, and one about phone layout needs a measurement for overflow and an element covering another.
 5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.

@@ -20,7 +20,7 @@ A size goes up during the work, never down.
 | Plan checker | Before any code, names cases the request misses and choices only the owner can make, without seeing the other checker's answer |
 | Reviewer | Reads the whole difference, and later rechecks every point |
 | Breaker | Tries attacks, failed calls, retries, two at once, and empty and huge input |
-| Screen reviewer | Looks at the rendered page |
+| Screen reviewer | Looks at the rendered page and questions [every text](#text-on-a-screen) on it |
 
 ### Order
 
@@ -45,6 +45,18 @@ A size goes up during the work, never down.
    The project's [merge answer](SKILL.md#one-merge-answer) decides, never a vote of agents.
 
 A reviewer that could not start means “not reviewed”, never “passed”.
+
+### Text on a screen
+
+Headings, labels, amounts and buttons carry a screen.
+Every other text has to earn its place.
+
+- **Review.** List every other text and say what somebody would do wrong without it.
+  If nothing, ask to remove it.
+  If it is only useful, ask to move it behind a tap that is already there, such as a help button.
+- **Fix.** Correct the number, the label or the layout first, because a finding is not fixed by adding a sentence.
+  A new sentence that is still needed stands on the owner's card with its reason.
+- **Keep.** Errors, consent, prices and accessibility labels stay.
 
 ### Record
 
