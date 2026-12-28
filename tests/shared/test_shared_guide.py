@@ -180,8 +180,8 @@ class GuideTest(unittest.TestCase):
     def what_your_chats_can_do(self):
         self.heading("What your chats can do")
         steps = re.search(r"Each chat uses one command: (.*?)\. With `page`", CHAPTER)[1]
-        self.assertEqual(["read", "search", "add-fact", "change-fact", "retire-fact", "add-task", "claim", "release",
-                          "finish"], re.findall(r"`(.+?)`", steps))
+        self.assertEqual(["read", "search", "add-fact", "change-fact", "retire-fact", "add-task", "drop-task", "claim",
+                          "release", "finish"], re.findall(r"`(.+?)`", steps))
         self.fact = self.chat("one", 'add-fact "One bumper costs 44 crowns"')
         self.chat("one", f"""change-fact {self.fact['version']} "One bumper costs 45 crowns" """)
         self.assertEqual(1, len(self.chat("two", "search bumper")["hits"]))

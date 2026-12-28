@@ -173,6 +173,26 @@ class SimilarTaskTest(TaskCase):
         self.assertEqual(3, len(self.similar("Paint the pier")))
 
 
+class DropTest(TaskCase):
+    def test_a_dropped_task_is_shown_beside_a_new_one_with_its_reason_and_is_no_result_of_the_search(self):
+        other = self.there("Oil the crane")
+        task = self.drop(self.there("Paint the pier"), "It is made of steel", replaced_by=other)
+        shown, = self.add("Paint the pier")["similar"]
+        self.assertEqual((task, "dropped", "It is made of steel", other),
+                         tuple(shown[name] for name in ("id", "state", "result", "replaced_by")))
+        for op in ("search", "search_all"):
+            self.assertNotIn("finished_tasks", self.send(self.member, op, text="pier steel"))
+
+    def test_a_dropped_task_replaces_nothing_and_a_finished_one_does(self):
+        """Otherwise two could name each other, and nobody would know which of them stays."""
+        one, two, three = (self.there(title) for title in ("Paint", "Oil", "Sweep"))
+        self.drop(one, replaced_by=two)
+        refused = self.send(self.member, "drop_task", task=two, reason="Twice", replaced_by=one)
+        self.assert_refused(refused, "was dropped itself")
+        self.assertEqual(two, self.text(refused)["replaced_by"])
+        self.drop(two, replaced_by=self.finish(three))
+
+
 class SameTextTest(FieldsCase):
     def test_a_text_in_use_is_saved_once_however_its_spaces_and_accents_are_written(self):
         there = self.fact("The caf\u00e9 opens  at six")
@@ -254,6 +274,18 @@ class CommandTest(ProgramCase):
         self.assertEqual(number, refused["none_of_these"])
         self.assertIn("was not shown", guessed["reason"])
         self.assertEqual("saved", self.one(*words, "--none-of-these", str(number))["state"])
+
+    def test_a_chat_drops_a_task_and_holds_it_no_more(self):
+        other, task = (self.one("add-task", title)["task"] for title in ("Oil the crane", "Oil it"))
+        self.one("claim", task)
+        self.assertIn("is taken", self.one("drop-task", task, "It is twice", chat="chat-2")["reason"])
+        dropped = self.one("drop-task", task, "It is twice", "--replaced-by", other)
+        field = dropped["current"][f"task:{task}"]
+        self.assertEqual(("saved", "dropped", "It is twice", other),
+                         (dropped["state"], *(field[name] for name in ("state", "result", "replaced_by"))))
+        self.assertIn("holds no claim", self.command("read", "--task", task)[0][0]["reason"])
+        self.assertEqual([other], [one["id"] for one in self.one("read")["open_tasks"]])
+        self.assertEqual("saved", self.one("drop-task", other, "No oil", chat="chat-2")["state"])
 
     def test_of_two_chats_at_the_same_moment_the_second_is_shown_the_task_of_the_first(self):
         chats, number = ("chat-1", "chat-2"), {}

@@ -176,7 +176,8 @@ class Replay:
                 self.wrong("one holder", f"entry {number} ends what this chat did not hold: {command}")
             if op == "finish" and about["rules"] != rules:
                 self.wrong("answers", f"finished under rules that did not hold: {command}")
-            new = {**old, "claim": None, **({"handoff": text} if op == "release" else {"state": "done", "result": text})}
+            new = {**old, "claim": None, **({"handoff": text} if op == "release" else {
+                "state": "done" if op == "finish" else "dropped", "result": text})}
         # Only the program knows these two.
         shown = in_local_time(shown)
         new |= {given: shown[given] for given in ("version", "date") if given in shown}
@@ -257,7 +258,7 @@ class Replay:
         holds = defaultdict(list)
         for commands in self.commands.values():
             ends = {command.about["claim"]: command.first for command in commands
-                    if command.op in ("release", "finish") and command.answer["state"] == "saved"}
+                    if command.op in ("release", "finish", "drop_task") and command.answer["state"] == "saved"}
             for command in commands:
                 if command.op == "claim" and command.answer["state"] == "saved":
                     holds[command.about["task"]].append(
@@ -339,6 +340,8 @@ class Replay:
             is_true = field["id"] == command.about["task"] and field["claim"]["chat"] != command.chat.name
         elif reason == "this task is finished":
             is_true = field["id"] == command.about["task"] and field["state"] == "done"
+        elif reason == "this task was dropped":
+            is_true = field["id"] == command.about["task"] and field["state"] == "dropped"
         else:
             return "nobody expected this reason"
         return None if is_true else "the reason is not true"

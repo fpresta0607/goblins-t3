@@ -764,12 +764,17 @@ class Store:
             raise Refused("this task is taken", self._task_field(task["id"]))
         if other == task["id"]:
             raise Refused("a task cannot replace itself")
-        if other and self._one("SELECT 1 FROM tasks WHERE id=? AND project=?", other, project) is None:
-            raise Refused("the task that should replace it does not exist in this project")
+        if other:
+            replacement = self._one("SELECT state FROM tasks WHERE id=? AND project=?", other, project)
+            if replacement is None:
+                raise Refused("the task that should replace it does not exist in this project")
+            if replacement["state"] == "dropped":
+                raise Refused("the task that should replace it was dropped itself", self._task_field(other))
         if holder:
             self._run("UPDATE claims SET ended='dropped' WHERE id=?", holder["id"])
         self._run("UPDATE tasks SET state='dropped', result=?, replaced_by=?, date=? WHERE id=?",
                   request["reason"], other, now(), task["id"])
+        self.search.set_aside(project, task["id"], "dropped", f"{task['title']}\n{request['reason']}")
         return self._save(key, request, self._task_field(task["id"]), task=task["id"])
 
     def _do_claim(self, key, request):

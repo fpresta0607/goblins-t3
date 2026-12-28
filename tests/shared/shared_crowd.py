@@ -185,6 +185,8 @@ class CrowdChat:
         text, mark = self.text()
         if self.random.random() < 0.3:
             self.give("release", claim, "--handoff", text, claim=claim, task=task, text=text, mark=mark)
+        elif self.random.random() < 0.1:
+            self.give("drop-task", task, text, claim=claim, task=task, text=text, mark=mark)
         else:
             self.finish(task, claim)
 

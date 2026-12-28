@@ -34,7 +34,7 @@ WITH_RULES = ("add_fact", "change_fact", "retire_fact", "add_task", "drop_task",
 FOR_A_TASK = ("add_fact", "change_fact", "retire_fact", "add_task")
 # When one of these is refused, the answer shows that rule alone. When another one is, it shows all rules or none.
 ABOUT_ONE_RULE = ("change_rule", "retire_rule")
-NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
+NEEDS_A_CHAT = (*FOR_A_TASK, "drop_task", "claim", "release", "finish")
 REFUSED_CODE, UNKNOWN_CODE = 3, 4
 WAIT_SECONDS = 10
 # A command that waited longer for an answer is noted in this file in the folder of the key, and `check` counts them.
@@ -265,7 +265,7 @@ class Chat:
             self._see([*answer["current"].values(), *answer.get("similar", ())])
             if op == "claim":
                 self._hold(answer["task"], answer["claim"])
-            if op in ("release", "finish"):
+            if op in ("release", "finish", "drop_task"):
                 self._hold(answer["task"], None)
 
     def settle(self, requests):
@@ -377,6 +377,8 @@ def add_steps(steps):
     add_step(steps, "add-task", "title", **for_a_task, issue={"help": "owner/repo#41, or its address"}, **{
         "done-when": {"help": "one sentence"},
         "none-of-these": {"type": int, "help": "the number that came with the open tasks: none of them is this one"}})
+    add_step(steps, "drop-task", "task", "why", **{
+        "replaced-by": {"help": "the task that stays, when both are the same"}})
     add_step(steps, "claim", "task")
     add_step(steps, "release", "claim", handoff=needed)
     add_step(steps, "finish", "claim", rules=needed, result=needed)
@@ -433,6 +435,8 @@ def fields_for(chat, arguments):
     if step == "add-task":
         return "add_task", {"title": arguments.title, "issue": arguments.issue or "", "done_when": arguments.done_when or "",
                             "none_of_these": arguments.none_of_these, **for_a_task}
+    if step == "drop-task":
+        return "drop_task", {"task": arguments.task, "reason": arguments.why, "replaced_by": arguments.replaced_by or ""}
     if step == "claim":
         return "claim", {"task": arguments.task}
     if step == "release":

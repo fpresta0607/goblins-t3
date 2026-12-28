@@ -83,7 +83,7 @@ class CommandTest(ProgramCase):
     def test_every_step_of_a_chat_names_its_project(self):
         """Also when there is only one, or a chat of another client would land in it."""
         steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"],
-                 ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+                 ["retire-fact", "x", "x"], ["add-task", "x"], ["drop-task", "x", "x"], ["claim", "x"],
                  ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"])
         for parser in (program.make_parser(), far_program.make_parser()):
             for step in steps:
@@ -111,8 +111,9 @@ class CommandTest(ProgramCase):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):
             self.assertEqual("read", self.command(*arguments, chat=None)[0][0]["state"])
-        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
-                          ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"]):
+        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"],
+                          ["drop-task", "x", "x"], ["claim", "x"], ["release", "x", "--handoff", "x"],
+                          ["finish", "x", "--rules", "x", "--result", "x"]):
             with self.subTest(arguments):
                 (answer,), result = self.command(*arguments, chat=None)
                 self.assertEqual(("refused", 3), (answer["state"], result.returncode))
