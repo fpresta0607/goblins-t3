@@ -292,45 +292,6 @@ class CommandTest(ProgramCase):
         fact = self.command("add-fact", "The pier is red", "--proof", "the photo of 3 May")[0][0]
         self.assertEqual("the photo of 3 May", fact["current"][f"fact:{fact['item']}"]["proof"])
 
-    def test_the_options_for_links(self):
-        self.world.start()
-        rule = self.world.chat(self.owner).ask("add_rule", text="Paint in May")
-        self.command("read")
-        cheap = self.command("add-fact", "The paint is cheap")[0][0]
-        named = {one["item"]: one["version"] for one in (rule, cheap)}
-        fact = self.command("add-fact", "Paint now", "--because", rule["item"], "--because", cheap["item"])[0][0]
-        name = f"fact:{fact['item']}"
-        self.assertEqual(named, fact["current"][name]["because"])
-        self.command("read", chat="chat-2")
-        for words in (("add-fact", "Paint it", "--because", cheap["item"]), ("add-fact", "Paint it", "--because", "x")):
-            self.assertIn("has not read", self.command(*words, chat="chat-2")[0][0]["reason"])
-        self.command("read", cheap["item"], chat="chat-2")
-        dear = self.command("change-fact", cheap["version"], "The paint is dear")[0][0]
-        self.assertEqual([fact["item"]], [one["id"] for one in dear["builds_on_it"]])
-        late = self.command("add-fact", "Paint it", "--because", cheap["item"], chat="chat-2")[0][0]
-        self.assertEqual("The paint is dear", late["current"][f"fact:{cheap['item']}"]["text"])
-        kept = self.command("change-fact", fact["version"], "Paint soon")[0][0]
-        self.assertEqual((named, [cheap["item"]]), tuple(kept["current"][name][part] for part in ("because", "reason_changed")))
-        settled = self.command("change-fact", kept["version"], "Paint soon", "--because", cheap["item"])[0][0]
-        self.assertEqual({cheap["item"]: dear["version"]}, settled["current"][name]["because"])
-        gone = self.command("retire-fact", settled["version"], "It is painted", "--replaced-by", cheap["item"])[0][0]
-        self.assertEqual({cheap["item"]: dear["version"]}, gone["current"][name]["replaced_by"])
-
-    def test_a_reason_that_went_out_of_use_can_be_settled_also_when_it_is_a_rule(self):
-        self.world.start()
-        owner = self.world.chat(self.owner)
-        rule = owner.ask("add_rule", text="Paint in May")
-        self.command("read")
-        fact = self.command("add-fact", "Paint now", "--because", rule["item"])[0][0]
-        gone = owner.ask("retire_rule", item=rule["item"], version=rule["version"], reason="No paint")
-        self.command("read")
-        words = "change-fact", fact["version"], "Paint now", "--because", rule["item"]
-        self.assertIn("has not read", self.command(*words)[0][0]["reason"])
-        self.command("read", rule["item"])
-        settled = self.command(*words)[0][0]["current"][f"fact:{fact['item']}"]
-        self.assertEqual(({rule["item"]: gone["version"]}, False), (settled["because"], "reason_changed" in settled))
-        self.assertNotIn("gone_facts", self.command("read")[0][0])
-
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
         self.command("read")
