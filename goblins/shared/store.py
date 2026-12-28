@@ -13,7 +13,7 @@ import sqlite3
 from chat import (ABOUT_ONE_RULE, EMPTY, FOLDER, FOR_A_TASK, FORM, LINK, MAX_REQUEST_BYTES, QUESTIONS, SHORT, Unreadable,
                   in_short, one_line, refused, rules_among, rules_id, several)
 from files import Refusal, flush_drive, now
-from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, SIMILAR, Search, as_it_reads, words_in
+from search import MOST_CHARACTERS, MOST_WORDS, SCHEMA as SEARCH_SCHEMA, SIMILAR, Search, words_in
 
 MEMBER, OWNER = "member", "owner"
 CLAIM_SECONDS = 3600
@@ -90,7 +90,8 @@ KINDS = {"ids": list, "rules": list, "none_of_these": int}
 TEXTS = {"text", "title", "result", "handoff", "reason"}
 LINES = {"issue", "done_when"}
 MOST_IN_A_LINE = 300
-GITHUB_ISSUE = r"(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/(\d+)(?:[/?#].*)?"
+GITHUB_ISSUE = (r"(?:https?://)?(?:(?:www\.)?github\.com|api\.github\.com/repos)/([^/\s]+/[^/\s]+)/(?:issues|pulls?)/(\d+)"
+                r"(?:[/?#].*)?")
 
 
 class Newer(Exception):
@@ -265,7 +266,7 @@ def create(path, home, installation):
     with contextlib.closing(connect(path)) as connection:
         connection.executescript(
             f"BEGIN;{SCHEMA}{SEARCH_SCHEMA}"
-            f"INSERT INTO notes VALUES('home', '{home}'), ('installation', '{installation}');"
+            f"INSERT INTO notes VALUES('home', '{home}'), ('installation', '{installation}'), ('restored', '');"
             f"PRAGMA user_version={DATABASE_FORM};COMMIT;")
 
 
@@ -499,6 +500,13 @@ class Store:
 
     # Finding and checking by ID
 
+    def _new_id(self, table):
+        """No other one there begins alike, so a short ID that is out of date never means something else by now."""
+        new = new_id()
+        while self._one(f"SELECT 1 FROM {table} WHERE id>=? AND id<?||'g'", new[:SHORT], new[:SHORT]):
+            new = new_id()
+        return new
+
     def _those_with(self, table, project, beginning):
         """The whole IDs that begin like this. Each has only digits and letters up to f."""
         if len(beginning) < SHORT:
@@ -528,9 +536,8 @@ class Store:
     def _check_is_new(self, project, text, item=None, similar=()):
         """Of the same text in two places only one would be corrected later. The similar ones are shown here too, because
         this may be the same command again after an answer that got lost, and then the chat has not seen them."""
-        for other in self.search.begin_alike(project, text):
-            there, = self._text_field(other).values()
-            if other != item and as_it_reads(there["text"]) == as_it_reads(text):
+        for other in self.search.that_read_like(project, text):
+            if other != item:
                 others = [one for one in similar if one != other]
                 raise Refused("this fact is there already", self._text_field(other), **({"similar": others} if others else {}))
 
@@ -603,18 +610,19 @@ class Store:
         return {"state": "read", "history": versions, **self._last(project)}
 
     def _do_overview(self, key, request):
-        """What a chat needs at its start, or what is new since the entry that it names. After a restore that entry may
-        be missing or another one, and then it is a start again. A tool may cut a long answer, so the rules stand right
-        behind their ID and before everything else."""
+        """What a chat needs at its start, or what is new since the entry that it names. After a restore it is a start
+        again, also when that entry is still there: no entry says what is undone by it. A tool may cut a long answer, so
+        the rules stand right behind their ID and before everything else."""
         project = key["project"]
         number, last_checksum = self.last_entry(project)
         own, others = self._open_tasks(key, request["chat"])
-        end = {"checksum": last_checksum, **self._last(project)}
+        restored = self.note("restored")
+        end = {"checksum": restored + last_checksum, **self._last(project)}
         if request["all_tasks"]:
             return {"state": "read", **({"own_tasks": own} if own else {}),
                     "open_tasks": [self._task_in_list(task) for task in others], "none_of_these": number, **end}
-        since = self._one("SELECT content FROM entries WHERE project=? AND number=? AND checksum=?",
-                          project, request["since"], request["checksum"])
+        since = self._one("SELECT content FROM entries WHERE project=? AND number=? AND ?||checksum=?",
+                          project, request["since"], restored, request["checksum"])
         if since is None:
             tasks = newest("open_tasks", others, self._task_in_list)
             if len(others) <= MOST_IN_READ:
@@ -713,12 +721,12 @@ class Store:
     # Facts and rules
 
     def _add_text(self, key, request, kind):
-        item = new_id()
+        item = self._new_id("texts")
         self._run("INSERT INTO texts VALUES(?,?,?,'')", item, key["project"], kind)
         return self._save_version(key, request, item, request["text"])
 
     def _save_version(self, key, request, item, text, out_of_use=None):
-        version = new_id()
+        version = self._new_id("versions")
         self._run("INSERT INTO versions VALUES(?,?,?,?,?,?,?)",
                   version, item, text, now(), out_of_use, key["id"], request["chat"])
         self._run("UPDATE texts SET version=? WHERE id=?", version, item)
@@ -841,7 +849,7 @@ class Store:
             raise Refused("this issue has an open task already", self._task_field(same["id"]))
         self._check_looked_through(key, request)
         similar = self._tasks_like(project, title, issue)
-        task = new_id()
+        task = self._new_id("tasks")
         self._run("INSERT INTO tasks(id, project, title, date, issue, done_when) VALUES(?,?,?,?,?,?)",
                   task, project, title, now(), issue, done_when)
         answer = self._save(key, request, self._task_field(task), task=task)
@@ -877,7 +885,7 @@ class Store:
         if holder:
             is_own = (holder["key"], holder["chat"]) == (key["id"], request["chat"])
             raise Refused(HAS_TASK if is_own else "this task is taken", self._task_field(task["id"]))
-        claim = new_id()
+        claim = self._new_id("claims")
         self._run("INSERT INTO claims(id, task, key, chat) VALUES(?,?,?,?)",
                   claim, task["id"], key["id"], request["chat"])
         return self._save(key, request, self._task_field(task["id"]), claim=claim, task=task["id"])
@@ -1022,5 +1030,6 @@ class Store:
         def work():
             self._end_claims(self._all("SELECT * FROM claims WHERE ended IS NULL"), "restore")
             self._run("UPDATE notes SET value=? WHERE name='installation'", installation)
+            self._run("UPDATE notes SET value=? WHERE name='restored'", new_id())
 
         self._transaction(work)

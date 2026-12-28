@@ -14,8 +14,6 @@ SIMILAR, FINISHED_TASKS = 3, 2
 MEANING_LIMIT = 0.4494253396987915
 BEFORE_QUESTION = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
 MOST_CHARACTERS, MOST_WORDS = 1000, 100
-# So many words tell a text from nearly all others.
-BEGINNING = 20
 
 # Words that say nothing about the subject of a question.
 COMMON = set(
@@ -147,14 +145,12 @@ class Search:
                 scores[row, item] += count * score
         return [item for (_, item), _ in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))]
 
-    def begin_alike(self, project, text):
-        """The texts in use that hold the first words of this one, one behind the other. One without any word is only found
-        among all."""
-        words = [word for word in as_it_reads(text.replace("\0", " ")).split() if any(map(str.isalnum, word))][:BEGINNING]
-        phrase = " ".join(words).replace('"', '""')
-        return [item for item, in self.connection.execute(
-            f"SELECT item FROM found WHERE project=? {'AND found MATCH ?' if words else ''}",
-            (project, f'"{phrase}"') if words else (project,))]
+    def that_read_like(self, project, text):
+        """The facts in use with the same text. It looks at each one, because the index knows only words, and what counts
+        as a word there is up to SQLite."""
+        wanted = as_it_reads(text)
+        return [item for item, there in self.connection.execute("SELECT item, text FROM found WHERE project=?", (project,))
+                if as_it_reads(there) == wanted]
 
     def similar(self, project, text):
         """The facts that hold at least half of its words, the most words first, and those out of use too. Of those with

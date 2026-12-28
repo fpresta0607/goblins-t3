@@ -40,7 +40,8 @@ class IssueTest(TaskCase):
         for issue in ("Harbor/App#41", " harbor/app#41 ", "harbor/app#041", "https://github.com/harbor/app/issues/041",
                       "https://github.com/Harbor/app/issues/41",
                       "http://www.github.com/harbor/app/pull/41/files", "github.com/harbor/app/issues/41#issuecomment-5",
-                      "https://github.com/harbor/app/issues/41?a=b", "https://github.com/harbor/app/issues/41/"):
+                      "https://github.com/harbor/app/issues/41?a=b", "https://github.com/harbor/app/issues/41/",
+                      "https://api.github.com/repos/harbor/app/issues/41", "https://api.github.com/repos/Harbor/app/pulls/41"):
             with self.subTest(issue):
                 task = self.there("Paint", issue=issue)
                 self.assertEqual("harbor/app#41", self.fields()[f"task:{task}"]["issue"])
@@ -213,6 +214,12 @@ class SameTextTest(FieldsCase):
         self.fact("-> !")
         self.assert_refused(self.send(self.member, "add_fact", text="->  !"), "there already")
 
+    def test_a_symbol_that_the_search_takes_for_a_word_is_saved_once_too(self):
+        for symbol in ("\u2705", "\U0001f6e0\ufe0f", "\U0001f7e2", "\U0001faaa"):
+            with self.subTest(symbol):
+                self.fact(f"Signal {symbol} means stop")
+                self.assert_refused(self.send(self.member, "add_fact", text=f"Signal {symbol}  means stop"), "there already")
+
     def test_the_refusal_shows_the_similar_ones_too_as_they_are_now(self):
         """The first answer may be lost, and nothing else would show them."""
         other = self.fact("The pier is wide")
@@ -298,6 +305,25 @@ class CommandTest(ProgramCase):
         self.assertEqual(number, refused["none_of_these"])
         self.assertIn("was not shown", guessed["reason"])
         self.assertEqual("saved", self.one(*words, "--none-of-these", str(number))["state"])
+
+    def test_a_refusal_that_comes_late_takes_back_no_newer_number(self):
+        self.one("add-task", "Oil the crane", chat="chat-2")
+        self.world.kill()
+        self.assertEqual("unknown", self.one("add-task", "Paint the pier", wait=0.1)["state"])
+        self.world.start()
+        self.one("add-task", "Count boats", chat="chat-2")
+        only_first_tries = """
+hand_in = chat.FolderDoor.hand_in
+def hand_in_once(door, request_id, number, body):
+    if number > 1:
+        raise chat.Unreachable("no way there")
+    hand_in(door, request_id, number, body)
+chat.FolderDoor.hand_in = hand_in_once"""
+        (still_open, shown), _ = self.command("read", "--tasks", before=only_first_tries)
+        self.assertEqual("unknown", still_open["state"])
+        (late, _), _ = self.command("search", "pier")
+        self.assertLess(late["none_of_these"], shown["none_of_these"])
+        self.assertEqual("saved", self.one("add-task", "Sell the hut", "--none-of-these", str(shown["none_of_these"]))["state"])
 
     def test_a_chat_drops_a_task_and_holds_it_no_more(self):
         other, task = (self.one("add-task", title)["task"] for title in ("Oil the crane", "Oil it"))
