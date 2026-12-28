@@ -661,6 +661,7 @@ If you delete it, updates leave it out until you add the option again.
 For every new or changed screen, Goblins first looks at real examples of the same job, then has a fresh helper that did not build it review the rendered page at phone and desktop width, as the [review rule](goblins/SKILL.md#review-a-screen-before-the-owner-sees-it) describes.
 The helper runs `turtleneck` for the task and `turtleneck-ui` for spacing, both optional skills from [zooperfun/turtleneck](https://github.com/zooperfun/turtleneck) (MIT).
 If one is not installed, Goblins says so and the helper does the same walk by hand.
+It also asks what somebody would do wrong without each text that is no heading, label, amount or button, and one that nobody needs goes.
 What you chose or liked stays unless you agree to drop it.
 
 In two blind tests on real screens, it found unanswered questions on a screen, with no untrue findings.

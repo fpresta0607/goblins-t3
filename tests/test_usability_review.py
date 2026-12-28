@@ -118,6 +118,9 @@ class UsabilityReviewTests(unittest.TestCase):
                     rule, r"Errors, consent, prices and accessibility labels stay"
                 )
         self.assertRegex(text, r"new sentence that is still needed.*owner's card")
+        self.assertRegex(
+            self.guide, r"each text that is no heading, label, amount or button.*nobody needs goes"
+        )
         # The shipping flow gets this rule with its brief.
         self.assertRegex(brief, r"rules for its \[text\]\(review\.md#text-on-a-screen\)")
 
