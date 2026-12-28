@@ -1043,7 +1043,8 @@ These defaults apply to new schedules only.
 Keep existing bindings unless you approve a move.
 Compare a lighter model on two real checks before changing either task.
 The [checker prompt](goblins/schedules.md#monitor-prompt) takes the same [look at live threads](goblins/fallback.md) as Global CEO and the managers.
-It reports only what nobody has reported, such as a chat that stands still, a red check with nobody on it or a finished helper, and wakes that helper's manager.
+It reports only what nobody has reported, such as a chat that stands still or a red check with nobody on it.
+When a helper finished unnoticed, it wakes that helper's manager and reports it only when that fails.
 It leaves final results for the manager and never takes over a PR watch.
 It also compares this machine with the linked ones you allow in setup, and skips that if none are recorded.
 If one is [busy while another is idle](goblins/placement.md#choose-a-machine), it tells the owner of approved work that could move once, in one line, and starts nothing itself.
@@ -1814,7 +1815,7 @@ If only privacy is unanswered, the manager still sends a safe project label, sta
 Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
 This includes a current PR that passed its checks and still needs your merge decision.
-Every report item [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name.
+Every report item [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.

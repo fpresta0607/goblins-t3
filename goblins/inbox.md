@@ -29,7 +29,7 @@ If the inbox is missing, ambiguous, known to be shared, unreachable or has an un
   Check the dated local privacy confirmation described in [Setup](setup.md).
   Unknown privacy limits content, never delivery to a verified inbox: send the minimal notice and omit questions, evidence, paths and private details until confirmed.
   Global CEO asks once if unanswered, deferring while away, then reconciles pending notices against the current sources.
-  Never send to yourself, a lookalike, a different environment or an unverified recipient.
+  Never send to yourself.
 - Use `t3_thread_send` with `mode: "auto"` once per question or consolidated report to the inbox.
   Only if Global CEO explicitly refuses `auto` because it is waiting for the owner, send the full report once with `mode: "queue"`, verify it queued and continue, never retrying accepted, uncertain or already queued sends.
   Treat a queued delivery as sent and never restart a turn to push an update through.
@@ -157,8 +157,9 @@ Every report item starts with its name, such as `Storefront, PR 42, merged, 1a2b
 | Failure | project, ID of the failing run, failed or recovered |
 | Question or risk | project, its point in a few words, revision, open or settled |
 
-Drop an item without a word when its name came before, unless its subject was in another state since.
-Global CEO keeps names for seven days in its private list, also of closed items, across restarts and handoffs.
+Drop an item without a word when its name came before, unless its source has left that state since and is back in it.
+Global CEO keeps names for seven days in its private list, also of closed items.
+After a fresh start or a handoff it reads them once from the old messages.
 
 ### Reports and owner decisions
 

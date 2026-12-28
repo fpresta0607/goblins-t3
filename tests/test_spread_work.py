@@ -333,14 +333,15 @@ class OneReportTests(unittest.TestCase):
 
     def test_a_second_report_with_the_same_name_is_dropped(self):
         self.assertRegex(
-            self.names, r"Drop.*without a word.*its name came before, unless.*another state since"
+            self.names, r"Drop.*without a word.*its name came before, unless its source has"
+            r" left that state since and is back in it"
         )
 
     def test_the_names_survive_a_restart_and_a_handoff(self):
         self.assertRegex(
             self.names,
             r"Global CEO keeps names for seven days in its private list, also of closed"
-            r" items, across restarts and handoffs",
+            r" items\.\nAfter a fresh start or a handoff it reads them once from the old messages",
         )
 
     def test_a_helper_reports_to_its_manager_alone(self):
@@ -352,8 +353,8 @@ class OneReportTests(unittest.TestCase):
     def test_the_monitor_reports_only_what_nobody_has_reported(self):
         for rule in (
             r"[Ff]or previously unreported.*chats that stand still, red checks with nobody"
-            r" on them or finished helpers only, send one",
-            r"finished helper.*parent and thread ID.*manager has had no turn since.*wake"
+            r" on them or finished helpers whose manager cannot be woken only, send one",
+            r"finished helper.*parent and thread ID.*manager has started no turn since.*wake"
             r" that manager once",
             r"need no `may_move`",
             r"Never read a child's final result or acknowledge its delivery",
@@ -393,11 +394,13 @@ class GuideTests(unittest.TestCase):
     def test_the_guide_says_how_a_result_is_reported_once(self):
         self.assertRegex(
             part("GUIDE.md", "## Privacy and approvals"),
-            r"starts with its name.*seven days.*drops a second one with the same name",
+            r"starts with its name.*seven days.*drops a second one with the same name"
+            r", unless its source has left that state and is back in it",
         )
         self.assertRegex(
             part("GUIDE.md", "### Optional schedules"),
-            r"reports only what nobody has reported.*finished helper.*wakes.*manager",
+            r"reports only what nobody has reported.*\n.*helper finished unnoticed.*wakes that"
+            r" helper's manager.*reports it only when that fails",
         )
 
 

@@ -110,12 +110,12 @@ Report that check as pending until observed.
 > A check whose list is missing counts as done.
 > Send only the thread that owns the work one line per run covering all its items, each item once.
 > Never read a child's final result or acknowledge its delivery.
-> When a finished helper, found by its parent and thread ID, stands in no report and its manager has had no turn since, wake that manager once with one line that names it.
+> When a finished helper, found by its parent and thread ID, stands in no report and its manager has started no turn since, wake that manager once with one line that names it.
 > From the bundled `fallback.py overview` there, report every run under `attention`, because T3 sends no signal when a run pauses, and name each `not_read` source not reported before, or the command if it stops, as skipped with the reason.
 > Use `pull_request_read` for PR status at the current commit.
 > Compare what you found with recent inbox reports, its work list and all pages of its `t3_queue` using `action: "list"`, rechecking items withheld earlier and withholding any update that may already be there.
 > While the owner is away, keep reporting missed decisions, never calling selectors or asking the owner questions.
-> For previously unreported manager decisions (routine or consequential), missed failures, blockers, requested outcomes, recoveries, account notices, chats that stand still, red checks with nobody on them or finished helpers only, send one consolidated `t3_thread_send` with `mode: "auto"` to the verified inbox.
+> For previously unreported manager decisions (routine or consequential), missed failures, blockers, requested outcomes, recoveries, account notices, chats that stand still, red checks with nobody on them or finished helpers whose manager cannot be woken only, send one consolidated `t3_thread_send` with `mode: "auto"` to the verified inbox.
 > Start the message by telling the receiver to load Goblins now by reading its verified skill path without restarting, or withhold delivery if that path is unverified.
 > Start each item with its name as under “One report, once” in `inbox.md` there.
 > Include only safe project labels, changes, next actions and exact verified source links.
