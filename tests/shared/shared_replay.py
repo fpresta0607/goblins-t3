@@ -5,6 +5,7 @@ stands there and what each answer said is measured against the chats and not aga
 """
 
 import bisect
+import itertools
 import json
 import re
 from collections import Counter, defaultdict, deque
@@ -122,6 +123,12 @@ class Replay:
 
     def rules_id(self, rules):
         return rules_id(self.whole[rule["version"]] for rule in rules)[:8]
+
+    def rules_told(self, answer):
+        """By their ID, or None. A project has only one rule here, so one that is read alone is all of them."""
+        shown = [field for name in ("current", "fields") for field in answer.get(name, {}).values()
+                 if field.get("kind") == "rule"]
+        return answer.get("rules") or (self.rules_id(shown) if shown else None)
 
     # What stands there
 
@@ -306,7 +313,7 @@ class Replay:
 
     def look_at_answers(self, chat):
         history, known, read, looked = self.histories[chat.project], {}, [(0, None)], [(0, 0)]
-        self.measured_by = self.reads_that_count(chat)
+        self.measured_by = self.what_counts(chat)
         for command in chat.heard:
             answer = command.answer
             # A request that stayed open names those that its chat had read when it was given first.
@@ -325,9 +332,9 @@ class Replay:
             known |= {fact["id"]: fact["version"] for fact in facts_in(answer)}
             if "none_of_these" in command.about:
                 looked.append((command.first, command.about["none_of_these"]))
-            shown = [field for field in answer.get("current", {}).values() if field.get("kind") == "rule"]
-            if shown or "rules" in answer:
-                read.append((command.ended, answer.get("rules") or self.rules_id(shown)))
+            told = self.rules_told(answer)
+            if told:
+                read.append((command.ended, told))
 
     def look_at_saved(self, history, command, answer, known, rules):
         """A lost answer comes again later, and then it shows what stands there by then."""
@@ -421,7 +428,7 @@ class Replay:
             "state", "rules", "number", "time", "changed_facts")}
         if "rule_texts" in shown:
             shown["rule_texts"] = by_id(shown["rule_texts"])
-        expected = [self.what_is_new(history, command, since, in_use) for since in self.measured_by[command]]
+        expected = [self.what_is_new(history, command, since, rules, in_use) for since, rules in self.measured_by[command]]
         if shown not in expected:
             return f"not what was new, which is {json.dumps(expected)[:600]}"
         changed = {fact["id"]: fact for fact in answer.get("changed_facts", ())}
@@ -432,29 +439,36 @@ class Replay:
                    if history.at(f"fact:{item}", number)["version"] != version and item not in changed]
         return f"it does not tell that {missing} changed" if missing else None
 
-    @staticmethod
-    def reads_that_count(chat):
-        """For each plain `read` the ones before it that it may measure by, or None for a first one. A `read` counts as
-        soon as the chat gives another command. A correction that is given again may name an older text than this `read`
-        has shown, and then it does not say whether the chat has seen it."""
+    def what_counts(self, chat):
+        """For each plain `read` what it may measure by: the one before it, or None for a first one, and the ID of the
+        rules that this chat has for sure, or None. An answer counts as soon as the chat gives another command. A
+        correction that is given again may name an older text than this answer has shown, and then it does not say whether
+        the chat has seen it."""
         steps = []
         for command in chat.crowd.commands:
-            if command.chat is chat and command.calls:
+            # A renewal goes along with another command.
+            if command.chat is chat and command.calls and command.op != "renew":
                 is_read = command.op == "read" and "ids" not in command.about
                 for call, (started, ended) in enumerate(command.calls):
                     is_sure = not (call and command.op in ("change_fact", "retire_fact"))
                     steps.append((started, None if is_read else is_sure, command))
-                if is_read and command.answer and not {"is_all", "is_tasks"} & command.about.keys():
-                    steps.append((command.ended, "read", command))
-        measured_by, counted, shown = {}, [None], None
+                if command.answer:
+                    steps.append((command.ended, "answer", command))
+        measured_by, counted, shown, sure, told = {}, [None], None, [None], None
         for _, what, command in sorted(steps, key=lambda step: step[0]):
-            if what == "read":
-                shown = command
+            if what == "answer":
+                rules = self.rules_told(command.answer)
+                if rules and rules != told:
+                    told, sure = rules, [None]
+                if command.op == "read" and not {"ids", "is_all", "is_tasks"} & command.about.keys():
+                    shown = command
             elif what is None:
-                measured_by[command] = counted
-            elif shown:
-                counted = [shown] if what else [*counted, shown]
-                shown = shown if not what else None
+                measured_by[command] = list(itertools.product(counted, sure))
+            else:
+                if shown:
+                    counted = [shown] if what else [*counted, shown]
+                    shown = shown if not what else None
+                sure = [told] if what else [*sure, told]
         return measured_by
 
     def open_tasks(self, history, chat, number):
@@ -470,14 +484,14 @@ class Replay:
                 others[name] = shown
         return own, others
 
-    def what_is_new(self, history, command, since, rules):
-        """All that `read` shows beside the changed facts, measured by this one before it."""
+    def what_is_new(self, history, command, since, known_rules, rules):
+        """All that `read` shows beside the changed facts, measured by this one before it and these rules."""
         number = command.answer["number"]
         own, others = self.open_tasks(history, command.chat, number)
         done = [task for task in history.all_at("task", number) if task["state"] == "done"]
         expected = {"facts": len(history.in_use("fact", number)), "finished_tasks": len(done),
                     **({"own_tasks": own} if own else {})}
-        if since is None or since.answer["rules"] != command.answer["rules"]:
+        if since is None or known_rules != command.answer["rules"]:
             expected["rule_texts"] = by_id(rules)
         if since is None:
             parts = {"open_tasks": list(others.values())}
