@@ -11,6 +11,7 @@ import time
 import agents
 import backup
 import chat
+import form
 import model
 import pack
 import service
@@ -58,6 +59,7 @@ def on(home, arguments):
         elif settings is None:
             raise Refusal(home.lost("the settings are missing", True))
         refuse_name_of_linked(settings, arguments.machine)
+        bring_to_new_form(home)
         with open_store(home) as store:
             if not all(new) and not store.projects():
                 raise Refusal("there is no project yet, so name the first one: --project, --person and --machine")
@@ -112,10 +114,26 @@ def whole(home):
     return backup.refuse_damaged(lambda error: home.lost(f"the database is damaged: {error}"))
 
 
+def bring_to_new_form(home):
+    """An older program brings back only the backup from before, so the owner hears where it lies. The new program comes
+    right after the change, because the old one works only with the old form."""
+    with whole(home):
+        if not form.is_old(home.main):
+            return
+        with form.OldStore(home.main) as store:
+            before = backup.save(store, home, f"{backup.new_name()}-form-1.db")
+        print(f"The database gets the form of this version. As it was before, it lies in {before}", flush=True)
+        form.change(home.main)
+    write_program(home)
+
+
 def open_store(home):
     with whole(home):
         if is_empty(home.main):
             raise Refusal(home.lost("there is no database here"))
+        if form.is_old(home.main):
+            raise Refusal(f"{home.main} still has the form of an older version. This makes a backup and brings it to the new "
+                          f"one:\n{command('on')}")
         return Store(home.main)
 
 
@@ -281,14 +299,17 @@ def serve(home, is_from_mac=False, **how_long):
 
 
 def back_up(home, arguments):
-    """It works on a copied folder too, because it is the first step out of there. Only good settings count then."""
+    """It works on a copied folder too, because it is the first step out of there. Only good settings count then. For the
+    same reason it takes a database of the old form, as it is."""
     home.enter()
     try:
-        with lock(home.data / "lock", 0), whole(home), open_store(home) as store:
-            with contextlib.suppress(Refusal):
-                if settings := home.settings():
-                    bring_in_line(home, store, settings)
-            file, waiting = backup.save(store, home, f"{backup.new_name()}.db"), waiting_requests(home, store)
+        with lock(home.data / "lock", 0), whole(home):
+            is_old = not is_empty(home.main) and form.is_old(home.main)
+            with form.OldStore(home.main) if is_old else open_store(home) as store:
+                with contextlib.suppress(Refusal):
+                    if not is_old and (settings := home.settings()):
+                        bring_in_line(home, store, settings)
+                file, waiting = backup.save(store, home, f"{backup.new_name()}.db"), waiting_requests(home, store)
     except Busy:
         file, waiting = backup.ask_running_program(home), []
     print(f"Saved: {file}")
@@ -318,15 +339,18 @@ def restore(home, arguments):
     check_search()
     if not arguments.backup.is_file():
         raise Refusal(f"there is no file {arguments.backup}")
-    check_form(arguments.backup)
+    is_old = form.is_old(arguments.backup)
+    if not is_old:
+        check_form(arguments.backup)
     home.make()
     with service.taken(home):
         prepared = home.data / "restore-prepared.db"
         backup.remove_database(prepared)
         try:
             backup.copy_whole(arguments.backup, prepared)
+            if is_old:
+                form.change(prepared)
             with Store(prepared) as copy:
-                backup.refuse_changed(arguments.backup, copy)
                 if not copy.projects():
                     raise Refusal(f"{arguments.backup} holds no project")
                 before = settings_there(home)

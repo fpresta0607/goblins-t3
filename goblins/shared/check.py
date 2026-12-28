@@ -4,6 +4,7 @@ import contextlib
 import re
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -11,13 +12,16 @@ import agents
 import backup
 import first_run
 import service
-from chat import WAIT_SECONDS
+from chat import SLOW, WAIT_SECONDS
 from files import Refusal, command, local_time, read_json, when_free
 from start import OLD_SECONDS, seen
 from sync import FROM_MAC, still_wrong
 
 # The program makes one a day, and a computer may sleep over one.
 OLD_BACKUP = timedelta(days=2)
+SLOW_ANSWERS = timedelta(days=7)
+# One bad day happens, such as one with a heavy job beside it.
+MANY_IN_A_DAY = 10
 
 
 def check(home, arguments):
@@ -38,7 +42,8 @@ def parts(home, settings):
     if is_running:
         with ThreadPoolExecutor() as pool:
             answers = dict(zip(projects, pool.map(lambda project: home.seconds_to_answer(WAIT_SECONDS, project), projects)))
-    seconds = min((answer for answer in answers.values() if answer is not None), default=None)
+    seconds, slowest = max(((answer, project) for project, answer in answers.items() if answer is not None),
+                           default=(None, None))
     said = said_since_start(home)
     is_from_mac = FROM_MAC in said
     chosen, unreadable = {"folders": {}, "claude": [], "codex": [], "at_sign_in": False}, None
@@ -48,7 +53,7 @@ def parts(home, settings):
         unreadable = str(refusal)
     if seconds is not None:
         who = "this Mac has started it" if is_from_mac else "in a window"
-        yield True, f"The program runs, {who}, and has answered in {seconds:.2f} seconds."
+        yield True, f"The program runs, {who}, and has answered in {seconds:.2f} seconds, slowest in {slowest}."
     elif is_running:
         yield False, ("The program does not answer. Its start may still go on, which takes a minute with the model, or a "
                       f"step is at work. Look again in a minute. If it says this then too, this puts it right:\n{command('on')}")
@@ -82,6 +87,7 @@ def parts(home, settings):
         yield from folders(home, chosen, projects)
     for name, machine in settings["machines"].items():
         yield link_to(home, name, machine, said if seconds is not None else None)
+    yield slow_answers(home)
     yield newest_backup(home)
 
 
@@ -144,6 +150,24 @@ def link_to(home, name, machine, said):
         return True, f"{name} is linked, and the program reaches it."
     return False, (f"{name}: {last[2].lstrip(' ,:')}. The program knows less than your terminal: a key that only the "
                    f"terminal finds, such as one of a password manager, has to stand in ~/.ssh/config.")
+
+
+def slow_answers(home):
+    """As the chats on this computer have noted them, in all projects together."""
+    days = Counter()
+    for file in home.keys.glob(f"*/{SLOW}"):
+        for line in file.read_text(encoding="utf-8").splitlines():
+            # A power loss can cut a line, and then the time may have no zone.
+            with contextlib.suppress(ValueError, TypeError):
+                noted = datetime.fromisoformat(line.partition(" ")[0])
+                if datetime.now(timezone.utc) - noted < SLOW_ANSWERS:
+                    days[local_time(noted.isoformat())[:10]] += 1
+    text = f"Commands of chats here that waited longer than a second for an answer in the last seven days: {days.total()}"
+    for day, most in days.most_common(1):
+        text += f", and most of them on {day}: {most}"
+    if sum(count > MANY_IN_A_DAY for count in days.values()) < 2:
+        return True, text
+    return False, f"{text}\nEach stands with its project and its step in a file {SLOW} under {home.keys}"
 
 
 def newest_backup(home):

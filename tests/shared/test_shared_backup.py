@@ -346,6 +346,15 @@ class ContentTest(unittest.TestCase):
         self.do("retire_fact", item=fact["item"], version=fact["version"], reason="It is green")
         claim = self.do("claim", task=self.do("add_task", title="Paint")["task"])["claim"]
         self.do("release", claim=claim, handoff="Half of it")
+        ground = self.do("add_fact", text="The pier rusts")
+        rest = {"about": "", "proof": "", "because": {}}
+        first = self.do("add_fact", form=2, **{**rest, "text": "Paint it in May", "new_subjects": ["pier", "paint"],
+                                               "proof": "chat of Ada", "because": {ground["item"]: ground["version"]}})
+        self.do("retire_fact", form=2, item=first["item"], version=first["version"], reason="It is done", proof="",
+                replaced_by={ground["item"]: ground["version"]})
+        tasks = [self.do("add_task", form=2, title=title, issue=issue, done_when="It is dry", about="", new_subjects=["gate"],
+                         looked_at=None)["task"] for title, issue in (("Gate", "a/b#1"), ("Fence", "a/b#2"))]
+        self.do("drop_task", form=2, task=tasks[0], reason="The same", replaced_by=tasks[1])
         self.store.back_up(self.folder / "good.db")
         for sql in ("UPDATE versions SET text='The pier is rad' WHERE out_of_use IS NULL", "UPDATE versions SET out_of_use=NULL",
                     "UPDATE versions SET date='2026-01-01'", "UPDATE versions SET out_of_use='x' WHERE out_of_use IS NULL",
@@ -353,13 +362,20 @@ class ContentTest(unittest.TestCase):
                     "UPDATE tasks SET state='done'", "UPDATE tasks SET handoff=''", "UPDATE tasks SET result='x'",
                     "DELETE FROM tasks", "UPDATE entries SET content=replace(content, 'red', 'rad')",
                     "UPDATE entries SET checksum='x' WHERE number=3", "DELETE FROM entries WHERE number=2",
-                    "UPDATE entries SET number=9 WHERE number=6", "UPDATE entries SET project='x' WHERE number=1"):
+                    "UPDATE entries SET number=99 WHERE number=6", "UPDATE entries SET project='x' WHERE number=1",
+                    "UPDATE versions SET about='red' WHERE about='paint, pier'", "UPDATE versions SET proof='x'",
+                    "UPDATE versions SET proof='' WHERE proof!=''", "UPDATE tasks SET issue='x' WHERE state='dropped'",
+                    "UPDATE tasks SET done_when='' WHERE done_when!=''", "UPDATE tasks SET about=''",
+                    "UPDATE tasks SET replaced_by='x'", "DELETE FROM subjects WHERE name='gate'",
+                    "INSERT INTO subjects SELECT id, 'x' FROM projects", "UPDATE subjects SET project='x'",
+                    "DELETE FROM links WHERE kind='because of'", "UPDATE links SET kind='replaced by' WHERE rowid=1",
+                    "UPDATE links SET target='x'", "UPDATE links SET target_version='x'", "UPDATE links SET version='x' WHERE rowid=1"):
             with self.subTest(sql):
                 shutil.copy(self.folder / "good.db", self.folder / "bad.db")
                 with contextlib.closing(sqlite3.connect(self.folder / "bad.db")) as database:
                     self.assertGreater(database.execute(sql).rowcount, 0)
                     database.commit()
-                with self.assertRaises(sqlite3.DatabaseError) as error:
+                with self.assertRaises(sqlite3.DatabaseError, msg=sql) as error:
                     self.assert_whole(self.folder / "bad.db")
                 self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
 

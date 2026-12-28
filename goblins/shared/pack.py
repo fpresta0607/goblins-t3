@@ -10,8 +10,8 @@ import zipfile
 
 FOR_BOTH = ("__main__.py", "files.py", "private.py", "chat.py", "folder_way.py", "page.py", "page.md")
 FOR_HOME = (*FOR_BOTH, "program.py", "home.py", "steps.py", "link.py", "pack.py", "store.py", "search.py", "model.py",
-            "packages.py", "backup.py", "sync.py", "line.py", "link_way.py", "far_side.py", "far_program.py", "start.py",
-            "agents.py", "service.py", "check.py", "first_run.py")
+            "packages.py", "backup.py", "form.py", "sync.py", "line.py", "link_way.py", "far_side.py", "far_program.py",
+            "start.py", "agents.py", "service.py", "check.py", "first_run.py")
 # Inside one file there is no path beside this one, so Python's own loader reads them.
 SOURCES = {name: __loader__.get_data(os.path.join(os.path.dirname(__file__), name)) for name in FOR_HOME}
 

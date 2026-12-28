@@ -16,7 +16,7 @@ import secrets
 import sys
 import time
 
-from files import Busy, Refusal, local_time, lock, plain_name, read_json, when_free, without_ids, write_json
+from files import Busy, Refusal, local_time, lock, now, plain_name, read_json, when_free, without_ids, write_json
 
 # The number of the form of a request.
 FORM = 2
@@ -44,6 +44,8 @@ ABOUT_ONE_RULE = ("change_rule", "retire_rule")
 NEEDS_A_CHAT = (*FOR_A_TASK, "claim", "release", "finish")
 REFUSED_CODE, UNKNOWN_CODE = 3, 4
 WAIT_SECONDS = 10
+# A command that waited longer for an answer is noted in this file in the folder of the key, and `check` counts them.
+SLOW_SECONDS, SLOW = 1, "slow.txt"
 # Who reads or gives a step of the owner in a normal window, where there is no thread.
 BY_HAND = "by hand"
 CLOSED = "this project is not open to this machine any more"
@@ -117,6 +119,7 @@ class Chat:
         self.name = name
         self.wait_seconds = WAIT_SECONDS if wait_seconds is None else wait_seconds
         self.show = show
+        self.longest_wait = 0
         self.door = FolderDoor(folder)
         # A checksum, because some systems take two names for one folder.
         self.folder = folder / "chats" / hashlib.sha256(name.encode()).hexdigest()[:32]
@@ -211,7 +214,7 @@ class Chat:
 
     def send(self, requests):
         """Hand in each request with a new try number and yield it with the answer to this newest try."""
-        waiting = {}
+        waiting, started = {}, time.monotonic()
         for saved in requests:
             saved["try"] += 1
             self._keep(saved)
@@ -231,6 +234,7 @@ class Chat:
                     problem = error
                     continue
                 if answer:
+                    self.longest_wait = max(self.longest_wait, time.monotonic() - started)
                     del waiting[request_id]
                     yield saved, in_local_time(answer)
                     if answer["state"] != "unknown":
@@ -238,6 +242,7 @@ class Chat:
             if waiting:
                 time.sleep(self.door.pause)
         for saved in waiting.values():
+            self.longest_wait = max(self.longest_wait, time.monotonic() - started)
             yield saved, {"state": "unknown", "reason": str(problem)}
 
     def _close(self, request_id):
@@ -524,7 +529,12 @@ def run_step(arguments, key_folder, fields_for=fields_for):
         folder = key_folder(arguments.project)
         chat = Chat(folder, thread or BY_HAND, show=show)
         with lock(chat.folder / "lock", chat.wait_seconds):
-            run(chat, arguments, fields_for)
+            try:
+                run(chat, arguments, fields_for)
+            finally:
+                if chat.longest_wait > SLOW_SECONDS:
+                    with contextlib.suppress(OSError), open(folder / SLOW, "a", encoding="utf-8") as file:
+                        file.write(f"{now()} {arguments.project} {arguments.step} {chat.longest_wait:.1f}\n")
     except Busy:
         show(op, {"state": "unknown", "reason": "another command of this chat still runs, this one was not saved"})
     except Refusal as refusal:
