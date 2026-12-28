@@ -82,7 +82,8 @@ class CommandTest(ProgramCase):
 
     def test_every_step_of_a_chat_names_its_project(self):
         """Also when there is only one, or a chat of another client would land in it."""
-        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["change-fact", "x", "x"],
+        steps = (["page"], ["read"], ["search", "x"], ["add-fact", "x"], ["add-decision", "x", "--proof", "x"],
+                 ["change-fact", "x", "x"],
                  ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                  ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"])
         for parser in (program.make_parser(), far_program.make_parser()):
@@ -111,7 +112,8 @@ class CommandTest(ProgramCase):
         self.world.start()
         for arguments in (["read"], ["search", "pier"]):
             self.assertEqual("read", self.command(*arguments, chat=None)[0][0]["state"])
-        for arguments in (["add-fact", "x"], ["change-fact", "x", "x"], ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
+        for arguments in (["add-fact", "x"], ["add-decision", "x", "--proof", "x"], ["change-fact", "x", "x"],
+                          ["retire-fact", "x", "x"], ["add-task", "x"], ["claim", "x"],
                           ["release", "x", "--handoff", "x"], ["finish", "x", "--rules", "x", "--result", "x"]):
             with self.subTest(arguments):
                 (answer,), result = self.command(*arguments, chat=None)
@@ -271,6 +273,24 @@ class CommandTest(ProgramCase):
         self.world.start()
         self.assertEqual(1, len(self.command(*words)[0]))
         self.assertEqual(1, self.command("read")[0][0]["facts"])
+
+    def test_a_decision_and_its_proofs(self):
+        self.world.start()
+        self.command("read")
+        _, missing = self.begin("add-decision", "Dogs may come aboard").communicate()
+        self.assertIn("required: --proof", missing)
+        first = self.command("add-decision", "Dogs may come aboard", "--proof", "chat of Ada, 3 May")[0][0]
+        name = f"decision:{first['item']}"
+        self.assertEqual(("add_decision", "chat of Ada, 3 May"), (first["op"], first["current"][name]["proof"]))
+        refused = self.command("change-fact", first["version"], "Dogs stay ashore")[0][0]
+        self.assertIn("a decision needs a proof each time", refused["reason"])
+        self.assertIn("--proof", refused["reason"])
+        second = self.command("change-fact", first["version"], "Dogs stay ashore", "--proof", "chat of Ada, 4 May")[0][0]
+        self.assertIn("a decision needs a proof", self.command("retire-fact", second["version"], "Sold")[0][0]["reason"])
+        gone = self.command("retire-fact", second["version"], "Sold", "--proof", "chat of Ada, 5 May")[0][0]
+        self.assertEqual("chat of Ada, 5 May", gone["current"][name]["proof"])
+        fact = self.command("add-fact", "The pier is red", "--proof", "the photo of 3 May")[0][0]
+        self.assertEqual("the photo of 3 May", fact["current"][f"fact:{fact['item']}"]["proof"])
 
     def test_a_request_of_a_newer_form_stays_open_until_the_home_knows_it(self):
         self.world.start()
