@@ -540,8 +540,8 @@ class Store:
         issue = issue.strip().lower()
         if re.fullmatch(r"#?\s*\d+", issue):
             raise Refused("a project can have several repositories, so name the issue as owner/repo#41 or with its address")
-        address = re.fullmatch(GITHUB_ISSUE, issue)
-        return f"{address[1]}#{address[2]}" if address else issue
+        of_github = re.fullmatch(GITHUB_ISSUE, issue) or re.fullmatch(r"([^/\s]+/[^/\s]+)#(\d+)", issue)
+        return f"{of_github[1]}#{int(of_github[2])}" if of_github else issue
 
     def _check_open_task(self, project, task):
         row = self._one("SELECT * FROM tasks WHERE id=?", self._the_one("tasks", project, task))

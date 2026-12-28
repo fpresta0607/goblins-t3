@@ -37,7 +37,8 @@ class TaskCase(FieldsCase):
 
 class IssueTest(TaskCase):
     def test_every_way_to_write_an_issue_of_github_is_the_same_issue(self):
-        for issue in ("Harbor/App#41", " harbor/app#41 ", "https://github.com/Harbor/app/issues/41",
+        for issue in ("Harbor/App#41", " harbor/app#41 ", "harbor/app#041", "https://github.com/harbor/app/issues/041",
+                      "https://github.com/Harbor/app/issues/41",
                       "http://www.github.com/harbor/app/pull/41/files", "github.com/harbor/app/issues/41#issuecomment-5",
                       "https://github.com/harbor/app/issues/41?a=b", "https://github.com/harbor/app/issues/41/"):
             with self.subTest(issue):
