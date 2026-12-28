@@ -164,6 +164,15 @@ class ChangeTest(FormCase):
         self.assertIn(f"restore {good.as_posix()}", shown)
         self.assertEqual((before, []), (rows(self.main), self.kept()))
 
+    def test_one_that_names_what_is_not_there_stays_in_the_old_form(self):
+        """The change works without the look that SQLite usually takes at each row, so it takes one at its end."""
+        with contextlib.closing(sqlite3.connect(self.main)) as database:
+            database.execute("INSERT INTO claims(id, task, key, chat) VALUES('x', 'nowhere', 'nobody', 'chat-1')")
+            database.commit()
+        before = rows(self.main)
+        self.assertIn("names what is not there", self.refused("on"))
+        self.assertEqual(before, rows(self.main))
+
 
 class OldEntriesTest(FormCase):
     def test_what_the_entries_of_the_old_form_do_not_say_is_damage_too(self):
