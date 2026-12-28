@@ -101,7 +101,8 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_several_runs_go_side_by_side_also_on_the_owners_computer(self):
         self.assertRegex(
             self.rule,
-            r"A worker starts one heavy run, looks again.*after a minute.*starts the next while there"
+            r"One worker takes all the heavy runs that a manager has to give out.*\n"
+            r"It starts one, looks again.*after half a minute.*starts the next while there"
             r" is room.*side by side.*owner's own computer",
         )
         for name in ("goblins/SKILL.md", "goblins/placement.md"):
@@ -143,7 +144,7 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"`20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner",
                 r"has to fit beside the load, the notes before yours and those of runs that"
-                r" already go",
+                r" have just started",
             ),
         )
         self.assertNotRegex(self.rule, r"new `0-` note a minute")
@@ -161,15 +162,24 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"note into `~/\.goblins-runs/`(?s:.*)UTC time and a random part"
                 r"(?s:.*)kind, cores, memory, minutes and who(?s:.*)project and the command",
-                r"(?s:.*)Then read the load and every other note.*last two minutes"
-                r"(?s:.*)load already contains",
-                r"lower name goes first(?s:.*)wait a minute in your own shell"
-                r"(?s:.*)step 2(?s:.*)worker waits, never a manager",
+                r"(?s:.*)Then read the load and the other notes",
+                r"lower name goes first(?s:.*)wait in your own shell until a note is gone, at"
+                r" most a minute(?s:.*)step 2(?s:.*)worker waits, never a manager",
                 r"After the run.*failed.*remove your note",
             ),
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(step, rule)
+
+    def test_a_run_counts_in_its_note_or_in_the_load_and_never_in_both(self):
+        # T3 shows a new run within seconds. A longer count kept a third run waiting beside
+        # two that left room for it.
+        self.assertRegex(
+            self.rule,
+            r"note that waits counts for two minutes after it was written or renewed, and"
+            r" one that runs for half a minute after its start, because then the load"
+            r" contains the run",
+        )
 
     def test_a_note_of_the_same_second_is_seen_before_the_look(self):
         self.assertRegex(
@@ -321,6 +331,13 @@ class ManagerTurnTests(unittest.TestCase):
         self.assertRegex(
             part("goblins/SKILL.md", "## Check every reply before ending a turn"),
             r"\| Owner away \| Defer \| Save it with its recommendation under \*\*Waiting\*\*",
+        )
+
+    def test_small_tasks_share_one_helper(self):
+        self.assertRegex(
+            part("goblins/placement.md", "### Launch and reconcile"),
+            r"(?m)^   Give the small tasks of one project to one helper together, because each"
+            r" new helper first reads these pages and the project\.$",
         )
 
     def test_an_order_to_a_helper_that_waits_is_checked_once(self):

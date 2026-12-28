@@ -57,7 +57,8 @@ Tests, builds and simulations take cores and memory and hardly any tokens, and a
 So a heavy run may start when an account is nearly used up, and an agent when the cores are busy.
 The few tests for one change are not heavy and need none of this.
 
-A worker starts one heavy run, looks again with `t3_environment_read` after a minute and starts the next while there is room, side by side and also on the owner's own computer.
+One worker takes all the heavy runs that a manager has to give out, because a run needs no agent while it goes.
+It starts one, looks again with `t3_environment_read` after half a minute and starts the next while there is room, side by side and also on the owner's own computer.
 There is room for one more when all of this is true:
 
 - There is no pressure.
@@ -72,10 +73,10 @@ Two who look at the same moment see the same free room, so whoever runs the heav
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
    Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note there still counts, and leaves one that measures time to somebody who can.
 2. Wait 2 seconds, so that a note of the same second is there too.
-   Then read the load and every other note written or renewed in the last two minutes.
-   Older ones do not count, because the load already contains their runs.
-3. The lower name goes first, so your run has to fit beside the load, the notes before yours and those of runs that already go.
-   If it does not, wait a minute in your own shell, renew the time of your note but not its name, and go back to step 2.
+   Then read the load and the other notes.
+   A note that waits counts for two minutes after it was written or renewed, and one that runs for half a minute after its start, because then the load contains the run.
+3. The lower name goes first, so your run has to fit beside the load, the notes before yours and those of runs that have just started.
+   If it does not, wait in your own shell until a note is gone, at most a minute, renew the time of your note but not its name, and go back to step 2.
    The worker waits, never a manager.
    When you start, write into the note that it runs.
 4. After the run, also a failed one, remove your note.
@@ -178,6 +179,7 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Start only approved, ready tickets with disjoint ownership as capacity permits.
+   Give the small tasks of one project to one helper together, because each new helper first reads these pages and the project.
 3. For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`, after reading that machine's `orchestrator_capabilities`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
