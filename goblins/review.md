@@ -52,7 +52,7 @@ Headings, labels, amounts and buttons carry a screen, and every other text has t
 
 - **Review.** List every other text and say what somebody would do wrong without it: if nothing, ask to remove it, and if it is only useful, ask to move it behind a tap that is already there, such as a help button.
 - **Fix.** Correct the number, the label or the layout first, because a finding is not fixed by adding a sentence, and a new one that is still needed stands on the owner's card with its reason.
-- **Keep.** Errors, consent, prices and accessibility labels stay.
+- **Keep.** Errors, consent, prices, legal notices, required credits and accessibility labels stay.
 
 ### Record
 

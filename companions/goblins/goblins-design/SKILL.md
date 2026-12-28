@@ -52,7 +52,7 @@ Headings, labels, amounts and buttons carry a screen.
 List every other text and say what somebody would do wrong without it.
 If nothing, remove it, and if it is only useful, move it behind a tap that is already there.
 Fix a finding in the number, the label or the layout, not by adding a sentence, and name each new sentence in the report.
-Errors, consent, prices and accessibility labels stay.
+Errors, consent, prices, legal notices, required credits and accessibility labels stay.
 
 ## Tables, filters and dense screens
 

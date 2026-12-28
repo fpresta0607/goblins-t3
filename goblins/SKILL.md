@@ -203,7 +203,7 @@ Read the project's design rules first, including `DESIGN.md` if present, and ask
    It compares each changed element with its neighbors at rest, on hover, on keyboard focus and at phone width, and gives every difference a reason or asks to remove it.
    It asks to remove every [text nobody needs](review.md#text-on-a-screen).
 4. **Fix.** Blockers and Majors are fixed first, Minors go on the list.
-   A new sentence fixes no finding.
+   A new sentence is the last resort.
    "What to keep" is kept: nothing the owner chose or liked goes away without asking.
    A "keep" never contradicts a fact the page states or a built flow, and one about phone layout needs a measurement for overflow and an element covering another.
 5. **Show.** The owner's card shows the task line, what was fixed and what is left, next to the pictures.

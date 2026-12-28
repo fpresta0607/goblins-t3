@@ -126,6 +126,7 @@ Only the title and the builder's first summary become public with the pull reque
 One with a private path is left out whole, and such a title becomes "Update".
 The flow cannot recognize a client's name, so keep names out of the title and the brief.
 An open security point belongs in the brief, never in the title.
+For a screen the brief starts with the three lines under [Review a screen](SKILL.md#review-a-screen-before-the-owner-sees-it) and quotes the rules for its [text](review.md#text-on-a-screen), because the flow does not contain them.
 The notes of the reviewers and the test results come to you only.
 `files` lists files and folders the run may change.
 An empty list means the whole repository, and runs with shared files take turns.
