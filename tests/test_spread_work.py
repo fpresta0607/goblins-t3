@@ -331,6 +331,14 @@ class OneReportTests(unittest.TestCase):
         )
         self.assertRegex(self.names, r"Every report item starts with its name.*proof follows")
 
+    def test_a_report_goes_only_to_the_one_inbox_here_and_never_to_the_sender(self):
+        inbox = (ROOT / "goblins/inbox.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            inbox,
+            r"Require one active pinned top-level thread titled exactly Global CEO in this environment",
+        )
+        self.assertIn("  Never send to yourself.\n", inbox)
+
     def test_a_second_report_with_the_same_name_is_dropped(self):
         self.assertRegex(
             self.names, r"Drop.*without a word.*its name came before, unless its source has"
@@ -377,7 +385,8 @@ class GuideTests(unittest.TestCase):
         self.assertRegex(
             today.split("## How managers verify changes\n")[1].split("\n### ")[0],
             r"also your own, heavy runs go \[side by side while there is room\].*\n.*2 cores and"
-            r" 15% of the memory free.*except one too big for that, which goes alone",
+            r" 15% of the memory free.*except one too big for that, which goes alone\.\n"
+            r"A run that measures time goes alone too\.",
         )
 
     def test_the_guide_says_that_nothing_new_starts_under_pressure(self):

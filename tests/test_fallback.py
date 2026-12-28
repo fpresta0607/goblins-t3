@@ -1066,7 +1066,7 @@ class SmallSessionRuleTests(unittest.TestCase):
         for rule in (
             r"pushes? the branch.*updates? the list.*writes? the next step.*before",
             r"`freshContext: true`",
-            r"helpers or commands.*still running.*refuses",
+            r"refuses it while helpers or commands run.*later turn",
             r"three lines.*open.*compares that with the list",
             r"branch and pull request.*exist as described",
             r"old conversation stays readable in T3",
