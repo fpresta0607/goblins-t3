@@ -197,9 +197,11 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
 
 Only where the project [shares work between its chats](SKILL.md#share-work-between-chats), the manager writes a task down with `add-task` before giving it out.
+When several of these tasks belong to one issue, only the first gets `--issue`, and the others name the issue in their title.
 The brief names the ID of that task, and the helper begins with `read` and `claim`.
 If the helper's machine has no shared work, the manager claims the task, keeps it with `read --task <task ID>` at each turn and finishes it with the helper's result.
 A claim ends after an hour without a command, and then the manager claims it again.
+If another chat has taken the task by then, the manager saves the helper's result with `add-fact` and tells that chat, which `read <task ID>` names.
 
 Apart from the shipping flow, use a durable workflow only when explicitly requested, and give the owner the path **Ctrl+K > Open workflows > All runs**.
 

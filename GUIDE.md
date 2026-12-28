@@ -1634,7 +1634,7 @@ A rule holds for every chat that starts a task. Only you change rules, or an age
 
 Put a text with a `$` in single quotes, because in double quotes most shells replace it. Only cmd is different: it knows only double quotes, and there `$` stays.
 
-To change a rule, name the version you replace. `read` shows each rule with its version:
+To change a rule, name the version you replace. `read --all` shows each rule with its version:
 
 ```sh
 <shared> rule --project my-shop --change <version> "<the whole new text>"
@@ -1706,8 +1706,8 @@ If work waits there that nobody has counted yet, if the machine does not answer,
 
 ### Update, and go back
 
-An update of Goblins never switches shared work on, adds nothing that you have not chosen, and never touches its data.
-If you use it, give `on` from the new Goblins once, without other words. A chat that updates Goblins for you does that.
+An update of Goblins never switches shared work on, adds nothing that you have not chosen, and leaves its data alone until you give `on`.
+If you use it, give `python -B shared on` once in [the folder of the new Goblins](#start-it-in-a-terminal), without other words. With `<shared>` in front it would still be the old program. A chat that updates Goblins for you does that.
 A Mac that starts the program by itself stops it for that and starts it again. Where it runs in a window, stop it there before the update and start it again after `on`. The second machine needs nothing.
 The first `on` after 0.9.0 changes the database once, and nothing in it gets lost. As it was before, it stays among your backups in `~/.goblins-shared/data/backups`, with `-form-1` at the end of its name.
 To go back to 0.9.0, stop the program and give `python -B shared restore <that file>` in the folder of the older Goblins, because it cannot read the changed database. What was saved after the update is then gone from the shared work. A Goblins before 0.9.0 knows nothing of shared work, so switch it off first.

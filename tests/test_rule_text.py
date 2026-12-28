@@ -61,6 +61,11 @@ class RuleTextTests(unittest.TestCase):
             r".*`add-task` before giving it out",
         )
         self.assertRegex(
+            launch,
+            r"several of these tasks belong to one issue, only the first gets `--issue`.*others name"
+            r" the issue in their title",
+        )
+        self.assertRegex(
             launch, r"brief names the ID.*helper begins with `read` and `claim`"
         )
 
@@ -69,7 +74,9 @@ class RuleTextTests(unittest.TestCase):
             part("placement.md", "### Launch and reconcile"),
             r"helper's machine has no shared work, the manager claims the task, keeps it with"
             r" `read --task <task ID>` at each turn and finishes it with the helper's result\.\n"
-            r"A claim ends after an hour without a command, and then the manager claims it again",
+            r"A claim ends after an hour without a command, and then the manager claims it again\.\n"
+            r"If another chat has taken the task by then, the manager saves the helper's result with"
+            r" `add-fact` and tells that chat",
         )
 
     def test_the_way_back_to_the_release_before_the_new_database_is_named(self):

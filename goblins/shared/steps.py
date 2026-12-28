@@ -582,7 +582,7 @@ def fields_of_owner(owner, arguments):
     rules = {field["version"]: field for field in context["fields"].values() if field.get("kind") == "rule"}
     version = chat.the_one(named, rules)
     if version is None:
-        raise Refusal("no rule has this version now: read shows each rule with its version")
+        raise Refusal("no rule has this version now: read --all shows each rule with its version")
     owner.show("rule", {"state": "read", "old": rules[version]["text"]})
     rule = {"item": rules[version]["id"], "version": version}
     if arguments.change is None:
