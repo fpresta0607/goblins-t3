@@ -22,7 +22,7 @@ Ask a whole question, because by meaning two or three words find far less.
 "By meaning" can be about something else, so check whether it answers your question.
 A result and a handoff name the ID and the version of each fact they use. If you used none, say so. What others need later is a fact too, because a result only says what was true then.
 If something you need is not there, give the task back with a handoff that says what is missing. Do not wait in a loop.
-Short facts, rules, claims and handoffs. One fact says one thing, in a sentence or two, because the search by meaning reads only its beginning.
+Short facts, rules, claims and handoffs. One fact says one thing, in a sentence or two, because the search by meaning reads only its beginning. A fact that somebody decided says who, when and where that stands.
 GitHub stays the list of real tasks: a task names its issue, and the issue decides.
 Write a date, never "today" or "since yesterday", because others read it later.
 No passwords, no keys, no private data of other people.
@@ -91,6 +91,7 @@ class PageTest(unittest.TestCase):
         self.world.start()
         self.ruler.ask("add_rule", text="Name your source")
         self.start_and_table()
+        self.tasks()
         self.answers()
         self.no_answer()
         self.while_holding()
@@ -103,7 +104,7 @@ class PageTest(unittest.TestCase):
 
     def start_and_table(self):
         never_read = self.last("Ada", "add-fact", "x")
-        first = self.row("Ada", "see the rules and the open tasks")
+        first = self.row("Ada", "see the rules and the tasks")
         self.last("Ben", "read")
         self.sentence("Start with `read`. The rules there hold for you, and one ID stands for all of them together.",
                       self.is_refused(never_read, "read the context first"), len(first["rules"]) == 8,
@@ -128,16 +129,16 @@ class PageTest(unittest.TestCase):
                       [hit["text"] for hit in rarer["hits"]] == ["Buoy 4 is red"], len(every["hits"]) == 5)
         gone = self.last("Ada", "add-fact", "The tide is high")
         self.row("Ada", "take a fact out of use that no longer holds", version_you_have_read=gone["version"], why="It is low")
-        self.task = self.row("Ada", "add a task", title="Paint the pier")["task"]
+        self.task = self.row("Ada", "add a task", title="Paint the pier", one_sentence="It is dry")["task"]
         in_full = self.row("Ben", "see one thing in full", id=self.task)
         self.assertEqual("Paint the pier", in_full["fields"][f"task:{self.task}"]["title"])
         claim = self.row("Ada", "take a task", task_id=self.task)["claim"]
         self.row("Ada", "give a task back, with what the next one needs", claim_id=claim, text="Dana has the key")
         again = self.last("Ada", "claim", self.task)
         shown, = self.last("Ada", "read")["own_tasks"]
-        self.sentence('Work on a task only after `claim` said "saved". It also shows you the last handoff and the ID of your '
+        self.sentence('A task without `holder` is free. Work on it only after `claim` said "saved". It also shows you the last handoff and the ID of your '
                       "claim, which you need to give the task back or to finish it. `read` shows you both again.",
-                      again["state"] == "saved", again["current"][f"task:{self.task}"] == {**shown, "result": ""},
+                      not in_full["fields"][f"task:{self.task}"].get("holder"), again["state"] == "saved", again["current"][f"task:{self.task}"] == {**shown, "result": ""},
                       (shown["handoff"], shown["claim"]) == ("Dana has the key", again["claim"]))
         self.row("Ada", "finish a task", claim_id=again["claim"], id_of_the_rules_you_have_read=first["rules"], text="It is blue")
         finished, = self.last("Ben", "search", "blue")["finished_tasks"]
@@ -153,6 +154,51 @@ class PageTest(unittest.TestCase):
                       late["state"] == "refused", late["current"][f"fact:{newer['item']}"]["text"] == "One fender costs $52")
         self.newer = newer
         self.first_rules = first["rules"]
+
+    def tasks(self):
+        self.last("Dana", "read")
+        tasks = [self.last("Dana", "add-task", f"Errand {number}")["task"] for number in range(12)]
+        claim = self.last("Dana", "claim", tasks[0])["claim"]
+        first, own = self.last("Cleo", "read"), self.last("Dana", "read", "--again")["own_tasks"]
+        self.last("Cleo", "search", "errand")
+        self.last("Dana", "finish", claim, "--rules", self.first_rules, "--result", "Sold")
+        later, again = self.last("Cleo", "read"), self.last("Cleo", "read", "--again")
+        self.sentence("The first `read` also shows your own tasks and the ten newest open ones. A later one shows only what has "
+                      "changed since, and under `results` what others have finished. When your tool has shortened this chat, give "
+                      "`read --again`: it shows everything as at the first time.",
+                      [task["id"] for task in own] == [tasks[0]],
+                      [task["id"] for task in first["open_tasks"]] == tasks[:1:-1] == [task["id"] for task in again["open_tasks"]],
+                      not {"open_tasks", "rule_texts"} & later.keys(), [task["id"] for task in later["results"]] == [tasks[0]],
+                      len(first["rule_texts"]) == len(again["rule_texts"]) == 1)
+        self.last("Finn", "read")
+        without = self.last("Finn", "add-task", "Errand 12")
+        listed = self.row("Cleo", "see every open task")
+        yours = self.last("Cleo", "claim", tasks[1])
+        new = self.last("Dana", "add-task", "Errand 13")["task"]
+        words = "add-task", "Sell the hut", "--issue", "harbor/app#41", "--none-of-these"
+        late = self.last("Cleo", *words, str(listed["none_of_these"]))
+        saved = self.last("Cleo", *words, str(late["none_of_these"]))
+        twice = self.last("Cleo", *words, str(late["none_of_these"]))
+        self.sentence("Before you add a task, look through the open ones with `read --tasks`. If one of them is yours, claim that "
+                      "one. If none is, add `--none-of-these` with the number that stands under `none_of_these`. Without it you are "
+                      "refused while other chats have open tasks, and see those that are new to you. When there is an issue, add "
+                      "`--issue <owner/repo#41>`: it has only one open task.",
+                      len(without["open_tasks"]) == 11, without["state"] == "refused", len(listed["open_tasks"]) == 11,
+                      yours["state"] == "saved", [task["id"] for task in late["open_tasks"]] == [new], saved["state"] == "saved",
+                      self.is_refused(twice, "this issue has an open task already"))
+        held = self.last("Dana", "drop-task", tasks[1], "It is twice")
+        twin = self.last("Dana", "drop-task", tasks[2], "It is twice", "--replaced-by", tasks[3])
+        self.sentence("When a task is there twice, drop one and name the one that stays with `--replaced-by <task ID>`. You cannot "
+                      "drop what somebody else holds.", self.is_refused(held, "taken"), twin["state"] == "saved",
+                      twin["current"][f"task:{tasks[2]}"]["replaced_by"] == tasks[3])
+        self.row("Cleo", "drop a task that nobody needs", task_id=tasks[1], why="Nobody needs it")
+        for task in self.last("Cleo", "read", "--tasks")["open_tasks"]:
+            self.last("Cleo", "drop-task", task["id"], "Nobody needs it")
+        similar = [task for title in ("Errand 0", "Errand 2 twice") for task in self.last("Cleo", "add-task", title)["similar"]]
+        self.sentence("Beside a saved task it shows finished and dropped ones: read them, because the work may be done already.",
+                      {("done", "Sold"), ("dropped", "It is twice")} <= {(task["state"], task["result"]) for task in similar})
+        for task in self.last("Cleo", "read", "--tasks")["open_tasks"]:
+            self.last("Cleo", "drop-task", task["id"], "Nobody needs it")
 
     def answers(self):
         line = f"'{PYTHON}' '{self.world.root / 'shared.pyz'}' add-fact \"One rope costs $45\" --project harbor"
@@ -287,7 +333,7 @@ class PageTest(unittest.TestCase):
         newest, = [fact for fact in self.last("Ada", "read")["changed_facts"] if "fender" in fact["text"]]
         done = self.last("Ada", "finish", claim, "--rules", text["rules"], "--result", "It costs $55")
         self.sentence("Give `read` again right before you finish. It shows every fact you have read that changed since or went out "
-                      "of use, and the rules. The current text is what counts, and with the result you name the ID of the rules. If "
+                      "of use, and the rules if they changed. The current text is what counts, and with the result you name the ID of the rules. If "
                       "one of these facts changes after that, `finish` is refused and nothing is saved. Give `read`, see whether "
                       "your result still fits, and finish again.",
                       too_early["state"] == "refused", {"One fender costs $54": None, "The gate is 3": "It has no number any more"}
