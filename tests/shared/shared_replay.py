@@ -5,7 +5,6 @@ stands there and what each answer said is measured against the chats and not aga
 """
 
 import bisect
-import itertools
 import json
 import re
 from collections import Counter, defaultdict, deque
@@ -441,9 +440,9 @@ class Replay:
 
     def what_counts(self, chat):
         """For each plain `read` what it may measure by: the one before it, or None for a first one, and the ID of the
-        rules that this chat has for sure, or None. An answer counts as soon as the chat gives another command. A
-        correction that is given again may name an older text than this answer has shown, and then it does not say whether
-        the chat has seen it."""
+        rules that this chat has for sure, or None. An answer counts as soon as the chat gives another command, and then
+        its rules and its place count together. A correction that is given again may name an older text than this answer
+        has shown, and then it does not say whether the chat has seen it."""
         steps = []
         for command in chat.crowd.commands:
             # A renewal goes along with another command.
@@ -454,21 +453,20 @@ class Replay:
                     steps.append((started, None if is_read else is_sure, command))
                 if command.answer:
                     steps.append((command.ended, "answer", command))
-        measured_by, counted, shown, sure, told = {}, [None], None, [None], None
+        measured_by, may_be, shown, told = {}, [(None, None)], None, None
         for _, what, command in sorted(steps, key=lambda step: step[0]):
             if what == "answer":
                 rules = self.rules_told(command.answer)
                 if rules and rules != told:
-                    told, sure = rules, [None]
+                    told, may_be = rules, list(dict.fromkeys((since, None) for since, _ in may_be))
                 if command.op == "read" and not {"ids", "is_all", "is_tasks"} & command.about.keys():
                     shown = command
             elif what is None:
-                measured_by[command] = list(itertools.product(counted, sure))
+                measured_by[command] = may_be
             else:
-                if shown:
-                    counted = [shown] if what else [*counted, shown]
-                    shown = shown if not what else None
-                sure = [told] if what else [*sure, told]
+                seen = [(shown or since, told) for since, _ in may_be]
+                may_be = list(dict.fromkeys(seen if what else [*may_be, *seen]))
+                shown = None if what else shown
         return measured_by
 
     def open_tasks(self, history, chat, number):
