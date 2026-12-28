@@ -1815,7 +1815,7 @@ If only privacy is unanswered, the manager still sends a safe project label, sta
 Global CEO asks once and holds private details until confirmed.
 On each turn Global CEO checks once for managers that finished silently, reconciles pending reports and brings verified decisions to the owner without waiting for a summary.
 This includes a current PR that passed its checks and still needs your merge decision.
-Every report item [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
+Every report item, except the short notice to an inbox you have not confirmed as private, [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
 Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.

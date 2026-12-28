@@ -125,8 +125,7 @@ Match the answer to the original question and source and redact again.
 
 ### Optional work requests and steering
 
-For substantive project work check only the owner, project and revision, live work and authority needed to route it.
-Then immediately hand off to the verified manager.
+For substantive project work check only the owner, project and revision, live work and authority needed to route it, then hand off at once.
 Consolidate only compatible instructions for that owner, project and revision.
 
 | Situation | Response |
@@ -146,7 +145,7 @@ Distinguish steered, started or queued delivery from a change applied at a revis
 
 ### One report, once
 
-Every report item starts with its name, such as `Storefront, PR 42, merged, 1a2b3c4`, and the proof follows.
+Every report item but the minimal notice starts with its name, such as `Storefront, PR 42, merged, 1a2b3c4`, and the proof follows.
 
 | About | Name |
 | --- | --- |

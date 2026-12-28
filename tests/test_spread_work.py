@@ -346,7 +346,25 @@ class OneReportTests(unittest.TestCase):
                 " settled",
             },
         )
-        self.assertRegex(self.names, r"Every report item starts with its name.*proof follows")
+        self.assertRegex(
+            self.names,
+            r"Every report item but the minimal notice starts with its name.*proof follows",
+        )
+
+    def test_the_notice_to_an_unconfirmed_inbox_never_names_the_question(self):
+        self.assertRegex(
+            read("goblins/inbox.md"),
+            r"Unknown privacy.*send the minimal notice and omit questions",
+        )
+        self.assertRegex(
+            part("GUIDE.md", "## Privacy and approvals"),
+            r"except the short notice to an inbox you have not confirmed as private",
+        )
+
+    def test_project_work_still_goes_to_its_manager_at_once(self):
+        inbox = read("goblins/inbox.md")
+        self.assertRegex(inbox, r"needed to route it, then hand off at once\.")
+        self.assertRegex(inbox, r"\| Project work \| Manager \|.*to its verified manager")
 
     def test_a_report_goes_only_to_the_one_inbox_here_and_never_to_the_sender(self):
         inbox = (ROOT / "goblins/inbox.md").read_text(encoding="utf-8")
