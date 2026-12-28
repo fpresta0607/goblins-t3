@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import secrets
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -28,6 +29,11 @@ PYTHON_VARIABLES = {"__PYVENV_LAUNCHER__": sys.executable} if PYTHON != sys.exec
 # Takes the place of `launchctl` and knows no program. The real one would end the program of whoever runs the tests on
 # their Mac, because it has the same name there. `Mac` in shared_launchd.py brings one that can do something.
 NO_LAUNCHCTL = [sys.executable, "-I", "-c", "raise SystemExit(1)"]
+
+
+def words_for(line):
+    """The words of a printed command after its Python, whose path may hold a space, and the program file."""
+    return (line.split() if os.name == "nt" else shlex.split(line))[2:]
 
 
 def process(process_id):
@@ -192,8 +198,11 @@ class World:
         keys = [json.loads(file.read_text(encoding="utf-8"))["key"] for file in self.root.glob("keys/*.json") if file.is_file()]
         inbox = next(inbox for key in keys if (inbox := self.data / "keys" / key / "inbox").is_dir())
         name = f"{secrets.token_hex(16)}.1.json"
-        (inbox / name).write_text(
+        # In one step, as a chat does it. Otherwise a fast program reads half of it and sets it aside.
+        part = inbox / f"{name}.part"
+        part.write_text(
             json.dumps({"form": 1, "request": name[:32], "chat": "start", "op": "read", "ids": ["none"]}), encoding="utf-8")
+        os.replace(part, inbox / name)
         answer = inbox.parent / "answers" / name
         give_up = time.monotonic() + 1
         while time.monotonic() < give_up:

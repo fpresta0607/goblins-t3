@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import unittest
@@ -501,7 +502,8 @@ class QuotesTest(ReadCase):
         """In double quotes `$45` arrives as 5 from sh and as nothing from PowerShell."""
         self.world.start()
         self.one("read")
-        command = [sys.executable, str(self.world.root / "shared.pyz"), "add-fact", "'{}'", "--project", "harbor"]
+        python = sys.executable if os.name == "nt" else shlex.quote(sys.executable)
+        command = [python, str(self.world.root / "shared.pyz"), "add-fact", "'{}'", "--project", "harbor"]
         # Windows PowerShell 5.1 drops every double quote inside a text, and then the answer shows that.
         ways = [(["powershell", "-NoProfile", "-Command"], "& ", self.TEXT.replace('"', ""))] if os.name == "nt" else [
             (["sh", "-c"], "", self.TEXT)]
