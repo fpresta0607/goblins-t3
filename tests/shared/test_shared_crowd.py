@@ -8,6 +8,8 @@ from shared_world import World
 
 
 class CrowdTest(unittest.TestCase):
+    maxDiff = None
+
     def test_many_chats_lose_nothing_and_hear_nothing_wrong_while_the_program_is_killed(self):
         world = World()
         self.addCleanup(world.close)
