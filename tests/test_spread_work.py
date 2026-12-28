@@ -66,7 +66,7 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_the_next_run_starts_only_into_free_room(self):
         # Read the published numbers instead of repeating them here.
         reserve = re.search(
-            r"Afterwards (\d+) cores and (\d+)% of the memory are still free", self.rule
+            r"each of two sums leaves (\d+) cores and (\d+)% of the memory free", self.rule
         )
         unknown = re.search(
             r"or (\d+) cores, (\d+) GB and (\d+) minutes when nobody"
@@ -75,25 +75,49 @@ class MeasuredRoomTests(unittest.TestCase):
         )
         self.assertEqual(reserve.groups(), ("2", "15"))
         self.assertEqual(unknown.groups(), ("4", "4", "15"))
-        self.assertRegex(self.rule, r"`cpuCount` times the unused share of the CPU")
+        self.assert_rules(
+            self.rule,
+            (
+                r"\*\*Measured:\*\* the load, the runs that started in the last half minute and"
+                r" your run, added up",
+                r"load is `cpuCount` times the used share of the CPU and the memory in use",
+                r"\*\*Announced:\*\* all runs that go and your run, added up from their notes,"
+                r" because some take their cores late",
+            ),
+        )
 
-        def has_room(used, free_memory, need=None, count=10, total=32, pressure="none"):
+        def may_start(used, free_memory, need=None, going=(), newest=(), pressure="none"):
+            count, total = 10, 32
+            if pressure != "none":
+                return False
+            if not going:
+                return True
             cores, memory = need or map(int, unknown.groups()[:2])
-            free_cores = count * (100 - used) / 100
-            return (
-                pressure == "none"
-                and free_cores - cores >= int(reserve[1])
-                and free_memory - memory >= total * int(reserve[2]) / 100
+            measured = [count * used / 100 + cores, total - free_memory + memory]
+            announced = [cores, memory]
+            for run in newest:
+                measured = [measured[0] + run[0], measured[1] + run[1]]
+            for run in going:
+                announced = [announced[0] + run[0], announced[1] + run[1]]
+            most = (count - int(reserve[1]), total * (100 - int(reserve[2])) / 100)
+            return all(
+                one <= most[0] and other <= most[1] for one, other in (measured, announced)
             )
 
+        small = (2, 2)
         for case, answer, expected in (
-            ("quiet", has_room(10, 20), True),
-            ("just enough cores", has_room(40, 20), True),
-            ("a core too few", has_room(50, 20), False),
-            ("memory of the person", has_room(10, 8), False),
-            ("small known need", has_room(60, 20, need=(2, 1)), True),
-            ("large known need", has_room(10, 20, need=(8, 4)), False),
-            ("pressure", has_room(10, 20, pressure="some"), False),
+            ("quiet", may_start(10, 20, going=[small]), True),
+            ("just enough cores", may_start(40, 20, going=[small]), True),
+            ("a core too few", may_start(50, 20, going=[small]), False),
+            ("memory of the person", may_start(10, 8, going=[small]), False),
+            ("small known need", may_start(60, 20, need=(2, 1), going=[small]), True),
+            ("large known need", may_start(10, 20, need=(8, 4), going=[small]), False),
+            ("not in the load yet", may_start(30, 20, going=[small], newest=[small]), False),
+            ("takes its cores late", may_start(20, 20, going=[(5, 4)]), False),
+            ("pressure", may_start(10, 20, going=[small], pressure="some"), False),
+            # The first one goes also on a small or busy computer, so nobody waits for ever.
+            ("nothing else goes", may_start(70, 3), True),
+            ("nothing else goes, pressure", may_start(70, 3, pressure="some"), False),
         ):
             with self.subTest(case=case):
                 self.assertEqual(answer, expected)
@@ -101,7 +125,8 @@ class MeasuredRoomTests(unittest.TestCase):
     def test_several_runs_go_side_by_side_also_on_the_owners_computer(self):
         self.assertRegex(
             self.rule,
-            r"A worker starts one heavy run, looks again.*after a minute.*starts the next while there"
+            r"One worker takes all the heavy runs that a manager has to give out.*\n"
+            r"It starts one, looks again.*after half a minute.*starts the next while there"
             r" is room.*side by side.*owner's own computer",
         )
         for name in ("goblins/SKILL.md", "goblins/placement.md"):
@@ -113,8 +138,23 @@ class MeasuredRoomTests(unittest.TestCase):
             self.rule,
             (
                 r"measures time always goes alone",
-                r"a note of any age counts, until twice its minutes have passed since it was"
-                r" last renewed and its run no longer goes",
+                r"one that runs until it is gone or twice its minutes have passed",
+                r"takes longer than its minutes, write more into the note before twice as many"
+                r" have passed",
+            ),
+        )
+
+    def test_nobody_waits_without_an_end(self):
+        self.assert_rules(
+            self.rule,
+            (
+                r"When no other heavy run goes, one may always start as soon as there is no"
+                r" pressure",
+                r"when no run goes, the lowest name is the one that may always start",
+                r"nothing but pressure has held your run back for half an hour, remove your"
+                r" note, end and say so, and the manager gives the run to another computer or"
+                r" starts it later",
+                r"not idle, look again each minute, and after half an hour end and say so",
             ),
         )
 
@@ -122,28 +162,29 @@ class MeasuredRoomTests(unittest.TestCase):
         self.assert_rules(
             self.rule,
             (
-                r"needs more than the machine can ever leave free goes to a larger one",
-                r"Without one it goes alone in the same way, with a note that says so",
-                r"no pressure.*never where it needs more memory than the machine has",
+                r"needs more than the machine can ever leave free goes to a larger one, and"
+                r" without one it goes here when no other does",
+                r"never where it needs more memory than the machine has",
             ),
         )
 
     def test_a_run_that_goes_alone_and_a_later_one_never_wait_for_each_other(self):
         self.assertRegex(
             self.rule,
-            r"starts only when no lower name and no running one is there, while its note is"
-            r" there no higher name starts, and once it runs nobody does",
+            r"starts only when no lower name and no running one counts, while its note"
+            r" counts no higher name starts, and once it runs nobody does",
         )
         # A lower name can only leave a run alone when it can see that it goes.
-        self.assertRegex(self.rule, r"When you start, write into the note that it runs")
+        self.assertRegex(
+            self.rule, r"When you start, write into the note that it runs, in the same command"
+        )
 
     def test_an_urgent_run_goes_first_by_its_name(self):
         self.assert_rules(
             self.rule,
             (
                 r"`20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner",
-                r"has to fit beside the load, the notes before yours and those of runs that"
-                r" already go",
+                r"lower name goes first, so a waiting note before yours counts in both sums",
             ),
         )
         self.assertNotRegex(self.rule, r"new `0-` note a minute")
@@ -161,15 +202,26 @@ class MeasuredRoomTests(unittest.TestCase):
             (
                 r"note into `~/\.goblins-runs/`(?s:.*)UTC time and a random part"
                 r"(?s:.*)kind, cores, memory, minutes and who(?s:.*)project and the command",
-                r"(?s:.*)Then read the load and every other note.*last two minutes"
-                r"(?s:.*)load already contains",
-                r"lower name goes first(?s:.*)wait a minute in your own shell"
-                r"(?s:.*)step 2(?s:.*)worker waits, never a manager",
+                r"(?s:.*)Then read the load, and after it the other notes",
+                r"lower name goes first(?s:.*)wait in your own shell until a note is gone, at"
+                r" most a minute(?s:.*)step 2(?s:.*)worker waits, never a manager",
                 r"After the run.*failed.*remove your note",
             ),
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(step, rule)
+
+    def test_a_run_never_counts_twice_in_one_sum(self):
+        # T3 shows a new run within seconds. A longer count kept a third run waiting beside
+        # two that left room for it.
+        self.assert_rules(
+            self.rule,
+            (
+                r"runs that started in the last half minute.*added up",
+                r"does not show the newest runs yet",
+                r"note that waits counts for two minutes after it was written or renewed",
+            ),
+        )
 
     def test_a_note_of_the_same_second_is_seen_before_the_look(self):
         self.assertRegex(
@@ -323,6 +375,13 @@ class ManagerTurnTests(unittest.TestCase):
             r"\| Owner away \| Defer \| Save it with its recommendation under \*\*Waiting\*\*",
         )
 
+    def test_small_tasks_share_one_helper(self):
+        self.assertRegex(
+            part("goblins/placement.md", "### Launch and reconcile"),
+            r"(?m)^   Give the small tasks of one project to one helper together, because each"
+            r" new helper first reads these pages and the project\.$",
+        )
+
     def test_an_order_to_a_helper_that_waits_is_checked_once(self):
         self.assertRegex(
             part("goblins/placement.md", "### Launch and reconcile"),
@@ -430,9 +489,10 @@ class GuideTests(unittest.TestCase):
         self.assertIn("with your PC last and one heavy run at a time", history)
         self.assertRegex(
             today.split("## How managers verify changes\n")[1].split("\n### ")[0],
-            r"also your own, heavy runs go \[side by side while there is room\].*\n.*2 cores and"
-            r" 15% of the memory free.*except one too big for that, which goes alone\.\n"
-            r"A run that measures time goes alone too\.",
+            r"also your own, heavy runs go \[side by side while there is room\].*\n"
+            r"One may always go unless.*pressure.*each further one.*2 cores and"
+            r" 15% of the memory free.*\n"
+            r"A run that measures time goes alone\.",
         )
 
     def test_the_guide_names_the_folder_of_the_notes_and_when_it_can_go(self):

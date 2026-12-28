@@ -57,12 +57,15 @@ Tests, builds and simulations take cores and memory and hardly any tokens, and a
 So a heavy run may start when an account is nearly used up, and an agent when the cores are busy.
 The few tests for one change are not heavy and need none of this.
 
-A worker starts one heavy run, looks again with `t3_environment_read` after a minute and starts the next while there is room, side by side and also on the owner's own computer.
-There is room for one more when all of this is true:
+One worker takes all the heavy runs that a manager has to give out, because a run needs no agent while it goes.
+It starts one, looks again with `t3_environment_read` after half a minute and starts the next while there is room, side by side and also on the owner's own computer.
 
-- There is no pressure.
-- The free cores, which are `cpuCount` times the unused share of the CPU, and the free memory cover what the run needs.
-- Afterwards 2 cores and 15% of the memory are still free for the person who sits there.
+When no other heavy run goes, one may always start as soon as there is no pressure.
+There is room for one more beside others when there is no pressure and each of two sums leaves 2 cores and 15% of the memory free for the person who sits there:
+
+- **Measured:** the load, the runs that started in the last half minute and your run, added up.
+  The load is `cpuCount` times the used share of the CPU and the memory in use, and it does not show the newest runs yet.
+- **Announced:** all runs that go and your run, added up from their notes, because some take their cores late.
 
 A run needs the most that the last five runs of its kind took, or 4 cores, 4 GB and 15 minutes when nobody knows.
 Two who look at the same moment see the same free room, so whoever runs the heavy command announces it first:
@@ -71,19 +74,20 @@ Two who look at the same moment see the same free room, so whoever runs the heav
    Its name is the UTC time and a random part, such as `20260131T142501Z-7f3a`, with `0-` in front for something urgent of the owner, and its one line says the kind, cores, memory, minutes and who.
    The kind is the project and the command in small letters, digits and hyphens, such as `storefront-tests`, and a name already there for the same command is used again.
    Whoever cannot write a note there waits a random part of a minute, starts a heavy run only if the machine is idle then and no note there still counts, and leaves one that measures time to somebody who can.
+   If it is not idle, look again each minute, and after half an hour end and say so.
 2. Wait 2 seconds, so that a note of the same second is there too.
-   Then read the load and every other note written or renewed in the last two minutes.
-   Older ones do not count, because the load already contains their runs.
-3. The lower name goes first, so your run has to fit beside the load, the notes before yours and those of runs that already go.
-   If it does not, wait a minute in your own shell, renew the time of your note but not its name, and go back to step 2.
+   Then read the load, and after it the other notes.
+   A note that waits counts for two minutes after it was written or renewed, and one that runs until it is gone or twice its minutes have passed.
+3. The lower name goes first, so a waiting note before yours counts in both sums, and when no run goes, the lowest name is the one that may always start.
+   If you may not start, wait in your own shell until a note is gone, at most a minute, renew the time of your note but not its name, and go back to step 2.
    The worker waits, never a manager.
-   When you start, write into the note that it runs.
+   When nothing but pressure has held your run back for half an hour, remove your note, end and say so, and the manager gives the run to another computer or starts it later.
+   When you start, write into the note that it runs, in the same command.
+   If it takes longer than its minutes, write more into the note before twice as many have passed.
 4. After the run, also a failed one, remove your note.
 
-A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one is there, while its note is there no higher name starts, and once it runs nobody does.
-For this rule a note of any age counts, until twice its minutes have passed since it was last renewed and its run no longer goes.
-A run that needs more than the machine can ever leave free goes to a larger one.
-Without one it goes alone in the same way, with a note that says so, as soon as there is no pressure, but never where it needs more memory than the machine has.
+A run that measures time always goes alone: its note says so, it starts only when no lower name and no running one counts, while its note counts no higher name starts, and once it runs nobody does.
+A run that needs more than the machine can ever leave free goes to a larger one, and without one it goes here when no other does, but never where it needs more memory than the machine has.
 
 Whoever ran it adds one line to `~/.goblins-runs/<kind>.txt`: day, command, minutes, cores, memory, passed or not, and keeps only the last five lines.
 Cores are the processor time divided by the elapsed time, and memory is what was free before the start less the least you read while it ran.
@@ -178,6 +182,7 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
 
 1. Verify the project mapping in the entry skill and launch children from the owning task or manager thread so they appear under the correct parent in T3’s subagent view.
 2. Start only approved, ready tickets with disjoint ownership as capacity permits.
+   Give the small tasks of one project to one helper together, because each new helper first reads these pages and the project.
 3. For linked work pass the verified `target.environmentId` and destination `target.projectId` to the named `delegate_task`, after reading that machine's `orchestrator_capabilities`.
    Inherit the approved model or select an authorized `target.model`, then apply the reasoning effort rules above.
    Give each child a short, distinct `title` with the deliverable first, then the task and a PR or attempt number when useful.
