@@ -61,11 +61,6 @@ class StoreCase(unittest.TestCase):
     def fields(self):
         return self.store.fields(self.project)
 
-    def saved_fields(self):
-        """As an entry has them, which does not say what is missing."""
-        return {name: {part: value for part, value in field.items() if (part, value) != ("proof", None)}
-                for name, field in self.fields().items()}
-
     def entries(self):
         return self.store.connection.execute(
             "SELECT * FROM entries WHERE project=? ORDER BY number", (self.project,)).fetchall()
@@ -233,7 +228,7 @@ class RequestTest(StoreCase):
         fields = {}
         for entry in self.entries():
             fields |= json.loads(entry["content"])["fields"]
-        self.assertEqual(self.saved_fields(), fields)
+        self.assertEqual(self.fields(), fields)
 
     def test_nothing_of_a_request_is_saved_when_saving_breaks_off(self):
         before = "\n".join(self.store.connection.iterdump())
