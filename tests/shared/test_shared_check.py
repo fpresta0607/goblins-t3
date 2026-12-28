@@ -8,12 +8,18 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import shared_packages
 from shared_launchd import Mac
 from shared_world import SHARED, World
 from test_shared_meaning import needs_packages
 from test_shared_owner import FIRST
+
+import check
+from files import local_time
+from home import Home
 
 
 class CheckCase(unittest.TestCase):
@@ -72,7 +78,7 @@ class CheckTest(CheckCase):
         self.assertFalse((self.world.data / "lock").exists())
         self.assertRegex(look, r"The program does not run\. This starts it in a window:\n.* run\n")
         self.assertRegex(look, r"There is no backup yet\. This makes one:\n.* backup\n")
-        self.assertEqual("", works)
+        self.assertEqual(1, works.count("\n"), works)
         self.assertEqual(before, self.files())
 
     def test_before_on_there_is_nothing_to_check(self):
@@ -193,6 +199,41 @@ class CheckTest(CheckCase):
         self.assertNotIn("The text for new chats", self.check()[1])
         os.utime(file, (0, 0))
         self.assertIn("The text for new chats", self.check()[1])
+
+    def test_slow_answers_are_counted_and_need_a_look_when_two_days_had_many(self):
+        self.world.add_project("river")
+        days = [local_time((datetime.now(timezone.utc) - timedelta(days=days)).isoformat())[:10] for days in range(9)]
+        self.assertIn("waited longer than a second for an answer in the last seven days: 0\n", self.check()[0])
+
+        def lay(project, *counts):
+            """So many on each day, the last one first, and two lines that were cut."""
+            lines = [f"{(datetime.now(timezone.utc) - timedelta(days=day)).isoformat(timespec='seconds')} {project} read 1.5\n"
+                     for day, count in enumerate(counts) for _ in range(count)]
+            key = dict(self.world.key_files(project))["member"]
+            (self.world.data / "keys" / key / "slow.txt").write_text("".join(lines) + "2026-\n2026-12-27T10:00:00", encoding="utf-8")
+
+        lay("harbor", 2, 10, 0, 0, 0, 0, 0, 0, 50)
+        lay("river", 11, 0)
+        works, look = self.check()
+        self.assertIn(f"in the last seven days: 23, and most of them on {days[0]}: 13\n", works)
+        self.assertNotIn("waited", look)
+        lay("river", 11, 1)
+        works, look = self.check()
+        self.assertIn(f"in the last seven days: 24, and most of them on {days[0]}: 13\n", look)
+        self.assertIn("slow.txt", look)
+        self.assertNotIn("waited", works)
+
+    def test_the_slowest_of_its_own_questions_is_named_with_its_project(self):
+        self.world.add_project("river")
+        self.world.add_project("castle")
+        seconds = {"harbor": 0.25, "river": 0.75, "castle": None}
+        with mock.patch.dict(os.environ, {"HOME": str(self.world.user), "USERPROFILE": str(self.world.user)}):
+            home = Home()
+        with mock.patch.object(home, "is_locked", lambda longest: True), mock.patch.object(
+                home, "seconds_to_answer", lambda longest, project: seconds[project]):
+            said = list(check.parts(home, home.look()))
+        self.assertEqual((True, "The program runs, in a window, and has answered in 0.75 seconds, slowest in river."), said[0])
+        self.assertTrue(any("The chats of castle get no answer" in text for _, text in said))
 
     def test_an_old_backup_needs_a_look(self):
         backup = self.world.backup()

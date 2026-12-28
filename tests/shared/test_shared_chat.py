@@ -284,6 +284,28 @@ chat.add_step = lambda *arguments, **options: add_step(*arguments, **options, la
         ada.ask("change_fact", item=made["item"], version=made["version"], text="Dogs stay ashore", proof="chat of Ada, 4 May")
         self.assertEqual(["Dogs stay ashore"], [text["text"] for text in ben.read()["changed_facts"]])
 
+    def test_a_command_that_waited_too_long_is_noted_once_beside_the_key(self):
+        """Also when no answer came. `check` counts these."""
+        noted = self.inbox.with_name("slow.txt")
+        self.world.start()
+        self.command("read", before="chat.SLOW_SECONDS = 100")
+        self.assertFalse(noted.exists())
+        self.world.kill()
+        self.command("add-fact", "One", wait=1.2)
+        line, = noted.read_text(encoding="utf-8").splitlines()
+        self.assertRegex(line, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00 harbor add-fact \d+\.\d$")
+        self.assertGreaterEqual(float(line.split()[-1]), 1.2)
+        self.world.start()
+        # What was open and the question itself are two answers, and one command.
+        self.command("read", before="chat.SLOW_SECONDS = 0")
+        self.assertEqual(["add-fact", "read"], [line.split()[2] for line in noted.read_text(encoding="utf-8").splitlines()])
+
+    def test_a_note_that_cannot_be_written_stops_no_command(self):
+        self.inbox.with_name("slow.txt").mkdir()
+        self.world.start()
+        lines, result = self.command("read", before="chat.SLOW_SECONDS = 0")
+        self.assertEqual((["read"], 0), ([line["state"] for line in lines], result.returncode))
+
     def test_open_requests_keep_their_order_when_the_clock_jumps_back(self):
         self.world.start()
         self.command("read")
