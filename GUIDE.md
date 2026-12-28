@@ -888,8 +888,9 @@ Only matching old skill files can be replaced.
 Never pass an edited installation as the trusted previous release.
 
 For rollback to [0.8.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.8.0), [0.7.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.7.0), [0.6.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.6.0), [0.5.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.5.0), [0.4.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.4.0), [0.3.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.1), [0.3.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.3.0), [0.2.6](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.6), [0.2.5](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.5), [0.2.4](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.4), [0.2.3](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.3), [0.2.2](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.2), [0.2.1](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.1), [0.2.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.2.0), [0.1.0](https://github.com/fpresta0607/goblins-t3/releases/tag/v0.1.0), RC2 or RC3, extract that release into `../old-release`.
-Preview `python -B install.py --agent codex claude-code --bundle all --rollback ../old-release` from the 0.9.0 folder.
-Match the original provider and bundle selection, then append `--apply` after approval.
+Preview `python -B install.py --rollback ../old-release` from the 0.9.0 folder.
+It takes back every recorded provider with its own bundle and leaves a copy alone that is older than that folder.
+Append `--apply` after approval.
 Rollback follows the receipt, so a design checklist you installed goes back with the rest without `--with goblins-design`.
 If you edited an installed Goblins design copy, rollback stops with `Local edits in <path>. Reconcile before removal.` and changes nothing.
 To keep your edits, move that `goblins-design` folder out of the skills folder, then repeat the same rollback command.
@@ -1307,6 +1308,7 @@ The agents read the [full rules](goblins/review.md), and the [shipping flow](gob
 
 You answer once per project, saved as `merge` in the [shipping settings](goblins/shipping.md#settings).
 With `"allowed"`, the reviewed commit is merged once its checks and review pass, and nobody asks you again, also while you are away.
+If no GitHub check ran, or a change removes something you chose, it still asks.
 Anything else, or no entry, asks you for each commit.
 Releases, spending, client approval, keys and messages to outsiders always ask, and so does a deployment these settings do not name.
 
@@ -1643,7 +1645,7 @@ If you want it to find facts that say the same in other words, too, load a free 
 
 It loads about 1.2 GB once, and your chats can go on meanwhile. Only the switch at the end needs the program stopped. If it says so, stop the program in its window, give the same command again, and start the program: nothing is loaded twice.
 The program then uses 1.8 GB of memory while it runs. Nothing you save leaves your PC for it.
-It needs Python 3.11 to 3.14 on 64-bit Windows, on Linux with glibc 2.28 or newer, or on a Mac with Apple silicon and macOS 14 or newer. Elsewhere the step says so and loads nothing.
+It needs Python 3.11 to 3.14 on Windows x64, on Linux x86-64 or ARM64 with glibc 2.28 or newer, or on a Mac with Apple silicon and macOS 14 or newer. Elsewhere the step says so and loads nothing.
 It reads only the first 1,000 characters of a fact, in some scripts far fewer. So let each fact say one thing.
 It finds far more than words alone, that bumper too. Ask it a whole question, because two or three words find less. For a question without an answer it can still show something, so a chat checks each hit.
 `meaning --off` goes back to words and removes the model.
