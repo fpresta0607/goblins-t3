@@ -190,6 +190,7 @@ After a disconnect or ambiguous response, reconcile native evidence and pending 
    On a mismatch, stop the affected dispatch and withhold the link and project details.
    If the read returns a terminal result, process it immediately because it can count as delivered without another wake.
    Post the machine, placement reason and verified worker `link` verbatim in the parent thread.
+   After a further order to a helper that still waits for a command of its own, look once whether its newest run goes, and if it failed, send the order again when that wait has ended or was stopped.
 5. As children finish, inspect the actual changes, test the integrated result and post concise outcomes in the parent thread.
    For each delegated review or recheck, start a fresh, independent `delegate_task` and verify it covers the current commit and any uncommitted diff, even when it reads an existing copy.
 

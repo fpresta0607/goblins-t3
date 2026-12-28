@@ -142,7 +142,7 @@ In the middle of a step, only continue or give the rest to helpers.
 2. **Start fresh?** The list, branch, pull request and project memory cover everything needed.
    Never show, count or number automatic fresh starts for the owner.
    The manager pushes the branch, updates the list and writes the next step there before using `freshContext`.
-   Wait for helpers or commands still running in that chat, or T3 refuses the fresh start.
+   T3 refuses it while helpers or commands run in that chat, so leave it for a later turn.
    Use `t3_thread_send` with `freshContext: true` to send the same chat one message naming the list's address, handoff page, branch and next step.
    Before acting, the new session privately summarizes in three lines what is open and who owns it, then checks that the branch and pull request exist as described.
    The manager or Global CEO compares that with the list.

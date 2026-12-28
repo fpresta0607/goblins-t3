@@ -283,7 +283,28 @@ class ManagerTurnTests(unittest.TestCase):
         self.assertRegex(
             part("goblins/SKILL.md", "## Report from a project manager"),
             r"At the start of each turn.*once.*`t3_thread_list`.*`includeSubagents: true`"
-            r".*each machine.*\n.*result of each.*ended.*not closed yet.*restart.*never poll",
+            r".*each machine.*\n.*result of each.*ended.*still open on the checklist.*restart.*never poll",
+        )
+
+    def test_a_fresh_start_is_left_for_a_later_turn_and_never_waited_for(self):
+        self.assertRegex(
+            part("goblins/fallback.md", "### Keep sessions small"),
+            r"T3 refuses it while helpers or commands run in that chat, so leave it for a"
+            r" later turn",
+        )
+
+    def test_a_question_saved_while_away_keeps_its_recommendation(self):
+        self.assertRegex(
+            part("goblins/SKILL.md", "## Check every reply before ending a turn"),
+            r"\| Owner away \| Defer \| Save it with its recommendation under \*\*Waiting\*\*",
+        )
+
+    def test_an_order_to_a_helper_that_waits_is_checked_once(self):
+        self.assertRegex(
+            part("goblins/placement.md", "### Launch and reconcile"),
+            r"further order to a helper that still waits for a command of its own, look once"
+            r" whether its newest run goes.*failed, send the order again when that wait has"
+            r" ended or was stopped",
         )
 
 

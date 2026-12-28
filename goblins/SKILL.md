@@ -217,7 +217,7 @@ Call a separate URL shareable only after verifying its destination and permissio
 ## Report from a project manager
 
 At the start of each turn, list your helpers once with `t3_thread_list` and `includeSubagents: true`, on each machine that has some.
-Take the result of each that has ended and is not closed yet, also after a restart of T3, but never poll a running one.
+Take the result of each that has ended and is still open on the checklist, also after a restart of T3, but never poll a running one.
 Before ending each turn, look at your own workers under `fallback.md` and reconcile one short private checklist of approved unfinished work in the owning project thread.
 With an approved list, record work that waits only for an account's usage as a [wait](fallback.md#waiting-only-for-usage), because a list entry alone wakes nobody.
 Apply the first matching row to each open item without bypassing gates.
@@ -264,7 +264,7 @@ Apply the first matching row to each such decision, and check again after Route 
 | Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
 | Decision that `inbox.md` handles outside this thread | Pass | Follow its row this turn, even if already asked here, and show no card. |
 | Autopilot active | Check | Follow [Autopilot](away.md#autopilot). |
-| Owner away | Defer | Save it under **Waiting** without a card or a typed question. |
+| Owner away | Defer | Save it with its recommendation under **Waiting** without a card or a typed question. |
 | Return awaiting reconciliation | Defer | Check what still needs the owner. |
 | Autopilot return summary | End | List open items without asking. |
 | Already on a card, even a closed one, or asked in words because no card was available | Keep | Say in one line what is still open, leave it for a typed answer and never ask twice. |
