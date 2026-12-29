@@ -248,7 +248,8 @@ class PauseRuleTests(unittest.TestCase):
             r"Never cancel the owner's",
             r"`pause_id`.*received line that starts with `Pause <pause_id>:`",
             r"Ignore this if you already received Pause <pause_id>",
-            r"one line only after reading back.*not stopped yet",
+            r"received line that starts with `Pause <pause_id>:`\.\s+A worker that still runs after its manager has stopped gets the same hold",
+            r"Only after reading back, say briefly what is paused.*not stopped yet",
         ):
             with self.subTest(rule=rule):
                 self.assertRegex(self.stop, rf"(?s){rule}")
@@ -277,7 +278,7 @@ class PauseRuleTests(unittest.TestCase):
             r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
             r"Ignore this if you already received Resume <resume_id>",
             r"on hold or waiting for the owner before the pause stays",
-            r"\*\*Confirm\.\*\*.*While autopilot is on, add that every decision waits until “autopilot” or a yes\.",
+            r"\*\*Confirm\.\*\*.*While autopilot is on, end with “Every decision waits until you say \*\*autopilot\*\* or yes\.” instead of saying that it is still on\.",
             r"[Cc]ontinue only this paused work",
         ):
             with self.subTest(rule=rule):

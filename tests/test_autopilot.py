@@ -778,7 +778,7 @@ class AutopilotTests(unittest.TestCase):
             self.back,
             r"(?s)reconcile.*revisions.*holds.*queued replies.*confirmations.*omit `away_since`"
             r".*\*\*Done\*\*.*\*\*Needs you\*\*.*\*\*Still running\*\*"
-            r".*up to four unresolved.*native selector.*plain words",
+            r".*If autopilot decided nothing, group up to four unresolved.*native selector.*plain words",
         )
         self.assertRegex(self.back, r"stop deciding at once.*unused.*at their sources")
         self.assertIn("“Nothing pending.” only when verified empty", self.back)

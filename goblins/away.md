@@ -191,7 +191,7 @@ List under **Needs you** unresolved blockers and only items checked at their sou
 Link source-only approvals there and never include them in the selector.
 Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready.
 After that list add no second summary or selector.
-Without one, group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
+If autopilot decided nothing, group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
 Mark the summary delivered once in the same list and keep unresolved items open.
 The return lifts only the temporary go-live stop, leaving other holds and gates intact.
@@ -241,7 +241,8 @@ Apply the first matching row.
    Cancel the recorded agent messages in `t3_queue`.
    Never cancel the owner's, and name that thread as not stopped yet, because it can start there.
    Send every other recorded thread the hold below once by the [Hold path](inbox.md#reports-and-owner-decisions) with its `pause_id`, unless its `messages` view or queue already has a received line that starts with `Pause <pause_id>:`.
-5. **Confirm.** Say in one line only after reading back what is paused, which schedules are off and “say **resume**”.
+   A worker that still runs after its manager has stopped gets the same hold.
+5. **Confirm.** Only after reading back, say briefly what is paused, which schedules are off and “say **resume**”.
    Name everything that still runs or did not read its hold as not stopped yet.
    If the owner also returned, handle that [explicit return](#explicit-return) once after recording the pause and sending the holds.
    In that case, include the pause confirmation in the return summary and leave work paused.
@@ -267,7 +268,7 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 4. **Clear.** Only once every recorded schedule is on, apart from passed one-time ones, and every thread was sent its message, has its wait or stays stopped on purpose, run `fallback.py resume ~/.goblins-waits.json`, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
    If a schedule cannot be switched on or a machine does not answer, keep the record, name it and ask the owner whether to go on without it.
 5. **Confirm.** Say in one line what continues, what waits for usage and when the checker runs next.
-While autopilot is on, add that every decision waits until “autopilot” or a yes.
+While autopilot is on, end with “Every decision waits until you say **autopilot** or yes.” instead of saying that it is still on.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.

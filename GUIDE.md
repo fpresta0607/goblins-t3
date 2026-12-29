@@ -494,7 +494,7 @@ After **resume**, every decision waits until you say autopilot or yes.
 With autopilot you are away and work goes on, but with a pause the work itself stops until you say resume.
 Type **pause**, **pause Goblins**, **pause everything** or **stop work** in your private inbox.
 Goblins first records what is running, then switches off the checker, the briefing and any other schedule it created, and asks each running chat to stop safely, save its work and end its PR watches.
-It confirms in one line and names anything that has not stopped yet.
+It confirms briefly and names anything that has not stopped yet.
 Your own schedules stay as they are.
 
 While paused, nothing continues by itself, not even when an account resets.
