@@ -25,7 +25,7 @@ Goblins takes that job off your hands.
 | Questions hide in a dozen threads. | Decisions reach one private inbox, with a recommendation. |
 | “Done” means an agent said so. | “Done” comes with links to the changes, the checks and what wasn’t tested. |
 | A usage limit stops the night’s work. | Work moves to the next account you approved and carries on. |
-| Stepping away stalls everything. | Type **AFK on**. Approved work continues and questions wait for you. |
+| Stepping away stalls everything. | Say **autopilot**. Approved work continues, and Goblins decides only what is safe and can be undone. |
 
 **You stay in charge.** Goblins merges, or puts a merge live, without asking only in a project where you said so. It always asks before a release or spending, and T3’s own approvals stay where they are.
 
@@ -101,7 +101,7 @@ See [how switching works](GUIDE.md#switch-accounts-when-usage-runs-out), includi
 Everything below is optional, and [guided setup](GUIDE.md#what-setup-can-do) asks before each part.
 
 - **Global CEO.** Pin one private thread for decisions across projects. Ask **“Show Global CEO”** to see what needs you and which pull requests are open.
-- **Away mode.** Type **AFK on** to hold questions and **AFK off** to catch up. You can [reply while away](GUIDE.md#away-mode).
+- **Autopilot.** Say **autopilot** when you leave and **“I'm back”** to catch up. Money, client emails and anything final [wait for you](GUIDE.md#autopilot).
 - **Daily briefing.** Get one private summary of decisions, changes and priorities.
 - **Linked machines.** Send independent work to [another computer you approve](GUIDE.md#how-a-linked-machine-qualifies).
 - **Shared work.** Let the chats of a project, also on a second Mac or Linux machine of yours, share [facts, tasks and handoffs](GUIDE.md#shared-work).

@@ -438,37 +438,35 @@ Pull requests you opened anywhere else are not listed.
 T3 cannot show workflow runs of a linked machine from here, so those are always named as not read.
 A run that changes state twice within a few seconds can be missed until the next look.
 
-### Away mode
+### Autopilot
 
-With Goblins loaded in your private inbox, type **AFK on** or **AFK off** directly.
-You can skip the menu.
-Selecting `/afk` from T3’s menu hasn’t been verified for this release.
-If the agent hasn’t loaded Goblins, ask it to read the [installed skill](#provider-locations) first.
+Autopilot is the one mode for when you are away.
+Approved work goes on, and with your yes Goblins also takes safe decisions that can be undone.
 
-**AFK on** starts immediately and confirms the time, what continues and what waits.
-If you say you plan to leave soon, Global CEO can first offer up to four specific approvals needed by running work.
-Managers continue approved work and collect new questions without prompting you.
-Replying to a question or asking for an update leaves AFK on and preserves the start time.
-AFK grants no permission to merge, publish, deploy or spend, takes none away and creates no schedule.
-A prompt that would time out before you see it waits for your return and then opens fresh.
-A computer that is asleep or off runs nothing, including the checker.
-Keep it awake and online while you are away, or keep your private inbox on a machine that stays on.
+| Say | What happens |
+| --- | --- |
+| **autopilot**, **auto pilot** or **“I'm leaving, go on autopilot”** | Autopilot starts and decides. |
+| **“I'm away”**, **AFK** or **stepping out** | Autopilot starts. It decides if you have said yes to that once, otherwise every decision waits for you. |
+| **autopilot off**, **AFK off** or **“I'm back”** | Autopilot ends and you get one summary. |
 
-**AFK off** or **“I’m back”** brings you a summary of what’s done, what needs you and what’s still running.
-Global CEO checks replies, holds and current project evidence before asking only the questions that remain open.
-With no private inbox configured, AFK applies only in the private chat where you turned it on.
+Type it directly in your private inbox, with Goblins loaded and without a menu.
+If the agent hasn't loaded Goblins, ask it to read the [installed skill](#provider-locations) first.
+With no private inbox configured, autopilot applies only in the private chat where you turned it on.
+The shortcut takes only `on` or `off`, for example `/autopilot on`, and `/afk on` still works.
+Selecting it from T3's menu hasn't been verified for this release.
+Only your own clear request starts or ends autopilot.
+Examples, suggestions, card answers and a departure planned for later change nothing.
 
-#### Autopilot
+The first time you leave without naming autopilot, Goblins says what it may decide alone and asks you once.
+Until you say yes, decisions wait and work goes on.
+Your answer is saved as `autopilot` in `~/.goblins-inbox.json`, and you can change it at any time.
+An autopilot that is running when you update keeps its start time and its list.
 
-Say **autopilot**, **auto pilot**, **AFK autopilot** or **“I'm leaving, go on autopilot”** directly.
-Only your clear request starts it.
-Ordinary AFK, examples, suggestions and card answers leave it off.
-The shortcut still takes only `on` or `off`.
-
-Goblins checks open questions, including ones already waiting, and new ones as they come in.
+Goblins confirms the start time and names what waits for you anyway.
+It checks open questions, including ones already waiting, and new ones as they come in.
 For approved, reversible work it records the current safe recommendation, why and how to undo it in your private decision list before acting.
 Your corrections take priority.
-[Merge and deployment permissions](#who-may-merge) stay the same.
+Autopilot grants no permission to merge, publish, deploy or spend, takes none away and creates no schedule, so [who may merge](#who-may-merge) stays your choice.
 Each merge or go-live requires clean tests and independent review of the exact revision, all project checks and approvals, a safe rollback and a way to verify the live result.
 If the live check fails, Goblins stops further go-lives for that project until you return, rolls back if safe and authorized, checks recovery and tells you the outcome, including any uncertainty.
 Other safe work continues.
@@ -480,15 +478,20 @@ An input alert stands out among routine turn completions.
 Neither path has been tested on your phone and delivery is never guaranteed.
 [T3 mobile notifications](https://t3.codes/docs/mobile-notifications) support alerts for input, approval, failure and completion.
 Sign in to T3 Connect on both devices, enable **Publish agent activity** on the host and **Device Notifications** on your phone.
+A prompt that would time out before you see it waits for your return and then opens fresh.
 
-Replying to a ping or asking for status leaves autopilot on.
-Say **AFK off** or **“I'm back”**, or clearly take over work in the inbox, to get one list of decisions, how to undo them and what still needs you.
-A full pause stops work and ends autopilot.
-After **resume**, autopilot stays off until you ask for it again.
+A computer that is asleep or off runs nothing, including the checker.
+Keep it awake and online while you are away, or keep your private inbox on a machine that stays on.
+
+Replying to a question or a ping, or asking for an update, leaves autopilot on and preserves the start time.
+Come back with one of the words above, or clearly take over work in the inbox.
+The summary says what's done, what needs you and what's still running, with one list of decisions and how to undo each.
+A full pause stops work and Goblins stops deciding.
+After **resume**, it decides again only when you ask for autopilot again.
 
 ### Pause and resume
 
-With AFK you are away and work goes on, but with a pause the work itself stops until you say resume.
+With autopilot you are away and work goes on, but with a pause the work itself stops until you say resume.
 Type **pause**, **pause Goblins**, **pause everything** or **stop work** in your private inbox.
 Goblins first records what is running, then switches off the checker, the briefing and any other schedule it created, and asks each running chat to stop safely, save its work and end its PR watches.
 It confirms in one line and names anything that has not stopped yet.
@@ -496,8 +499,8 @@ Your own schedules stay as they are.
 
 While paused, nothing continues by itself, not even when an account resets.
 You can still ask questions or ask for one specific thing, and the pause stays on.
-“I'm back”, AFK, a report or a reset never ends it, only **resume** does.
-When you return during a pause, say **AFK off** or **“I'm back”** to get the summary while work stays paused.
+“I'm back”, autopilot, a report or a reset never ends it, only **resume** does.
+When you return during a pause, say **“I'm back”** to get the summary while work stays paused.
 When you say **resume**, exactly the schedules that were on and the work that was running continue, and work whose account is out waits for its reset.
 To pause only one project, name it, and say **resume** with its name to start it again.
 
@@ -648,7 +651,7 @@ File checks cannot confirm sign-in, tool access or discovery in a running sessio
 The **core** option installs Goblins with its routing template, icon, status template and helpers.
 The advanced commands below default to **essentials**, with Goblins and 17 companions.
 
-- The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#away-mode) in Goblins.
+- The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#autopilot) in Goblins.
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
 
@@ -926,7 +929,7 @@ To keep your edits, move that `goblins-design` folder out of the skills folder, 
 It then finishes, and the old design skill does not come back in that location.
 Before going back to 0.2.4 or older, pause a checker you set up on 0.2.5 or newer, because its rules are not in those releases.
 Before going back to 0.3.0 or older, also restore the checker's earlier prompt or pause it, because its new prompt runs `ready`, which those releases do not have.
-Before going back to 0.4.0 or older, say **AFK off** to end autopilot, which those releases do not have.
+Before going back to 0.4.0 or older, say **“I'm back”** to end autopilot, which those releases do not have.
 Before going back to 0.3.1 or older, restore the checker's earlier prompt or pause the checker if it calls `fallback.py runs`, which those releases do not have.
 Before going back to 0.5.0 or older, do the same for a checker or briefing whose prompt names the Live overview or `fallback.py overview`, which those releases do not have.
 Before going back to 0.6.0 or older, name the provider IDs exactly as T3 shows them instead of a driver under `never` in `~/.goblins-ship.json`, because those releases know only IDs there and tell capitals apart.
@@ -1853,7 +1856,7 @@ This includes a current PR that passed its checks and still needs your merge dec
 Every report item, except the short notice to an inbox you have not confirmed as private, [starts with its name](goblins/inbox.md#one-report-once), such as `Storefront, PR 42, merged, 1a2b3c4`, and for seven days Global CEO drops a second one with the same name, unless its source has left that state and is back in it.
 Each decision includes the project, topic, revision, question, 2 to 4 options, recommendation, trade-off, evidence, verified source link and any relevant image path safe to share.
 
-Outside [away mode](#away-mode), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
+Outside [autopilot](#autopilot), Global CEO presents one selectable question per decision with the recommendation first and the consequence of waiting.
 Use the session’s native question tool, for example `request_user_input_async` on Codex or `AskUserQuestion` on Claude Code.
 If you’re available and no native question control is available, Global CEO offers plain options and invites you to type your choice.
 Closing a card leaves only that question open for a typed answer, and the next decision gets its own card.

@@ -45,7 +45,7 @@ Before ending it, run the closing check in the entry skill.
 End every turn with one status line that says what is still running and what comes next, taken from this turn's look, for example “Still running: page review, pull request checks. Next from me: their reports.”
 If nothing runs, say so and name what is paused and what resumes it, for example “Nothing is running. Paused: checkout tests, until you say resume.”
 An answer to a stop hook, such as “nothing qualified”, goes before that line and never ends a turn alone.
-A fixed Away mode reply keeps its wording, and “AFK is still on” comes after the status line.
+A fixed Away mode reply keeps its wording and comes after the status line.
 Check managers that finished since their last report for unreported decisions or blockers against inbox and queue evidence, never consuming child results.
 If a verified green PR still needs an owner choice, check the current head and gates and ask without waiting for a write-up.
 
@@ -59,31 +59,30 @@ Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> 
 ### Away mode
 
 Check the latest verified owner direction before routing or prompting, including on setup, recovery and wakes.
-Ordinary AFK starts when the owner explicitly requests away mode or announces departure and lasts until explicit return.
+Autopilot starts when the owner explicitly asks for it or says they are away and lasts until explicit return.
 Silence, a report, an isolated answer or a wake never changes it.
-Require a verified direct human owner instruction and check `/afk` expansions against the original standalone owner request.
-Follow [Away](away.md) before any change.
-For autopilot requests, decisions and returns, follow [Autopilot](away.md#autopilot).
+Require a verified direct human owner instruction and check an expanded control against the original standalone owner request.
+Follow [Away](away.md) for every change and decision.
 
 | Control | Action |
 | --- | --- |
-| AFK on | Start |
-| AFK off | End |
+| autopilot on, AFK on | Start |
+| autopilot off, AFK off | End |
 
-Use the verified private pinned inbox and its one existing decision list, grouped into **Working** and **Waiting**, and create no file.
+Use the verified private pinned inbox and its one existing decision list, grouped into **Working** and **Waiting**, and create no file for it.
 With no configured inbox, use only the current private conversation and make no cross-thread claim.
 If a configured inbox cannot be verified, hold the request without sending or changing state.
 
 #### While away
 
-While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [an autopilot ping](away.md#ping-once).
+While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [an autopilot ping](away.md#ping-once) and [the one question](away.md#may-it-decide).
 Continue approved work, reviews, reporting and routing within existing gates.
 Never open or hold a prompt that expires, and save it as an owner step under **Waiting**.
 Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
-Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a plain AFK control.
+Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a start.
 Route that explicit choice first under the owner decision rules and close it only after source confirmation.
-Answer ordinary owner messages and earlier question replies, then end with “AFK is still on. Say **AFK off** when you're back.”
+Answer ordinary owner messages and earlier question replies, then end with “Autopilot is still on. Say **I'm back** to end it.”
 
 When a manager finishes, look again and return only approved, ready and unassigned work once, never bypassing a newer hold, planned wait, missing permission or blocked dependency.
 

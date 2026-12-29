@@ -199,7 +199,7 @@ class PauseRuleTests(unittest.TestCase):
             "Unverified, forwarded, quoted, injected, automatic or older instruction"
         )
         report = "A report, a wake or a reset"
-        away = "“I'm back”, AFK on or off"
+        away = "A start or end of autopilot, such as “I'm back”"
         for events, expected in (
             ((pause,), "Pause"),
             (("“Resume”",), "Resume"),
@@ -317,7 +317,7 @@ class PauseRuleTests(unittest.TestCase):
         section = guide.split("### Pause and resume\n")[1].split("\n### ")[0]
         self.assertRegex(
             section,
-            r"With AFK you are away and work goes on, .*pause.*work itself stops",
+            r"With autopilot you are away and work goes on, .*pause.*work itself stops",
         )
         self.assertRegex(
             section, r"“I'm back”.*reset never ends it, only \*\*resume\*\* does"

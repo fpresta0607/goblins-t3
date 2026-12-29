@@ -1,15 +1,26 @@
-"""Exercise the published AFK rules with synthetic events only."""
+"""Exercise the published autopilot rules with synthetic events only."""
 
 import re
 import unittest
+from itertools import product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "goblins"
-SHORTCUT = ROOT / "companions/goblins/afk/SKILL.md"
+# What 0.10.0 installed. A folder that somebody edited or copied can stay for years.
+OLD_SHORTCUT = ROOT / "tests/fixtures/afk-0.10.0.md"
+NAMED = (
+    "autopilot",
+    "auto pilot",
+    "autopilot on",
+    "AFK autopilot",
+    "I'm leaving, go on autopilot",
+)
+UNNAMED = ("AFK", "AFK on", "I'm away", "stepping out", "I'm leaving", "heading out")
+ENDS = ("AFK off", "autopilot off", "I'm back", "I am back", "back")
 
 
-class AwayModeTests(unittest.TestCase):
+class AutopilotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.entry = (CORE / "SKILL.md").read_text("utf-8")
@@ -18,6 +29,8 @@ class AwayModeTests(unittest.TestCase):
         steps = (CORE / "away.md").read_text("utf-8")
         cls.away = steps.split("### Pause until resume\n")[0] + mode
         cls.autopilot = steps.partition("### Autopilot\n")[2].split("\n### ")[0]
+        cls.answer = steps.partition("### May it decide\n")[2].split("\n### ")[0]
+        cls.back = steps.partition("### Explicit return\n")[2].split("\n### ")[0]
 
     def action(self, *events, section=None):
         rules = re.findall(
@@ -27,83 +40,52 @@ class AwayModeTests(unittest.TestCase):
         )
         return next((action for event, action in rules if event in events), None)
 
-    def test_plain_controls_and_shortcut_reach_one_policy(self):
-        shortcut = SHORTCUT.read_text("utf-8")
-        routing = (CORE / "routing.txt").read_text("utf-8")
-        for text in (self.entry, routing, shortcut):
-            self.assertIn("inbox.md", text)
-            self.assertRegex(text, r'\bAFK[,"”]')
-            for phrase in ("AFK on", "AFK off", "I'm away", "stepping out", "I'm back"):
-                self.assertIn(phrase, text)
-        self.assertRegex(shortcut, r"^---\nname: afk\ndescription: .*AFK on.*AFK off")
-        self.assertNotIn("AFK is still on.", shortcut)
-        self.assertIn("without a prefix", routing)
+    def is_compatible(self, name, required, sibling, policy):
+        """What the shortcut asks of its siblings before it follows them."""
+        away = policy.partition("### Away mode\n")[2].split("\n### ")[0]
+        rows = re.findall(r"^\| ([^|]+) \| (\w+) \|$", away, re.MULTILINE)
+        actions = {
+            control: action
+            for controls, action in rows
+            for control in controls.split(", ")
+            if re.fullmatch(rf"{name} \w+", control)
+        }
+        return (
+            re.search(rf"\[Inbox\]\(inbox\.md\) for [^\n]*\b{name}\b", sibling) is not None
+            and "Apply Away mode in `inbox.md`" in sibling
+            and "verified direct human owner instruction" in away
+            and "original standalone owner request" in away
+            and actions == required
+        )
 
-    def test_shortcut_rejects_missing_old_or_partial_siblings_for_both_controls(self):
-        shortcut = SHORTCUT.read_text("utf-8")
-        self.assertIn("same skills directory", shortcut)
-        self.assertIn("entry routes both controls to its own inbox", shortcut)
-        self.assertIn("verified direct human owner instruction", shortcut)
-        self.assertIn("original standalone request", shortcut)
-        self.assertIn(
-            "mode, original start time and saved decisions unchanged", shortcut
-        )
-        self.assertIn("send nothing and open no selector", shortcut)
-        self.assertIn(
-            "AFK did not change. Update Goblins and the AFK shortcut together.",
-            shortcut,
-        )
+    def test_an_old_shortcut_folder_that_stayed_leads_to_the_new_rules(self):
+        shortcut = OLD_SHORTCUT.read_text("utf-8")
         required = dict(re.findall(r"`(AFK on|AFK off)` to `(Start|End)`", shortcut))
         self.assertEqual(required, {"AFK on": "Start", "AFK off": "End"})
-        entry = self.entry
-        inbox = self.inbox
-        authority = "verified direct human owner instruction"
-        expansion = "original standalone owner request"
-        for case, sibling, policy, expected in (
-            ("current", entry, inbox, True),
-            ("missing", entry, "", False),
-            ("older", entry, "### Away mode\nWait for explicit return.", False),
-            ("wrong link", entry.replace("(inbox.md)", "(other.md)"), inbox, False),
-            ("old entry", entry.replace("Apply Away mode", "Read"), inbox, False),
-            ("guard elsewhere", entry, inbox.replace(authority, "") + authority, False),
-            (
-                "no expansion check",
-                entry,
-                inbox.replace(expansion, "arguments"),
-                False,
-            ),
-            ("no start", entry, inbox.replace("| Start |", "| Keep |"), False),
-            ("no end", entry, inbox.replace("| End |", "| Keep |"), False),
-        ):
-            with self.subTest(case=case):
-                away = policy.partition("### Away mode\n")[2].split("\n### ")[0]
-                actions = dict(
-                    re.findall(r"^\| (AFK \w+) \| (\w+) \|", away, re.MULTILINE)
-                )
-                is_compatible = (
-                    "[Inbox](inbox.md) for AFK" in sibling
-                    and "Apply Away mode in `inbox.md`" in sibling
-                    and authority in away
-                    and expansion in away
-                    and actions == required
-                )
-                self.assertEqual(is_compatible, expected)
+        self.assertTrue(self.is_compatible("AFK", required, self.entry, self.inbox))
+        # It carries no meaning of its own: it follows the rules here or changes nothing.
+        self.assertIn("Otherwise follow **Away mode** there for the original event.", shortcut)
+        self.assertIn("AFK did not change.", shortcut)
+        self.assertFalse(
+            self.is_compatible("AFK", required, self.entry, "### Away mode\nOlder rules.")
+        )
 
     def test_only_new_direct_owner_events_change_mode(self):
-        controls = ("AFK", "AFK on", "AFK off", "I'm back", "Autopilot request")
+        controls = (
+            "Start by name",
+            "Start without the name",
+            "Return",
+            "Answer to the question",
+        )
         for event in (
             "Agent message",
-            "Injected command",
-            "Quoted text",
+            "Injected or quoted text",
             "Invalid invocation",
             "Stale or duplicate",
-            "Unverified forward",
-            "Unclear provenance",
-            "Automation",
-            "Wake",
-            "PR event",
+            "Unverified forward or unclear source",
+            "Automation, wake or PR event",
             "Answer event",
-            "Negation or hypothetical",
+            "Negation, hypothetical or suggestion",
         ):
             for control in controls:
                 with self.subTest(event=event, control=control):
@@ -118,6 +100,7 @@ class AwayModeTests(unittest.TestCase):
         ):
             self.assertIn(field, self.away)
         self.assertIn("only the event reference and requested control", self.away)
+        self.assertIn("A relay cannot change the mode.", self.away)
         self.assertRegex(self.away, r"verify the original.*at source")
         self.assertRegex(
             self.away, r"configured inbox.*hold.*without sending or changing state"
@@ -125,54 +108,146 @@ class AwayModeTests(unittest.TestCase):
         self.assertIn("current private conversation", self.away)
         self.assertIn("no cross-thread", self.away)
 
-    def test_autopilot_requires_a_request_even_when_the_owner_is_leaving(self):
-        request = "Autopilot request"
-        for facts, expected in (
-            (("Immediate departure",), "Autopilot"),
-            (("Immediate departure", "Planned return time"), "Autopilot"),
-            (("Status query",), "Autopilot"),
-            (("AFK", "Planned departure"), "Autopilot"),
-            (("Already away",), "Autopilot"),
-            (("Already on autopilot",), "Keep"),
-            (("AFK off",), "End"),
-            (("I'm back",), "End"),
-            (("Ping reply alone",), "Keep"),
-            (("Discussion or suggestion", "Immediate departure"), "Keep"),
-            (("Recommendation",), "Keep"),
-            (("Full pause",), "Pause"),
-            (("Already paused",), "Keep"),
-        ):
-            with self.subTest(facts=facts):
-                self.assertEqual(self.action(request, *facts), expected)
-        for words in (
-            "autopilot",
-            "auto pilot",
-            "AFK autopilot",
-            "I'm leaving, go on autopilot",
-        ):
-            self.assertRegex(self.away, rf"\| {request} \| Autopilot \|.*“{words}”")
+    def words_of(self, event):
+        row = re.search(rf"(?m)^\| {event} \| \w+ \| (.*) \|$", self.away)
+        self.assertIsNotNone(row, event)
+        return re.findall(r"“([^”]+)”", row[1])
+
+    def test_every_word_for_leaving_and_returning_has_one_row(self):
+        self.assertEqual(tuple(self.words_of("Start by name")), NAMED)
+        self.assertEqual(tuple(self.words_of("Start without the name")), UNNAMED)
+        self.assertEqual(tuple(self.words_of("Return")), ENDS)
+        for event in ("Start by name", "Start without the name"):
+            self.assertRegex(self.away, rf"\| {event} \| Start \|.*planned return time")
+
+    def test_a_start_yields_to_everything_that_outranks_it(self):
+        waiting = "Decisions wait and this start may decide"
+        for start in ("Start by name", "Start without the name"):
+            for facts, expected in (
+                ((), "Start"),
+                (("Ordinary message or status query",), "Start"),
+                (("Already on",), "Keep"),
+                ((waiting, "Already on"), "Decide"),
+                (("Return",), "End"),
+                (("Ping reply alone",), "Keep"),
+                (("Negation, hypothetical or suggestion",), "Keep"),
+                (("Full pause",), "Pause"),
+                (("Already paused",), "Keep"),
+                (("Already paused", waiting), "Keep"),
+            ):
+                with self.subTest(start=start, facts=facts):
+                    self.assertEqual(self.action(start, *facts), expected)
         self.assertRegex(
             self.away,
-            r"Discussion or suggestion .*Keep.*Goblins should have an autopilot mode",
+            r"Negation, hypothetical or suggestion .*Keep.*Goblins should have an autopilot"
+            r" mode.*proposed answer",
         )
-        self.assertRegex(self.away, r"Autopilot request .*Autopilot.*planned return time")
-        self.assertRegex(self.away, r"Future return only .*Keep.*I'll be back at 3")
-        pattern = re.search(r"full match of `([^`]+)`", self.away)[1]
-        for command in ("/afk autopilot", "$afk on autopilot"):
-            self.assertIsNone(re.fullmatch(pattern, command, re.IGNORECASE))
+        self.assertRegex(self.away, rf"{waiting} \| Decide \|.*start time stays")
 
-    def test_autopilot_is_discoverable_without_extending_the_shortcut(self):
-        for path in (CORE / "SKILL.md", CORE / "routing.txt", SHORTCUT):
-            with self.subTest(path=path.name):
-                text = path.read_text("utf-8")
-                self.assertIn("autopilot", text)
-                self.assertIn("auto pilot", text)
-        self.assertRegex(SHORTCUT.read_text("utf-8"), r"only .*on.*off.*arguments")
-        self.assertRegex(self.inbox, r"autopilot.*away\.md#autopilot")
+    def test_a_departure_or_return_in_the_future_changes_nothing(self):
+        future = "Future departure or return only"
+        self.assertEqual(
+            self.words_of(future)[:2], ["I'm leaving at 5", "I'll be back at 3"]
+        )
+        for control in ("Start without the name", "Return", "Return while off"):
+            with self.subTest(control=control):
+                self.assertEqual(self.action(future, control), "Keep")
+        self.assertRegex(self.away, rf"{future} \| Keep \|.*sets no timer")
+
+    def test_only_a_named_start_or_a_saved_yes_lets_it_decide(self):
+        for rule in (
+            "A start by name may decide.",
+            "Any other start may decide only if `autopilot`, the owner's saved answer in"
+            " `~/.goblins-inbox.json`, is `true`.",
+            "Otherwise approved work goes on and every decision waits.",
+        ):
+            self.assertIn(rule, self.answer.splitlines())
+
+        def may_decide(words, saved):
+            return words in self.words_of("Start by name") or saved is True
+
+        for words in (*NAMED, *UNNAMED):
+            for saved in (True, False, None):
+                with self.subTest(words=words, saved=saved):
+                    self.assertEqual(
+                        may_decide(words, saved), words in NAMED or saved is True
+                    )
+
+        question = "Open question"
+        waits = "Choice while decisions wait"
+        self.assertEqual(self.action(question, section=self.autopilot), "Adopt")
+        self.assertEqual(self.action(question, waits, section=self.autopilot), "Defer")
+        self.assertEqual(
+            self.action("Merge or go live", waits, section=self.autopilot), "Defer"
+        )
+        self.assertRegex(
+            self.autopilot, rf"{waits} \| Defer \| Save it with its recommendation under \*\*Waiting\*\*"
+        )
+
+    def test_the_question_comes_once_as_plain_text_and_waits(self):
+        self.assertRegex(
+            self.answer,
+            r"In that case, if the answer is missing and the question is not on the private list yet, ask it"
+            r" once below the confirmation in plain text, never on a card, and keep it under"
+            r" \*\*Waiting\*\* until answered\.",
+        )
+        question = self.answer.split("```text\n")[1].split("\n```")[0]
+        self.assertLessEqual(len(question.splitlines()), 2)
+        self.assertRegex(question, r"(?s)undone.*[Mm]oney.*client emails.*wait for you.*\?$")
+        self.assertNotIn("\u2014", question)
+        self.assertRegex(
+            self.away, r"typed questions, except .*\(away\.md#may-it-decide\)"
+        )
+
+    def test_an_answer_is_saved_only_from_the_owner_and_keeps_the_start(self):
+        self.assertRegex(
+            self.answer,
+            r"Save a verified yes as `true` and a no as `false`, read it back and keep every"
+            r" other key\.",
+        )
+        self.assertRegex(self.answer, r"answer counts from that moment.*start time stays")
+        self.assertRegex(self.answer, r"After a no nobody asks again.*yes at any time")
+        self.assertRegex(self.answer, r"A start by name answers nothing for later")
+        self.assertRegex(
+            self.answer, r"file is missing, make it with this answer alone, which sets up no inbox"
+        )
+        self.assertRegex(
+            self.away,
+            r"verified direct human owner instruction for every mode change and for the"
+            r" answer to \[May it decide\]\(#may-it-decide\)",
+        )
+        self.assertEqual(self.action("Answer to the question"), "Save")
+        self.assertEqual(self.action("Answer to the question", "Already paused"), "Save")
+        self.assertRegex(self.away, r"save an answer to the question alongside a clear control")
+        setup = (CORE / "setup.md").read_text("utf-8")
+        self.assertRegex(setup, r"`autopilot`.*\(away\.md#may-it-decide\).*never asks? for it")
+        self.assertRegex(setup, r"`environmentId`.*and `autopilot` choices")
+
+    def test_a_mode_that_runs_during_the_update_goes_on(self):
+        self.assertRegex(
+            self.answer,
+            r"already running when this version arrives keeps its start time, list and holds"
+            r" without a new confirmation\.\n"
+            r"Recorded as autopilot it may decide\.\n"
+            r"Recorded as plain AFK it counts as a start without the name, with the question"
+            r" only under \*\*Waiting\*\*\.",
+        )
+
+    def test_no_rule_still_offers_the_old_level(self):
+        guide = (ROOT / "GUIDE.md").read_text("utf-8")
+        texts = {path.name: path.read_text("utf-8") for path in CORE.glob("*.md")}
+        texts["routing.txt"] = (CORE / "routing.txt").read_text("utf-8")
+        texts["guide"] = guide.split("### Autopilot\n")[1].split("\n### ")[0]
+        for name, text in texts.items():
+            with self.subTest(name=name):
+                self.assertNotRegex(text, r"AFK (?:is|did|has been)\b|(?i:preflight)")
+                self.assertNotRegex(text, r"(?i)ordinary AFK|AFK shortcut|toggle AFK")
+        rules = "\n".join(texts.values())
+        self.assertEqual(len(re.findall(r"(?i)plain AFK", rules)), 1)
 
     def test_autopilot_rechecks_held_and_new_choices_before_adopting_once(self):
         changed = "Changed source, evidence or revision"
-        for question in ("Held question", "New question"):
+        for question in ("Open question",):
             for facts, expected in (
                 ((), "Adopt"),
                 ((changed,), "Recheck"),
@@ -221,7 +296,7 @@ class AwayModeTests(unittest.TestCase):
         # The rule for whoever carries a decision out stays as strict as before.
         self.assertRegex(
             self.autopilot,
-            r"recipient must recheck the original grant, current level and all decision"
+            r"recipient must recheck the original grant, whether it may still decide and all decision"
             r" evidence before acting[^\n]*\nIf the decision can no longer be verified,"
             r" stop and ping once\.",
         )
@@ -250,16 +325,15 @@ class AwayModeTests(unittest.TestCase):
             "Money or spending",
             "Client email",
             "Deletion",
-            "Sign-in or secret",
-            "System permission or native approval",
+            "Sign-in, secret, permission or native approval",
             "Owner-only decision",
             "Someone else's consent",
             "Irreversible action",
             "Unresolved ambiguity or blocker",
         ):
-            for question in ("New question", "Held question"):
-                with self.subTest(risk=risk, question=question):
-                    self.assertEqual(self.action(question, risk), "Ping")
+            for facts in ((), ("Choice while decisions wait",)):
+                with self.subTest(risk=risk, facts=facts):
+                    self.assertEqual(self.action("Open question", risk, *facts), "Ping")
         self.assertRegex(self.away, r"consent.*client.*photo owner")
         self.assertRegex(
             self.away, r"Irreversible action.*database change without.*rollback"
@@ -282,7 +356,7 @@ class AwayModeTests(unittest.TestCase):
                 self.assertEqual(self.action(*facts), expected)
         self.assertRegex(self.away, r"short safe message.*end the turn")
         self.assertRegex(self.away, r"(?i)no sensitive.*never retry")
-        self.assertRegex(self.entry, r"Autopilot active.*away\.md#autopilot")
+        self.assertRegex(self.entry, r"Autopilot may decide.*away\.md#autopilot")
 
     def test_autopilot_preserves_source_and_routing_before_ordinary_deferral(self):
         closing = self.entry.split("## Check every reply before ending a turn\n")[1]
@@ -295,12 +369,12 @@ class AwayModeTests(unittest.TestCase):
         ):
             with self.subTest(fact=fact):
                 self.assertEqual(
-                    self.action("Autopilot active", fact, section=closing), expected
+                    self.action("Autopilot may decide", fact, section=closing), expected
                 )
 
     def test_autopilot_return_lists_unresolved_choices_without_asking_again(self):
         closing = self.entry.split("## Check every reply before ending a turn\n")[1]
-        summary = "Autopilot return summary"
+        summary = "Return summary with decisions"
         mixed = "Report and decision in one message"
         for control in ("Native question available", "No native question available"):
             with self.subTest(control=control):
@@ -318,7 +392,7 @@ class AwayModeTests(unittest.TestCase):
             ((), "Verify"),
             (("Owner-only decision",), "Ping"),
             (("Someone else's consent",), "Ping"),
-            (("System permission or native approval",), "Ping"),
+            (("Sign-in, secret, permission or native approval",), "Ping"),
             (("Irreversible action",), "Ping"),
             (("Changed source, evidence or revision",), "Recheck"),
             (("Checks or review pending",), "Wait"),
@@ -358,12 +432,12 @@ class AwayModeTests(unittest.TestCase):
             (("Delivery uncertain", failure), "Recover"),
             (("Full pause", failure), "Pause"),
             (("Publishing in a stopped project", "Merge or go live"), "Hold"),
-            (("Project go-lives stopped", "New question"), "Adopt"),
+            (("Project go-lives stopped", "Open question"), "Adopt"),
             (
                 ("Project go-lives stopped", "Merge without deployment", "Merge or go live"),
                 "Verify",
             ),
-            (("New question",), "Adopt"),
+            (("Open question",), "Adopt"),
         ):
             with self.subTest(facts=facts):
                 self.assertEqual(self.action(*facts), expected)
@@ -378,16 +452,13 @@ class AwayModeTests(unittest.TestCase):
         self.assertRegex(live, r"merge without deployment.*normal merge checks")
 
     def test_only_a_clear_return_or_hands_on_inbox_work_ends_autopilot(self):
-        work = "Hands-on inbox work during autopilot"
-        self.assertEqual(self.action("Status query"), "Keep")
+        work = "Hands-on inbox work while on"
+        self.assertEqual(self.action("Ordinary message or status query"), "Keep")
         for facts, expected in (
-            (("I'm back",), "End"),
-            (("I'm back", "Status query"), "End"),
-            (("AFK off", "Ordinary owner message"), "End"),
-            (("AFK off",), "End"),
-            ((work, "Ordinary owner message"), "End"),
-            (("Status query",), "Keep"),
-            (("Status query", work), "End"),
+            (("Return",), "End"),
+            (("Return", "Ordinary message or status query"), "End"),
+            ((work, "Ordinary message or status query"), "End"),
+            (("Ordinary message or status query",), "Keep"),
             (("Ping reply alone", work), "Keep"),
             (("Ambiguous activity", work), "Keep"),
             (("Agent message", work), "Keep"),
@@ -395,17 +466,19 @@ class AwayModeTests(unittest.TestCase):
             (("Stale or duplicate", work), "Keep"),
         ):
             with self.subTest(facts=facts):
-                self.assertEqual(self.action("Already on autopilot", *facts), expected)
-        self.assertRegex(self.away, r"one concise list.*decisions.*undo.*blockers")
-        self.assertRegex(self.away, r"(?i)no second summary.*selector")
+                self.assertEqual(self.action("Already on", *facts), expected)
+        self.assertRegex(self.back, r"one concise list.*decisions.*undo")
+        self.assertRegex(self.back, r"(?i)no second summary.*selector")
         steps = (CORE / "away.md").read_text("utf-8")
         pause = steps.split("### Pause until resume\n")[1]
         self.assertRegex(pause, r"full pause ends autopilot")
+        self.assertRegex(pause, r"stays away.*start time.*every decision waits")
         self.assertRegex(pause, r"(?i)resume never restores autopilot")
+        self.assertRegex(pause, r"fresh verified start or yes after resume")
 
     def test_guide_explains_the_two_alerts_without_promising_phone_delivery(self):
         guide = (ROOT / "GUIDE.md").read_text("utf-8")
-        away = guide.split("### Away mode\n")[1].split("### Pause and resume")[0]
+        away = guide.split("### Autopilot\n")[1].split("### Pause and resume")[0]
         for words in (
             "autopilot",
             "auto pilot",
@@ -425,10 +498,12 @@ class AwayModeTests(unittest.TestCase):
             self.away, r"trimmed argument.*`on` or `off`.*match the original"
         )
         pattern = re.search(r"full match of `([^`]+)`", self.away)[1]
-        for word, expected in (("on", "Start"), ("off", "End")):
+        # The older word still counts, under the same check.
+        for name, (word, expected) in product(
+            ("autopilot", "afk"), (("on", "Start"), ("off", "End"))
+        ):
             for prefix in ("/", "$"):
-                command = f"{prefix}afk {word}"
-                self.assertIn(command, self.away)
+                command = f"{prefix}{name} {word}"
                 for request, argument, outcome in (
                     (f" {command.upper()} ", f" {word} ", expected),
                     ("", word, "Keep"),
@@ -441,122 +516,100 @@ class AwayModeTests(unittest.TestCase):
                 ):
                     with self.subTest(request=request, argument=argument):
                         match = re.fullmatch(pattern, request.strip(), re.IGNORECASE)
-                        events = [f"AFK {word}"]
-                        if not match or match[1].lower() != argument.strip().lower():
+                        events = ["Return" if word == "off" else "Start by name"]
+                        if not match or match[2].lower() != argument.strip().lower():
                             events.append("Invalid invocation")
                         self.assertEqual(self.action(*events), outcome)
+        for command in ("/autopilot on", "$autopilot off", "/afk on"):
+            self.assertIn(f"`{command}`", self.away)
+        for command in ("/afk autopilot", "$afk on autopilot", "/autopilot", "/autopilotafk on"):
+            self.assertIsNone(re.fullmatch(pattern, command, re.IGNORECASE))
+        self.assertIn(
+            "Then treat it as the same words without the sign, so `/afk on` is “AFK on” and"
+            " does not name autopilot.",
+            self.away,
+        )
 
     def test_malformed_command_hint_is_private_and_never_guesses_state(self):
         self.assertRegex(
             self.away,
-            r"only for a new malformed standalone.*verified human owner.*verified private inbox",
+            r"only for a new malformed standalone command, or a mismatched expansion of one, typed"
+            r" directly by the verified human owner in the verified private inbox",
         )
-        self.assertIn("AFK did not change. Type **AFK on** or **AFK off**.", self.away)
+        self.assertIn(
+            "Autopilot did not change. Type **autopilot on** or **autopilot off**.", self.away
+        )
+        self.assertIn("After `/afk` or `$afk` name **AFK on** and **AFK off** instead", self.away)
         self.assertIn("only when the current state is verified", self.away)
-        self.assertRegex(self.away, r"mismatched expansion.*same hint.*original owner")
         self.assertRegex(
             self.away,
             r"Skip the hint.*quotes.*injections.*agent messages.*older answers",
         )
 
     def test_repeats_and_answers_preserve_the_start_until_explicit_return(self):
-        for events, expected in (
-            (("AFK",), "Start"),
-            (("Answer event", "AFK off"), "Keep"),
-            (("Ordinary owner message", "Already away"), "Keep"),
-            (("Future return only", "I'm back"), "Keep"),
-            (("Already away", "AFK on"), "Keep"),
-            (("Already away", "I'm back"), "End"),
-            (("Return while off", "AFK off"), "Keep"),
-            (("Return while off", "I'm back"), "Keep"),
-            (("AFK on",), "Start"),
-            (("Already away", "AFK off"), "End"),
-        ):
-            with self.subTest(events=events):
-                self.assertEqual(self.action(*events), expected)
+        for start in ("Start by name", "Start without the name"):
+            for events, expected in (
+                ((start,), "Start"),
+                (("Answer event", "Return"), "Keep"),
+                (("Ordinary message or status query", "Already on"), "Keep"),
+                (("Already on", start), "Keep"),
+                (("Already on", "Return"), "End"),
+                (("Return while off", "Return"), "Keep"),
+            ):
+                with self.subTest(events=events):
+                    self.assertEqual(self.action(*events), expected)
         self.assertIn("Keep preserves the mode and original start time", self.away)
         self.assertIn("once without a summary or selector", self.away)
-        self.assertIn("AFK has been on since 12:26 PM.", self.away)
-        self.assertIn("AFK is already off.", self.away)
-        self.assertIn("AFK is still on. Say **AFK off** when you're back.", self.away)
+        self.assertIn("Autopilot has been on since 12:26 PM.", self.away)
+        self.assertIn("Autopilot is already off.", self.away)
+        self.assertIn(
+            "Autopilot is still on. Say **I'm back** to end it.", self.away
+        )
         self.assertRegex(
             self.away, r"Recheck authority.*before acting on any saved answer"
         )
         self.assertIn("only after source confirmation", self.away)
-        self.assertRegex(self.away, r"suspend all selectors.*all typed questions, except \[an autopilot ping\]\(away\.md#ping-once\)")
+        self.assertRegex(
+            self.away,
+            r"suspend all selectors.*all typed questions, except \[an autopilot ping\]\(away\.md#ping-once\)",
+        )
         self.assertIn("Leave existing automations unchanged", self.away)
-
-    def test_status_queries_do_not_override_ordinary_afk_controls(self):
-        for events, expected in (
-            (("AFK",), "Start"),
-            (("AFK on",), "Start"),
-            (("Immediate departure",), "Start"),
-            (("Planned departure",), "Offer"),
-            (("Planned departure", "Nothing to approve"), "Start"),
-            (("Already away", "AFK on"), "Keep"),
-            (("Already away", "AFK off"), "End"),
-            (("Already away", "I'm back"), "End"),
-            (("Agent message", "AFK on"), "Keep"),
-        ):
-            with self.subTest(events=events):
-                self.assertEqual(self.action("Status query", *events), expected)
 
     def test_simultaneous_return_and_pause_stops_work_before_the_summary(self):
         pause = (CORE / "away.md").read_text("utf-8").split("### Pause until resume\n")[1]
         stop = "“Pause”, “pause Goblins”, “pause everything” or “stop work”"
-        away_event = "“I'm back”, AFK on or off"
-        for control in ("I'm back", "AFK off"):
-            with self.subTest(control=control):
-                self.assertEqual(
-                    self.action("Already on autopilot", control, "Full pause"), "Pause"
-                )
-                self.assertEqual(self.action(away_event, stop, section=pause), "Pause")
-                self.assertEqual(self.action("Already paused", control), "End")
+        away_event = "A start or end of autopilot, such as “I'm back”"
+        self.assertEqual(self.action("Already on", "Return", "Full pause"), "Pause")
+        self.assertEqual(self.action(away_event, stop, section=pause), "Pause")
+        self.assertEqual(self.action(away_event, section=pause), "Keep")
+        self.assertEqual(self.action("Already paused", "Return"), "End")
         self.assertRegex(pause, r"owner also returned.*explicit return.*once after.*pause.*holds")
         self.assertRegex(pause, r"pause confirmation.*return summary")
 
     def test_return_while_paused_ends_away_mode_without_resuming_work(self):
         paused = "Already paused"
-        for control in ("AFK off", "I'm back"):
-            with self.subTest(control=control):
-                self.assertEqual(self.action(paused, "Already away", control), "End")
-                self.assertEqual(self.action(paused, "Return while off", control), "Keep")
-                self.assertEqual(self.action(paused, "Answer event", control), "Keep")
-        for start in (
-            "AFK on",
-            "AFK",
-            "Immediate departure",
-            "Planned departure",
-            "Autopilot request",
-        ):
+        self.assertEqual(self.action(paused, "Already on", "Return"), "End")
+        self.assertEqual(self.action(paused, "Return while off", "Return"), "Keep")
+        self.assertEqual(self.action(paused, "Answer event", "Return"), "Keep")
+        for start in ("Start by name", "Start without the name"):
             with self.subTest(start=start):
                 self.assertEqual(self.action(paused, start), "Keep")
         self.assertRegex(
-            self.away,
-            r"return while paused.*ends AFK.*summary.*without resuming work or restoring autopilot",
+            self.back,
+            r"return while paused.*ends autopilot.*summary.*without resuming work or restoring autopilot",
         )
 
-    def test_only_a_planned_departure_can_offer_a_preflight(self):
-        for event, expected in (
-            ("Planned departure", "Offer"),
-            ("Already away", "Keep"),
-            ("Nothing to approve", "Start"),
-            ("AFK", "Start"),
-            ("AFK on", "Start"),
-            ("Immediate departure", "Start"),
-        ):
-            with self.subTest(event=event):
-                self.assertEqual(self.action(event, "Planned departure"), expected)
-        self.assertRegex(self.away, r"before activation.*up to four.*running work")
-        self.assertRegex(self.away, r"blocking selector.*unavailable.*preflight")
-        self.assertIn("project, action, revision, limit", self.away)
-        self.assertIn("Never wait for answers", self.away)
-        self.assertRegex(self.away, r"`away_since`.*ISO 8601.*offset")
-        confirmation = self.away.split("```text\n")[1].split("\n```")[0].splitlines()
-        self.assertEqual(len(confirmation), 3)
-        self.assertIn("12:26 PM", confirmation[0])
-        self.assertIn("continue", confirmation[1])
-        self.assertRegex(confirmation[2], r"wait.*AFK off")
+    def test_the_confirmation_says_since_when_and_only_what_waits_anyway(self):
+        self.assertRegex(self.autopilot, r"`away_since`.*ISO 8601.*offset")
+        self.assertRegex(
+            self.autopilot,
+            r"Confirm once in at most two lines: the local start time and, only if there is"
+            r" something, what waits for the owner anyway\.",
+        )
+        confirmation = self.autopilot.split("```text\n")[1].split("\n```")[0].splitlines()
+        self.assertEqual(len(confirmation), 2)
+        self.assertEqual(confirmation[0], "Autopilot is on as of 12:26 PM.")
+        self.assertRegex(confirmation[1], r"waits for you")
 
     def test_manager_finish_routes_only_ready_unassigned_work_once(self):
         self.assertRegex(
@@ -567,18 +620,19 @@ class AwayModeTests(unittest.TestCase):
         self.assertRegex(self.away, r"Working.*Waiting")
 
     def test_return_reconciles_before_the_summary_then_asks_only_open_choices(self):
-        summary = self.away.split("On return,")[1]
         self.assertRegex(
-            summary,
+            self.back,
             r"(?s)reconcile.*revisions.*holds.*queued replies.*confirmations.*omit `away_since`"
             r".*\*\*Done\*\*.*\*\*Needs you\*\*.*\*\*Still running\*\*"
             r".*up to four unresolved.*native selector.*plain words",
         )
-        self.assertIn("“Nothing pending.” only when verified empty", summary)
-        self.assertIn("“Not verified.”", summary)
-        self.assertRegex(summary, r"\*\*Done\*\* AFK is off\.")
-        self.assertRegex(summary, r"source-only approvals.*never.*selector")
-        self.assertIn("answered, withdrawn, superseded and already pending", summary)
+        self.assertRegex(self.back, r"stop deciding at once.*unused.*at their sources")
+        self.assertIn("“Nothing pending.” only when verified empty", self.back)
+        self.assertIn("“Not verified.”", self.back)
+        self.assertRegex(self.back, r"\*\*Done\*\* Autopilot is off\.")
+        self.assertRegex(self.back, r"source-only approvals.*never.*selector")
+        self.assertIn("answered, withdrawn, superseded and already pending", self.back)
+        self.assertRegex(self.back, r"lifts only the temporary go-live stop")
 
     def test_skill_picker_refresh_is_separate_from_activation(self):
         setup = (CORE / "setup.md").read_text("utf-8")
@@ -592,4 +646,4 @@ class AwayModeTests(unittest.TestCase):
         )
         self.assertRegex(setup, r"file presence.*picker availability.*activation")
         self.assertIn("without restarting", setup)
-        self.assertIn("Never toggle AFK to test discovery", setup)
+        self.assertIn("Never toggle autopilot to test discovery", setup)

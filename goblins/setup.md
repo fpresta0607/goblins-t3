@@ -17,6 +17,7 @@ Save approved projects as `issue_projects` and linked machines the checker may c
 Ask once whether managers may remove their own [finished work copies](fallback.md#finished-and-reported) and save the answer as `cleanup` there, which stays off until the owner says yes, so the check only lists them.
 Ask once whether helpers may push their work branches to GitHub, and the manager may create the project's list of picks as one GitHub issue that helpers comment on, saved as `push_work_branches` there, which stays off until the owner says yes and changes nothing about the [one merge answer](SKILL.md#one-merge-answer).
 Ask once whether the [Live overview](fallback.md#live-overview) may read open pull requests in repositories the signed-in GitHub account owns, titles included, saved as `read_pull_requests` there, which stays off until the owner says yes.
+`autopilot` there is the owner's answer to [May it decide](away.md#may-it-decide), and setup never asks for it.
 Offer the two choices that keep [sessions small](#keep-sessions-small).
 Ask once whether Goblins may [watch for updates](#watch-for-updates) each week, saved as `update_watch` there, which stays off until the owner says yes, also after an earlier yes to the skill check, and off never fetches.
 Offer a separate opt-in for standing permission to promote or create managers only for owner-requested work in the agreed projects.
@@ -110,7 +111,7 @@ If missing in the phone app, open the composer's model list and pull down to ref
 On desktop or web, if still missing, use an idle thread and choose **Ctrl/Cmd+K** then **Restart agent session**.
 Recheck `$` and verify file presence, picker availability and activation separately.
 An existing thread can read the verified `SKILL.md` directly without restarting.
-Never toggle AFK to test discovery.
+Never toggle autopilot to test discovery.
 
 ### Check for updates
 
@@ -142,8 +143,8 @@ Include temporary extraction in the approval because even launcher `preview` wri
 Never use plain `install` to preview as it can update managed skills without prompting.
 
 Show the old and new versions, main change, exact public command, affected profiles, skill changes, skips, private backup and rollback in a short preview.
-If the installer offers the optional `afk` shortcut, which Goblins works without, name each location where it would add the folder.
-Leave each unmanaged `afk` folder untouched, even if empty.
+If the installer offers the optional `autopilot` shortcut, which Goblins works without, name each location where it would add the folder or replace its own `afk`.
+Leave each unmanaged `autopilot` or `afk` folder untouched, even if empty.
 To switch, the owner can move that folder outside the skills directory and rerun the installer.
 Use the [owner decision rules](inbox.md) to ask once in T3 before any writes, including backups.
 The update request itself grants no write permission.
@@ -287,7 +288,7 @@ If the file is missing, make it with this list alone, which sets up no inbox.
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
    Check the thread menu for guest sharing without creating a link and check any checker separately.
-   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup`, `update_watch`, `push_work_branches` and `read_pull_requests` choices approved above.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup`, `update_watch`, `push_work_branches`, `read_pull_requests` and `autopilot` choices approved above.
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.

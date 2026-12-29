@@ -1,6 +1,6 @@
 ---
 name: goblins
-description: Set up, check or update Goblins in T3 Code, set up, check or switch off shared work between chats, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle AFK, AFK on, AFK off, I'm away, stepping out, I'm back, autopilot, auto pilot, pause Goblins, pause everything, stop work and resume.
+description: Set up, check or update Goblins in T3 Code, set up, check or switch off shared work between chats, coordinate project threads and approved parallel work across local and linked machines, use a private inbox for decisions, priorities, briefings and missed failures, or handle autopilot, auto pilot, AFK, AFK on, AFK off, I'm away, stepping out, I'm back, pause Goblins, pause everything, stop work and resume.
 ---
 
 # Goblins for T3 Code
@@ -20,7 +20,7 @@ Work directly in the verified project thread without a required manager or inbox
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
-Apply Away mode in `inbox.md` before prompting or handling AFK or autopilot without a prefix or menu.
+Apply Away mode in `inbox.md` before prompting or handling autopilot without a prefix or menu.
 Handle “pause”, “pause Goblins”, “pause everything”, “stop work” and “resume” under [Pause until resume](away.md#pause-until-resume).
 While work is paused, start, continue, return or switch nothing, whatever a rule below says.
 A manager or direct task thread checks this at the start of a turn, before starting work, with `fallback.py paused ~/.goblins-waits.json`.
@@ -35,7 +35,7 @@ Read only the relevant file next to this skill, when its trigger applies.
 - [Shipping](shipping.md) before building, reviewing, merging or deploying one change.
 - [Review](review.md) before building, reviewing or merging a change.
 - [Placement](placement.md) before using `/goal`, assigning workers, starting a heavy run or handling a dependency, failure, retry or wake.
-- [Inbox](inbox.md) for AFK, every Global CEO turn and before routing owner decisions or reports.
+- [Inbox](inbox.md) for autopilot, AFK, every Global CEO turn and before routing owner decisions or reports.
 - [Away and pause](away.md) for departures, returns, autopilot, pause or resume.
 - [Status page](status.md) for a requested status page, project timeline or GitHub costs, “Where is work stuck?”, or before linking a pull request to the inbox.
 - [GitHub](github.md) before pushing a work branch, landing several branches together, preparing a release, taking a new request during one, shipping without the flow or writing to an issue.
@@ -98,7 +98,7 @@ Verify the returned ID, title, project, top-level status, group and direct `link
 
 Prepend the instruction below to `t3_thread_send` work briefs, including manager requests, steering, child tasks, reviews, handoffs and follow-ups.
 For a goal brief, put the load instruction immediately after `/goal ` inside the objective.
-Never add a path to a minimal privacy notice or an AFK control.
+Never add a path to a minimal privacy notice or an away control.
 Verify the readable Goblins `SKILL.md` on the receiving machine for its provider, including custom locations and overrides, for example `~/.agents/skills/goblins/SKILL.md` or `~/.claude/skills/goblins/SKILL.md`.
 If the path is unverified, hold that dispatch and report the gap locally.
 Check the receiver's account first under `fallback.md`.
@@ -264,10 +264,10 @@ Apply the first matching row to each such decision, and check again after Route 
 | Secret, access, sign-in or native approval | Source | Link the original control. Apply Away ping rules. |
 | Approved work ready to route | Route | Dispatch all independent ready items first, even while away. |
 | Decision that `inbox.md` handles outside this thread | Pass | Follow its row this turn, even if already asked here, and show no card. |
-| Autopilot active | Check | Follow [Autopilot](away.md#autopilot). |
-| Owner away | Defer | Save it with its recommendation under **Waiting** without a card or a typed question. |
+| Autopilot may decide | Check | Follow [Autopilot](away.md#autopilot). |
+| Owner away | Defer | Save it with its recommendation under **Waiting** without a card or a typed question, except a ping. |
 | Return awaiting reconciliation | Defer | Check what still needs the owner. |
-| Autopilot return summary | End | List open items without asking. |
+| Return summary with decisions | End | List open items without asking. |
 | Already on a card, even a closed one, or asked in words because no card was available | Keep | Say in one line what is still open, leave it for a typed answer and never ask twice. |
 | Report and decision in one message | Split | Send the report first, on its own. |
 | No native question available | Text | Give plain options and invite the owner to type their choice in words. |
@@ -295,7 +295,7 @@ If access, sign-in, a secret, a one-time code, payment or a native approval is r
 Keep the action at source and give only a safe notice of the blocker, verified destination and verification step.
 If a link contains a token or private parameters, use the verified source thread and name the original control instead.
 A prompt that expires, such as a confirm or approval with a timeout, is never opened or held while the owner is away.
-Withdraw one that is still open if you can, save it as an owner step under **Waiting** and open it fresh after **AFK off**.
+Withdraw one that is still open if you can, save it as an owner step under **Waiting** and open it fresh after the return.
 Report a timeout at once, and never read it as a no or a yes.
 Use T3's `request_secret` when a secret must be supplied to an authorized agent operation.
 Never request, relay, print or store a sensitive value in chat, logs, instructions or the repository.

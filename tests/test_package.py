@@ -903,7 +903,7 @@ class PackageTests(unittest.TestCase):
             r"prompt that expires.*timeout, is never opened or held while the owner is"
             r" away",
         )
-        self.assertRegex(person, r"owner step.*open it fresh after \*\*AFK off\*\*")
+        self.assertRegex(person, r"owner step.*open it fresh after the return")
         self.assertRegex(person, r"Report a timeout at once")
         inbox = (PACKAGE / "inbox.md").read_text(encoding="utf-8")
         away = inbox.split("#### While away\n")[1].split("\n### ")[0]
@@ -2274,7 +2274,7 @@ class PackageTests(unittest.TestCase):
             r"cannot intercept system dialogs or watch chats while agents are idle",
         )
         guide = GUIDE.read_text(encoding="utf-8")
-        for heading in ("### Away mode\n", "### Optional schedules\n"):
+        for heading in ("### Autopilot\n", "### Optional schedules\n"):
             with self.subTest(heading=heading):
                 part = guide.split(heading)[1].split("\n### ")[0]
                 self.assertRegex(part, r"asleep or off.*nothing.*checker")
