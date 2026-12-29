@@ -15,11 +15,13 @@ from pathlib import Path
 from secrets import token_hex
 from types import SimpleNamespace
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import install
+import release
 import test_commands
 
 CORE = ("--agent", "codex", "--bundle", "core")
@@ -782,6 +784,62 @@ class CutOffTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(result.stdout.startswith(TOOK_BACK))
                 self.assertEqual(read_home(self.home), end)
+
+    def test_a_real_kill_while_afk_becomes_autopilot(self):
+        with ZipFile(release.build(self.base)) as archive:
+            archive.extractall(self.base)
+        package = self.base / release.NAME
+        previous = shutil.copytree(package, self.base / "previous")
+        test_commands.restore_afk(previous)
+        environment = {
+            key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ
+        }
+        environment.update(HOME=str(self.home), USERPROFILE=str(self.home), PATH="")
+
+        def run(*start, source=package):
+            return subprocess.run(
+                [sys.executable, "-B", *start],
+                cwd=source,
+                env=environment,
+                input="yes\n",
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+
+        flags = ("--agent", "codex", "--bundle", "essentials")
+        write_home(self.home, {})
+        run("install.py", *flags, "--apply", source=previous).check_returncode()
+        old = read_home(self.home)
+        run("install.py", "update").check_returncode()
+        end = read_home(self.home)
+        afk, autopilot = (
+            f".agents/skills/{name}/SKILL.md" for name in ("afk", "autopilot")
+        )
+        self.assertEqual((afk in old, autopilot in old), (True, False))
+        self.assertEqual((afk in end, autopilot in end), (False, True))
+        halves = set()
+        for step in ("mkdir", "fsync", "unlink", "rmdir"):
+            number = 0
+            while True:
+                number += 1
+                write_home(self.home, old)
+                if run("-c", KILL, step, str(number), "update").returncode == 0:
+                    break
+                with self.subTest(step=step, number=number):
+                    cut = read_home(self.home)
+                    if install.NOTE in cut:
+                        halves.add((afk in cut, autopilot in cut))
+                    result = run("install.py", "update")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        result.stdout.startswith(TOOK_BACK), install.NOTE in cut
+                    )
+                    self.assertEqual(read_home(self.home), end)
+            self.assertGreater(number, 1)
+        # At least one kill came while neither or both of them were there.
+        self.assertTrue(halves & {(True, True), (False, False)}, halves)
 
 
 if __name__ == "__main__":

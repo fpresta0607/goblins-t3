@@ -26,7 +26,7 @@ class InterruptTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
         self.receipt = self.home / install.RECEIPT
-        self.afk = self.home / ".agents/skills/afk/SKILL.md"
+        self.autopilot = self.home / ".agents/skills/autopilot/SKILL.md"
         self.rules = self.home / ".agents/AGENTS.md"
         self.rules.parent.mkdir()
         self.rules.write_bytes(b"Local preferences\r\n")
@@ -180,7 +180,7 @@ class InterruptTests(unittest.TestCase):
         def interrupt_write(path, before, after, linked_file):
             nonlocal is_verifying
             if phase == "next companion" and path.parent.name == "ask-matt":
-                self.assertTrue(self.afk.is_file())
+                self.assertTrue(self.autopilot.is_file())
                 raise KeyboardInterrupt
             write(path, before, after, linked_file)
             if path == self.receipt and after != prior.get(path):
@@ -196,7 +196,7 @@ class InterruptTests(unittest.TestCase):
                 raise KeyboardInterrupt
             return content
 
-        for phase in ("next companion", "receipt write", self.afk, self.receipt):
+        for phase in ("next companion", "receipt write", self.autopilot, self.receipt):
             is_verifying = False
             with (
                 self.subTest(phase=phase),
@@ -210,7 +210,7 @@ class InterruptTests(unittest.TestCase):
         self.run_setup(*ESSENTIALS, "--verify")
         records = json.loads(self.receipt.read_bytes())["files"]
         self.assertIn(companion.relative_to(self.home).as_posix(), records)
-        key = self.afk.relative_to(self.home).as_posix()
+        key = self.autopilot.relative_to(self.home).as_posix()
         self.assertIsNone(records[key]["prior"])
         self.run_setup("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
@@ -385,7 +385,7 @@ class InterruptTests(unittest.TestCase):
 
         def interrupt_removal(path):
             unlink(path)
-            if is_interrupted and path == self.afk:
+            if is_interrupted and path == self.autopilot:
                 raise KeyboardInterrupt
 
         for is_interrupted, message in (

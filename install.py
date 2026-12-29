@@ -62,7 +62,9 @@ RELEASE_RULES = {
     "7cc581627cc2bf29f3935918852c4e0ecd393272a0f485c4c4ab63aeef31bf04",
     "7409fa3313ed50eae30b6964333f70b6d10b918b9bdab5948b1025ffde7b77e6",
 }
-AFK_FILE = "afk/SKILL.md"
+AUTOPILOT_FILE = "autopilot/SKILL.md"
+# What the shortcut was called up to 0.10.0.
+LEGACY_AFK = "afk/SKILL.md"
 DESIGN_FILE = "goblins-design/SKILL.md"
 LEGACY_DESIGN = "rea-design/SKILL.md"
 # All published releases from 0.1.0 through 0.2.6 installed the same bytes.
@@ -70,7 +72,7 @@ LEGACY_DESIGN_SHA256 = (
     "23f5ed7daa543fb690fb67bdd76857eb14363de9c45c58e0b29ef46850e1fe48"
 )
 ESSENTIALS = {
-    "goblins": ["afk"],
+    "goblins": ["autopilot"],
     "pocock": [
         "ask-matt",
         "grilling",
@@ -821,6 +823,8 @@ def select_scope(home, args, aliases, custom_claude, shared):
                 for name in names
             ):
                 bundles[agent] = bundle
+        if bundles[agent] == "core" and f"{folder}/{LEGACY_AFK}" in aliases:
+            bundles[agent] = "essentials"
     return bundles, fresh
 
 
@@ -842,7 +846,7 @@ def show_details(plan, preserved):
         print(action, path)
 
 
-def is_unchanged_design(name, content, entry):
+def is_unchanged(name, content, entry):
     return (
         name != LEGACY_DESIGN or entry["digest"] == LEGACY_DESIGN_SHA256
     ) and sha256(content).hexdigest() == entry["digest"]
@@ -914,15 +918,15 @@ def is_required(name):
         + TRIGGER_FILES
         + REVIEW_FILES
         + SHARED_WORK_FILES
-        or name == AFK_FILE
+        or name == AUTOPILOT_FILE
     )
 
 
 def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
     preserved = []
-    has_custom_afk = False
-    replacements = set()
-    retained = set()
+    has_custom_autopilot = False
+    replacements = {}
+    retained = {}
     if args.uninstall:
         requested = {home / key: key.split("/", 2)[2] for key in records}
     else:
@@ -984,11 +988,12 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
         has_both_providers = bundles.keys() == PROVIDERS.keys()
         unmanaged_links = {}
         for name, source in selected.items():
-            if name in shared and not has_both_providers:
+            is_shared = name in shared or (name == "autopilot" and "afk" in shared)
+            if is_shared and not has_both_providers:
                 raise ValueError("Select both providers sharing the skill directory.")
             if (
                 "" not in shared
-                and (name == "afk" or (has_both_providers and not fresh))
+                and (name == "autopilot" or (has_both_providers and not fresh))
                 and not any(
                     f"{folder}/{name}/SKILL.md" in records
                     for folder, _ in PROVIDERS.values()
@@ -996,7 +1001,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 and (link := shared_skill_directory(home, name))
             ):
                 unmanaged_links[name] = link
-            if args.rollback and name == "afk" and version < (0, 2, 4):
+            if args.rollback and name == "autopilot" and version < (0, 2, 4):
                 continue
             has_source = checked_path(args.rollback or ROOT, source)
             if args.rollback and name == "goblins-design":
@@ -1011,6 +1016,10 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                         raise ValueError("Unexpected rollback companion: rea-design")
                     sources[LEGACY_DESIGN] = original
                     continue
+            if args.rollback and name == "autopilot" and not has_source:
+                name = "afk"
+                source = source.parent.with_name(name) / source.name
+                has_source = checked_path(args.rollback, source)
             if not has_source:
                 raise ValueError(f"Missing reviewed companion: {name}")
             value = source.read_text(encoding="utf-8")
@@ -1032,14 +1041,21 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 file = f"{name}/SKILL.md"
                 path = home / folder / file
                 if (
-                    file == AFK_FILE
+                    file == AUTOPILOT_FILE
+                    and args.rollback
+                    and f"{folder}/{LEGACY_AFK}" in records
+                ):
+                    # An edited afk folder stayed, so it goes back like any other companion.
+                    requested[home / folder / LEGACY_AFK] = LEGACY_AFK
+                if (
+                    file == AUTOPILOT_FILE
                     and f"{folder}/{file}" not in managed
                     and (
                         name in unmanaged_links
                         or checked_path(home, path.parent, directory=True)
                     )
                 ):
-                    has_custom_afk = True
+                    has_custom_autopilot = True
                     continue
                 link = shared.get(name) or unmanaged_links.get(name)
                 if link and link[0] != agent:
@@ -1049,7 +1065,7 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                     args.design or args.rollback
                 )
                 if (
-                    file != AFK_FILE
+                    file != AUTOPILOT_FILE
                     and (not args.verify or is_implicit)
                     and (
                         name in unmanaged_links
@@ -1096,9 +1112,9 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
             entry = records.pop(key)
             if (
                 args.uninstall
-                and name in (LEGACY_DESIGN, DESIGN_FILE)
+                and name in (LEGACY_AFK, LEGACY_DESIGN, DESIGN_FILE)
                 and before is not None
-                and not is_unchanged_design(name, before, entry)
+                and not is_unchanged(name, before, entry)
             ):
                 if entry["prior"] is not None:
                     raise ValueError(
@@ -1123,6 +1139,20 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 if entry["rea_design_folder"]:
                     folders.add(legacy.parent.relative_to(home).as_posix())
                 plan[legacy] = (None, sources[LEGACY_DESIGN])
+            if args.rollback and name == AUTOPILOT_FILE and LEGACY_AFK in sources:
+                legacy = path.parent.parent / LEGACY_AFK
+                folder = legacy.parent
+                # A skill or a link in its place is of somebody else, or was kept.
+                if not os.path.lexists(legacy) and not (
+                    os.path.lexists(folder) and is_redirect(folder.lstat())
+                ):
+                    old_key = legacy.relative_to(home).as_posix()
+                    records[old_key] = {
+                        "digest": sha256(sources[LEGACY_AFK]).hexdigest(),
+                        "prior": None,
+                        "aliases": skill_aliases(old_key, shared),
+                    }
+                    plan[legacy] = (None, sources[LEGACY_AFK])
             continue
         if args.rollback and before is None and name in (LEGACY_DESIGN, DESIGN_FILE):
             continue
@@ -1138,7 +1168,9 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
             continue
         recorded = (
             records.get(key)
-            if args.command or args.rollback or name in (AFK_FILE, DESIGN_FILE)
+            if args.command
+            or args.rollback
+            or name in (AUTOPILOT_FILE, LEGACY_AFK, DESIGN_FILE)
             else None
         )
         if before is not None:
@@ -1207,8 +1239,11 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 records[key] = {"prior": prior, "aliases": skill_aliases(key, shared)}
             records[key]["digest"] = sha256(after).hexdigest()
         plan[path] = (before, after)
-        if name == DESIGN_FILE and before is None:
-            legacy = path.parent.parent / LEGACY_DESIGN
+        if (name == DESIGN_FILE and before is None) or (
+            name == AUTOPILOT_FILE and not args.rollback
+        ):
+            legacy_file = LEGACY_DESIGN if name == DESIGN_FILE else LEGACY_AFK
+            legacy = path.parent.parent / legacy_file
             old_key = legacy.relative_to(home).as_posix()
             if old_key not in records:
                 continue
@@ -1219,31 +1254,38 @@ def plan_setup(home, args, records, custom_claude, shared, folders, new_python):
                 continue
             original = legacy.read_bytes()
             entry = records[old_key]
-            if entry["prior"] is not None or not is_unchanged_design(
-                LEGACY_DESIGN, original, entry
+            if entry["prior"] is not None or not is_unchanged(
+                legacy_file, original, entry
             ):
                 preserved.append(legacy)
-                retained.update(entry["aliases"])
+                retained.setdefault(legacy_file, set()).update(entry["aliases"])
                 continue
             del records[old_key]
-            # Only replacements restore the old skill. Its folder may predate setup.
-            records[key]["rea_design_folder"] = (
-                legacy.parent.relative_to(home).as_posix() in folders
-            )
+            if name == DESIGN_FILE:
+                # Only replacements restore the old skill. Its folder may predate setup.
+                records[key]["rea_design_folder"] = (
+                    legacy.parent.relative_to(home).as_posix() in folders
+                )
             plan[legacy] = (original, None)
-            replacements.update(entry["aliases"])
+            replacements.setdefault(legacy_file, set()).update(entry["aliases"])
     changed = {path for path, (before, after) in plan.items() if before != after}
     if changed:
         check_skill_destinations(home, shared, changed, custom_claude)
-    if replacements:
-        locations = skill_locations(replacements, LEGACY_DESIGN)
+    if LEGACY_DESIGN in replacements:
+        locations = skill_locations(replacements[LEGACY_DESIGN], LEGACY_DESIGN)
         print(f"Replace managed rea-design with goblins-design in {locations}.")
-    if retained:
-        locations = skill_locations(retained, LEGACY_DESIGN)
+    if LEGACY_DESIGN in retained:
+        locations = skill_locations(retained[LEGACY_DESIGN], LEGACY_DESIGN)
         print(f"Keep rea-design and add goblins-design in {locations}.")
-    if has_custom_afk and not args.verify and not args.rollback:
+    if LEGACY_AFK in replacements:
+        locations = skill_locations(replacements[LEGACY_AFK], LEGACY_AFK)
+        print(f"Replace managed afk with autopilot in {locations}.")
+    if LEGACY_AFK in retained:
+        locations = skill_locations(retained[LEGACY_AFK], LEGACY_AFK)
+        print(f"Kept your edited afk folder in {locations}. autopilot replaces it.")
+    if has_custom_autopilot and not args.verify and not args.rollback:
         print(
-            "Kept your existing afk folder. To switch, move it out of skills and rerun the installer."
+            "Kept your existing autopilot folder. To switch, move it out of skills and rerun the installer."
         )
     if args.details or not args.command:
         show_details(plan, preserved)
@@ -1961,7 +2003,7 @@ def install(home, args):
     ):
         raise ValueError("Unexpected setup receipt. Review it manually.")
     known = (
-        {LEGACY_DESIGN}
+        {LEGACY_AFK, LEGACY_DESIGN}
         | {f"goblins/{name}" for name in CORE_FILES}
         | {f"{name}/SKILL.md" for name in companions("all", has_design=True)}
     )
@@ -2080,7 +2122,14 @@ def install(home, args):
                 for path, (_, after) in plan.items()
                 if after is None
                 and path.parent.name
-                in ("afk", "rea-design", "goblins-design", "workflows", "shared")
+                in (
+                    "afk",
+                    "autopilot",
+                    "rea-design",
+                    "goblins-design",
+                    "workflows",
+                    "shared",
+                )
             }
             if not any(key.startswith(name + "/") for key in state["files"])
         }

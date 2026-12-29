@@ -67,7 +67,7 @@ HELPERS = {
     "goblins/review.md",
     *(f"goblins/{name}" for name in install.SHARED_WORK_FILES),
 }
-AFK = "afk/SKILL.md"
+AUTOPILOT = "autopilot/SKILL.md"
 DESIGN = "goblins-design/SKILL.md"
 OLD_DESIGN = "rea-design/SKILL.md"
 PROMPT_END = "\n" if os.name == "nt" else ""
@@ -408,7 +408,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
                 parent.relative_to(self.home).as_posix()
                 for folder in (self.shared, self.claude)
                 for name in (*self.skills, *((DESIGN,) if previous else ()))
-                if not previous or name not in {AFK, *HELPERS}
+                if not previous or name not in {AUTOPILOT, *HELPERS}
                 if folder != self.claude or name.partition("/")[0] not in linked_skills
                 for parent in (
                     folder / (OLD_DESIGN if previous and name == DESIGN else name)
@@ -448,7 +448,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         folders = self.missing_folders(linked_skills, previous=True)
         for folder in (self.shared, self.claude):
             for name, content in (self.skills | PREVIOUS | {DESIGN: b""}).items():
-                if name in HELPERS or name == AFK:
+                if name in HELPERS or name == AUTOPILOT:
                     continue
                 if name == DESIGN:
                     name = OLD_DESIGN
@@ -587,7 +587,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
 
         for folder in (self.shared, self.claude):
             if not (should_skip_claude and folder == self.claude):
-                for name in (AFK,):
+                for name in (AUTOPILOT,):
                     state["folders"].append(
                         (folder / name).parent.relative_to(self.home).as_posix()
                     )
@@ -620,7 +620,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
             self.assertEqual(self.snapshot(self.profile), installed)
 
     def check_linked_upgrade(self):
-        personal = set(release.companions("essentials")) - {"goblins-design", "afk"}
+        personal = set(release.companions("essentials")) - {"goblins-design", "autopilot"}
         self.assertEqual(len(personal), 16)
         linked_skills = personal | {"goblins", "local-notes", "local-tools"}
         self.shared.mkdir(parents=True)
@@ -658,7 +658,7 @@ if ((Get-Command irm).ResolvedCommand.CommandType -ne 'Function') {{ throw 'Expe
         for name in ("goblins/shared", "goblins/workflows"):
             added.add(self.shared / name)
             state["folders"].append(f".agents/skills/{name}")
-        for root, name in product((self.shared, self.claude), (AFK,)):
+        for root, name in product((self.shared, self.claude), (AUTOPILOT,)):
             path = root / name
             added.update((path.parent, path))
             self.assertEqual(installed[path][-1], self.skills[name])

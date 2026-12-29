@@ -2924,7 +2924,7 @@ class ReleaseTests(unittest.TestCase):
             self.run_install(*args, "--verify")
             selected = install.companions(option, has_design=has_design)
             expected = {"goblins", *selected}
-            self.assertTrue({"afk", "ask-matt", "full-stop"} <= expected)
+            self.assertTrue({"autopilot", "ask-matt", "full-stop"} <= expected)
             self.assertEqual("goblins-design" in expected, has_design)
             self.assertNotIn("rea-design", expected)
             for provider in (".agents", ".claude"):
@@ -2939,7 +2939,7 @@ class ReleaseTests(unittest.TestCase):
                     if skill == "goblins":
                         # Kept in the installed folder, outside the file every turn loads.
                         content = (root / skill / "status.md").read_text(encoding="utf-8")
-                    if skill in {"goblins", "afk"}:
+                    if skill in {"goblins", "autopilot"}:
                         notice = ROOT / "LICENSE"
                     else:
                         notice = install.companions("all")[skill].parents[1] / "LICENSE"

@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "goblins"
+SHORTCUT = ROOT / "companions/goblins/autopilot/SKILL.md"
 # What 0.10.0 installed. A folder that somebody edited or copied can stay for years.
 OLD_SHORTCUT = ROOT / "tests/fixtures/afk-0.10.0.md"
 NAMED = (
@@ -40,6 +41,30 @@ class AutopilotTests(unittest.TestCase):
         )
         return next((action for event, action in rules if event in events), None)
 
+    def test_plain_controls_and_shortcut_reach_one_policy(self):
+        shortcut = SHORTCUT.read_text("utf-8")
+        routing = (CORE / "routing.txt").read_text("utf-8")
+        for text in (self.entry, routing, shortcut):
+            self.assertIn("inbox.md", text)
+            for phrase in (
+                "autopilot",
+                "auto pilot",
+                "AFK",
+                "AFK on",
+                "AFK off",
+                "I'm away",
+                "stepping out",
+                "I'm back",
+            ):
+                self.assertRegex(text, rf"{phrase}(?:[,.\"”]| (?:and|or) )")
+        self.assertRegex(
+            shortcut, r"^---\nname: autopilot\ndescription: .*/autopilot on.*/autopilot off"
+        )
+        for text in (routing, shortcut):
+            self.assertIn("autopilot off", text)
+        self.assertNotIn("Autopilot is still on.", shortcut)
+        self.assertIn("without a prefix", routing)
+
     def is_compatible(self, name, required, sibling, policy):
         """What the shortcut asks of its siblings before it follows them."""
         away = policy.partition("### Away mode\n")[2].split("\n### ")[0]
@@ -57,6 +82,50 @@ class AutopilotTests(unittest.TestCase):
             and "original standalone owner request" in away
             and actions == required
         )
+
+    def test_shortcut_rejects_missing_old_or_partial_siblings_for_both_controls(self):
+        shortcut = SHORTCUT.read_text("utf-8")
+        self.assertIn("same skills directory", shortcut)
+        self.assertIn("entry routes both controls to its own inbox", shortcut)
+        self.assertIn("verified direct human owner instruction", shortcut)
+        self.assertIn("original standalone request", shortcut)
+        self.assertIn(
+            "mode, original start time and saved decisions unchanged", shortcut
+        )
+        self.assertIn("send nothing and open no selector", shortcut)
+        self.assertIn(
+            "Autopilot did not change. Update Goblins and the autopilot shortcut together.",
+            shortcut,
+        )
+        required = dict(
+            re.findall(r"`(autopilot on|autopilot off)` to `(Start|End)`", shortcut)
+        )
+        self.assertEqual(required, {"autopilot on": "Start", "autopilot off": "End"})
+        entry = self.entry
+        inbox = self.inbox
+        authority = "verified direct human owner instruction"
+        expansion = "original standalone owner request"
+        for case, sibling, policy, expected in (
+            ("current", entry, inbox, True),
+            ("missing", entry, "", False),
+            ("older", entry, "### Away mode\nWait for explicit return.", False),
+            ("only the old words", entry, re.sub(r"\| autopilot \w+, ", "| ", inbox), False),
+            ("wrong link", entry.replace("(inbox.md)", "(other.md)"), inbox, False),
+            ("old entry", entry.replace("Apply Away mode", "Read"), inbox, False),
+            ("guard elsewhere", entry, inbox.replace(authority, "") + authority, False),
+            (
+                "no expansion check",
+                entry,
+                inbox.replace(expansion, "arguments"),
+                False,
+            ),
+            ("no start", entry, inbox.replace("| Start |", "| Keep |"), False),
+            ("no end", entry, inbox.replace("| End |", "| Keep |"), False),
+        ):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    self.is_compatible("autopilot", required, sibling, policy), expected
+                )
 
     def test_an_old_shortcut_folder_that_stayed_leads_to_the_new_rules(self):
         shortcut = OLD_SHORTCUT.read_text("utf-8")
@@ -244,6 +313,15 @@ class AutopilotTests(unittest.TestCase):
                 self.assertNotRegex(text, r"(?i)ordinary AFK|AFK shortcut|toggle AFK")
         rules = "\n".join(texts.values())
         self.assertEqual(len(re.findall(r"(?i)plain AFK", rules)), 1)
+
+    def test_autopilot_is_discoverable_without_extending_the_shortcut(self):
+        for path in (CORE / "SKILL.md", CORE / "routing.txt", SHORTCUT):
+            with self.subTest(path=path.name):
+                text = path.read_text("utf-8")
+                self.assertIn("autopilot", text)
+                self.assertIn("auto pilot", text)
+        self.assertRegex(SHORTCUT.read_text("utf-8"), r"only .*on.*off.*arguments")
+        self.assertRegex(self.inbox, r"\[Away\]\(away\.md\) for every change and decision")
 
     def test_autopilot_rechecks_held_and_new_choices_before_adopting_once(self):
         changed = "Changed source, evidence or revision"

@@ -651,12 +651,12 @@ File checks cannot confirm sign-in, tool access or discovery in a running sessio
 The **core** option installs Goblins with its routing template, icon, status template and helpers.
 The advanced commands below default to **essentials**, with Goblins and 17 companions.
 
-- The [AFK shortcut](companions/goblins/afk/SKILL.md) uses the [away rules](#autopilot) in Goblins.
+- The [autopilot shortcut](companions/goblins/autopilot/SKILL.md) uses the [autopilot rules](#autopilot) in Goblins.
 - [Planning and handoff](companions/pocock/CATALOG.md) includes `ask-matt`, `grilling`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`, `implement-spec`, `handoff`, `pr` and `retro`.
 - [Execution and review](companions/tstack/CATALOG.md) includes `full-stop`, `full-send`, `sol-loop`, `council`, `babysit-pr` and `takeover`.
 
 Choose `--bundle all` for 45 skills, or `--bundle core` to skip companions.
-All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, AFK and Goblins.
+All includes 33 Pocock adaptations (six from beta), ten tstack adaptations, autopilot and Goblins.
 The catalogs identify the six Pocock omissions, optional prerequisites and excluded provider metadata and scripts.
 Both upstream collections use the MIT license.
 These are fixed local selections, with no downloads or automatic upstream updates.
@@ -905,12 +905,15 @@ Updates leave the old `rea-design` companion in place.
 With `--with goblins-design`, Goblins design replaces `rea-design` only when the installer can verify its unchanged, managed copy.
 Your edits and personal copies stay in place.
 If you deleted the design skill, updates leave it out until you add `--with goblins-design` again.
-If you use companion skills and have no `afk` folder, the installer asks before adding the AFK shortcut.
+If you use companion skills and have no `autopilot` folder, the installer asks before adding the autopilot shortcut.
+It then removes the `afk` folder of an older release, but only if it installed that folder itself and you have not changed it.
+If you edited it, it stays and the installer says so.
+Going back to 0.10.0 brings `afk` back.
 It keeps your other selections, including any companions you skipped.
 Core-only installations stay core-only.
 Declining cancels the proposed changes.
-If you already have an `afk` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
-To switch to the bundled shortcut, move your `afk` folder outside the skills directory and run the installer again.
+If you already have an `autopilot` folder that Goblins didn't install, the installer leaves it untouched and continues with the other skills.
+To switch to the bundled shortcut, move your `autopilot` folder outside the skills directory and run the installer again.
 After verifying a changed update, the installer reports `Existing Goblins rules were left unchanged.`
 A clean repeat prints only `Goblins 0.10.0 is already up to date.`
 

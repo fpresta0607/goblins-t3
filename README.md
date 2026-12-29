@@ -141,7 +141,7 @@ The [upgrade guide](GUIDE.md#update-and-roll-back) covers manual installs and go
 ## Credits
 
 Goblins is an independent, unofficial project for T3 Code, built by [SIQstack](https://siqstack.com).
-The bundled [AFK shortcut](companions/goblins/afk/SKILL.md) uses the same away rules as Goblins.
+The bundled [autopilot shortcut](companions/goblins/autopilot/SKILL.md) uses the same rules as Goblins.
 The optional [Goblins design](companions/goblins/goblins-design/SKILL.md) checklist adapts guidance from Taste Skill, VoltAgent’s awesome-design-md, morluto’s REA, Damola Akinleye’s Interface Design, shadcn/ui and Vercel Labs’ Web Interface Guidelines for websites, apps and dashboards.
 The other companion skills adapt [Matt Pocock’s planning and development tools](companions/pocock/CATALOG.md) and [Theo Browne’s tstack](companions/tstack/CATALOG.md).
 See the [license](LICENSE) and the [guide](GUIDE.md) for attribution and the complete setup.

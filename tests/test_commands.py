@@ -49,13 +49,20 @@ PREVIOUS_RULE = """- In T3 Code, use `goblins` for direct project work, manager 
   Keep projects separate and leave secrets and approvals at source."""
 PROMPT = "Apply these changes? [yes], [details], [N] cancel "
 NEXT_STEP = 'Open T3 and say "Set up Goblins"'
-KEPT_AFK = "Kept your existing afk folder. To switch, move it out of skills and rerun the installer.\n"
+KEPT_AUTOPILOT = "Kept your existing autopilot folder. To switch, move it out of skills and rerun the installer.\n"
+REPLACED_AFK = "Replace managed afk with autopilot in shared skills, Claude Code.\n"
 SKIPPED_CLAUDE = "Skipped Claude Code. Install skills in its custom folder manually."
 DESIGN = "goblins-design/SKILL.md"
 OLD_DESIGN = "rea-design/SKILL.md"
 # The exact file every release from 0.1.0 through 0.2.6 installed.
 OLD_DESIGN_BYTES = (
     (ROOT / "tests/fixtures/rea-design-0.2.4.md").read_text(encoding="utf-8").encode()
+)
+AUTOPILOT = "autopilot/SKILL.md"
+OLD_AFK = "afk/SKILL.md"
+# The exact file release 0.10.0 installed.
+OLD_AFK_BYTES = (
+    (ROOT / "tests/fixtures/afk-0.10.0.md").read_text(encoding="utf-8").encode()
 )
 
 
@@ -69,6 +76,22 @@ def earlier_skill(skill):
         + ("shipping.md",)
     )
     return re.sub(rb"(?m)^.*(?:" + names + rb").*\n", b"", skill)
+
+
+def restore_afk(package):
+    """Give the package the shortcut and the installer that releases up to 0.10.0 had."""
+    folder = package / "companions/goblins/autopilot"
+    folder.rename(folder.with_name("afk"))
+    (package / "companions/goblins" / OLD_AFK).write_bytes(OLD_AFK_BYTES)
+    installer = package / "install.py"
+    content = installer.read_bytes()
+    for current, earlier in (
+        (b'LEGACY_AFK = "afk/SKILL.md"', b'LEGACY_AFK = "unused/SKILL.md"'),
+        (b'"autopilot', b'"afk'),
+    ):
+        assert current in content
+        content = content.replace(current, earlier)
+    installer.write_bytes(content)
 
 
 class CommandTests(unittest.TestCase):
@@ -385,7 +408,7 @@ try {{
             path.touch(mode=0o755)
         for options in (
             ("--with",),
-            ("--with", "afk"),
+            ("--with", "autopilot"),
             ("--with", "goblins-design", "extra"),
             ("--bundle", "all"),
         ):
@@ -578,6 +601,7 @@ try {{
     def install_previous(self, links=(), *, bundle="core", version="0.2.2"):
         previous = self.base / "previous"
         shutil.copytree(self.package, previous)
+        restore_afk(previous)
         skill = previous / "goblins/SKILL.md"
         skill.write_bytes(
             earlier_skill(skill.read_bytes()).replace(
@@ -731,10 +755,15 @@ try {{
                 previous = self.install_previous(bundle=bundle, version="0.2.4")
                 old = self.snapshot()
 
-                output = self.run_command("install").stdout
+                has_shortcut = bundle != "core"
+                output = self.run_command(
+                    "install", answers="yes\n" if has_shortcut else ""
+                ).stdout
 
-                self.assertIn("(80 skill files and a private receipt)", output)
-                self.assertNotIn("?", output)
+                count = 84 if has_shortcut else 80
+                self.assertIn(f"({count} skill files and a private receipt)", output)
+                self.assertEqual(output.count(PROMPT), has_shortcut)
+                self.assertEqual(output.count(REPLACED_AFK), has_shortcut)
                 for folder in (self.codex, self.claude):
                     for name in install.CORE_FILES:
                         self.assertEqual(
@@ -771,6 +800,7 @@ try {{
                 ),
             }
             previous = shutil.copytree(self.package, self.base / version)
+            restore_afk(previous)
             for name, (current, earlier) in changed.items():
                 path = previous / "goblins" / name
                 content = path.read_bytes()
@@ -782,11 +812,20 @@ try {{
                     self.run_command(*flags, "--apply", source=previous)
                     old = self.snapshot()
 
-                    output = self.run_command("install").stdout
+                    has_shortcut = bundle != "core"
+                    output = self.run_command(
+                        "install", answers="yes\n" if has_shortcut else ""
+                    ).stdout
 
-                    self.assertTrue(output.startswith("Update Goblins 0.10.0 for "))
-                    self.assertIn("(4 skill files and a private receipt)", output)
-                    self.assertNotIn("?", output)
+                    replaced = REPLACED_AFK if has_shortcut else ""
+                    self.assertTrue(
+                        output.startswith(replaced + "Update Goblins 0.10.0 for ")
+                    )
+                    count = 8 if has_shortcut else 4
+                    self.assertIn(
+                        f"({count} skill files and a private receipt)", output
+                    )
+                    self.assertEqual(output.count(PROMPT), has_shortcut)
                     for folder in (self.codex, self.claude):
                         for name in install.CORE_FILES:
                             self.assertEqual(
@@ -997,10 +1036,10 @@ try {{
                 }
             state["files"][key]["digest"] = sha256(expected[path]).hexdigest()
         for root in (self.codex, self.claude):
-            path = root / "afk/SKILL.md"
+            path = root / "autopilot/SKILL.md"
             key = path.relative_to(self.home).as_posix()
             expected[path] = (
-                self.package / "companions/goblins/afk/SKILL.md"
+                self.package / "companions/goblins/autopilot/SKILL.md"
             ).read_bytes()
             state["files"][key] = {
                 "aliases": [key],
@@ -1068,7 +1107,7 @@ try {{
         self.assertIn("redirected destination", result.stderr)
         self.assertEqual(self.snapshot(), original)
 
-    def test_design_rollback_to_0_2_4_keeps_afk_after_repeated_updates(self):
+    def test_design_rollback_to_0_2_4_keeps_autopilot_after_repeated_updates(self):
         previous = self.install_previous(bundle="essentials", version="0.2.4")
         old = self.codex / OLD_DESIGN
         new = self.codex / DESIGN
@@ -1113,7 +1152,7 @@ try {{
         self.assertFalse((self.codex / DESIGN).parent.exists())
         self.assertEqual(unmanaged.read_bytes(), mine)
         for folder in (self.codex, self.claude):
-            self.assertTrue((folder / "afk/SKILL.md").is_file())
+            self.assertTrue((folder / "autopilot/SKILL.md").is_file())
             self.assertEqual(
                 len(list(folder.glob("*/SKILL.md"))), 45 + (folder == self.claude)
             )
@@ -1153,7 +1192,7 @@ try {{
         original = self.snapshot()
         for arguments, error in (
             (("--uninstall", "--with", "goblins-design"), "Omit provider and setup"),
-            (("install", "--with", "afk"), "invalid choice"),
+            (("install", "--with", "autopilot"), "invalid choice"),
             (("install", "--with"), "expected one argument"),
         ):
             with self.subTest(arguments=arguments):
@@ -1556,7 +1595,7 @@ try {{
         self.assertTrue((self.codex / DESIGN).is_file())
         self.assertFalse((self.codex / OLD_DESIGN).exists())
         self.assertFalse((self.claude / DESIGN).exists())
-        self.assertFalse((self.codex / "afk").exists())
+        self.assertFalse((self.codex / "autopilot").exists())
         self.assertIn("already up to date", self.run_command("update").stdout)
         self.run_command(
             "--agent", "codex", "claude-code", "--rollback", previous, "--apply"
@@ -1582,7 +1621,7 @@ try {{
         (self.codex / OLD_DESIGN).unlink()
         original = self.snapshot()
 
-        self.run_command("update")
+        self.run_command("update", answers="yes\n")
 
         for folder in (self.codex, self.claude):
             self.assertFalse((folder / DESIGN).exists())
@@ -1635,12 +1674,12 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
 
-    def test_unmanaged_empty_afk_survives_install_verify_repeat_and_removal(self):
-        folder = self.codex / "afk"
+    def test_unmanaged_empty_autopilot_survives_install_verify_repeat_and_removal(self):
+        folder = self.codex / "autopilot"
         folder.mkdir(parents=True)
         flags = ("--agent", "codex", "--bundle", "essentials")
         summary = (
-            KEPT_AFK
+            KEPT_AUTOPILOT
             + f"Install Goblins {PUBLISHED_VERSION} for Codex (17 skills, 64 files and a private receipt).\n"
         )
 
@@ -1654,26 +1693,26 @@ try {{
         )
         self.assertEqual(list(folder.iterdir()), [])
         receipt = self.home / install.RECEIPT
-        self.assertNotIn("skills/afk", receipt.read_text(encoding="utf-8"))
+        self.assertNotIn("skills/autopilot", receipt.read_text(encoding="utf-8"))
         before = self.snapshot()
         self.run_command(*flags, "--verify")
         for action in ("install", "update"):
             self.assertEqual(
                 self.run_command(action).stdout,
-                KEPT_AFK + f"Goblins {PUBLISHED_VERSION} is already up to date.\n",
+                KEPT_AUTOPILOT + f"Goblins {PUBLISHED_VERSION} is already up to date.\n",
             )
         self.assertEqual(self.snapshot(), before)
         self.run_command("--uninstall", "--apply")
         self.assertEqual(list(folder.iterdir()), [])
         self.assertEqual(self.snapshot(), {})
 
-    def test_custom_afk_in_both_roots_is_skipped_without_reading_either_file(self):
-        identical = self.codex / "afk/SKILL.md"
+    def test_custom_autopilot_in_both_roots_is_skipped_without_reading_either_file(self):
+        identical = self.codex / "autopilot/SKILL.md"
         identical.parent.mkdir(parents=True)
         identical.write_bytes(
-            (self.package / "companions/goblins/afk/SKILL.md").read_bytes()
+            (self.package / "companions/goblins/autopilot/SKILL.md").read_bytes()
         )
-        notes = self.claude / "afk/notes.txt"
+        notes = self.claude / "autopilot/notes.txt"
         notes.parent.mkdir(parents=True)
         notes.write_bytes(b"Private")
         original = self.snapshot()
@@ -1696,27 +1735,27 @@ try {{
 
         self.assertEqual(
             output.getvalue(),
-            KEPT_AFK
+            KEPT_AUTOPILOT
             + f"Install Goblins {PUBLISHED_VERSION} for Codex, Claude Code (44 skills, 182 files and a private receipt).\n"
             + f"Verified the installed files.\n{NEXT_STEP}\n",
         )
         receipt = self.home / install.RECEIPT
-        self.assertNotIn("skills/afk", receipt.read_text(encoding="utf-8"))
+        self.assertNotIn("skills/autopilot", receipt.read_text(encoding="utf-8"))
         self.run_command(
             "--agent", "codex", "claude-code", "--bundle", "all", "--verify"
         )
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), original)
 
-    def test_partial_selection_offers_only_afk_after_owner_moves_it_out(self):
-        personal = self.codex / "afk"
+    def test_partial_selection_offers_only_autopilot_after_owner_moves_it_out(self):
+        personal = self.codex / "autopilot"
         personal.mkdir(parents=True)
         other = self.codex / "pr"
         other.mkdir()
         (other / "SKILL.md").write_bytes(b"Personal PR skill")
         flags = ("--agent", "codex", "--bundle", "essentials")
         result = self.run_command("install", *flags, answers="yes\n")
-        self.assertIn(KEPT_AFK + "Kept 1 custom companion file.\n", result.stdout)
+        self.assertIn(KEPT_AUTOPILOT + "Kept 1 custom companion file.\n", result.stdout)
         personal.rename(self.base / "personal")
         other.rename(self.base / "other")
         original = self.snapshot()
@@ -1732,7 +1771,7 @@ try {{
         self.assertIn(update + PROMPT, result.stdout)
         self.assertEqual(
             (personal / "SKILL.md").read_bytes(),
-            (self.package / "companions/goblins/afk/SKILL.md").read_bytes(),
+            (self.package / "companions/goblins/autopilot/SKILL.md").read_bytes(),
         )
         self.assertFalse(other.exists())
         self.assertEqual(
@@ -1763,33 +1802,33 @@ try {{
             self.run_command("update", success=False)
             self.assertEqual(self.snapshot(), before)
 
-    def test_edited_and_unowned_afk_are_preserved_even_with_previous(self):
-        draft = b"---\nname: afk\ndescription: Local\n---\nKeep this.\n"
-        custom = self.codex / "afk/SKILL.md"
+    def test_edited_and_unowned_autopilot_are_preserved_even_with_previous(self):
+        draft = b"---\nname: autopilot\ndescription: Local\n---\nKeep this.\n"
+        custom = self.codex / "autopilot/SKILL.md"
         custom.parent.mkdir(parents=True)
         custom.write_bytes(draft)
         previous = shutil.copytree(self.package, self.base / "previous")
-        prior = previous / "companions/goblins/afk/SKILL.md"
+        prior = previous / "companions/goblins/autopilot/SKILL.md"
         prior.write_bytes(draft)
         flags = ("--agent", "codex", "claude-code", "--previous", previous)
         preview = self.run_command(
             "install", *flags, "--bundle", "essentials", "--preview"
         )
-        self.assertEqual(preview.stdout.count(KEPT_AFK), 1)
+        self.assertEqual(preview.stdout.count(KEPT_AUTOPILOT), 1)
         self.assertIn("18 skills, 129 files", preview.stdout)
         result = self.run_command(*flags, "--apply")
-        self.assertEqual(result.stdout.count(KEPT_AFK), 1)
+        self.assertEqual(result.stdout.count(KEPT_AUTOPILOT), 1)
         self.assertEqual(custom.read_bytes(), draft)
         receipt = self.home / install.RECEIPT
         self.assertNotIn(
-            ".agents/skills/afk/SKILL.md", json.loads(receipt.read_bytes())["files"]
+            ".agents/skills/autopilot/SKILL.md", json.loads(receipt.read_bytes())["files"]
         )
-        managed = self.claude / "afk/SKILL.md"
+        managed = self.claude / "autopilot/SKILL.md"
         bundled = managed.read_bytes()
         managed.write_bytes(draft)
         original = self.snapshot()
         result = self.run_command("update")
-        self.assertIn(KEPT_AFK + "Kept 1 custom companion file.\n", result.stdout)
+        self.assertIn(KEPT_AUTOPILOT + "Kept 1 custom companion file.\n", result.stdout)
         self.run_command(*flags, "--apply")
         self.run_command("--agent", "claude-code", "--verify", success=False)
         self.run_command("--uninstall", "--apply", success=False)
@@ -1798,26 +1837,382 @@ try {{
         self.run_command("--uninstall", "--apply")
         self.assertEqual(self.snapshot(), {custom: draft})
 
-    def test_fresh_install_skips_afk_link_between_known_roots(self):
-        folder = self.codex / "afk"
+    def install_0_10_0(self, *agents, bundle="essentials"):
+        previous = shutil.copytree(self.package, self.base / "0.10.0")
+        restore_afk(previous)
+        flags = ("--agent", *agents, "--bundle", bundle)
+        self.run_command(*flags, "--apply", source=previous)
+        return previous, flags
+
+    def test_update_replaces_an_unchanged_afk_and_rolls_back(self):
+        for agents, locations in (
+            (("codex",), "shared skills"),
+            (("claude-code",), "Claude Code"),
+            (("codex", "claude-code"), "shared skills, Claude Code"),
+        ):
+            for bundle in ("essentials", "all"):
+                with self.subTest(agents=agents, bundle=bundle):
+                    previous, flags = self.install_0_10_0(*agents, bundle=bundle)
+                    roots = [
+                        self.home / install.PROVIDERS[agent][0] for agent in agents
+                    ]
+                    for root in roots:
+                        self.assertEqual((root / OLD_AFK).read_bytes(), OLD_AFK_BYTES)
+                    old = self.snapshot()
+                    replaced = f"Replace managed afk with autopilot in {locations}.\n"
+
+                    self.run_command(*flags, "--verify", success=False)
+                    preview = self.run_command(
+                        "update", "--preview", "--details"
+                    ).stdout
+                    self.assertEqual(preview.count(replaced), 1)
+                    self.assertNotIn(PROMPT, preview)
+                    for root in roots:
+                        self.assertIn(f"remove {root / OLD_AFK}", preview)
+                        self.assertIn(f"create {root / AUTOPILOT}", preview)
+                    self.run_command("update", answers="no\n")
+                    self.assertEqual(self.snapshot(), old)
+
+                    output = self.run_command("update", answers="yes\n").stdout
+
+                    self.assertEqual(output.count(replaced), 1)
+                    self.assertEqual(output.count(PROMPT), 1)
+                    new = self.snapshot()
+                    receipt = self.home / install.RECEIPT
+                    shortcut = (
+                        self.package / "companions/goblins" / AUTOPILOT
+                    ).read_bytes()
+                    self.assertEqual(
+                        {
+                            path: content
+                            for path, content in new.items()
+                            if path != receipt
+                        },
+                        {
+                            path: content
+                            for path, content in old.items()
+                            if path != receipt and path.parent.name != "afk"
+                        }
+                        | {root / AUTOPILOT: shortcut for root in roots},
+                    )
+                    self.assertNotIn(b"skills/afk", new[receipt])
+                    self.assertFalse(any((root / "afk").exists() for root in roots))
+                    self.run_command(*flags, "--verify")
+                    for command in ("install", "update"):
+                        self.assertEqual(
+                            self.run_command(command).stdout,
+                            f"Goblins {PUBLISHED_VERSION} is already up to date.\n",
+                        )
+                    self.assertEqual(self.snapshot(), new)
+
+                    self.run_command(*flags, "--rollback", previous, "--apply")
+                    self.assertEqual(self.snapshot(), old)
+                    self.assertFalse(
+                        any((root / "autopilot").exists() for root in roots)
+                    )
+                    self.run_command(*flags, "--rollback", previous, "--verify")
+                    self.run_command("update", answers="yes\n")
+                    self.assertEqual(self.snapshot(), new)
+                    self.run_command("--uninstall", "--apply")
+                    self.assertEqual(self.snapshot(), {})
+                    self.assertFalse(any(root.exists() for root in roots))
+                    shutil.rmtree(previous)
+
+    def test_update_replaces_afk_in_linked_skill_folders(self):
+        previous = shutil.copytree(self.package, self.base / "0.10.0")
+        restore_afk(previous)
+        flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
+        for provider in (".agents", ".claude"):
+            with self.subTest(provider=provider):
+                home, root, link = self.share_skills(provider)
+                self.run_command(*flags, "--apply", source=previous)
+                old = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+
+                output = self.run_command("update", answers="yes\n").stdout
+
+                self.assertEqual(output.count(REPLACED_AFK), 1)
+                self.assertFalse((root / "afk").exists())
+                self.assertEqual(
+                    (link / AUTOPILOT).read_bytes(),
+                    (self.package / "companions/goblins" / AUTOPILOT).read_bytes(),
+                )
+                files = json.loads((home / install.RECEIPT).read_bytes())["files"]
+                self.assertNotIn(f"{provider}/skills/{OLD_AFK}", files)
+                self.assertEqual(
+                    files[f"{provider}/skills/{AUTOPILOT}"]["aliases"],
+                    [f".agents/skills/{AUTOPILOT}", f".claude/skills/{AUTOPILOT}"],
+                )
+                self.run_command(*flags, "--verify")
+                self.run_command(*flags, "--rollback", previous, "--apply")
+                self.assertEqual(
+                    {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}, old
+                )
+                self.run_command("update", answers="yes\n")
+                self.run_command("--uninstall", "--apply")
+                self.assertTrue(link.samefile(root))
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_update_replaces_an_afk_folder_that_both_providers_share(self):
+        previous, flags = self.install_0_10_0("codex", "claude-code")
+        self.share_recorded_skills("afk")
+        old = self.snapshot()
+        self.run_command("update", "--agent", "codex", success=False)
+        self.assertEqual(self.snapshot(), old)
+
+        output = self.run_command("update", answers="yes\n").stdout
+
+        self.assertEqual(output.count(REPLACED_AFK), 1)
+        # The folder and the link to it were there before Goblins.
+        self.assertEqual(list((self.claude / "afk").iterdir()), [])
+        for root in (self.codex, self.claude):
+            self.assertTrue((root / AUTOPILOT).is_file())
+        self.run_command(*flags, "--verify")
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        updated = self.snapshot()
+        rollback = (*flags, "--rollback", previous, "--apply")
+        refused = self.run_command(*rollback, success=False)
+        self.assertIn(str(self.claude / "afk"), refused.stderr)
+        self.assertEqual(self.snapshot(), updated)
+        (self.claude / "afk").unlink()
+        self.run_command(*rollback)
+        for root in (self.codex, self.claude):
+            self.assertEqual((root / OLD_AFK).read_bytes(), OLD_AFK_BYTES)
+            self.assertFalse((root / "autopilot").exists())
+
+    def test_update_keeps_an_edited_afk_and_says_so_in_one_line(self):
+        for has_both in (False, True):
+            with self.subTest(has_both=has_both):
+                agents = ("codex", "claude-code") if has_both else ("codex",)
+                previous, flags = self.install_0_10_0(*agents)
+                edited = self.codex / OLD_AFK
+                edited.write_bytes(b"Personal edit")
+                old = self.snapshot()
+                kept = "Kept your edited afk folder in shared skills. autopilot replaces it.\n"
+
+                output = self.run_command("update", answers="yes\n").stdout
+
+                self.assertEqual(output.count(kept), 1)
+                self.assertEqual(output.count("afk"), 2 if has_both else 1)
+                self.assertEqual(edited.read_bytes(), b"Personal edit")
+                for agent in agents:
+                    root = self.home / install.PROVIDERS[agent][0]
+                    self.assertTrue((root / AUTOPILOT).is_file())
+                self.assertFalse((self.claude / "afk").exists())
+                updated = self.snapshot()
+                output = self.run_command("update").stdout
+                self.assertEqual(output.count(kept), 1)
+                self.assertIn("already up to date", output)
+                self.run_command(*flags, "--verify")
+                self.assertEqual(self.snapshot(), updated)
+
+                self.run_command("--uninstall", "--apply")
+                self.assertEqual(self.snapshot(), {edited: b"Personal edit"})
+                for path, content in updated.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(content)
+                self.run_command(*flags, "--rollback", previous, "--apply")
+                self.assertEqual(self.snapshot(), old)
+                edited.write_bytes(OLD_AFK_BYTES)
+                self.run_command("--uninstall", "--apply")
+                self.assertEqual(self.snapshot(), {})
+                shutil.rmtree(previous)
+
+    def test_an_afk_that_goblins_never_installed_is_neither_read_nor_named(self):
+        self.run_command(
+            "--agent", "codex", "claude-code", "--bundle", "core", "--apply"
+        )
+        foreign = self.codex / OLD_AFK
+        foreign.parent.mkdir()
+        # Even the exact released bytes are not ours without a record.
+        foreign.write_bytes(OLD_AFK_BYTES)
+        elsewhere = self.base / "own afk"
+        elsewhere.mkdir()
+        (elsewhere / "SKILL.md").write_bytes(b"Private")
+        link = self.claude / "afk"
+        self.link_directory(link, elsewhere)
+        target = os.readlink(link)
+        for arguments in (
+            ("install", "--bundle", "essentials"),
+            ("update",),
+            ("--agent", "codex", "claude-code", "--bundle", "essentials", "--verify"),
+            ("--uninstall", "--apply"),
+        ):
+            with self.subTest(arguments=arguments), ExitStack() as stack:
+                stack.enter_context(
+                    patch.dict(os.environ, self.environment, clear=True)
+                )
+                stack.enter_context(
+                    patch.object(sys, "argv", ["install.py", *arguments])
+                )
+                stack.enter_context(patch.object(install, "ask", return_value="yes"))
+                output = stack.enter_context(redirect_stdout(StringIO()))
+                attempts = self.guard_paths(stack, {foreign, elsewhere / "SKILL.md"})
+                install.main()
+                self.assertEqual(attempts, [])
+                self.assertNotIn("afk", output.getvalue())
+            self.assertEqual(foreign.read_bytes(), OLD_AFK_BYTES)
+            self.assertEqual(os.readlink(link), target)
+        self.assertEqual(self.snapshot(), {foreign: OLD_AFK_BYTES})
+
+    def test_a_foreign_autopilot_stays_and_so_does_our_afk_until_it_moves_out(self):
+        previous, flags = self.install_0_10_0("codex", "claude-code")
+        foreign = self.codex / AUTOPILOT
+        foreign.parent.mkdir()
+        foreign.write_bytes(b"Not from Goblins")
+        old = self.snapshot()
+
+        output = self.run_command("update", answers="yes\n").stdout
+
+        self.assertEqual(output.count(KEPT_AUTOPILOT), 1)
+        self.assertIn("Replace managed afk with autopilot in Claude Code.\n", output)
+        self.assertEqual(foreign.read_bytes(), b"Not from Goblins")
+        self.assertEqual((self.codex / OLD_AFK).read_bytes(), OLD_AFK_BYTES)
+        self.assertFalse((self.claude / "afk").exists())
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual(self.snapshot(), old)
+        self.run_command("update", answers="yes\n")
+
+        foreign.unlink()
+        foreign.parent.rmdir()
+        output = self.run_command("update", answers="yes\n").stdout
+
+        self.assertIn("Replace managed afk with autopilot in shared skills.\n", output)
+        self.assertFalse((self.codex / "afk").exists())
+        self.assertTrue(foreign.is_file())
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {})
+
+    def test_update_accepts_an_afk_that_was_deleted_before(self):
+        previous, flags = self.install_0_10_0("codex")
+        shutil.rmtree(self.codex / "afk")
+
+        self.run_command("update", answers="yes\n")
+
+        self.assertTrue((self.codex / AUTOPILOT).is_file())
+        self.assertNotIn(
+            "skills/afk", (self.home / install.RECEIPT).read_text(encoding="utf-8")
+        )
+        self.run_command(*flags, "--verify")
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual((self.codex / OLD_AFK).read_bytes(), OLD_AFK_BYTES)
+        self.assertFalse((self.codex / "autopilot").exists())
+
+    def test_rollback_leaves_a_foreign_folder_in_the_place_of_afk_alone(self):
+        previous, flags = self.install_0_10_0("codex")
+        self.run_command("update", answers="yes\n")
+        foreign = self.codex / OLD_AFK
+        foreign.parent.mkdir()
+        foreign.write_bytes(b"Not from Goblins")
+
+        self.run_command(*flags, "--rollback", previous, "--apply")
+
+        self.assertEqual(foreign.read_bytes(), b"Not from Goblins")
+        self.assertFalse((self.codex / "autopilot").exists())
+        self.assertNotIn(
+            "skills/afk", (self.home / install.RECEIPT).read_text(encoding="utf-8")
+        )
+        self.run_command(*flags, "--rollback", previous, "--verify")
+        self.run_command("--uninstall", "--apply")
+        self.assertEqual(self.snapshot(), {foreign: b"Not from Goblins"})
+
+    def test_rollback_refuses_an_edited_autopilot(self):
+        previous, flags = self.install_0_10_0("codex")
+        self.run_command("update", answers="yes\n")
+        (self.codex / AUTOPILOT).write_bytes(b"Personal edit")
+        edited = self.snapshot()
+
+        self.run_command(*flags, "--rollback", previous, "--apply", success=False)
+
+        self.assertEqual(self.snapshot(), edited)
+
+    def test_personal_notes_beside_afk_survive_the_replacement(self):
+        previous, flags = self.install_0_10_0("codex")
+        notes = self.codex / "afk/notes"
+        notes.write_bytes(b"Personal notes")
+        old = self.snapshot()
+
+        self.run_command("update", answers="yes\n")
+
+        self.assertEqual(list((self.codex / "afk").iterdir()), [notes])
+        self.assertEqual(notes.read_bytes(), b"Personal notes")
+        self.assertIn("already up to date", self.run_command("update").stdout)
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        restored = self.snapshot()
+        self.assertEqual(
+            {path: old[path] for path in old if path != self.home / install.RECEIPT},
+            {
+                path: restored[path]
+                for path in restored
+                if path != self.home / install.RECEIPT
+            },
+        )
+
+    def test_an_update_of_one_provider_leaves_the_afk_of_the_other(self):
+        previous, flags = self.install_0_10_0("codex", "claude-code")
+        old = self.snapshot()
+
+        self.run_command("update", "--agent", "codex", answers="yes\n")
+
+        self.assertFalse((self.codex / "afk").exists())
+        self.assertEqual((self.claude / OLD_AFK).read_bytes(), OLD_AFK_BYTES)
+        self.assertFalse((self.claude / "autopilot").exists())
+        self.run_command(*flags, "--rollback", previous, "--apply")
+        self.assertEqual(self.snapshot(), old)
+
+    def test_an_update_cut_off_in_the_middle_brings_afk_back(self):
+        _, flags = self.install_0_10_0("codex", "claude-code")
+        old = self.snapshot()
+        write = install.write_change
+
+        def interrupt(path, before, after, linked_file):
+            write(path, before, after, linked_file)
+            if path == target and after != old.get(path):
+                raise KeyboardInterrupt
+
+        for target in (
+            self.codex / AUTOPILOT,
+            self.codex / OLD_AFK,
+            self.claude / AUTOPILOT,
+            self.claude / OLD_AFK,
+            self.home / install.RECEIPT,
+        ):
+            with (
+                self.subTest(target=target),
+                patch.dict(os.environ, self.environment, clear=True),
+                patch.object(sys, "argv", ["install.py", "update"]),
+                patch.object(install, "ask", return_value="yes"),
+                patch.object(install, "write_change", interrupt),
+                redirect_stdout(StringIO()),
+            ):
+                with self.assertRaisesRegex(SystemExit, "Interrupted.*rolled back"):
+                    install.main()
+                self.assertEqual(self.snapshot(), old)
+                self.assertFalse((self.codex / "autopilot").exists())
+
+        self.run_command("update", answers="yes\n")
+        self.run_command(*flags, "--verify")
+
+    def test_fresh_install_skips_autopilot_link_between_known_roots(self):
+        folder = self.codex / "autopilot"
         folder.mkdir(parents=True)
         self.claude.mkdir(parents=True)
-        alias = self.claude / "afk"
+        alias = self.claude / "autopilot"
         self.link_directory(alias, folder)
 
         result = self.run_command("install", "--agent", "claude-code", answers="yes\n")
 
-        self.assertEqual(result.stdout.count(KEPT_AFK), 1)
+        self.assertEqual(result.stdout.count(KEPT_AUTOPILOT), 1)
         self.assertIn("44 skills, 91 files", result.stdout)
         self.run_command("--uninstall", "--apply")
         self.assertTrue(alias.samefile(folder))
         self.assertEqual(list(folder.iterdir()), [])
 
-    def test_unknown_afk_redirect_stops_before_consent(self):
+    def test_unknown_autopilot_redirect_stops_before_consent(self):
         target = self.base / "other"
         target.mkdir()
         self.codex.mkdir(parents=True)
-        self.link_directory(self.codex / "afk", target)
+        self.link_directory(self.codex / "autopilot", target)
 
         result = self.run_command("install", "--agent", "codex", success=False)
 
@@ -1826,25 +2221,25 @@ try {{
         self.assertEqual(list(target.iterdir()), [])
         self.assertEqual(self.snapshot(), {})
 
-    def test_update_rollback_and_removal_keep_unowned_afk_link(self):
+    def test_update_rollback_and_removal_keep_unowned_autopilot_link(self):
         previous = self.install_previous(bundle="essentials")
         self.share_recorded_skills(unmanaged=("rea-design",))
-        path = self.codex / "afk/SKILL.md"
+        path = self.codex / "autopilot/SKILL.md"
         path.parent.mkdir()
         path.write_bytes(b"Draft")
-        alias = self.claude / "afk"
+        alias = self.claude / "autopilot"
         self.link_directory(alias, path.parent)
         original = self.snapshot()
         for command in ("install", "update"):
             preview = self.run_command(command, "--preview")
-            self.assertEqual(preview.stdout.count(KEPT_AFK), 1)
+            self.assertEqual(preview.stdout.count(KEPT_AUTOPILOT), 1)
             self.assertNotIn("custom companion", preview.stdout)
             self.assertEqual(self.snapshot(), original)
         result = self.run_command("update")
-        self.assertEqual(result.stdout.count(KEPT_AFK), 1)
+        self.assertEqual(result.stdout.count(KEPT_AUTOPILOT), 1)
         self.assertNotIn(PROMPT, result.stdout)
         self.assertNotIn(
-            "skills/afk", (self.home / install.RECEIPT).read_text(encoding="utf-8")
+            "skills/autopilot", (self.home / install.RECEIPT).read_text(encoding="utf-8")
         )
         self.assertEqual(path.read_bytes(), b"Draft")
         self.run_command(
@@ -1994,7 +2389,7 @@ try {{
         previous = shutil.copytree(self.package, self.base / "previous")
         for name in ADDED_FILES:
             (previous / "goblins" / name).unlink()
-        (previous / "companions/goblins/afk/SKILL.md").unlink()
+        (previous / "companions/goblins/autopilot/SKILL.md").unlink()
         skill = previous / "goblins/SKILL.md"
         skill.write_bytes(
             earlier_skill(skill.read_bytes()).replace(
@@ -2014,7 +2409,7 @@ try {{
             {
                 f"{name}/SKILL.md": source
                 for name, source in install.companions("essentials", previous).items()
-                if name not in ("afk", "goblins-design")
+                if name not in ("autopilot", "goblins-design")
             }
         )
         prior = b"---\r\nname: goblins\r\ndescription: Earlier release\r\n---\r\nLegacy skill\r\n"
@@ -2055,7 +2450,7 @@ try {{
                 updated = receipt.read_bytes()
                 additions = [
                     DESIGN,
-                    "afk/SKILL.md",
+                    "autopilot/SKILL.md",
                     *(f"goblins/{name}" for name in ADDED_FILES),
                 ]
                 new_files = json.loads(updated)["files"]
@@ -2079,17 +2474,17 @@ try {{
                     )
                     self.assertEqual(receipt.read_bytes(), updated)
                 flags = ("--agent", "codex", "claude-code", "--rollback", previous)
-                afk = root / "afk/SKILL.md"
-                bundled = afk.read_bytes()
-                afk.write_bytes(b"Personal edit")
+                autopilot = root / "autopilot/SKILL.md"
+                bundled = autopilot.read_bytes()
+                autopilot.write_bytes(b"Personal edit")
                 self.run_command(*flags, "--apply", success=False)
-                self.assertEqual(afk.read_bytes(), b"Personal edit")
+                self.assertEqual(autopilot.read_bytes(), b"Personal edit")
                 self.assertEqual(receipt.read_bytes(), updated)
-                afk.write_bytes(bundled)
+                autopilot.write_bytes(bundled)
                 self.run_command(*flags, "--apply")
                 self.run_command(*flags, "--verify")
                 self.assertEqual(receipt.read_bytes(), old)
-                self.assertFalse((root / "afk").exists())
+                self.assertFalse((root / "autopilot").exists())
                 self.run_command("--uninstall", "--apply")
                 self.assertFalse(receipt.exists())
                 self.assertTrue(link.samefile(root))
@@ -2325,7 +2720,7 @@ try {{
         original = self.snapshot()
         flags = ("--agent", "codex", "claude-code", "--bundle", "essentials")
 
-        self.run_command("update")
+        self.run_command("update", answers="yes\n")
         self.run_command(*flags, "--verify")
         self.run_command(*flags, "--rollback", previous, "--apply")
         self.assertEqual(self.snapshot(), original)
@@ -3049,7 +3444,7 @@ try {{
         self.assertNotIn("Private", result.stdout)
         self.assert_linked(links, custom)
         files = json.loads(receipt.read_bytes())["files"]
-        additions = ["afk/SKILL.md", *(f"goblins/{name}" for name in ADDED_FILES)]
+        additions = ["autopilot/SKILL.md", *(f"goblins/{name}" for name in ADDED_FILES)]
         self.assertEqual(
             files.keys(),
             old_files.keys()
@@ -3066,8 +3461,8 @@ try {{
             self.assertEqual((folder / OLD_DESIGN).read_bytes(), OLD_DESIGN_BYTES)
             self.assertFalse((folder / DESIGN).exists())
             self.assertEqual(
-                (folder / "afk/SKILL.md").read_bytes(),
-                (self.package / "companions/goblins/afk/SKILL.md").read_bytes(),
+                (folder / "autopilot/SKILL.md").read_bytes(),
+                (self.package / "companions/goblins/autopilot/SKILL.md").read_bytes(),
             )
             self.assertEqual(
                 (folder / "pr/SKILL.md").read_bytes(), b"Private companion"
