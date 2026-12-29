@@ -32,7 +32,7 @@ If unverifiable, keep the state unchanged and direct the owner to type the contr
 ### Apply the first matching row per original event
 
 Read the whole spoken or typed request by intent, with straight or curly apostrophes.
-Answer a status question and save an answer to the question alongside a clear control, and apply that control.
+Answer a status question and apply an answer to any question alongside a clear control, and apply that control.
 Keep preserves the mode and original start time.
 
 | Event | Action | Effect |
@@ -43,7 +43,7 @@ Keep preserves the mode and original start time.
 | Invalid invocation | Keep | Reject embedded commands and missing, extra or mismatched arguments. |
 | Unverified forward or unclear source | Keep | Hold it and require direct entry. |
 | Automation, wake or PR event | Keep | Ignore scheduled controls, reconcile reports and continue authorized checks. |
-| Answer to the question | Save | Apply a yes or no under [May it decide](#may-it-decide), while on or off. With another question open, a bare yes or no counts for none: say so. |
+| Answer to the question | Save | Apply a clear yes or no under [May it decide](#may-it-decide), while on or off. |
 | Answer event | Keep | An answer to an earlier question or ping applies only to that question. |
 | Negation, hypothetical or suggestion | Keep | “Goblins should have an autopilot mode”, a condition or a proposed answer requests no change now. |
 | Full pause | Pause | Follow [pause](#pause-until-resume) first, including any accompanying return. |

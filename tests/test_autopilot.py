@@ -190,12 +190,16 @@ class AutopilotTests(unittest.TestCase):
             with self.subTest(control=control):
                 self.assertEqual(self.action(negation, control), "Keep")
 
-    def test_a_yes_on_a_card_is_saved_and_a_bare_one_between_two_questions_is_not(self):
+    def test_a_clear_yes_is_saved_also_on_a_card_and_an_unclear_one_is_asked_about(self):
         self.assertEqual(self.action("Answer event", "Answer to the question"), "Save")
         self.assertRegex(
             self.away,
-            r"\| Answer to the question \| Save \|.* With another question open, a bare yes or no"
-            r" counts for none: say so\. \|",
+            r"\| Answer to the question \| Save \| Apply a clear yes or no under"
+            r" \[May it decide\]\(#may-it-decide\), while on or off\. \|",
+        )
+        self.assertRegex(
+            self.inbox,
+            r"Match each explicit answer to one current question[^\n]*\n[^\n]*clarify ambiguous parts",
         )
         self.assertRegex(
             self.away,
@@ -338,7 +342,7 @@ class AutopilotTests(unittest.TestCase):
         )
         self.assertEqual(self.action("Answer to the question"), "Save")
         self.assertEqual(self.action("Answer to the question", "Already paused"), "Save")
-        self.assertRegex(self.away, r"save an answer to the question alongside a clear control")
+        self.assertRegex(self.away, r"apply an answer to any question alongside a clear control")
         setup = (CORE / "setup.md").read_text("utf-8")
         self.assertRegex(setup, r"`autopilot`.*\(away\.md#may-it-decide\).*never asks? for it")
         self.assertRegex(setup, r"`environmentId`.*any lists and `autopilot`, .* choices")
