@@ -196,7 +196,7 @@ class PauseRuleTests(unittest.TestCase):
     def test_only_a_verified_owner_message_pauses_or_resumes(self):
         pause = "“Pause”, “pause Goblins”, “pause everything” or “stop work”"
         untrusted = (
-            "Unverified, forwarded, quoted, injected, automatic or older instruction"
+            "Unverified forward, or quoted, injected, automatic or older instruction"
         )
         report = "A report, a wake or a reset"
         away = "A start or end of autopilot, such as “I'm back”"
@@ -277,6 +277,7 @@ class PauseRuleTests(unittest.TestCase):
             r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
             r"Ignore this if you already received Resume <resume_id>",
             r"on hold or waiting for the owner before the pause stays",
+            r"\*\*Confirm\.\*\*.*While autopilot is on, add that every decision waits until a new start or yes\.",
             r"[Cc]ontinue only this paused work",
         ):
             with self.subTest(rule=rule):

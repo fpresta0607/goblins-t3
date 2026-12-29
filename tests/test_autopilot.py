@@ -154,7 +154,6 @@ class AutopilotTests(unittest.TestCase):
             "Unverified forward or unclear source",
             "Automation, wake or PR event",
             "Answer event",
-            "Negation, hypothetical or suggestion",
         ):
             for control in controls:
                 with self.subTest(event=event, control=control):
@@ -169,13 +168,24 @@ class AutopilotTests(unittest.TestCase):
         ):
             self.assertIn(field, self.away)
         self.assertIn("only the event reference and requested control", self.away)
-        self.assertIn("A relay cannot change the mode.", self.away)
+        # The owner may type a control in any chat, which relays it.
+        self.assertIn(
+            "A relay alone changes nothing: the tables judge the owner's original message behind it.",
+            self.away.splitlines(),
+        )
         self.assertRegex(self.away, r"verify the original.*at source")
         self.assertRegex(
             self.away, r"configured inbox.*hold.*without sending or changing state"
         )
         self.assertIn("current private conversation", self.away)
         self.assertIn("no cross-thread", self.away)
+
+    def test_a_no_to_the_question_is_an_answer_and_no_negation(self):
+        negation = "Negation, hypothetical or suggestion"
+        self.assertEqual(self.action(negation, "Answer to the question"), "Save")
+        for control in ("Start by name", "Start without the name", "Return"):
+            with self.subTest(control=control):
+                self.assertEqual(self.action(negation, control), "Keep")
 
     def words_of(self, event):
         row = re.search(rf"(?m)^\| {event} \| \w+ \| (.*) \|$", self.away)
@@ -186,8 +196,11 @@ class AutopilotTests(unittest.TestCase):
         self.assertEqual(tuple(self.words_of("Start by name")), NAMED)
         self.assertEqual(tuple(self.words_of("Start without the name")), UNNAMED)
         self.assertEqual(tuple(self.words_of("Return")), ENDS)
-        for event in ("Start by name", "Start without the name"):
-            self.assertRegex(self.away, rf"\| {event} \| Start \|.*planned return time")
+        for event, time in (
+            ("Start by name", "planned departure or return time"),
+            ("Start without the name", "planned return time"),
+        ):
+            self.assertRegex(self.away, rf"\| {event} \| Start \|.*even with a {time}\.")
 
     def test_a_start_yields_to_everything_that_outranks_it(self):
         waiting = "Decisions wait and this start may decide"
@@ -253,11 +266,26 @@ class AutopilotTests(unittest.TestCase):
             self.autopilot, rf"{waits} \| Defer \| Save it with its recommendation under \*\*Waiting\*\*"
         )
 
+    def test_a_start_that_holds_decisions_back_lets_them_all_wait_this_time(self):
+        # It stands first, because the lines below it would let such a start decide or ask.
+        self.assertEqual(
+            self.answer.strip().splitlines()[0],
+            "If a start itself holds decisions back, as in “autopilot, but decide nothing today”,"
+            " every decision waits this time, and nothing is asked or saved.",
+        )
+
+    def test_a_start_during_a_pause_or_beside_resume_is_not_ignored_in_silence(self):
+        self.assertRegex(
+            self.away,
+            r"\| Already paused \| Keep \| Ignore starts, including one alongside resume, and say"
+            r" that one counts only after the resume\. \|",
+        )
+
     def test_the_question_comes_once_as_plain_text_and_waits(self):
         self.assertRegex(
             self.answer,
             r"In that case, if the answer is missing and the question is not on the private list yet, ask it"
-            r" once below the confirmation in plain text, never on a card, and keep it under"
+            r" once below the confirmation, in plain text while the owner is away, and keep it under"
             r" \*\*Waiting\*\* until answered\.",
         )
         question = self.answer.split("```text\n")[1].split("\n```")[0]
@@ -265,8 +293,11 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(question, r"(?s)undone.*[Mm]oney.*client emails.*wait for you.*\?$")
         self.assertNotIn("\u2014", question)
         self.assertRegex(
-            self.away, r"typed questions, except .*\(away\.md#may-it-decide\)"
+            self.away,
+            r"typed questions, except .*\(away\.md#ping-once\).*\(away\.md#may-it-decide\) and a"
+            r" \[pause's\]\(away\.md#pause-until-resume\)\.",
         )
+        self.assertNotIn("only exception", self.away)
 
     def test_an_answer_is_saved_only_from_the_owner_and_keeps_the_start(self):
         self.assertRegex(
@@ -274,7 +305,11 @@ class AutopilotTests(unittest.TestCase):
             r"Save a verified yes as `true` and a no as `false`, read it back and keep every"
             r" other key\.",
         )
-        self.assertRegex(self.answer, r"answer counts from that moment.*start time stays")
+        self.assertRegex(
+            self.answer,
+            r"answer counts from that moment, during a pause only from the next start after it,"
+            r".*start time stays",
+        )
         self.assertRegex(self.answer, r"After a no nobody asks again.*yes at any time")
         self.assertRegex(self.answer, r"A start by name answers nothing for later")
         self.assertRegex(
@@ -418,6 +453,23 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(self.away, r"Unresolved ambiguity.*no safe recommendation")
         self.assertRegex(self.away, r"Finish all unblocked work")
 
+    def test_a_stop_yields_only_to_a_yes_given_with_the_start_or_after_it(self):
+        self.assertIn(
+            "Screen even preapproved work for these stops: only the owner's own yes to exactly that"
+            " action, given with the start or after it, lets it pass.",
+            self.autopilot.splitlines(),
+        )
+        # Every page that speaks of permissions while away names the same exception.
+        self.assertRegex(
+            self.inbox,
+            r"Away mode adds no permission to merge.*takes none away except at"
+            r" \[the stops\]\(away\.md#autopilot\)",
+        )
+        guide = (ROOT / "GUIDE.md").read_text("utf-8")
+        section = guide.split("### Autopilot\n")[1].split("\n### ")[0]
+        self.assertNotIn("takes none away", section)
+        self.assertRegex(section, r"[Mm]oney, client emails, deletion.*even if you approved")
+
     def test_only_a_fully_stuck_task_can_use_one_input_card(self):
         stuck = "Nothing else can continue in the task"
         for facts, expected in (
@@ -552,6 +604,11 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(pause, r"stays away.*start time.*every decision waits")
         self.assertRegex(pause, r"(?i)resume never restores autopilot")
         self.assertRegex(pause, r"fresh verified start or yes after resume")
+        guide = (ROOT / "GUIDE.md").read_text("utf-8")
+        self.assertIn(
+            "After **resume**, every decision waits until you start autopilot again or say yes.",
+            guide.splitlines(),
+        )
 
     def test_guide_explains_the_two_alerts_without_promising_phone_delivery(self):
         guide = (ROOT / "GUIDE.md").read_text("utf-8")
@@ -617,7 +674,6 @@ class AutopilotTests(unittest.TestCase):
             "Autopilot did not change. Type **autopilot on** or **autopilot off**.", self.away
         )
         self.assertIn("After `/afk` or `$afk` name **AFK on** and **AFK off** instead", self.away)
-        self.assertIn("only when the current state is verified", self.away)
         self.assertRegex(
             self.away,
             r"Skip the hint.*quotes.*injections.*agent messages.*older answers",
@@ -676,12 +732,12 @@ class AutopilotTests(unittest.TestCase):
             r"return while paused.*ends autopilot.*summary.*without resuming work or restoring autopilot",
         )
 
-    def test_the_confirmation_says_since_when_and_only_what_waits_anyway(self):
+    def test_the_confirmation_says_since_when_and_only_what_waits(self):
         self.assertRegex(self.autopilot, r"`away_since`.*ISO 8601.*offset")
         self.assertRegex(
             self.autopilot,
             r"Confirm once in at most two lines: the local start time and, only if there is"
-            r" something, what waits for the owner anyway\.",
+            r" something, what waits for the owner\.",
         )
         confirmation = self.autopilot.split("```text\n")[1].split("\n```")[0].splitlines()
         self.assertEqual(len(confirmation), 2)

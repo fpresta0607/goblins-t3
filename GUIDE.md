@@ -455,23 +455,23 @@ With no private inbox configured, autopilot applies only in the private chat whe
 The shortcut takes only `on` or `off`, for example `/autopilot on`, and `/afk on` still works.
 Selecting it from T3's menu hasn't been verified for this release.
 Only your own clear request starts or ends autopilot.
-Examples, suggestions, card answers and a departure planned for later change nothing.
+Examples, suggestions, card answers and “I'm leaving at 5” alone change nothing.
 
 The first time you leave without naming autopilot, Goblins says what it may decide alone and asks you once.
 Until you say yes, decisions wait and work goes on.
 Your answer is saved as `autopilot` in `~/.goblins-inbox.json`, and you can change it at any time.
 An autopilot that is running when you update keeps its start time and its list.
 
-Goblins confirms the start time and names what waits for you anyway.
+Goblins confirms the start time and names what waits for you.
 It checks open questions, including ones already waiting, and new ones as they come in.
 For approved, reversible work it records the current safe recommendation, why and how to undo it in your private decision list before acting.
 Your corrections take priority.
-Autopilot grants no permission to merge, publish, deploy or spend, takes none away and creates no schedule, so [who may merge](#who-may-merge) stays your choice.
+Autopilot grants no permission to merge, publish, deploy or spend and creates no schedule, so [who may merge](#who-may-merge) stays your choice.
 Each merge or go-live requires clean tests and independent review of the exact revision, all project checks and approvals, a safe rollback and a way to verify the live result.
 If the live check fails, Goblins stops further go-lives for that project until you return, rolls back if safe and authorized, checks recovery and tells you the outcome, including any uncertainty.
 Other safe work continues.
 
-Expect one ping for money, client emails, deletion, sign-in, secrets, system permissions, required consent, irreversible changes or a question that cannot be settled safely.
+Money, client emails, deletion, sign-in, secrets, system permissions, required consent, irreversible changes and a question that cannot be settled safely wait for you with one ping, even if you approved them before leaving.
 Only a fully stuck task can show an input card in its own thread.
 Otherwise you get a short message at the end of a turn.
 An input alert stands out among routine turn completions.
@@ -487,7 +487,7 @@ Replying to a question or a ping, or asking for an update, leaves autopilot on a
 Come back with one of the words above, or clearly take over work in the inbox.
 The summary says what's done, what needs you and what's still running, with one list of decisions and how to undo each.
 A full pause stops work and Goblins stops deciding.
-After **resume**, it decides again only when you ask for autopilot again.
+After **resume**, every decision waits until you start autopilot again or say yes.
 
 ### Pause and resume
 

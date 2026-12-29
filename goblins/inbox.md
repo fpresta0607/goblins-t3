@@ -58,9 +58,9 @@ Save it only with `python -B "<installed skill>/fallback.py" handoff <new page> 
 
 ### Away mode
 
-Check the latest verified owner direction before routing or prompting, including on setup, recovery and wakes.
+Check the latest verified owner direction before routing or prompting, also on setup, recovery and wakes.
 Autopilot starts when the owner explicitly asks for it or says they are away and lasts until explicit return.
-Silence, a report, an isolated answer or a wake never changes it.
+Silence, a report, an answer or a wake never changes it.
 Require a verified direct human owner instruction and check an expanded control against the original standalone owner request.
 Follow [Away](away.md) for every change and decision.
 
@@ -69,18 +69,18 @@ Follow [Away](away.md) for every change and decision.
 | autopilot on, AFK on | Start |
 | autopilot off, AFK off | End |
 
-Use the verified private pinned inbox and its one existing decision list, grouped into **Working** and **Waiting**, and create no file for it.
+Use the verified private pinned inbox and its one decision list, grouped into **Working** and **Waiting**, and create no file for it.
 With no configured inbox, use only the current private conversation and make no cross-thread claim.
 If a configured inbox cannot be verified, hold the request without sending or changing state.
 
 #### While away
 
-While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [an autopilot ping](away.md#ping-once) and [the one question](away.md#may-it-decide).
+While away, suspend all selectors, including `request_user_input_async` and `AskUserQuestion`, and all typed questions, except [an autopilot ping](away.md#ping-once), [the one question](away.md#may-it-decide) and a [pause's](away.md#pause-until-resume).
 Continue approved work, reviews, reporting and routing within existing gates.
-Never open or hold a prompt that expires, and save it as an owner step under **Waiting**.
-Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away and starts no service, polling, timer or schedule.
+Never open or hold a prompt that expires: save it under **Waiting**.
+Away mode adds no permission to merge, publish, deploy, spend or contact anyone, takes none away except at [the stops](away.md#autopilot) and starts no service, polling, timer or schedule.
 Leave existing automations unchanged.
-Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, including one alongside a start.
+Recheck authority, scope, source, revision and newer holds before acting on any saved answer or separate approval, also one alongside a start.
 Route that explicit choice first under the owner decision rules and close it only after source confirmation.
 Answer ordinary owner messages and earlier question replies, then end with “Autopilot is still on. Say **I'm back** to end it.”
 

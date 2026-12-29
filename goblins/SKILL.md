@@ -20,7 +20,7 @@ Work directly in the verified project thread without a required manager or inbox
 Push work branches and write the picks list only if the owner said yes at setup, and stop local-only work before any other external write.
 Follow the [one merge answer](#one-merge-answer) and infer no other permission, such as for new chats, publication or accounts outside the approved list.
 Before ending any turn, run the [closing check](#check-every-reply-before-ending-a-turn).
-Apply Away mode in `inbox.md` before prompting or handling autopilot without a prefix or menu.
+Apply Away mode in `inbox.md` before prompting or handling autopilot.
 Handle “pause”, “pause Goblins”, “pause everything”, “stop work” and “resume” under [Pause until resume](away.md#pause-until-resume).
 While work is paused, start, continue, return or switch nothing, whatever a rule below says.
 A manager or direct task thread checks this at the start of a turn, before starting work, with `fallback.py paused ~/.goblins-waits.json`.
