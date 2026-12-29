@@ -297,9 +297,8 @@ class AutopilotTests(unittest.TestCase):
             self.answer,
             r"already running when this version arrives keeps its start time, list and holds"
             r" without a new confirmation\.\n"
-            r"Recorded as autopilot it may decide\.\n"
-            r"Recorded as plain AFK it counts as a start without the name, with the question"
-            r" only under \*\*Waiting\*\*\.",
+            r"Recorded as autopilot it may decide, and as plain AFK it counts as a start"
+            r" without the name, with the question only under \*\*Waiting\*\*\.",
         )
 
     def test_no_rule_still_offers_the_old_level(self):

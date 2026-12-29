@@ -80,8 +80,7 @@ A start by name answers nothing for later.
 If the file is missing, make it with this answer alone, which sets up no inbox.
 
 A mode already running when this version arrives keeps its start time, list and holds without a new confirmation.
-Recorded as autopilot it may decide.
-Recorded as plain AFK it counts as a start without the name, with the question only under **Waiting**.
+Recorded as autopilot it may decide, and as plain AFK it counts as a start without the name, with the question only under **Waiting**.
 
 ### Autopilot
 
@@ -94,7 +93,7 @@ Autopilot is on as of 12:26 PM.
 The release waits for you.
 ```
 
-Review every question under **Waiting** at the start, and each new or unresolved one as it arrives or on a wake.
+Review every question under **Waiting** at the start, and each new or open one as it arrives or on a wake.
 Keep normal routing and privacy limits.
 Decide in the verified private inbox, or only in this private conversation if none is configured.
 For each choice recheck the active request, original source, scope, revision, evidence, newer answers and holds.
@@ -192,11 +191,11 @@ Summarize first with safe verified links and relevant images in this order.
 ```
 
 Keep all three labels, using “Nothing pending.” only when verified empty and “Not verified.” for unknown status.
-Confirm under **Done** that autopilot is off, and give there one concise list of its decisions, what happened and how to undo each, with corrections, recovery outcomes and effects still unverified.
+Under **Done** say that autopilot is off and give one concise list of its decisions, what happened and how to undo each, with corrections, recovery outcomes and effects still unverified.
 List under **Needs you** unresolved blockers and only items checked at their source, as under [Reports and owner decisions](inbox.md#reports-and-owner-decisions).
 Link source-only approvals there and never include them in the selector.
 Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready for it.
-After a list of decisions add no second summary or selector.
+After that list add no second summary or selector.
 Without one, group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
 Mark the summary delivered once in the same list and keep unresolved items open.
@@ -204,7 +203,7 @@ The return lifts only the temporary go-live stop, leaving other holds and gates 
 
 ### Pause until resume
 
-With autopilot the owner is away and work goes on, while a pause stops the work itself until the owner says resume.
+A pause stops the work itself until the owner says resume.
 While paused, this overrides every rule that starts, continues, returns, switches, settles or tells work.
 A full pause ends autopilot's deciding immediately and cancels its unused decisions.
 An owner who is away stays away: keep the start time and the list for the return, and every decision waits.
