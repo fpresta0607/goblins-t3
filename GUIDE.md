@@ -487,7 +487,7 @@ Replying to a question or a ping, or asking for an update, leaves autopilot on a
 Come back with one of the words above, or clearly take over work in the inbox.
 The summary says what's done, what needs you and what's still running, with one list of decisions and how to undo each.
 A full pause stops work and Goblins stops deciding.
-After **resume**, every decision waits until you start autopilot again or say yes.
+After **resume**, every decision waits until you say autopilot or yes.
 
 ### Pause and resume
 

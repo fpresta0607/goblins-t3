@@ -31,7 +31,7 @@ If unverifiable, keep the state unchanged and direct the owner to type the contr
 
 ### Apply the first matching row per original event
 
-Read the whole spoken or typed request by intent, including straight or curly apostrophes.
+Read the whole spoken or typed request by intent, with straight or curly apostrophes.
 Answer a status question and save an answer to the question alongside a clear control, and apply that control.
 Keep preserves the mode and original start time.
 
@@ -43,26 +43,25 @@ Keep preserves the mode and original start time.
 | Invalid invocation | Keep | Reject embedded commands and missing, extra or mismatched arguments. |
 | Unverified forward or unclear source | Keep | Hold it and require direct entry. |
 | Automation, wake or PR event | Keep | Ignore scheduled controls, reconcile reports and continue authorized checks. |
-| Answer event | Keep | An answer in an earlier question control applies only to that question. |
-| Answer to the question | Save | Apply a yes or no under [May it decide](#may-it-decide), while on or off. |
+| Answer to the question | Save | Apply a yes or no under [May it decide](#may-it-decide), while on or off. With another question open, a bare yes or no counts for none: say so. |
+| Answer event | Keep | An answer to an earlier question or ping applies only to that question. |
 | Negation, hypothetical or suggestion | Keep | “Goblins should have an autopilot mode”, a condition or a proposed answer requests no change now. |
 | Full pause | Pause | Follow [pause](#pause-until-resume) first, including any accompanying return. |
 | Future departure or return only | Keep | “I'm leaving at 5” or “I'll be back at 3” alone starts or ends nothing and sets no timer. Answer a departure with “Say **I'm away** when you go.” |
 | Return while off | Keep | Reply only “Autopilot is already off.” |
 | Return | End | “AFK off”, “autopilot off”, “I'm back”, “I am back” or “back”. |
-| Already paused | Keep | Ignore starts, including one alongside resume, and say that one counts only after the resume. |
-| Ping reply alone | Keep | Apply only the verified answer to its question. |
+| Already paused | Keep | Ignore starts, also one alongside resume, and say that only a new one after it counts. |
 | Ambiguous activity | Keep | Opening the inbox or a vague “OK” proves no return. |
 | Hands-on inbox work while on | End | The owner clearly takes over work in the verified inbox, for example “I'm editing the draft now, follow my changes.” |
 | Decisions wait and this start may decide | Decide | Say in one line that it decides from now on. The start time stays. |
 | Already on | Keep | Reply once without a summary or selector and only with the original time: “Autopilot has been on since 12:26 PM.” |
-| Start by name | Start | “autopilot”, “auto pilot”, “autopilot on”, “AFK autopilot” or “I'm leaving, go on autopilot”, even with a planned departure or return time. |
+| Start by name | Start | “autopilot”, “auto pilot”, “autopilot on”, “AFK autopilot” or “I'm leaving, go on autopilot”, even with a planned time. |
 | Start without the name | Start | “AFK”, “AFK on”, “I'm away”, “stepping out”, “I'm leaving” or “heading out”, even with a planned return time. |
 | Ordinary message or status query | Keep | Answer normally, including a separate approval. |
 
 ### May it decide
 
-If a start itself holds decisions back, as in “autopilot, but decide nothing today”, every decision waits this time, and nothing is asked or saved.
+If a start itself holds decisions back, as in “autopilot, but decide nothing today”, every decision waits until the return, a yes or a start by name, and nothing is asked or saved.
 A start by name may decide.
 Any other start may decide only if `autopilot`, the owner's saved answer in `~/.goblins-inbox.json`, is `true`.
 Otherwise approved work goes on and every decision waits.
@@ -96,7 +95,7 @@ The release waits for you.
 Review every question under **Waiting** at the start, and each new or open one as it arrives or on a wake.
 For each choice recheck the active request, original source, scope, revision, evidence, newer answers and holds, and skip closed, withdrawn or superseded ones.
 Apply the first matching row to each choice and each resulting action, including on replay.
-Screen even preapproved work for these stops: only the owner's own yes to exactly that action, given with the start or after it, lets it pass.
+Screen even preapproved work for these stops: only a payment, client email, deletion or irreversible action passes, and only with the owner's own yes to exactly that action, given with the start or after it.
 
 | Situation | Action | Next step |
 | --- | --- | --- |
@@ -105,7 +104,7 @@ Screen even preapproved work for these stops: only the owner's own yes to exactl
 | Publishing in a stopped project | Hold | Block only a go-live in that project, including a merge that deploys automatically. |
 | Owner answer or hold | Yield | Apply the latest verified direction through the usual gates and check any resulting action separately. |
 | Delivery uncertain | Reconcile | Check the source run, pending question, `t3_queue` and actual effects before any further action. |
-| Changed source, evidence or revision | Recheck | Discard the stale recommendation and assess the current question anew. |
+| Changed source, evidence or revision | Recheck | Discard the stale recommendation and assess the question anew. |
 | Money or spending | Ping | Leave payments and financial decisions to the owner. |
 | Client email | Ping | Keep the draft unsent. |
 | Deletion | Ping | Preserve the item, even during cleanup. |
@@ -114,7 +113,7 @@ Screen even preapproved work for these stops: only the owner's own yes to exactl
 | Someone else's consent | Ping | Wait for proof from the client, photo owner or other person concerned. |
 | Irreversible action | Ping | Include any database change without a safe rollback. |
 | Missing gate or rollback | Ping | Stop if a required check, approval, rollback or live proof cannot be secured. |
-| Unresolved ambiguity or blocker | Ping | Stop if there is no safe recommendation, authority is unclear or work truly cannot proceed. |
+| Unresolved ambiguity or blocker | Ping | Stop if there is no safe recommendation, authority is unclear or work cannot proceed. |
 | Disputed or overridden blocker | Hold | Hold merge and deployment until the exact head passes independent review without overrides. |
 | Already adopted | Keep | Reuse the record and verify completion without repeating a send or action. |
 | Checks or review pending | Wait | Let routine checks finish and fix what can be fixed without a ping. |
@@ -123,13 +122,13 @@ Screen even preapproved work for these stops: only the owner's own yes to exactl
 | Open question | Adopt | Held or new, use the current safe recommendation once for authorized, reversible work. |
 
 Before sending or acting on a choice, record **Autopilot**, the project, topic, source, revision, choice, reason and how to undo it on the private item.
-Use [the existing answer paths](inbox.md#reports-and-owner-decisions) with the activation reference and the Autopilot label, never as a human answer.
+Use [the answer paths](inbox.md#reports-and-owner-decisions) with the activation reference and the Autopilot label, never as a human answer.
 Respond only to an exact match that preserves that distinction.
 Otherwise queue once at the verified origin, or hold and ping if neither path is safe.
 The recipient must recheck the original grant, whether it may still decide and all decision evidence before acting, including after a queue delay.
 If the decision can no longer be verified, stop and ping once.
 A part whose decision a worker on a linked machine cannot recheck at its source waits for the owner's own yes, and nobody sends it there before.
-Only that part waits: the confirmation at the start names those known by then, and a later one stands under **Waiting** as well.
+Only that part waits: the confirmation at the start names those known by then, and a later one stands under **Waiting**.
 A later owner correction immediately supersedes the autopilot choice through the hold path.
 Check what already happened and report any remaining effect.
 Count queued as sent and close only on source proof.
@@ -190,7 +189,7 @@ Keep all three labels, using “Nothing pending.” only when verified empty and
 Under **Done** say that autopilot is off and give one concise list of its decisions, what happened and how to undo each, with corrections, recovery outcomes and effects still unverified.
 List under **Needs you** unresolved blockers and only items checked at their source, as under [Reports and owner decisions](inbox.md#reports-and-owner-decisions).
 Link source-only approvals there and never include them in the selector.
-Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready for it.
+Have each saved expiring prompt opened fresh at its source, one at a time, when the owner is ready.
 After that list add no second summary or selector.
 Without one, group up to four unresolved choices, most important first, in one native selector or, if unavailable, in plain words.
 Skip answered, withdrawn, superseded and already pending questions.
@@ -268,7 +267,7 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 4. **Clear.** Only once every recorded schedule is on, apart from passed one-time ones, and every thread was sent its message, has its wait or stays stopped on purpose, run `fallback.py resume ~/.goblins-waits.json`, because the record keeps the checker still until then and lets a repeat finish an interrupted resume.
    If a schedule cannot be switched on or a machine does not answer, keep the record, name it and ask the owner whether to go on without it.
 5. **Confirm.** Say in one line what continues, what waits for usage and when the checker runs next.
-While autopilot is on, add that every decision waits until a new start or yes.
+While autopilot is on, add that every decision waits until “autopilot” or a yes.
 
 ```text
 Load Goblins now by reading `<verified skill path>` even if this session predates installation, then continue without restarting.

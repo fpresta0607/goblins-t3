@@ -277,7 +277,7 @@ class PauseRuleTests(unittest.TestCase):
             r"`resume_id`.*received line that starts with `Resume <resume_id>:`",
             r"Ignore this if you already received Resume <resume_id>",
             r"on hold or waiting for the owner before the pause stays",
-            r"\*\*Confirm\.\*\*.*While autopilot is on, add that every decision waits until a new start or yes\.",
+            r"\*\*Confirm\.\*\*.*While autopilot is on, add that every decision waits until “autopilot” or a yes\.",
             r"[Cc]ontinue only this paused work",
         ):
             with self.subTest(rule=rule):

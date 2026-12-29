@@ -153,11 +153,14 @@ class AutopilotTests(unittest.TestCase):
             "Stale or duplicate",
             "Unverified forward or unclear source",
             "Automation, wake or PR event",
-            "Answer event",
         ):
             for control in controls:
                 with self.subTest(event=event, control=control):
                     self.assertEqual(self.action(event, control), "Keep")
+        # An answer to another question is none to this one, and it switches nothing.
+        for control in ("Start by name", "Start without the name", "Return"):
+            with self.subTest(event="Answer event", control=control):
+                self.assertEqual(self.action("Answer event", control), "Keep")
         self.assertIn("Never infer authorship from a role", self.away)
         for field in (
             "createdBy",
@@ -187,6 +190,19 @@ class AutopilotTests(unittest.TestCase):
             with self.subTest(control=control):
                 self.assertEqual(self.action(negation, control), "Keep")
 
+    def test_a_yes_on_a_card_is_saved_and_a_bare_one_between_two_questions_is_not(self):
+        self.assertEqual(self.action("Answer event", "Answer to the question"), "Save")
+        self.assertRegex(
+            self.away,
+            r"\| Answer to the question \| Save \|.* With another question open, a bare yes or no"
+            r" counts for none: say so\. \|",
+        )
+        self.assertRegex(
+            self.away,
+            r"\| Answer event \| Keep \| An answer to an earlier question or ping applies only to"
+            r" that question\. \|",
+        )
+
     def words_of(self, event):
         row = re.search(rf"(?m)^\| {event} \| \w+ \| (.*) \|$", self.away)
         self.assertIsNotNone(row, event)
@@ -197,7 +213,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertEqual(tuple(self.words_of("Start without the name")), UNNAMED)
         self.assertEqual(tuple(self.words_of("Return")), ENDS)
         for event, time in (
-            ("Start by name", "planned departure or return time"),
+            ("Start by name", "planned time"),
             ("Start without the name", "planned return time"),
         ):
             self.assertRegex(self.away, rf"\| {event} \| Start \|.*even with a {time}\.")
@@ -211,7 +227,7 @@ class AutopilotTests(unittest.TestCase):
                 (("Already on",), "Keep"),
                 ((waiting, "Already on"), "Decide"),
                 (("Return",), "End"),
-                (("Ping reply alone",), "Keep"),
+                (("Answer event",), "Keep"),
                 (("Negation, hypothetical or suggestion",), "Keep"),
                 (("Full pause",), "Pause"),
                 (("Already paused",), "Keep"),
@@ -266,19 +282,19 @@ class AutopilotTests(unittest.TestCase):
             self.autopilot, rf"{waits} \| Defer \| Save it with its recommendation under \*\*Waiting\*\*"
         )
 
-    def test_a_start_that_holds_decisions_back_lets_them_all_wait_this_time(self):
+    def test_a_start_that_holds_decisions_back_lets_them_all_wait(self):
         # It stands first, because the lines below it would let such a start decide or ask.
         self.assertEqual(
             self.answer.strip().splitlines()[0],
             "If a start itself holds decisions back, as in “autopilot, but decide nothing today”,"
-            " every decision waits this time, and nothing is asked or saved.",
+            " every decision waits until the return, a yes or a start by name, and nothing is asked or saved.",
         )
 
     def test_a_start_during_a_pause_or_beside_resume_is_not_ignored_in_silence(self):
         self.assertRegex(
             self.away,
-            r"\| Already paused \| Keep \| Ignore starts, including one alongside resume, and say"
-            r" that one counts only after the resume\. \|",
+            r"\| Already paused \| Keep \| Ignore starts, also one alongside resume, and say that only"
+            r" a new one after it counts\. \|",
         )
 
     def test_the_question_comes_once_as_plain_text_and_waits(self):
@@ -395,7 +411,7 @@ class AutopilotTests(unittest.TestCase):
             r"worker on a linked machine cannot recheck at its source waits for the"
             r" owner's own yes, and nobody sends it there before\.\n"
             r"Only that part waits:[^\n]*confirmation at the start names[^\n]*known by then[^\n]*later"
-            r"[^\n]*under \*\*Waiting\*\* as well\.",
+            r"[^\n]*under \*\*Waiting\*\*\.",
         )
         placement = (CORE / "placement.md").read_text("utf-8")
         linked = placement.split("### Prepare for linked work\n")[1].split("\n### ")[0]
@@ -453,10 +469,12 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(self.away, r"Unresolved ambiguity.*no safe recommendation")
         self.assertRegex(self.away, r"Finish all unblocked work")
 
-    def test_a_stop_yields_only_to_a_yes_given_with_the_start_or_after_it(self):
+    def test_four_stops_yield_to_a_yes_given_with_the_start_or_after_it_and_no_other_does(self):
+        # Such a yes says nothing about somebody else's consent, a missing check or a sign-in.
         self.assertIn(
-            "Screen even preapproved work for these stops: only the owner's own yes to exactly that"
-            " action, given with the start or after it, lets it pass.",
+            "Screen even preapproved work for these stops: only a payment, client email, deletion or"
+            " irreversible action passes, and only with the owner's own yes to exactly that action, given"
+            " with the start or after it.",
             self.autopilot.splitlines(),
         )
         # Every page that speaks of permissions while away names the same exception.
@@ -588,7 +606,6 @@ class AutopilotTests(unittest.TestCase):
             (("Return", "Ordinary message or status query"), "End"),
             ((work, "Ordinary message or status query"), "End"),
             (("Ordinary message or status query",), "Keep"),
-            (("Ping reply alone", work), "Keep"),
             (("Ambiguous activity", work), "Keep"),
             (("Agent message", work), "Keep"),
             (("Answer event", work), "Keep"),
@@ -606,7 +623,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(pause, r"fresh verified start or yes after resume")
         guide = (ROOT / "GUIDE.md").read_text("utf-8")
         self.assertIn(
-            "After **resume**, every decision waits until you start autopilot again or say yes.",
+            "After **resume**, every decision waits until you say autopilot or yes.",
             guide.splitlines(),
         )
 
