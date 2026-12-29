@@ -288,7 +288,7 @@ If the file is missing, make it with this list alone, which sets up no inbox.
    Leave other pins alone.
    At setup, Global CEO asks once with a native selector whether this inbox is private, shared or not yet checked.
    Check the thread menu for guest sharing without creating a link and check any checker separately.
-   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `cleanup`, `update_watch`, `push_work_branches`, `read_pull_requests` and `autopilot` choices approved above.
+   With consent, save the answer in the user's local `~/.goblins-inbox.json` with only `environmentId`, `threadId`, `private` (true, false or null), `confirmedOn` (local date) and any lists and `autopilot`, `cleanup`, `update_watch`, `push_work_branches` and `read_pull_requests` choices approved above.
    Read back the record, keep it out of projects and releases, and include it in setup undo.
    Every manager reuses the dated answer for that exact inbox even when T3 omits sharing status.
    Never infer privacy from a pin, copy confirmation to another inbox or ask again just because time passed.

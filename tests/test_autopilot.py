@@ -290,7 +290,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertRegex(self.away, r"save an answer to the question alongside a clear control")
         setup = (CORE / "setup.md").read_text("utf-8")
         self.assertRegex(setup, r"`autopilot`.*\(away\.md#may-it-decide\).*never asks? for it")
-        self.assertRegex(setup, r"`environmentId`.*and `autopilot` choices")
+        self.assertRegex(setup, r"`environmentId`.*any lists and `autopilot`, .* choices")
 
     def test_a_mode_that_runs_during_the_update_goes_on(self):
         self.assertRegex(
