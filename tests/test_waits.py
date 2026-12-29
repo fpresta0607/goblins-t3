@@ -280,6 +280,31 @@ class WaitTests(RecordCase):
                 self.run_command(*arguments)
         self.assertFalse(self.record.exists())
 
+    def test_an_option_instead_of_the_record_is_refused_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for command, *more in (
+                ["wait", "--thread", "a", "--entry", "b", "--work", "c"],
+                ["waits", "--thread", "a"],
+                ["ready", str(self.approved)],
+                ["told", "one"],
+                ["clear", "one"],
+                ["pause"],
+                ["pause", "--schedule", "a"],
+                ["paused"],
+                ["resume"],
+            ):
+                program = [sys.executable, "-B", str(CORE / "fallback.py")]
+                ended = subprocess.run(
+                    [*program, command, "--help", *more],
+                    capture_output=True,
+                    cwd=folder,
+                    text=True,
+                )
+                with self.subTest(command=command, more=more):
+                    self.assertEqual(ended.returncode, 1)
+                    self.assertIn("Usage: fallback.py", ended.stderr)
+                    self.assertEqual(os.listdir(folder), [])
+
     def test_commands_at_the_same_time_lose_nothing(self):
         def park(number):
             command = [sys.executable, "-B", str(CORE / "fallback.py"), "wait"]

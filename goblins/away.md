@@ -261,7 +261,7 @@ Pause <pause_id>: stop until the owner says resume. Finish or safely stop the cu
 1. **Read.** Run `fallback.py paused ~/.goblins-waits.json` for the recorded schedules and threads.
 2. **Switch on.** Set `enabled: true` on exactly the recorded schedules and read back each `nextRunAt`.
    Leave a one-time schedule whose time has passed off and name it.
-3. **Continue.** Leave out only the work that already has an untold wait, which `fallback.py waits` shows.
+3. **Continue.** Leave out only the work that already has an untold wait, which `fallback.py waits ~/.goblins-waits.json --thread <thread ID>` shows.
    If a recorded thread's account is out, record its work as a [wait](fallback.md#waiting-only-for-usage) and send nothing.
    Otherwise send it the message below once with its `resume_id`, unless its `messages` view or queue already has a received line that starts with `Resume <resume_id>:`.
    Work that was on hold or waiting for the owner before the pause stays so, and so does work the owner stopped since.

@@ -687,6 +687,9 @@ def _locked(path):
 @contextmanager
 def _waits(record):
     """Open the waits record for one change and save it only if it changed."""
+    # Whoever asks for help must not start a pause in a file named "--help".
+    if str(record).startswith("-"):
+        raise FallbackError(USAGE)
     path = Path(record).expanduser()
     try:
         with _locked(path):
